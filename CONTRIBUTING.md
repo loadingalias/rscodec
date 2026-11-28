@@ -4,6 +4,7 @@ Run `rustup toolchain install` in the checkout. Run `cargo install --locked carg
 Fetch the [number data](tests/data/README.md) and [JSON corpora](benches/data/README.md). WebAssembly tests also need Wasmtime.
 
 Run `cargo xtask fix`, `cargo xtask check`, and `cargo xtask test`.
+On Windows aarch64, set `RSCODEC_TEST_CPU_DIT` to `1` or `0` for a CPU with or without DIT. Its `std` reports no DIT to the tests.
 Sign off each commit with `git commit -s`. [Developer Certificate of Origin](https://developercertificate.org/)
 
 ## Security
