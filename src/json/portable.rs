@@ -1,17 +1,19 @@
-use super::block::{self, Block, Carry, Classes, Escapes};
+use super::block::{self, Block, Carry, Classes};
 
 const ONES: u64 = u64::from_ne_bytes([0x01; 8]);
 const HIGH: u64 = u64::from_ne_bytes([0x80; 8]);
 
 #[inline(never)]
-pub(super) fn block(input: &[u8], start: usize, carry: Carry) -> Block {
-    let (bytes, before) = (&input[start..], block::before(input, start));
-    let words = bytes.first_chunk::<64>().map_or_else(
-        || block::tail(bytes),
-        |bytes| core::array::from_fn(|index| u64::from_le_bytes(bytes.as_chunks::<8>().0[index])),
-    );
-    let classes = classify(words, before);
-    classes.block(escapes(classes.backslash, carry.escaped()), carry, block::prefix_xor)
+pub(super) fn block<const SECRET: bool>(input: &[u8], start: usize, carry: Carry) -> Block {
+    let (rest, before) = (&input[start..], block::before(input, start));
+    let words = |bytes: &[u8; 64]| core::array::from_fn(|index| u64::from_le_bytes(bytes.as_chunks::<8>().0[index]));
+    let mut tail = None;
+    let words = match rest.first_chunk() {
+        Some(bytes) => words(bytes),
+        None if SECRET => words(block::copied(rest, &mut tail)),
+        None => block::tail(rest),
+    };
+    block::scan(classify(words, before), carry, block::prefix_xor)
 }
 
 #[inline]
@@ -59,17 +61,4 @@ fn utf8_error(words: [u64; 8], before: u32) -> bool {
         (first, second, third) = (second, third, byte);
     }
     error
-}
-
-#[inline]
-fn escapes(backslash: u64, escaped: u64) -> Escapes {
-    let mut escapes = Escapes { escaped, starts: 0 };
-    let mut rest = backslash & !escaped;
-    while rest != 0 {
-        let start = rest.isolate_lowest_one();
-        escapes.starts |= start;
-        escapes.escaped |= start << 1;
-        rest &= !(start | start << 1);
-    }
-    escapes
 }

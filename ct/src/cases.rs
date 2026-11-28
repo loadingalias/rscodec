@@ -60,7 +60,7 @@ impl Codec {
                 Err(error) => match error.kind() {
                     base64::ErrorKind::Symbol => Some(Outcome::Symbol),
                     base64::ErrorKind::TrailingBits => Some(Outcome::TrailingBits),
-                    base64::ErrorKind::Length | base64::ErrorKind::Output => None,
+                    _ => None,
                 },
             },
         };
@@ -112,6 +112,7 @@ pub(crate) enum Class {
 enum Call {
     Plain(entry::Plain),
     Json(entry::Plain),
+    JsonRead(entry::Plain),
     Hex(entry::HexWith, hex::Backend),
     Base64(entry::Base64With, base64::Backend),
 }
@@ -174,7 +175,22 @@ impl Case {
             direction: Direction::Encode,
             call: Call::Json(entry::json_url_secret),
         });
+        cases.push(Self {
+            name: "json-url-read-secret".to_owned(),
+            class: Class::Secret,
+            codec: Codec::Base64(Profile::Url),
+            direction: Direction::Decode,
+            call: Call::JsonRead(read::json_url_secret),
+        });
         cases
+    }
+
+    /// The bytes of `input` that the call holds secret: all of them, or the string of a JSON read.
+    pub(crate) fn secret<'i>(&self, input: &'i [u8]) -> &'i [u8] {
+        match self.call {
+            Call::JsonRead(_) => &input[read::OPEN.len()..input.len() - read::CLOSE.len()],
+            _ => input,
+        }
     }
 
     pub(crate) const fn outcomes(&self) -> &'static [Outcome] {
@@ -221,9 +237,13 @@ impl Case {
             Outcome::Symbol if symbols == 0 => return Ok(None),
             Outcome::Symbol => {
                 let offset = at.map_or_else(|| random.below(symbols), |at| at.min(symbols - 1));
+                // In a JSON string, a quote, a backslash, a control byte, or a byte that is not ASCII
+                // ends the text with another refusal, whose offset is public.
+                let json = matches!(self.call, Call::JsonRead(_));
                 let bad = loop {
                     let [byte, ..] = random.next().to_le_bytes();
-                    if !self.codec.has(byte) && byte != b'=' {
+                    let token = !(0x20..0x7f).contains(&byte) || byte == b'"' || byte == b'\\';
+                    if !self.codec.has(byte) && byte != b'=' && !(json && token) {
                         break byte;
                     }
                 };
@@ -243,6 +263,9 @@ impl Case {
                 "the {} input of {bytes} bytes has the outcome {seen:?}, not {outcome:?}",
                 self.name
             )));
+        }
+        if matches!(self.call, Call::JsonRead(_)) {
+            text = [read::OPEN.as_bytes(), &text, read::CLOSE.as_bytes()].concat();
         }
         Ok(Some(text))
     }
@@ -270,10 +293,42 @@ impl Case {
     #[inline(always)]
     pub(crate) fn call(&self, dit: &Dit, input: &[u8], out: &mut [u8]) -> usize {
         match self.call {
-            Call::Plain(entry) | Call::Json(entry) => entry(dit, input, out),
+            Call::Plain(entry) | Call::Json(entry) | Call::JsonRead(entry) => entry(dit, input, out),
             Call::Hex(entry, backend) => entry(backend, input, out),
             Call::Base64(entry, backend) => entry(backend, input, out),
         }
+    }
+}
+
+/// The read of a secret member. It is not an entry of the scan, which reads the classifier
+/// kernels that it reaches as entries of their own. The rest of the reader branches on public data.
+mod read {
+    use rscodec::{Dit, json};
+
+    pub(super) const OPEN: &str = r#"{"c":""#;
+    pub(super) const CLOSE: &str = r#""}"#;
+
+    const LIMITS: json::Limits = json::Limits {
+        input_bytes_max: u32::MAX,
+        depth_max: 1,
+        string_bytes_max: u32::MAX,
+        members_max: 1,
+        elements_max: 0,
+        number_digits_max: 0,
+    };
+
+    #[inline(never)]
+    pub(super) fn json_url_secret(dit: &Dit, input: &[u8], out: &mut [u8]) -> usize {
+        let mut scratch = [json::Slot::EMPTY; 2];
+        let read = json::read_secret(dit, input, &LIMITS, json::Profile::Rfc8259, &mut scratch, |reader| {
+            let mut members = reader.value().members()?;
+            let mut len = usize::MAX;
+            while let Some((_, value)) = members.next()? {
+                len = value.base64url_secret(dit, out)?.len();
+            }
+            Ok(len)
+        });
+        core::hint::black_box(read).unwrap_or(usize::MAX)
     }
 }
 

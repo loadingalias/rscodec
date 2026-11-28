@@ -45,7 +45,9 @@ One `with_dit` scope can serve several secret calls on the same thread.
 On Arm CPUs with data independent timing (DIT), the scope sets `PSTATE.DIT` and restores its previous state.
 On a CPU known to lack DIT, the scope runs without that hardware guarantee.
 On AArch64, an unknown DIT capability gives `DitUnknown` before the closure runs.
-Enable `std` for detection on Linux, Android, and Apple systems. A build for known DIT hardware can use `-C target-feature=+dit`.
+Enable `std` for detection on Linux, Android, Apple systems, and Windows. A build for known DIT hardware can use `-C target-feature=+dit`.
+On Windows, `std` reports no DIT, so the first scope runs one probe instruction. On a CPU without DIT, a debugger shows one first-chance exception.
+On Windows, an unwind clears `PSTATE.DIT`. Each secret call in a scope sets it again. After an unwind out of the scope, the earlier state does not come back.
 
 Secret functions clear explicit temporary arrays that held input or output. The caller owns the input and output.
 Registers and stack slots that the compiler uses to spill registers fall outside this guarantee.

@@ -23,6 +23,17 @@ const ENTRY: &str = "rscodec_ct::cases::entry::";
 
 const ENTRIES: usize = 19;
 
+/// The classifiers of `json::read_secret` on each ISA with a claim. Each reads the bytes of a
+/// secret string before `Value::base64url_secret` runs, so each one in the binary is a secret
+/// entry of its own.
+/// SWAR has no claim: LLVM vectorizes it with SSE2 instructions of the double domain on x86_64
+/// and with general FMOV on aarch64. Only an x86_64 CPU without AVX2 selects it.
+const CLASSIFIERS_X86: [&str; 2] = ["rscodec::json::x86::avx2::<true>", "rscodec::json::x86::avx512::<true>"];
+const CLASSIFIERS_A64: [&str; 2] = [
+    "rscodec::json::aarch64::pmull::block::<true>",
+    "rscodec::json::aarch64::shift::block::<true>",
+];
+
 const PANICS: [&str; 3] = ["core::panicking::", "core::slice::index::", "core::option::"];
 
 const PUBLIC: [(&str, &str); 1] = [(
@@ -89,13 +100,26 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
         Isa::A64 => BTreeMap::new(),
     };
     let functions = parse(isa, &String::from_utf8_lossy(&output.stdout), &slots);
-    let entries: Vec<&String> = functions.keys().filter(|name| name.starts_with(ENTRY)).collect();
+    let mut entries: Vec<&String> = functions.keys().filter(|name| name.starts_with(ENTRY)).collect();
     if entries.len() != ENTRIES {
         return Err(Failure::Host(format!(
             "found {} entries of the harness, not {ENTRIES}",
             entries.len()
         )));
     }
+    let classifiers: &[&str] = match isa {
+        Isa::X86 => &CLASSIFIERS_X86,
+        Isa::A64 => &CLASSIFIERS_A64,
+    };
+    // A build whose target features fix the kernel links only that classifier.
+    let linked: Vec<&String> = classifiers
+        .iter()
+        .filter_map(|&classifier| functions.get_key_value(classifier).map(|(name, _)| name))
+        .collect();
+    if linked.is_empty() {
+        return Err(Failure::Host("the binary has no JSON classifier".to_owned()));
+    }
+    entries.extend(linked);
     if let Some(traced) = args.get(2)
         && let Some(function) = functions.get(traced)
     {
@@ -105,7 +129,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
     let mut panics = BTreeSet::new();
     let mut secret_code = BTreeSet::new();
     for &entry in &entries {
-        let secret = entry.ends_with("_secret");
+        let secret = entry.ends_with("_secret") || classifiers.contains(&entry.as_str());
         let (code, external) = closure(isa, &functions, entry, &mut panics);
         let instructions: usize = code.iter().filter_map(|name| functions.get(name)).map(Vec::len).sum();
         println!("scan {entry}: {} functions, {instructions} instructions", code.len());
@@ -306,8 +330,9 @@ fn closure(
     let mut external = BTreeSet::new();
     let mut queue = VecDeque::from([entry.to_owned()]);
     while let Some(name) = queue.pop_front() {
-        for instruction in functions.get(&name).into_iter().flatten() {
-            if !branches(isa, &instruction.mnemonic) {
+        let Some(function) = functions.get(&name) else { continue };
+        for (reached, instruction) in states(isa, &name, function, false).iter().zip(function) {
+            if reached.is_none() || !branches(isa, &instruction.mnemonic) {
                 continue;
             }
             let Some(callee) = target(&instruction.operands) else {
@@ -576,7 +601,11 @@ fn states(isa: Isa, name: &str, function: &[Instruction], secret: bool) -> Vec<O
                 next.push(target);
             }
         }
-        if !matches!(mnemonic, "jmp" | "b" | "ret" | "br" | "ud2" | "brk" | "udf") {
+        // A call of a panic does not return. On AArch64 Linux, the linker can put a branch over its
+        // Cortex-A53 erratum 843419 patch after such a call, and that branch never runs.
+        let diverges = matches!(mnemonic, "call" | "bl")
+            && target(&code.operands).is_some_and(|callee| PANICS.iter().any(|prefix| callee.starts_with(prefix)));
+        if !diverges && !matches!(mnemonic, "jmp" | "b" | "ret" | "br" | "ud2" | "brk" | "udf") {
             next.push(at + 1);
         }
         if (mnemonic == "jmp" && !direct(&code.operands)) || mnemonic == "br" {
@@ -974,6 +1003,14 @@ fn doit_name(instruction: &Instruction) -> String {
             return format!("{stem}{canonical}");
         }
     }
+    // GNU objdump names the immediate of PCLMULQDQ: `pclmullqlqdq` is `pclmulqdq` with 0x00.
+    for (stem, name) in [("VPCLMUL", "VPCLMULQDQ"), ("PCLMUL", "PCLMULQDQ")] {
+        if let Some(rest) = upper.strip_prefix(stem)
+            && ["LQLQDQ", "HQLQDQ", "LQHQDQ", "HQHQDQ"].contains(&rest)
+        {
+            return name.to_owned();
+        }
+    }
     if let Some(rest) = upper.strip_prefix("VPCMP") {
         for predicate in ["EQ", "LT", "LE", "FALSE", "NEQ", "NLT", "NLE", "TRUE"] {
             if let Some(kind) = rest.strip_prefix(predicate)
@@ -1086,5 +1123,26 @@ mod tests {
             .collect();
         assert_eq!(data.len(), 1);
         assert!(data[0].contains("fmov w8, s0"));
+    }
+
+    #[test]
+    fn a_branch_after_a_call_of_a_panic_is_not_followed() {
+        let listing = "0 <entry>:\n0: ldr x0, [x1]\n4: bl 100 <core::panicking::panic_fmt>\n\
+                       8: b 20 <other>\nc: nop\n\n20 <other>:\n20: ldr x2, [x0]\n24: ret";
+        let functions = parse(Isa::A64, listing, &BTreeMap::new());
+        let (code, _) = closure(Isa::A64, &functions, "entry", &mut BTreeSet::new());
+        assert_eq!(code, BTreeSet::from(["entry".to_owned()]));
+    }
+
+    #[test]
+    fn each_gnu_name_of_pclmulqdq_is_on_the_doit_list() {
+        for name in ["pclmullqlqdq", "pclmulhqlqdq", "vpclmullqhqdq", "vpclmulhqhqdq"] {
+            let instruction = Instruction {
+                address: 0,
+                mnemonic: name.to_owned(),
+                operands: "xmm0,xmm0,xmm1".to_owned(),
+            };
+            assert!(lists::doit(&doit_name(&instruction)), "{name}");
+        }
     }
 }

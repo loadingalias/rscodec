@@ -7,17 +7,22 @@ use super::{
 use crate::vector::wasm32::load16;
 
 #[inline(never)]
-pub(super) fn simd128(input: &[u8], start: usize, carry: Carry) -> Block {
-    let (bytes, before) = (&input[start..], block::before(input, start));
-    let quarters = match bytes.first_chunk() {
-        Some(bytes) => [
+pub(super) fn simd128<const SECRET: bool>(input: &[u8], start: usize, carry: Carry) -> Block {
+    let (rest, before) = (&input[start..], block::before(input, start));
+    let load = |bytes: &[u8; 64]| {
+        [
             load16::<0, 64>(bytes),
             load16::<16, 64>(bytes),
             load16::<32, 64>(bytes),
             load16::<48, 64>(bytes),
-        ],
+        ]
+    };
+    let mut tail = None;
+    let quarters = match rest.first_chunk() {
+        Some(bytes) => load(bytes),
+        None if SECRET => load(block::copied(rest, &mut tail)),
         None => {
-            let words = block::tail(bytes);
+            let words = block::tail(rest);
             core::array::from_fn(|index| u64x2(words[2 * index], words[2 * index + 1]))
         }
     };
@@ -38,7 +43,7 @@ pub(super) fn simd128(input: &[u8], start: usize, carry: Carry) -> Block {
         control,
         utf8_error: utf8_error(quarters, before),
     };
-    simd::scan(classes, carry, block::prefix_xor)
+    block::scan(classes, carry, block::prefix_xor)
 }
 
 #[inline]

@@ -4,18 +4,21 @@ use super::{
     block::{self, Block, Carry, Classes},
     simd,
 };
-use crate::vector::x86::{load_masked, load16, load32};
+use crate::vector::x86::{any_byte, load_masked, load16, load32};
 
 #[inline(never)]
 /// # Safety
 /// The CPU must support AVX2, BMI1, BMI2, PCLMULQDQ.
 #[target_feature(enable = "avx2,bmi1,bmi2,pclmulqdq")]
-pub(super) fn avx2(input: &[u8], start: usize, carry: Carry) -> Block {
-    let (bytes, before) = (&input[start..], block::before(input, start));
-    let halves = match bytes.first_chunk() {
-        Some(bytes) => [load32::<0, 64>(bytes), load32::<32, 64>(bytes)],
+pub(super) fn avx2<const SECRET: bool>(input: &[u8], start: usize, carry: Carry) -> Block {
+    let (rest, before) = (&input[start..], block::before(input, start));
+    let load = |bytes: &[u8; 64]| [load32::<0, 64>(bytes), load32::<32, 64>(bytes)];
+    let mut tail = None;
+    let halves = match rest.first_chunk() {
+        Some(bytes) => load(bytes),
+        None if SECRET => load(block::copied(rest, &mut tail)),
         None => {
-            let words = block::tail(bytes).map(u64::cast_signed);
+            let words = block::tail(rest).map(u64::cast_signed);
             [0, 4].map(|at| _mm256_set_epi64x(words[at + 3], words[at + 2], words[at + 1], words[at]))
         }
     };
@@ -42,14 +45,14 @@ pub(super) fn avx2(input: &[u8], start: usize, carry: Carry) -> Block {
         let product = _mm_clmulepi64_si128::<0>(_mm_cvtsi64_si128(bits.cast_signed()), _mm_set1_epi8(-1));
         _mm_cvtsi128_si64(product).cast_unsigned()
     };
-    simd::scan(classes, carry, prefix_xor)
+    block::scan(classes, carry, prefix_xor)
 }
 
 #[inline(never)]
 /// # Safety
 /// The CPU must support AVX512BW, AVX512VL, AVX512VBMI2, PCLMULQDQ, BMI1, BMI2.
 #[target_feature(enable = "avx512bw,avx512vl,avx512vbmi2,pclmulqdq,bmi1,bmi2")]
-pub(super) fn avx512(input: &[u8], start: usize, carry: Carry) -> Block {
+pub(super) fn avx512<const SECRET: bool>(input: &[u8], start: usize, carry: Carry) -> Block {
     let (bytes, before) = (&input[start..], block::before(input, start));
     let input = load_masked(bytes, _mm512_set1_epi8(b' '.cast_signed()));
     let table = |table: &[u8; 16]| _mm512_broadcast_i32x4(load16::<0, 16>(table));
@@ -75,13 +78,13 @@ pub(super) fn avx512(input: &[u8], start: usize, carry: Carry) -> Block {
         quote,
         backslash,
         control,
-        utf8_error: utf8_error_avx512(input, before),
+        utf8_error: utf8_error_avx512::<SECRET>(input, before),
     };
     let prefix_xor = |bits: u64| {
         let product = _mm_clmulepi64_si128::<0>(_mm_cvtsi64_si128(bits.cast_signed()), _mm_set1_epi8(-1));
         _mm_cvtsi128_si64(product).cast_unsigned()
     };
-    simd::scan(classes, carry, prefix_xor)
+    block::scan(classes, carry, prefix_xor)
 }
 
 #[inline]
@@ -140,7 +143,7 @@ fn check_avx2(input: __m256i, previous: __m256i, [first_high, first_low, second_
 /// # Safety
 /// The CPU must support AVX512BW, AVX512VL, AVX512VBMI2, PCLMULQDQ, BMI1, BMI2.
 #[target_feature(enable = "avx512bw,avx512vl,avx512vbmi2,pclmulqdq,bmi1,bmi2")]
-fn utf8_error_avx512(input: __m512i, before: u32) -> bool {
+fn utf8_error_avx512<const SECRET: bool>(input: __m512i, before: u32) -> bool {
     if _mm512_movepi8_mask(input) == 0 {
         return block::ends_incomplete(before);
     }
@@ -167,7 +170,12 @@ fn utf8_error_avx512(input: __m512i, before: u32) -> bool {
         _mm512_subs_epu8(first, _mm512_set1_epi8(0x70)),
     );
     let error = _mm512_xor_si512(_mm512_and_si512(continues, _mm512_set1_epi8(i8::MIN)), pair);
-    _mm512_test_epi8_mask(error, error) != 0
+    // LLVM turns an intrinsic test of the XOR into VPCMPD, which is not on the DOIT list.
+    if SECRET {
+        any_byte(error)
+    } else {
+        _mm512_test_epi8_mask(error, error) != 0
+    }
 }
 
 #[expect(unsafe_code, reason = "each x86_64 CPU has SSE2")]

@@ -116,6 +116,27 @@ pub fn read<'a, T>(
     read_with(Backend::chosen(), input, limits, profile, scratch, decode)
 }
 
+/// [`read`] for a decoder that takes a secret base64url string with
+/// [`Value::base64url_secret`]. Inside [`with_dit`](crate::with_dit), each block has a classifier
+/// whose instructions keep DIT timing. The document outside the secret string is public.
+///
+/// # Errors
+///
+/// As [`read`].
+#[cfg(feature = "base64")]
+#[inline]
+pub fn read_secret<'a, T>(
+    dit: &crate::Dit,
+    input: &'a [u8],
+    limits: &Limits,
+    profile: Profile,
+    scratch: &mut [Slot],
+    decode: impl FnOnce(&mut Reader<'a, '_>) -> Result<T, Error>,
+) -> Result<T, Error> {
+    dit.renew();
+    read_with(Backend::chosen().secret(), input, limits, profile, scratch, decode)
+}
+
 // Calling the decoder in each match arm duplicates its machine code for each kernel.
 #[inline(always)]
 fn read_with<'a, T>(
@@ -238,30 +259,47 @@ impl Kernel {
 
     crate::cpu::choice!(Swar);
 
+    /// The classifier of the kernel. `SECRET` selects the variant whose instructions keep DIT
+    /// timing for the bytes of a secret string.
     #[inline(always)]
-    fn function(self) -> Classify {
+    fn function<const SECRET: bool>(self) -> Classify {
         match self {
-            Self::Swar => portable::block,
+            Self::Swar => portable::block::<SECRET>,
             #[cfg(target_arch = "x86_64")]
-            Self::Avx512 => x86::avx512,
+            Self::Avx512 => x86::avx512::<SECRET>,
             #[cfg(target_arch = "x86_64")]
-            Self::Avx2 => x86::avx2,
+            Self::Avx2 => x86::avx2::<SECRET>,
             #[cfg(target_arch = "aarch64")]
-            Self::NeonPmull => aarch64::pmull::block,
+            Self::NeonPmull => aarch64::pmull::block::<SECRET>,
             #[cfg(target_arch = "aarch64")]
-            Self::Neon => aarch64::shift::block,
+            Self::Neon => aarch64::shift::block::<SECRET>,
             #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
-            Self::Simd128 => wasm32::simd128,
+            Self::Simd128 => wasm32::simd128::<SECRET>,
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Backend(Kernel);
+/// A kernel and the class of its classifier.
+struct Backend(Kernel, Timing);
 
 impl Backend {
     #[inline(always)]
     fn chosen() -> Self {
-        Self(Kernel::chosen(Timing::Public))
+        Self(Kernel::chosen(Timing::Public), Timing::Public)
+    }
+
+    /// The same kernel with its classifier of the secret class.
+    #[cfg(feature = "base64")]
+    const fn secret(self) -> Self {
+        Self(self.0, Timing::Secret)
+    }
+
+    #[inline(always)]
+    fn function(self) -> Classify {
+        match self.1 {
+            Timing::Public => self.0.function::<false>(),
+            Timing::Secret => self.0.function::<true>(),
+        }
     }
 }

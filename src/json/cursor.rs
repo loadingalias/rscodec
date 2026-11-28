@@ -25,7 +25,7 @@ impl<'a> Cursor<'a> {
     pub(super) fn new(input: &'a [u8], backend: Backend) -> Self {
         Self {
             input,
-            classify: backend.0.function(),
+            classify: backend.function(),
             carry: Carry::default(),
             tokens: 0,
             start: 0_usize.wrapping_sub(64),

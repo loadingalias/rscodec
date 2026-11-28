@@ -1,7 +1,7 @@
 #[cfg(target_arch = "x86_64")]
 #[expect(
     unsafe_code,
-    reason = "each load or store accesses only bytes of the reference that it takes"
+    reason = "each load or store accesses only bytes of the reference that it takes, and each other instruction uses only registers"
 )]
 pub(crate) mod x86 {
     use core::arch::x86_64::{
@@ -9,6 +9,30 @@ pub(crate) mod x86 {
     };
     #[cfg(any(feature = "base64", feature = "hex"))]
     use core::arch::x86_64::{_mm256_storeu_si256, _mm512_loadu_si512, _mm512_mask_storeu_epi8, _mm512_storeu_si512};
+
+    /// Whether a byte of `value` is not zero, by VPTESTMB and KORTESTQ, which are on the DOIT list.
+    /// From an intrinsic test of an XOR, LLVM can emit VPCMPD, which is not.
+    #[cfg(feature = "json")]
+    #[inline(always)]
+    /// # Safety
+    /// The CPU must support AVX512BW.
+    #[target_feature(enable = "avx512bw")]
+    pub(crate) fn any_byte(value: __m512i) -> bool {
+        let any: u8;
+        // SAFETY: the instructions use only registers, and the CPU has AVX512BW.
+        unsafe {
+            core::arch::asm!(
+                "vptestmb {mask}, {value}, {value}",
+                "kortestq {mask}, {mask}",
+                "setnz {any}",
+                value = in(zmm_reg) value,
+                mask = out(kreg) _,
+                any = out(reg_byte) any,
+                options(pure, nomem, nostack),
+            );
+        }
+        any != 0
+    }
 
     #[inline]
     pub(crate) fn load16<const AT: usize, const N: usize>(src: &[u8; N]) -> __m128i {
@@ -122,7 +146,7 @@ pub(crate) mod x86 {
 #[cfg(target_arch = "aarch64")]
 #[expect(
     unsafe_code,
-    reason = "each memory access stays in its reference, and the validity check uses only registers"
+    reason = "each memory access stays in its reference, and each other instruction uses only registers"
 )]
 pub(crate) mod aarch64 {
     use core::arch::aarch64::{uint8x16_t, uint8x16x4_t, vld1q_u8, vld1q_u8_x4};
@@ -148,6 +172,74 @@ pub(crate) mod aarch64 {
             );
         }
         minimum & 0x80 != 0
+    }
+
+    /// The low 64 bits of `value`. UMOV is on the DIT list. The general FMOV, which LLVM can
+    /// choose for a lane, is not.
+    #[cfg(feature = "json")]
+    #[inline(always)]
+    /// # Safety
+    /// The CPU must support Neon.
+    #[target_feature(enable = "neon")]
+    pub(crate) fn low64(value: uint8x16_t) -> u64 {
+        let low: u64;
+        // SAFETY: the instruction uses only registers.
+        unsafe {
+            core::arch::asm!(
+                "umov {low}, {value:v}.d[0]",
+                value = in(vreg) value,
+                low = lateout(reg) low,
+                options(pure, nomem, nostack, preserves_flags),
+            );
+        }
+        low
+    }
+
+    /// The largest byte of `value`, by UMAXV and UMOV, which are on the DIT list.
+    #[cfg(feature = "json")]
+    #[inline(always)]
+    /// # Safety
+    /// The CPU must support Neon.
+    #[target_feature(enable = "neon")]
+    pub(crate) fn max_byte(value: uint8x16_t) -> u8 {
+        let max: u32;
+        // SAFETY: the instructions use only registers.
+        unsafe {
+            core::arch::asm!(
+                "umaxv {value:b}, {value:v}.16b",
+                "umov {max:w}, {value:v}.b[0]",
+                value = inout(vreg) value => _,
+                max = lateout(reg) max,
+                options(pure, nomem, nostack, preserves_flags),
+            );
+        }
+        max.to_le_bytes()[0]
+    }
+
+    /// The prefix XOR of `bits`: their carry-less product with `u64::MAX`. INS, PMULL, and UMOV are
+    /// on the DIT list.
+    #[cfg(feature = "json")]
+    #[inline]
+    /// # Safety
+    /// The CPU must support Neon and AES.
+    #[target_feature(enable = "neon,aes")]
+    pub(crate) fn prefix_xor_pmull(bits: u64) -> u64 {
+        let xor: u64;
+        // SAFETY: the instructions use only registers, and the CPU has PMULL.
+        unsafe {
+            core::arch::asm!(
+                "mov {product:v}.d[0], {bits}",
+                "movi {ones:v}.2d, #0xffffffffffffffff",
+                "pmull {product:v}.1q, {product:v}.1d, {ones:v}.1d",
+                "umov {xor}, {product:v}.d[0]",
+                bits = in(reg) bits,
+                product = out(vreg) _,
+                ones = out(vreg) _,
+                xor = lateout(reg) xor,
+                options(pure, nomem, nostack, preserves_flags),
+            );
+        }
+        xor
     }
 
     #[inline]

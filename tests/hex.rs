@@ -236,7 +236,12 @@ fn with_dit_gives_the_proof_exactly_where_the_build_knows_dit() {
         target_feature = "dit",
         all(
             feature = "std",
-            any(target_os = "linux", target_os = "android", target_vendor = "apple")
+            any(
+                target_os = "linux",
+                target_os = "android",
+                target_vendor = "apple",
+                windows
+            )
         )
     ));
     let mut ran = false;
@@ -268,9 +273,46 @@ fn the_dit_scope_holds_pstate_dit_and_restores_it() {
         });
         assert_eq!(dit::get(), Some(held));
         assert!(std::panic::catch_unwind(|| secret(|_| panic!("a panic in the scope"))).is_err());
-        assert_eq!(dit::get(), Some(held));
+        // When an unwind resumes a frame, Windows clears DIT.
+        assert_eq!(dit::get(), Some(held && !cfg!(windows)));
     }
     dit::set(before);
+}
+
+#[cfg(target_arch = "aarch64")]
+#[test]
+fn a_secret_call_after_a_caught_panic_runs_with_pstate_dit() {
+    if !proof() || dit::get().is_none() {
+        return;
+    }
+    secret(|dit| {
+        assert!(std::panic::catch_unwind(|| panic!("a panic in the scope")).is_err());
+        let mut out = [0; 4];
+        assert_eq!(
+            hex::encode_secret(dit, &[0xa5, 0x5a], &mut out).map(|text| text.len()),
+            Ok(4)
+        );
+        assert_eq!(dit::get(), Some(true));
+    });
+}
+
+#[cfg(target_arch = "aarch64")]
+#[test]
+fn pstate_dit_stays_set_across_sleep_and_yield_in_a_scope() {
+    const ROUNDS: u32 = 100;
+    if !proof() || dit::get().is_none() {
+        return;
+    }
+    secret(|_| {
+        for round in 0..ROUNDS {
+            if round % 2 == 0 {
+                std::thread::sleep(core::time::Duration::from_millis(1));
+            } else {
+                std::thread::yield_now();
+            }
+            assert_eq!(dit::get(), Some(true), "round {round}");
+        }
+    });
 }
 
 /// `PSTATE.DIT` of this thread: the system register `S3_3_C4_C2_5`, whose bit 24 is DIT.
@@ -284,8 +326,20 @@ pub(crate) mod dit {
 
     const ON: u64 = 1 << 24;
 
+    /// Whether the CPU has DIT. The `std` of Windows reports no DIT, so its run states the CPU.
+    fn present() -> bool {
+        cfg_select! {
+            windows => match std::env::var("RSCODEC_TEST_CPU_DIT").as_deref() {
+                Ok("1") => true,
+                Ok("0") => false,
+                _ => panic!("set RSCODEC_TEST_CPU_DIT to 1 or 0: the std of Windows reports no DIT"),
+            },
+            _ => std::arch::is_aarch64_feature_detected!("dit"),
+        }
+    }
+
     pub(crate) fn get() -> Option<bool> {
-        if !std::arch::is_aarch64_feature_detected!("dit") {
+        if !present() {
             return None;
         }
         let value: u64;
@@ -295,7 +349,7 @@ pub(crate) mod dit {
     }
 
     pub(crate) fn set(on: bool) {
-        assert!(std::arch::is_aarch64_feature_detected!("dit"));
+        assert!(present());
         let value = if on { ON } else { 0 };
         // SAFETY: the assertion proves that the CPU has DIT, so the instruction is defined. It
         // writes only DIT, which changes no value.

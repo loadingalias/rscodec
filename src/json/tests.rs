@@ -7,16 +7,25 @@ use super::{
     block::{Block, Carry},
     cursor::{Cursor, InvalidUtf8},
 };
+use crate::cpu::Timing;
 
+/// Each kernel of this CPU with each classifier class. The public SWAR kernel, the reference,
+/// comes last.
 pub(super) fn kernels() -> Vec<Backend> {
     let kernels: Vec<_> = Kernel::ALL
         .iter()
         .filter(|kernel| crate::cpu::caps().has(kernel.needs().0))
-        .map(|&kernel| Backend(kernel))
+        .map(|&kernel| Backend(kernel, Timing::Public))
         .collect();
     assert_eq!(kernels.first(), Some(&Backend::chosen()));
-    assert_eq!(kernels.last(), Some(&Backend(Kernel::Swar)));
-    kernels
+    assert_eq!(kernels.last(), Some(&Backend(Kernel::Swar, Timing::Public)));
+    cfg_select! {
+        feature = "base64" => kernels
+            .into_iter()
+            .flat_map(|kernel| [kernel.secret(), kernel])
+            .collect(),
+        _ => kernels,
+    }
 }
 
 #[expect(
@@ -25,7 +34,7 @@ pub(super) fn kernels() -> Vec<Backend> {
 )]
 fn classify(kernel: Backend, input: &[u8], start: usize, carry: Carry) -> Block {
     // SAFETY: as above.
-    unsafe { kernel.0.function()(input, start, carry) }
+    unsafe { kernel.function()(input, start, carry) }
 }
 
 fn cursor(input: &[u8], kernel: Backend) -> (Vec<usize>, Result<(), InvalidUtf8>) {
@@ -345,6 +354,45 @@ fn the_selection_gives_a_kernel_only_with_each_of_its_features() {
         use crate::cpu::aarch64::{AES, DIT, NEON};
         for (missing, kernel) in [(DIT, Kernel::NeonPmull), (AES, Kernel::Neon), (NEON, Kernel::Swar)] {
             assert_eq!(without(missing), kernel, "without {missing:?}");
+        }
+    }
+}
+
+/// The serial rule: a backslash that no earlier backslash escapes starts an escape of the next byte.
+fn serial_escapes(backslash: u64, escaped: u64) -> (u64, u64) {
+    let (mut escaped, mut starts) = (escaped, 0);
+    let mut rest = backslash & !escaped;
+    while rest != 0 {
+        let start = rest.isolate_lowest_one();
+        starts |= start;
+        escaped |= start << 1;
+        rest &= !(start | start << 1);
+    }
+    (escaped, starts)
+}
+
+#[test]
+fn the_escapes_of_each_backslash_mask_follow_the_serial_rule() {
+    let mut state = 0x0e5c_a9e5_u64;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let mut masks: Vec<u64> = (0..1_u64 << 16).flat_map(|low| [low, low << 24, low << 48]).collect();
+    for _ in 0..100_000 {
+        let (a, b) = (next(), next());
+        masks.extend([a & b, a, a | b]);
+    }
+    for backslash in masks {
+        for carry in [0, 1] {
+            let escapes = super::block::escapes(backslash, carry);
+            assert_eq!(
+                (escapes.escaped, escapes.starts),
+                serial_escapes(backslash, carry),
+                "{backslash:#x}, carry {carry}"
+            );
         }
     }
 }

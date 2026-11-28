@@ -54,10 +54,11 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
                             out: &mut out,
                         },
                     );
+                    let secret = case.secret(&input);
                     let (data, text) = match case.direction {
-                        Direction::Encode => (&input[..], &out[..]),
-                        Direction::Decode if outcome == Outcome::Valid => (&out[..], &input[..]),
-                        Direction::Decode => (&[][..], &input[..]),
+                        Direction::Encode => (secret, &out[..]),
+                        Direction::Decode if outcome == Outcome::Valid => (&out[..], secret),
+                        Direction::Decode => (&[][..], secret),
                     };
                     if let Some(at) = residue(&stack, data, text) {
                         found.push(format!(

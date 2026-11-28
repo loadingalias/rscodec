@@ -83,10 +83,31 @@ impl Classes {
 }
 
 #[inline(always)]
+pub(super) fn scan(classes: Classes, carry: Carry, prefix_xor: impl Fn(u64) -> u64) -> Block {
+    classes.block(escapes(classes.backslash, carry.escaped()), carry, prefix_xor)
+}
+
+/// The escapes of the `\` bytes in `backslash`, after a first byte that is escaped if `escaped`
+/// is 1, by the subtraction of simdjson (`json_escape_scanner`). The subtraction finds the parity
+/// of each run of `\` bytes with no branch.
+#[inline(always)]
+pub(super) fn escapes(backslash: u64, escaped: u64) -> Escapes {
+    const ODD: u64 = 0xaaaa_aaaa_aaaa_aaaa;
+    let potential = backslash & !escaped;
+    let code = ((potential << 1 | ODD).wrapping_sub(potential)) ^ ODD;
+    let starts = code & backslash;
+    Escapes {
+        escaped: code ^ (backslash | escaped),
+        starts,
+    }
+}
+
+#[inline(always)]
 pub(super) fn before(input: &[u8], at: usize) -> u32 {
     input[..at].last_chunk().map_or(0, |bytes| u32::from_le_bytes(*bytes))
 }
 
+/// The words of a short last block, then spaces, for a public classifier to keep in registers.
 #[inline(always)]
 pub(super) fn tail(rest: &[u8]) -> [u64; 8] {
     let mut words = [u64::from_ne_bytes([b' '; 8]); 8];
@@ -94,6 +115,30 @@ pub(super) fn tail(rest: &[u8]) -> [u64; 8] {
         *word = self::word(bytes);
     }
     words
+}
+
+/// A short last block of a secret classifier: its bytes, then spaces. A secret string can end in
+/// it, so the block clears it when it ends. A load from it needs no transfer from a general register.
+pub(super) struct Tail([u8; 64]);
+
+#[cfg(feature = "base64")]
+impl Drop for Tail {
+    // A call would make the classifier spill its vectors of the secret to the stack.
+    #[inline(always)]
+    fn drop(&mut self) {
+        crate::ct::Class::clear(crate::ct::Secret, &mut self.0);
+    }
+}
+
+/// The bytes of the short last block `rest`, then spaces, in `tail`.
+#[inline(always)]
+pub(super) fn copied<'b>(rest: &[u8], tail: &'b mut Option<Tail>) -> &'b [u8; 64] {
+    // A move would leave a copy that the drop does not clear, so the bytes go in place.
+    let tail = tail.insert(Tail([b' '; 64]));
+    for (chunk, rest) in tail.0.as_chunks_mut::<8>().0.iter_mut().zip(rest.chunks(8)) {
+        *chunk = word(rest).to_le_bytes();
+    }
+    &tail.0
 }
 
 #[inline(always)]
@@ -205,15 +250,13 @@ pub(super) const SECOND_HIGH: [u8; 16] = [
 
 #[inline]
 pub(super) fn utf8_error_at(first: u8, second: u8, third: u8, byte: u8) -> bool {
-    let nibble = |byte: u8, table: &[u8; 16]| table[usize::from(byte & 0x0f)];
-    let pair = nibble(third >> 4, &FIRST_HIGH) & nibble(third, &FIRST_LOW) & nibble(byte >> 4, &SECOND_HIGH);
+    // A shift of the table in a register selects its entry, so no address depends on a byte.
+    let nibble =
+        |byte: u8, table: [u8; 16]| (u128::from_le_bytes(table) >> (8 * u32::from(byte & 0x0f))).to_le_bytes()[0];
+    let pair = nibble(third >> 4, FIRST_HIGH) & nibble(third, FIRST_LOW) & nibble(byte >> 4, SECOND_HIGH);
     // A third or fourth byte of a sequence must be a continuation byte, which the pair classes as
     // `TWO_CONTINUATIONS`.
-    let continues = if second >= 0xe0 || first >= 0xf0 {
-        TWO_CONTINUATIONS
-    } else {
-        0
-    };
+    let continues = TWO_CONTINUATIONS * u8::from((second >= 0xe0) | (first >= 0xf0));
     pair ^ continues != 0
 }
 

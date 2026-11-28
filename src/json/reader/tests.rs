@@ -1362,3 +1362,212 @@ fn ijson_accepts_a_number_exactly_when_binary64_holds_it() {
         assert_eq!(check(document.as_bytes(), &WIDE, Profile::Rfc8259, 1), Ok(()), "{text}");
     }
 }
+
+/// `Value::base64url_secret`. The expected bytes come from the `base64` crate, and each refusal is
+/// written by hand.
+#[cfg(feature = "base64")]
+mod secret {
+    use super::std::{format, string::String, vec, vec::Vec};
+
+    use ::base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+
+    use super::{PROFILES, WIDE, kernels};
+    use crate::{
+        cpu::Timing,
+        json::{Backend, Error, ErrorKind, Limit, Limits, Profile, Slot, read_with},
+    };
+
+    const UNWRITTEN: u8 = 0x5a;
+
+    fn secret_kernels() -> Vec<Backend> {
+        kernels()
+            .into_iter()
+            .filter(|kernel| kernel.1 == Timing::Secret)
+            .collect()
+    }
+
+    /// The secret read of the one value of `document` with each secret kernel, or `None` in a
+    /// build with no DIT proof. Each kernel gives the result of the first.
+    fn read(document: &[u8], limits: &Limits, profile: Profile, out_len: usize) -> Option<Result<Vec<u8>, Error>> {
+        crate::with_dit(|dit| {
+            let mut results = secret_kernels().into_iter().map(|kernel| {
+                let mut scratch = [Slot::EMPTY; 1];
+                let mut out = vec![UNWRITTEN; out_len];
+                let read = read_with(kernel, document, limits, profile, &mut scratch, |reader| {
+                    reader.value().base64url_secret(dit, &mut out).map(|bytes| bytes.len())
+                });
+                (kernel, read.map(|len| out[..len].to_vec()))
+            });
+            let (_, first) = results.next().expect("each CPU runs the reference");
+            for (kernel, result) in results {
+                assert_eq!(result, first, "{kernel:?}, {:?}", String::from_utf8_lossy(document));
+            }
+            first
+        })
+        .ok()
+    }
+
+    #[test]
+    fn a_public_reader_refuses_a_secret_string() {
+        for kernel in kernels().into_iter().filter(|kernel| kernel.1 == Timing::Public) {
+            let refused = crate::with_dit(|dit| {
+                read_with(
+                    kernel,
+                    b" \"Zm9v\"",
+                    &WIDE,
+                    Profile::Rfc8259,
+                    &mut [Slot::EMPTY; 1],
+                    |reader| {
+                        reader
+                            .value()
+                            .base64url_secret(dit, &mut [0; 3])
+                            .map(|bytes| bytes.len())
+                    },
+                )
+            });
+            let Ok(refused) = refused else { return };
+            assert_eq!(refused, Err(Error::new(ErrorKind::PublicReader, 1)), "{kernel:?}");
+        }
+    }
+
+    #[test]
+    fn the_secret_read_gives_the_bytes_of_the_rfc_4648_vectors() {
+        let vectors: [(&[u8], &str); 8] = [
+            (b"", ""),
+            (b"f", "Zg"),
+            (b"fo", "Zm8"),
+            (b"foo", "Zm9v"),
+            (b"foob", "Zm9vYg"),
+            (b"fooba", "Zm9vYmE"),
+            (b"foobar", "Zm9vYmFy"),
+            (&[0xfb, 0xff, 0xbf], "-_-_"),
+        ];
+        for (bytes, text) in vectors {
+            for profile in PROFILES {
+                let Some(result) = read(format!("\"{text}\"").as_bytes(), &WIDE, profile, bytes.len()) else {
+                    return;
+                };
+                assert_eq!(result.as_deref(), Ok(bytes), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn each_length_at_each_block_offset_reads_its_bytes() {
+        let mut state = 0x5ec2_e7a1_u64;
+        let mut byte = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()[0]
+        };
+        for len in 0..=200 {
+            let bytes: Vec<u8> = (0..len).map(|_| byte()).collect();
+            let text = URL_SAFE_NO_PAD.encode(&bytes);
+            for lead in 0..64 {
+                for trail in [0, 1, 63, 64] {
+                    let document = format!("{}\"{text}\"{}", " ".repeat(lead), " ".repeat(trail));
+                    for profile in PROFILES {
+                        let Some(result) = read(document.as_bytes(), &WIDE, profile, len) else {
+                            return;
+                        };
+                        assert_eq!(result, Ok(bytes.clone()), "{len} bytes after {lead} spaces");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_refusal_of_a_secret_string_gives_its_kind_and_offset() {
+        let short = Limits {
+            string_bytes_max: 4,
+            ..WIDE
+        };
+        let cases: [(&[u8], &Limits, usize, ErrorKind, usize); 14] = [
+            (b"\"Zm+v\"", &WIDE, 3, ErrorKind::Encoding, 3),
+            (b"\"Zm9vYg=\"", &WIDE, 5, ErrorKind::Encoding, 7),
+            (b"\"AAAAA\"", &WIDE, 4, ErrorKind::Encoding, 6),
+            (b"\"Zh\"", &WIDE, 1, ErrorKind::Encoding, 2),
+            (b"\"Zm9v\\u0041\"", &WIDE, 4, ErrorKind::Encoding, 5),
+            (b"\"Zm+v\\n\"", &WIDE, 4, ErrorKind::Encoding, 3),
+            (b"\"Zm9v\x01\"", &WIDE, 4, ErrorKind::Encoding, 5),
+            (b"\"Zm9v\xff\"", &WIDE, 4, ErrorKind::Utf8, 5),
+            ("\"Zm9v\u{e9}\"".as_bytes(), &WIDE, 4, ErrorKind::Encoding, 5),
+            (b"\"Zm9v", &WIDE, 4, ErrorKind::End, 5),
+            (b"12", &WIDE, 4, ErrorKind::Type, 0),
+            (b"\"Zm9vYmFy\"", &WIDE, 5, ErrorKind::Output, 6),
+            (b"\"Zm9vYmFy\"", &short, 6, ErrorKind::Limit(Limit::StringBytes), 5),
+            (b"\"Z+9vYmFy\"", &short, 6, ErrorKind::Limit(Limit::StringBytes), 5),
+        ];
+        for (document, limits, out_len, kind, offset) in cases {
+            for profile in PROFILES {
+                let Some(result) = read(document, limits, profile, out_len) else {
+                    return;
+                };
+                assert_eq!(
+                    result,
+                    Err(Error::new(kind, offset)),
+                    "{:?}",
+                    String::from_utf8_lossy(document)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_symbol_refusal_clears_the_result_region_and_no_other_byte() {
+        let cases: [(&[u8], usize, &[u8]); 3] = [
+            (b"\"Zm+vYmFy\"", 0, &[0; 6]),
+            (b"\"AAAAA\"", 0, &[UNWRITTEN; 3]),
+            (b"\"Zm9vYmFy\"", 1, &[UNWRITTEN; 5]),
+        ];
+        for (document, short, region) in cases {
+            for kernel in secret_kernels() {
+                let mut out = vec![UNWRITTEN; region.len() + 4 - 4 * short];
+                let refused = crate::with_dit(|dit| {
+                    let mut scratch = [Slot::EMPTY; 1];
+                    read_with(kernel, document, &WIDE, Profile::Rfc8259, &mut scratch, |reader| {
+                        reader.value().base64url_secret(dit, &mut out).map(|bytes| bytes.len())
+                    })
+                    .is_err()
+                });
+                let Ok(refused) = refused else { return };
+                assert!(refused, "{kernel:?}");
+                assert_eq!(
+                    &out[..region.len().min(out.len())],
+                    &region[..region.len().min(out.len())],
+                    "{kernel:?}"
+                );
+                assert!(
+                    out[region.len().min(out.len())..].iter().all(|&byte| byte == UNWRITTEN),
+                    "{kernel:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_walk_goes_on_after_a_secret_member() {
+        let document = br#"{"a":[1,"x"],"c":"Zm9v","d":{"e":null}}"#;
+        for profile in PROFILES {
+            let read = crate::with_dit(|dit| {
+                crate::json::read_secret(dit, document, &WIDE, profile, &mut [Slot::EMPTY; 8], |reader| {
+                    let mut members = reader.value().members()?;
+                    let mut out = [0; 3];
+                    let mut decoded = None;
+                    while let Some((key, value)) = members.next()? {
+                        if key.borrowed() == Some("c") {
+                            decoded = Some(value.base64url_secret(dit, &mut out)?.to_vec());
+                        } else {
+                            value.skip()?;
+                        }
+                    }
+                    Ok(decoded)
+                })
+            });
+            let Ok(read) = read else { return };
+            assert_eq!(read, Ok(Some(b"foo".to_vec())));
+        }
+    }
+}

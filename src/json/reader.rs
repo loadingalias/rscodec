@@ -1,6 +1,9 @@
 #[cfg(test)]
 pub(super) mod tests;
 
+#[cfg(feature = "base64")]
+use crate::cpu::Timing;
+
 use super::{
     Backend, Error, ErrorKind, Limit, Limits, Profile,
     cursor::Cursor,
@@ -83,6 +86,9 @@ pub struct Reader<'a, 's> {
     state: State,
     profile: Profile,
     limits: Limits,
+    /// The class of the classifier: only a secret reader reads a secret string.
+    #[cfg(feature = "base64")]
+    timing: Timing,
 }
 
 #[inline(always)]
@@ -141,6 +147,8 @@ impl<'a, 's> Reader<'a, 's> {
         let len = scratch.len().min(u32::MAX as usize);
         Self {
             cursor: Cursor::new(input, backend),
+            #[cfg(feature = "base64")]
+            timing: backend.1,
             slots: &mut scratch[..len],
             top: 0,
             frame: Frame::ROOT,
@@ -572,6 +580,56 @@ impl<'a, 's> Reader<'a, 's> {
         string
     }
 
+    /// The base64url string from `open` into `out` with the secret kernels. Only the end of the
+    /// string, its length, and a refusal depend on its bytes.
+    #[cfg(feature = "base64")]
+    fn base64url_secret<'o>(
+        &mut self,
+        open: usize,
+        dit: &crate::Dit,
+        out: &'o mut [u8],
+    ) -> Result<&'o mut [u8], Error> {
+        use crate::base64::{self, Profile};
+
+        self.cursor.take();
+        let input = self.cursor.input();
+        let start = open + 1;
+        let limit = start.saturating_add(self.limits.string_bytes_max as usize);
+        let past = |error: Error| {
+            if error.offset() > limit {
+                Error::new(ErrorKind::Limit(Limit::StringBytes), limit)
+            } else {
+                error
+            }
+        };
+        let (end, stop) = match self.cursor.peek() {
+            Ok(Some(at)) if input[at] == b'"' => (at, None),
+            Ok(Some(at)) => (at, Some(Error::new(ErrorKind::Encoding, at))),
+            Ok(None) => (input.len(), Some(Error::new(ErrorKind::End, input.len()))),
+            Err(invalid) => (invalid.offset, Some(Error::new(ErrorKind::Utf8, invalid.offset))),
+        };
+        if let Some(stop) = stop {
+            let first = start + Profile::Url.first_invalid(&input[start..end]);
+            let error = if first < end {
+                Error::new(ErrorKind::Encoding, first)
+            } else {
+                stop
+            };
+            return Err(past(error));
+        }
+        if end > limit {
+            return Err(Error::new(ErrorKind::Limit(Limit::StringBytes), limit));
+        }
+        let bytes = Profile::Url
+            .decode_secret(dit, &input[start..end], out)
+            .map_err(|error| match error.kind() {
+                base64::ErrorKind::Output => Error::new(ErrorKind::Output, error.offset()),
+                _ => Error::new(ErrorKind::Encoding, start + error.offset()),
+            })?;
+        self.cursor.take();
+        Ok(bytes)
+    }
+
     #[inline(always)]
     fn number(&mut self, at: usize) -> Result<Number<'a>, Error> {
         self.cursor.take();
@@ -843,6 +901,70 @@ impl<'r, 'a, 's> Value<'r, 'a, 's> {
     #[inline(always)]
     pub fn str(self) -> Result<Str<'a>, Error> {
         scalar!(self.0, Kind::String, string)
+    }
+
+    /// Takes a base64url string and decodes it into `out` with the secret kernels, in a reader of
+    /// [`read_secret`](super::read_secret). The document outside the string is public, and so are
+    /// the length and the end of the string. Its bytes are secret. The text has no escape and no
+    /// padding. After a symbol or trailing-bit error, the method clears the result region of `out`.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Type`] if the value is not a string, [`ErrorKind::PublicReader`] in a reader of
+    /// [`read`](super::read), [`ErrorKind::Encoding`] if the string is not base64url text,
+    /// [`ErrorKind::Output`] with the decoded length if `out` is shorter, or the refusal of the
+    /// input.
+    ///
+    /// ```
+    /// use rscodec::{
+    ///     json::{self, Limits, Profile, Slot},
+    ///     with_dit,
+    /// };
+    ///
+    /// # fn main() -> Result<(), Box<dyn core::error::Error>> {
+    ///     let response = br#"{"type":"webauthn.create","challenge":"Zm9vYmFy"}"#;
+    ///     let limits = Limits {
+    ///         input_bytes_max: 4096,
+    ///         depth_max: 1,
+    ///         string_bytes_max: 512,
+    ///         members_max: 8,
+    ///         elements_max: 0,
+    ///         number_digits_max: 0,
+    ///     };
+    ///     let mut scratch = [Slot::EMPTY; 9];
+    ///     let mut challenge = [0; 64];
+    ///     let len = with_dit(|dit| {
+    ///         json::read_secret(dit, response, &limits, Profile::IJson, &mut scratch, |reader| {
+    ///             let mut members = reader.value().members()?;
+    ///             let mut len = None;
+    ///             while let Some((key, value)) = members.next()? {
+    ///                 if key == "challenge" {
+    ///                     len = Some(value.base64url_secret(dit, &mut challenge)?.len());
+    ///                 } else {
+    ///                     value.skip()?;
+    ///                 }
+    ///             }
+    ///             Ok(len)
+    ///         })
+    ///     })??;
+    ///     assert_eq!(len.map(|len| &challenge[..len]), Some(&b"foobar"[..]));
+    /// #     Ok(())
+    /// # }
+    /// ```
+    #[cfg(feature = "base64")]
+    #[inline]
+    pub fn base64url_secret<'o>(self, dit: &crate::Dit, out: &'o mut [u8]) -> Result<&'o mut [u8], Error> {
+        let reader = self.0;
+        let at = reader.expect(Kind::String)?;
+        let result = match reader.element(at) {
+            Ok(()) if reader.timing == Timing::Secret => reader.base64url_secret(at, dit, out),
+            Ok(()) => Err(Error::new(ErrorKind::PublicReader, at)),
+            Err(error) => Err(error),
+        };
+        if result.is_ok() {
+            reader.state = State::After;
+        }
+        reader.check(result)
     }
 
     /// Takes a number.

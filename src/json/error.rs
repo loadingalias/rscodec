@@ -1,7 +1,8 @@
 use core::fmt;
 
-/// The cause of a refusal.
+/// The cause of a refusal. A later release can add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ErrorKind {
     /// The grammar of RFC 8259 does not allow the byte at the offset there. A byte order mark, `NaN`,
     /// and a byte after the value of the document are examples.
@@ -35,6 +36,14 @@ pub enum ErrorKind {
     /// The buffer of [`Str::decode`](super::Str::decode) is too short. The offset is the length of
     /// the decoded string, and the recovery is a buffer of that length.
     Output,
+    /// [`Value::base64url_secret`](super::Value::base64url_secret): the string is not base64url text.
+    /// The offset is the first byte outside the alphabet, the closing quote of a text whose length
+    /// no text has, or the last character of a text whose trailing bits are not zero.
+    Encoding,
+    /// [`Value::base64url_secret`](super::Value::base64url_secret) ran in a reader of
+    /// [`read`](super::read) or [`visit`](super::visit). The recovery is
+    /// [`read_secret`](super::read_secret).
+    PublicReader,
     /// The value at the offset is not of the type that the call reads, or no value comes at the
     /// offset. [`Number::to_i64`](super::Number::to_i64) and
     /// [`Number::to_u64`](super::Number::to_u64) give it for a number with a fraction or an
@@ -48,8 +57,9 @@ pub enum ErrorKind {
     NonFinite,
 }
 
-/// The limit of [`Limits`](super::Limits) that the input passes.
+/// The limit of [`Limits`](super::Limits) that the input passes. A later release can add a limit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Limit {
     /// [`Limits::input_bytes_max`](super::Limits::input_bytes_max).
     InputBytes,
@@ -77,7 +87,7 @@ pub struct Error {
     code: usize,
 }
 
-const KINDS: [ErrorKind; 13] = [
+const KINDS: [ErrorKind; 15] = [
     ErrorKind::Syntax,
     ErrorKind::End,
     ErrorKind::Utf8,
@@ -91,6 +101,8 @@ const KINDS: [ErrorKind; 13] = [
     ErrorKind::Type,
     ErrorKind::Full,
     ErrorKind::NonFinite,
+    ErrorKind::Encoding,
+    ErrorKind::PublicReader,
 ];
 
 const LIMITS: [Limit; 6] = [
@@ -122,7 +134,9 @@ impl Error {
             ErrorKind::Type => 10,
             ErrorKind::Full => 11,
             ErrorKind::NonFinite => 12,
-            ErrorKind::Limit(limit) => 13 + limit as usize,
+            ErrorKind::Encoding => 13,
+            ErrorKind::PublicReader => 14,
+            ErrorKind::Limit(limit) => 15 + limit as usize,
         };
         Self { offset, code }
     }
@@ -188,6 +202,8 @@ impl fmt::Display for Error {
                 return write!(f, "the slice of the JSON writer ends after {offset} written bytes");
             }
             ErrorKind::NonFinite => "JSON has no number for NaN or an infinity",
+            ErrorKind::Encoding => "the JSON string is not base64url text",
+            ErrorKind::PublicReader => "a secret string needs a reader of json::read_secret",
         };
         write!(f, "{cause} at offset {offset}")
     }

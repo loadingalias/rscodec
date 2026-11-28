@@ -53,8 +53,9 @@ pub enum Profile {
     Standard,
 }
 
-/// The cause of a refusal.
+/// The cause of a refusal. A later release can add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ErrorKind {
     /// No text of the profile has this length: 4n + 1 characters for [`Profile::Url`], and a length
     /// that is not a multiple of 4 for [`Profile::Standard`]. The offset is the length.
@@ -176,7 +177,8 @@ impl Profile {
     ///
     /// As [`Profile::encode`].
     #[inline(always)]
-    pub fn encode_secret<'o>(self, _: &Dit, bytes: &[u8], out: &'o mut [u8]) -> Result<&'o mut [u8], Error> {
+    pub fn encode_secret<'o>(self, dit: &Dit, bytes: &[u8], out: &'o mut [u8]) -> Result<&'o mut [u8], Error> {
+        dit.renew();
         self.encode_by(Secret, Backend(Kernel::chosen(Timing::Secret)), bytes, out)
     }
 
@@ -237,6 +239,12 @@ impl Profile {
         self.decode_by(Public, Backend(Kernel::chosen(Timing::Public)), text, out)
     }
 
+    /// The first byte of `symbols` outside the alphabet, or the length. Only membership enters the count.
+    #[cfg(feature = "json")]
+    pub(crate) fn first_invalid(self, symbols: &[u8]) -> usize {
+        portable::first_invalid(self, symbols)
+    }
+
     /// Decode secret text inside [`with_dit`](crate::with_dit). A symbol or trailing-bit error clears the result region.
     /// Length and capacity errors leave `out` untouched.
     ///
@@ -244,7 +252,8 @@ impl Profile {
     ///
     /// As [`Profile::decode`].
     #[inline(always)]
-    pub fn decode_secret<'o>(self, _: &Dit, text: &[u8], out: &'o mut [u8]) -> Result<&'o mut [u8], Error> {
+    pub fn decode_secret<'o>(self, dit: &Dit, text: &[u8], out: &'o mut [u8]) -> Result<&'o mut [u8], Error> {
+        dit.renew();
         self.decode_by(Secret, Backend(Kernel::chosen(Timing::Secret)), text, out)
     }
 

@@ -29,8 +29,9 @@ mod wasm32;
 #[cfg(target_arch = "x86_64")]
 mod x86;
 
-/// The cause of a refusal.
+/// The cause of a refusal. A later release can add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ErrorKind {
     /// The text has an odd length. The offset is the length.
     Length,
@@ -126,7 +127,8 @@ pub fn encode<'o>(bytes: &[u8], out: &'o mut [u8]) -> Result<&'o mut [u8], Error
 ///
 /// As [`encode`].
 #[inline(always)]
-pub fn encode_secret<'o>(_: &Dit, bytes: &[u8], out: &'o mut [u8]) -> Result<&'o mut [u8], Error> {
+pub fn encode_secret<'o>(dit: &Dit, bytes: &[u8], out: &'o mut [u8]) -> Result<&'o mut [u8], Error> {
+    dit.renew();
     let out = text_of(bytes, out)?;
     kernel::encode(Secret, Backend(Kernel::chosen(Timing::Secret)), bytes, out);
     Ok(out)
@@ -171,7 +173,8 @@ pub fn decode<'o>(text: &[u8], out: &'o mut [u8]) -> Result<&'o mut [u8], Error>
 ///
 /// As [`decode`].
 #[inline(always)]
-pub fn decode_secret<'o>(_: &Dit, text: &[u8], out: &'o mut [u8]) -> Result<&'o mut [u8], Error> {
+pub fn decode_secret<'o>(dit: &Dit, text: &[u8], out: &'o mut [u8]) -> Result<&'o mut [u8], Error> {
+    dit.renew();
     let out = bytes_of(text, out)?;
     let valid = kernel::decode_chosen(Secret, Timing::Secret, text, out);
     checked(Secret, valid, text, out)

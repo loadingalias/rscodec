@@ -7,7 +7,7 @@ rscodec = { version = "0.1.0", features = ["json"] }
 
 ## Read a Document
 
-The reader branches on input and uses public-data timing. Pass one document, its limits, a profile, scratch slots, and a closure to `json::read`.
+The reader branches on input and uses public-data timing, except for a [secret string](#read-a-secret-string). Pass one document, its limits, a profile, scratch slots, and a closure to `json::read`.
 Use `reader.value().members()?` for an object or `.elements()?` for an array. Call `next()?` to read each item.
 Read a value with `str`, `number`, `bool`, or `null`. Use `kind` to inspect its type.
 
@@ -20,6 +20,56 @@ Key comparison decodes escapes, so `"\u0061lg"` matches `"alg"`.
 ```sh
 cargo run --locked --example jose_header --features json
 ```
+
+## Read a Secret String
+
+Enable `json` and `base64`. Inside `with_dit`, read the document with `json::read_secret`, whose classifiers keep DIT timing.
+Then `Value::base64url_secret` decodes one base64url string with the secret kernels. A reader of `json::read` or `json::visit` refuses it with `PublicReader`.
+The document outside the string is public, and so are the length and the end of the string. The bytes of the string are secret.
+
+```rust
+use rscodec::{
+    json::{self, Limits, Profile, Slot},
+    with_dit,
+};
+
+fn main() -> Result<(), Box<dyn core::error::Error>> {
+    let response = br#"{"type":"webauthn.create","challenge":"Zm9vYmFy"}"#;
+    let limits = Limits {
+        input_bytes_max: 4096,
+        depth_max: 1,
+        string_bytes_max: 512,
+        members_max: 8,
+        elements_max: 0,
+        number_digits_max: 0,
+    };
+    let mut scratch = [Slot::EMPTY; 9];
+    let mut challenge = [0; 64];
+    let len = with_dit(|dit| {
+        json::read_secret(dit, response, &limits, Profile::IJson, &mut scratch, |reader| {
+            let mut members = reader.value().members()?;
+            let mut len = None;
+            while let Some((key, value)) = members.next()? {
+                if key == "challenge" {
+                    len = Some(value.base64url_secret(dit, &mut challenge)?.len());
+                } else {
+                    value.skip()?;
+                }
+            }
+            Ok(len)
+        })
+    })??;
+    assert_eq!(len.map(|len| &challenge[..len]), Some(&b"foobar"[..]));
+    Ok(())
+}
+```
+
+The text has no escape and no padding. The first byte outside the alphabet gives `Encoding` at its offset.
+A short destination gives `Output` with the decoded length. After a symbol or trailing-bit error, the call clears the result region.
+Clear the destination after use, also after a failure. `json::read` and `json::visit` keep their faster public classifiers.
+On x86_64, a CPU without AVX2, BMI1, BMI2, and PCLMULQDQ reads with SWAR, which has no timing claim for the secret string.
+On Windows, an unwind clears DIT. `json::read_secret` sets it again, but a panic caught inside the decoder clears it for the rest of that read.
+[Timing evidence](base64-and-hex.md#timing-evidence)
 
 ## Read the Tokens
 
@@ -115,7 +165,9 @@ Inspect `error.kind()` and `error.offset()`. Input offsets count bytes from zero
 | `Number`, `Range`                   | The I-JSON profile rejects the number, or the requested type cannot represent it.                                                         |
 | `Limit(limit)`, `Scratch`           | The configured limit or slot capacity was exceeded.                                                                                       |
 | `Type`                              | The value has the wrong type, or the writer closure supplied no root value.                                                               |
-| `Output`                            | An escaped string needs a larger decode buffer. The offset is the required size.                                                          |
+| `Output`                            | An escaped string or a secret base64url string needs a larger buffer. The offset is the required size.                                    |
+| `Encoding`                          | A secret base64url string has a byte outside the alphabet, a length that no text has, or trailing bits that are not zero.                 |
+| `PublicReader`                      | `Value::base64url_secret` ran in a reader of `json::read` or `json::visit`. Read the document with `json::read_secret`.                   |
 | `Full`, `NonFinite`                 | The writer ran out of space or received NaN or infinity. The offset is the logical length before the failed value or enclosing container. |
 
 ## JSONTestSuite

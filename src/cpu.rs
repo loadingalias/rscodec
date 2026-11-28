@@ -356,10 +356,23 @@ pub(crate) use choice;
 #[derive(Debug)]
 pub struct Dit(core::marker::PhantomData<*const ()>);
 
+#[cfg(any(feature = "base64", feature = "hex"))]
+impl Dit {
+    /// Sets DIT again in a scope that lost it. When an unwind resumes a frame, Windows clears
+    /// PSTATE.DIT, so a scope that caught a panic can hold the proof while DIT is clear. Each
+    /// secret entry calls it. Other systems keep DIT, and the call does nothing.
+    #[inline(always)]
+    pub(crate) fn renew(&self) {
+        #[cfg(all(feature = "std", target_arch = "aarch64", windows))]
+        if windows::dit() == Some(true) {
+            dit::renew();
+        }
+    }
+}
+
 /// The refusal of [`with_dit`]: this build cannot tell whether the CPU has DIT, so it cannot hold
 /// `PSTATE.DIT`. It occurs only on aarch64. Recovery: build with `-C target-feature=+dit` for CPUs
-/// that have DIT, or with the `std` feature on Linux, Android, or an Apple OS, where `std` reports
-/// DIT.
+/// that have DIT, or with the `std` feature on Linux, Android, an Apple OS, or Windows.
 #[cfg(any(feature = "base64", feature = "hex"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DitUnknown;
@@ -369,7 +382,7 @@ impl core::fmt::Display for DitUnknown {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(
             "this build cannot tell whether the CPU has DIT: build with `-C target-feature=+dit`, or with \
-             the `std` feature on Linux, Android, or an Apple OS",
+             the `std` feature on Linux, Android, an Apple OS, or Windows",
         )
     }
 }
@@ -379,7 +392,8 @@ impl core::error::Error for DitUnknown {}
 
 /// Runs secret operations in one scope. On Arm CPUs with DIT, sets `PSTATE.DIT` and
 /// restores the previous state on return or unwind. Code inside the scope must keep DIT set.
-/// Nested scopes leave an already-set bit alone.
+/// Nested scopes leave an already-set bit alone. On Windows, an unwind clears `PSTATE.DIT`, so each
+/// secret call sets it again. After an unwind out of the scope, the previous state does not come back.
 ///
 /// On AArch64, unknown DIT support gives [`DitUnknown`] before the closure runs.
 /// On CPUs known to lack DIT and on other architectures, the closure runs directly.
@@ -406,15 +420,19 @@ pub fn with_dit<T>(scope: impl FnOnce(&Dit) -> T) -> Result<T, DitUnknown> {
     #[cfg(target_arch = "aarch64")]
     {
         // `std` of the pinned toolchain reports DIT only on Linux, Android, and the Apple systems.
-        const KNOWN: bool = cfg!(target_feature = "dit")
-            || cfg!(all(
-                feature = "std",
-                any(target_os = "linux", target_os = "android", target_vendor = "apple")
-            ));
-        if !KNOWN {
-            return Err(DitUnknown);
-        }
-        if has(aarch64::DIT) {
+        // Each arm gives a value, so no build has unreachable code after the selection.
+        let held: Option<bool> = cfg_select! {
+            any(
+                target_feature = "dit",
+                all(
+                    feature = "std",
+                    any(target_os = "linux", target_os = "android", target_vendor = "apple")
+                )
+            ) => Some(has(aarch64::DIT)),
+            all(feature = "std", windows) => windows::dit(),
+            _ => None,
+        };
+        if held.ok_or(DitUnknown)? {
             return Ok(dit::hold(|| scope(&proof)));
         }
     }
@@ -444,10 +462,32 @@ mod dit {
         if earlier & ON != 0 {
             return call();
         }
-        // SAFETY: as above.
+        set();
+        let _restore = DropGuard::new(earlier, |earlier| {
+            // SAFETY: as above.
+            unsafe { asm!("msr S3_3_C4_C2_5, {earlier}", earlier = in(reg) earlier, options(nostack, preserves_flags)) }
+        });
+        call()
+    }
+
+    /// Sets DIT if it is clear, for a CPU that has DIT.
+    #[cfg(all(feature = "std", windows))]
+    #[inline]
+    pub(super) fn renew() {
+        let now: u64;
+        // SAFETY: the caller checked that the CPU has DIT, so the instruction is defined.
+        unsafe { asm!("mrs {now}, S3_3_C4_C2_5", now = out(reg) now, options(nostack, preserves_flags)) };
+        if now & ON == 0 {
+            set();
+        }
+    }
+
+    /// Sets DIT, then waits on a barrier. A later instruction can run speculatively before the write
+    /// of DIT takes effect (Apple: "add a speculation barrier after turning on DIT").
+    #[inline(always)]
+    fn set() {
+        // SAFETY: each caller checked that the CPU has DIT, so the instruction is defined.
         unsafe { asm!("msr S3_3_C4_C2_5, {on}", on = in(reg) ON, options(nostack, preserves_flags)) };
-        // A later instruction can run speculatively before the write of DIT takes effect, so a
-        // barrier comes first (Apple: "add a speculation barrier after turning on DIT").
         if has(aarch64::SB) {
             // SAFETY: the CPU has FEAT_SB. `.inst 0xd50330ff` encodes `sb`, which the assembler
             // accepts only with the `sb` target feature.
@@ -456,11 +496,133 @@ mod dit {
             // SAFETY: each Armv8-A CPU has DSB and ISB: the barrier of Apple for a CPU without SB.
             unsafe { asm!("dsb nsh", "isb", options(nostack, preserves_flags)) };
         }
-        let _restore = DropGuard::new(earlier, |earlier| {
-            // SAFETY: as above.
-            unsafe { asm!("msr S3_3_C4_C2_5, {earlier}", earlier = in(reg) earlier, options(nostack, preserves_flags)) }
-        });
-        call()
+    }
+}
+
+/// DIT on Windows, whose `std` reports no DIT and whose registry copy of ID_AA64PFR0_EL1 has
+/// none under Hyper-V. One `mrs` of DIT runs once per process. On a CPU without DIT it faults, and
+/// a vectored exception handler resumes it with no DIT. `None`: the handler did not install.
+#[cfg(all(
+    feature = "std",
+    target_arch = "aarch64",
+    windows,
+    any(feature = "base64", feature = "hex")
+))]
+#[expect(
+    unsafe_code,
+    reason = "the probe reads only PSTATE.DIT, and its handler changes only the context of its own fault"
+)]
+mod windows {
+    use core::{
+        arch::asm,
+        cell::Cell,
+        ffi::c_void,
+        sync::atomic::{AtomicU8, Ordering::Relaxed},
+    };
+
+    const STATUS_ILLEGAL_INSTRUCTION: u32 = 0xc000_001d;
+    const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
+    const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
+    /// The `mrs` and the `mov` after it, which the handler skips.
+    const PROBE_BYTES: u64 = 8;
+
+    /// The head of `EXCEPTION_RECORD` in `winnt.h`.
+    #[repr(C)]
+    struct Record {
+        code: u32,
+        flags: u32,
+        record: *mut Record,
+        address: *mut c_void,
+    }
+
+    /// The head of the ARM64 `CONTEXT` in `winnt.h`: `X0` at offset 8, `Pc` at offset 0x108.
+    #[repr(C)]
+    struct Context {
+        flags: u32,
+        cpsr: u32,
+        x: [u64; 31],
+        sp: u64,
+        pc: u64,
+    }
+
+    #[repr(C)]
+    struct Pointers {
+        record: *mut Record,
+        context: *mut Context,
+    }
+
+    type Handler = unsafe extern "system" fn(*mut Pointers) -> i32;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AddVectoredExceptionHandler(first: u32, handler: Handler) -> *mut c_void;
+        fn RemoveVectoredExceptionHandler(handle: *mut c_void) -> u32;
+    }
+
+    std::thread_local! {
+        static PROBING: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// 0: not probed. 1: the handler did not install. 2: no DIT. 3: DIT.
+    static STATE: AtomicU8 = AtomicU8::new(0);
+
+    pub(super) fn dit() -> Option<bool> {
+        let state = match STATE.load(Relaxed) {
+            0 => {
+                let state = probe();
+                STATE.store(state, Relaxed);
+                state
+            }
+            state => state,
+        };
+        (state != 1).then_some(state == 3)
+    }
+
+    fn probe() -> u8 {
+        // SAFETY: `resume` has the signature of a vectored handler and stays valid for the process.
+        let handle = unsafe { AddVectoredExceptionHandler(1, resume) };
+        if handle.is_null() {
+            return 1;
+        }
+        PROBING.set(true);
+        let held: u64;
+        // SAFETY: on a CPU with DIT, `mrs` reads only PSTATE.DIT. On a CPU without it, the
+        // instruction faults, and `resume` sets `x11` to 0 and continues after the `mov`.
+        unsafe {
+            asm!(
+                "adr x9, 2f",
+                "2:",
+                "mrs x10, S3_3_C4_C2_5",
+                "mov x11, #1",
+                out("x9") _,
+                out("x10") _,
+                out("x11") held,
+                options(nomem, nostack, preserves_flags),
+            );
+        }
+        PROBING.set(false);
+        // SAFETY: `handle` is the registration above, and the probe has ended.
+        unsafe { RemoveVectoredExceptionHandler(handle) };
+        if held == 1 { 3 } else { 2 }
+    }
+
+    /// Resumes only an illegal instruction at the probe of this thread, whose address is in `x9`.
+    ///
+    /// # Safety
+    ///
+    /// `pointers` must be the exception pointers that Windows passes to a vectored handler.
+    unsafe extern "system" fn resume(pointers: *mut Pointers) -> i32 {
+        if !PROBING.try_with(Cell::get).unwrap_or(false) {
+            return EXCEPTION_CONTINUE_SEARCH;
+        }
+        // SAFETY: Windows passes the record and the context of the fault of this thread.
+        let (record, context) = unsafe { (&*(*pointers).record, &mut *(*pointers).context) };
+        if record.code != STATUS_ILLEGAL_INSTRUCTION || record.address as u64 != context.x[9] {
+            return EXCEPTION_CONTINUE_SEARCH;
+        }
+        context.x[11] = 0;
+        context.pc += PROBE_BYTES;
+        EXCEPTION_CONTINUE_EXECUTION
     }
 }
 

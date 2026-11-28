@@ -1,17 +1,3 @@
-use core::arch::aarch64::vmull_p64;
-
-#[inline]
-/// # Safety
-/// The CPU must support NEON, AES.
-#[target_feature(enable = "neon,aes")]
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "the low 64 bits of the product are the result"
-)]
-fn pmull_prefix_xor(bits: u64) -> u64 {
-    vmull_p64(bits, u64::MAX) as u64
-}
-
 #[cfg(target_feature = "neon")]
 #[expect(
     unsafe_code,
@@ -173,8 +159,31 @@ pub(super) mod digits {
     }
 }
 
+/// The prefix XOR of `bits` by PMULL. LLVM moves the bits with the general FMOV, which is not on
+/// the DIT list, so the secret class moves them with INS and UMOV.
+#[inline]
+/// # Safety
+/// The CPU must support NEON, AES.
+#[target_feature(enable = "neon,aes")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the low 64 bits of the product are the result"
+)]
+fn pmull_prefix_xor<const SECRET: bool>(bits: u64) -> u64 {
+    if SECRET {
+        crate::vector::aarch64::prefix_xor_pmull(bits)
+    } else {
+        core::arch::aarch64::vmull_p64(bits, u64::MAX) as u64
+    }
+}
+
+#[inline(always)]
+fn shift_prefix_xor<const SECRET: bool>(bits: u64) -> u64 {
+    super::block::prefix_xor(bits)
+}
+
 macro_rules! kernel {
-    ($name:ident, $features:literal, $prefix_xor:expr) => {
+    ($name:ident, $features:literal, $prefix_xor:ident) => {
         pub(super) mod $name {
             use core::arch::aarch64::*;
 
@@ -182,27 +191,33 @@ macro_rules! kernel {
                 block::{self, Block, Carry, Classes},
                 simd,
             };
-            use crate::vector::aarch64::{load16, table64};
+            use crate::vector::aarch64::{load16, low64, max_byte, table64};
 
             #[inline(never)]
             #[doc = concat!("# Safety\nThe CPU must support ", $features, ".")]
             #[target_feature(enable = $features)]
-            pub(in super::super) fn block(input: &[u8], start: usize, carry: Carry) -> Block {
+            pub(in super::super) fn block<const SECRET: bool>(input: &[u8], start: usize, carry: Carry) -> Block {
                 let (bytes, before) = (&input[start..], block::before(input, start));
-                simd::scan(classify(bytes, before), carry, $prefix_xor)
+                block::scan(classify::<SECRET>(bytes, before), carry, |bits| {
+                    super::$prefix_xor::<SECRET>(bits)
+                })
             }
 
             #[inline]
             #[doc = concat!("# Safety\nThe CPU must support ", $features, ".")]
             #[target_feature(enable = $features)]
-            fn classify(bytes: &[u8], before: u32) -> Classes {
-                let quarters = match bytes.first_chunk() {
-                    Some(bytes) => {
-                        let uint8x16x4_t(a, b, c, d) = table64::<0, 64>(bytes);
-                        [a, b, c, d]
-                    }
+            fn classify<const SECRET: bool>(rest: &[u8], before: u32) -> Classes {
+                let load = |bytes: &[u8; 64]| {
+                    let uint8x16x4_t(a, b, c, d) = table64::<0, 64>(bytes);
+                    [a, b, c, d]
+                };
+                let mut tail = None;
+                let quarters = match rest.first_chunk() {
+                    Some(bytes) => load(bytes),
+                    // From general registers, LLVM moves the words with FMOV, which is not on the DIT list.
+                    None if SECRET => load(block::copied(rest, &mut tail)),
                     None => {
-                        let words = block::tail(bytes);
+                        let words = block::tail(rest);
                         core::array::from_fn(|index| {
                             let (low, high) = (vcreate_u64(words[2 * index]), vcreate_u64(words[2 * index + 1]));
                             vreinterpretq_u8_u64(vcombine_u64(low, high))
@@ -214,56 +229,66 @@ macro_rules! kernel {
                     load16::<0, 16>(&simd::STRUCTURAL),
                 );
                 let nibble = vdupq_n_u8(0x0f);
-                let control = bits(quarters.map(|quarter| vcltq_u8(quarter, vdupq_n_u8(0x20))));
-                let curly = bits(quarters.map(|quarter| {
+                let control = bits::<SECRET>(quarters.map(|quarter| vcltq_u8(quarter, vdupq_n_u8(0x20))));
+                let curly = bits::<SECRET>(quarters.map(|quarter| {
                     let entry = vqtbl1q_u8(structural, vandq_u8(quarter, nibble));
                     vceqq_u8(entry, vorrq_u8(quarter, vdupq_n_u8(0x20)))
                 }));
                 Classes {
                     structural: curly & !control,
-                    whitespace: bits(
+                    whitespace: bits::<SECRET>(
                         quarters.map(|quarter| vceqq_u8(vqtbl1q_u8(whitespace, vandq_u8(quarter, nibble)), quarter)),
                     ),
-                    quote: bits(quarters.map(|quarter| vceqq_u8(quarter, vdupq_n_u8(b'"')))),
-                    backslash: bits(quarters.map(|quarter| vceqq_u8(quarter, vdupq_n_u8(b'\\')))),
+                    quote: bits::<SECRET>(quarters.map(|quarter| vceqq_u8(quarter, vdupq_n_u8(b'"')))),
+                    backslash: bits::<SECRET>(quarters.map(|quarter| vceqq_u8(quarter, vdupq_n_u8(b'\\')))),
                     control,
-                    utf8_error: utf8_error(quarters, before),
+                    utf8_error: utf8_error::<SECRET>(quarters, before),
                 }
             }
 
             #[inline]
             #[doc = concat!("# Safety\nThe CPU must support ", $features, ".")]
             #[target_feature(enable = $features)]
-            fn bits(lanes: [uint8x16_t; 4]) -> u64 {
+            fn bits<const SECRET: bool>(lanes: [uint8x16_t; 4]) -> u64 {
                 const WEIGHTS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
                 let weights = load16::<0, 16>(&WEIGHTS);
                 let [a, b, c, d] = lanes.map(|lane| vandq_u8(lane, weights));
                 let sums = vpaddq_u8(vpaddq_u8(a, b), vpaddq_u8(c, d));
-                vgetq_lane_u64::<0>(vreinterpretq_u64_u8(vpaddq_u8(sums, sums)))
+                let sums = vpaddq_u8(sums, sums);
+                // LLVM moves a lane with the general FMOV, which is not on the DIT list.
+                if SECRET {
+                    low64(sums)
+                } else {
+                    vgetq_lane_u64::<0>(vreinterpretq_u64_u8(sums))
+                }
             }
 
             #[inline]
             #[doc = concat!("# Safety\nThe CPU must support ", $features, ".")]
             #[target_feature(enable = $features)]
-            fn utf8_error(quarters: [uint8x16_t; 4], before: u32) -> bool {
+            fn utf8_error<const SECRET: bool>(quarters: [uint8x16_t; 4], before: u32) -> bool {
+                let max = |bytes| if SECRET { max_byte(bytes) } else { vmaxvq_u8(bytes) };
                 let [a, b, c, d] = quarters;
-                if vmaxvq_u8(vorrq_u8(vorrq_u8(a, b), vorrq_u8(c, d))) < 0x80 {
+                if max(vorrq_u8(vorrq_u8(a, b), vorrq_u8(c, d))) < 0x80 {
                     return block::ends_incomplete(before);
                 }
                 let tables =
                     [block::FIRST_HIGH, block::FIRST_LOW, block::SECOND_HIGH].map(|table| load16::<0, 16>(&table));
                 let previous = vreinterpretq_u8_u32(vsetq_lane_u32::<3>(before, vdupq_n_u32(0)));
                 let error = vorrq_u8(
-                    vorrq_u8(check(a, previous, tables), check(b, a, tables)),
-                    vorrq_u8(check(c, b, tables), check(d, c, tables)),
+                    vorrq_u8(
+                        check::<SECRET>(a, previous, tables),
+                        check::<SECRET>(b, a, tables),
+                    ),
+                    vorrq_u8(check::<SECRET>(c, b, tables), check::<SECRET>(d, c, tables)),
                 );
-                vmaxvq_u8(error) != 0
+                max(error) != 0
             }
 
             #[inline]
             #[doc = concat!("# Safety\nThe CPU must support ", $features, ".")]
             #[target_feature(enable = $features)]
-            fn check(
+            fn check<const SECRET: bool>(
                 input: uint8x16_t,
                 previous: uint8x16_t,
                 [first_high, first_low, second_high]: [uint8x16_t; 3],
@@ -280,16 +305,25 @@ macro_rules! kernel {
                     ),
                     vqtbl1q_u8(second_high, vshrq_n_u8::<4>(input)),
                 );
-                let continues = vorrq_u8(
-                    vqsubq_u8(second, vdupq_n_u8(0x60)),
-                    vqsubq_u8(first, vdupq_n_u8(0x70)),
-                );
+                // UQSUB is not on the DIT list, so the secret class compares to get the bit of each
+                // third or fourth byte.
+                let continues = if SECRET {
+                    vorrq_u8(
+                        vcgeq_u8(second, vdupq_n_u8(0xe0)),
+                        vcgeq_u8(first, vdupq_n_u8(0xf0)),
+                    )
+                } else {
+                    vorrq_u8(
+                        vqsubq_u8(second, vdupq_n_u8(0x60)),
+                        vqsubq_u8(first, vdupq_n_u8(0x70)),
+                    )
+                };
                 veorq_u8(vandq_u8(continues, vdupq_n_u8(0x80)), pair)
             }
         }
     };
 }
 
-kernel!(pmull, "neon,aes", |bits| super::pmull_prefix_xor(bits));
+kernel!(pmull, "neon,aes", pmull_prefix_xor);
 
-kernel!(shift, "neon", block::prefix_xor);
+kernel!(shift, "neon", shift_prefix_xor);
