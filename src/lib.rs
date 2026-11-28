@@ -8,6 +8,7 @@
 //! [Guides, examples, and platform support](https://github.com/loadingalias/rscodec#rscodec)
 
 #![no_std]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 #[cfg(feature = "std")]
 extern crate std;
@@ -36,6 +37,7 @@ mod simd;
 mod vector;
 
 #[cfg(any(feature = "base64", feature = "hex"))]
+#[cfg_attr(docsrs, doc(cfg(any(feature = "base64", feature = "hex"))))]
 pub use cpu::{Dit, DitUnknown, with_dit};
 
 #[cfg(feature = "base64")]

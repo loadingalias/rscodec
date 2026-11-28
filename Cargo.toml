@@ -1,18 +1,19 @@
 [package]
 name = "rscodec"
 version = "0.1.0"
-description = "Allocation-free base64, base64url, hex, and JSON with portable and SIMD backends."
+description = "Allocation-free no_std base64, base64url, hex, and JSON with SIMD backends and constant-time functions for secrets."
 repository = "https://github.com/loadingalias/rscodec"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-keywords = ["base64", "hex", "json", "simd", "no-std"]
+keywords = ["base64", "hex", "json", "simd", "constant-time"]
 categories = ["encoding", "no-std", "no-std::no-alloc", "parser-implementations"]
 include = ["/src", "/examples", "/docs/content", "/LICENSE", "/README.md"]
 
+# The public API is the same on each target.
 [package.metadata.docs.rs]
 all-features = true
-targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+targets = ["x86_64-unknown-linux-gnu"]
 
 [features]
 default = ["std"]

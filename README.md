@@ -22,11 +22,14 @@ Only enable the features you use. The default feature, `std`, enables runtime CP
 Set `default-features = false` for a `core`-only build. The crate includes the guides and examples. The minimum Rust version is 1.101.
 The repository tests `nightly-2026-11-02`.
 
-| Feature  | Operations                                                                              |
-| -------- | --------------------------------------------------------------------------------------- |
-| `base64` | Padded base64 and unpadded base64url. Separate functions handle public and secret data. |
-| `hex`    | Lowercase hex with the same two timing classes.                                         |
-| `json`   | Read borrowed tokens or typed values. Reject duplicate keys. Write compact JSON.        |
+| Feature  | Operations                                                                       |
+| -------- | -------------------------------------------------------------------------------- |
+| `base64` | Padded base64 and unpadded base64url.                                            |
+| `hex`    | Lowercase hex.                                                                   |
+| `json`   | Read borrowed tokens or typed values. Reject duplicate keys. Write compact JSON. |
+
+For secret data, the constant-time functions `encode_secret` and `decode_secret` avoid branches and memory addresses derived from secret bytes.
+[Timing evidence and limits](https://github.com/loadingalias/rscodec/blob/main/docs/content/base64-and-hex.md#timing-evidence)
 
 [Base64 and hex guide](https://github.com/loadingalias/rscodec/blob/main/docs/content/base64-and-hex.md) ·
 [JSON guide](https://github.com/loadingalias/rscodec/blob/main/docs/content/json.md) ·
@@ -38,12 +41,12 @@ The repository tests `nightly-2026-11-02`.
 rscodec won 277 of 308 comparisons, tied 15, and lost 16. It won all 96 secret base64 and hex
 comparisons and all 20 typed JSON comparisons. sonic-rs read `canada.json` faster in all four builds.
 
-The most recent run (11-27-2026) used [`e03f296`](https://github.com/loadingalias/rscodec/commit/e03f296).
+The most recent run (2026-11-27) used [`e03f296`](https://github.com/loadingalias/rscodec/commit/e03f296).
 Each operation used the same input as its fastest measured rival. Secret operations competed against base64ct or base16ct.
 
 Both hosts ran Linux on AWS. The hosts were a Xeon 6975P-C (`c8i.xlarge`) and a Graviton4 (`c8g.xlarge`).
 “Shipped” uses the default target features. “Native” uses `-C target-cpu=native`.
-Each build ran at eight stack addresses w/ address randomization off. A win required all eight
+Each build ran at eight stack addresses with address randomization off. A win required all eight
 rscodec medians to beat all eight rival medians. Overlapping ranges tied. Ratios use the mean of each set of medians.
 
 Each entry gives wins–ties–losses.
@@ -85,6 +88,5 @@ The ratio below is rscodec time divided by rival time. Base64 and hex sizes coun
 
 [All 308 measurements (CSV)](https://github.com/loadingalias/rscodec/blob/main/benches/results/e03f296.csv) ·
 [Run the benchmarks](https://github.com/loadingalias/rscodec/blob/main/benches/README.md) ·
-[Timing evidence and limits](https://github.com/loadingalias/rscodec/blob/main/docs/content/base64-and-hex.md#timing-evidence) ·
 [Report a vulnerability](https://github.com/loadingalias/rscodec/security/advisories/new) ·
 [Apache-2.0 license](https://github.com/loadingalias/rscodec/blob/main/LICENSE)
