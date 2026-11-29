@@ -21,12 +21,13 @@ std = []
 base64 = []
 hex = []
 json = []
+deflate = []
 
 [lints]
 workspace = true
 
 [dev-dependencies]
-rscodec = { path = ".", default-features = false, features = ["base64", "hex", "json"] }
+rscodec = { path = ".", default-features = false, features = ["base64", "deflate", "hex", "json"] }
 criterion = { version = "=0.8.2", default-features = false }
 base16ct = "=1.0.0"
 # `simd-unsafe`, a default feature, gives the `Simd` engine.
@@ -55,6 +56,14 @@ zmij = "=1.0.23"
 
 [target.'cfg(not(any(target_env = "msvc", target_family = "wasm")))'.dev-dependencies]
 simdutf = "=0.7.0"
+# The DEFLATE rivals of C301. Only `benches/deflate.rs` uses them, and it measures on Linux and macOS.
+# libdeflate is a rival of the decode rows. Its C code stays in the benches.
+libdeflater = "=1.26.1"
+miniz_oxide = "=0.9.1"
+zenflate = "=0.4.1"
+# 0.6.9 enters on 2026-12-01, after the 7-day publish-age cooldown.
+zlib-rs = "=0.6.8"
+zune-inflate = "=0.2.54"
 
 [[example]]
 name = "base64url"
@@ -72,12 +81,20 @@ required-features = ["json"]
 name = "ceremony_options"
 required-features = ["json", "base64"]
 
+[[example]]
+name = "deflate_body"
+required-features = ["deflate"]
+
 [[bench]]
 name = "base_n"
 harness = false
 
 [[bench]]
 name = "json"
+harness = false
+
+[[bench]]
+name = "deflate"
 harness = false
 
 [workspace]

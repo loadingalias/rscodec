@@ -1,8 +1,9 @@
 //! Allocation-free codecs for caller-owned buffers.
 //!
 //! Enable `base64` for padded base64 and unpadded base64url, `hex` for lowercase hex,
-//! or `json` for the JSON reader and writer. The default feature, `std`, enables runtime
-//! CPU detection. Without it, the crate uses only `core` and build-time target features.
+//! `json` for the JSON reader and writer, or `deflate` for the raw DEFLATE decoder. The default
+//! feature, `std`, enables runtime CPU detection. Without it, the crate uses only `core` and
+//! build-time target features.
 //!
 //! Base64 and hex provide separate functions for public and secret data.
 //! [Guides, examples, and platform support](https://github.com/loadingalias/rscodec#rscodec)
@@ -42,6 +43,8 @@ pub use cpu::{Dit, DitUnknown, with_dit};
 
 #[cfg(feature = "base64")]
 pub mod base64;
+#[cfg(feature = "deflate")]
+pub mod deflate;
 #[cfg(feature = "hex")]
 pub mod hex;
 #[cfg(feature = "json")]

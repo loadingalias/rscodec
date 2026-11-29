@@ -5,6 +5,7 @@ Run these commands from the repository root. The last argument selects the opera
 ```sh
 cargo bench --locked --bench base_n -- 'base64-decode/.*/url-32$'
 cargo bench --locked --bench json -- 'json-typed/.*/a2-jose-header$'
+cargo bench --locked --bench deflate -- 'deflate-decode/.*/dickens-65536-6$'
 ```
 
 Base64 and hex benchmarks require a host that can run `with_dit`. Fetch the three large corpora before running the JSON benchmarks. [Benchmark inputs and checksums](data/README.md)
@@ -16,10 +17,17 @@ Base64 and hex benchmarks require a host that can run `with_dit`. Fetch the thre
 | `json-typed` | Decode the fields of each document into the same application type. |
 | `json-write` | Write each prepared document as compact JSON. |
 | `f64-print`, `f64-read` | Print or parse one set of float values. |
+| `deflate-encode`, `zlib-encode`, `gzip-encode` | Encode one input in one call at level 1, 6, or 9. Each row prints its stream size. |
+| `deflate-decode`, `zlib-decode`, `gzip-decode` | Decode, in one call, the stream that zlib-rs writes at that level. |
+| `*-session-decode`, `*-session-encode` | Take the input in 4 KiB pieces, and write each call into a 4 KiB window. |
+| `*-decode-rotation`, `*-session-decode-rotation` | Decode consecutive chunks of one file in turn, up to 1 MiB of input and at least two chunks. These rows set the decode gate. |
 
 Base64 and hex rows share 64-byte-aligned buffers. Base64 and hex output must match the reference bytes.
 `rscodec-secret` measures calls within one DIT scope. `rscodec-secret-cold` opens a scope per call.
 JSON rows check values against serde_json. The harness records allocations and peak heap growth outside the timed loop.
+The DEFLATE rows need the [Silesia corpus](data/README.md#silesia-corpus) and run only on Linux and macOS. Before timing, each decoder decodes the stream of each encoder.
+libdeflate decodes the output of each encode row. It is a rival of the decode rows.
+A repeated stream lets the branch predictor learn it. On a Xeon, zenflate decoded a repeated 64 KiB stream 29% faster than 64 distinct ones. So the decode gate uses the rotation rows, and the repeated rows stay for comparison.
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
 It used 0.1 seconds of warm-up and 0.3 seconds of measurement per row. Published results include every loss.

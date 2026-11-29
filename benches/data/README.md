@@ -35,3 +35,19 @@ sha256sum -c corpora.sha256    # On macOS: shasum -a 256 -c corpora.sha256
 | `twitter.json` | 631,515 | Search results of the Twitter API: strings, CJK text, and integers | simdjson-data, from nativejson-benchmark |
 | `citm_catalog.json` | 1,727,204 | A catalog with many keys, integers, and indentation | simdjson-data, from nativejson-benchmark |
 | `canada.json` | 2,251,051 | The outline of Canada as GeoJSON: floating-point numbers | simdjson-data, from nativejson-benchmark |
+
+## Silesia Corpus
+
+The DEFLATE benchmark reads the 12 files of the Silesia corpus. Each row uses the first 512 B, 4 KiB, 64 KiB, or 1 MiB of one file.
+It also reads the three fetched JSON files. Fetch the archive, extract it with Python, and check each file.
+
+```sh
+cd benches/data
+mkdir -p fetched/silesia
+curl -fsSL -o fetched/silesia.zip https://sun.aei.polsl.pl/~sdeor/corpus/silesia.zip
+python3 -I -m zipfile -e fetched/silesia.zip fetched/silesia
+rm fetched/silesia.zip
+sha256sum -c silesia.sha256    # On macOS: shasum -a 256 -c silesia.sha256
+```
+
+The archive has 68,182,744 bytes and SHA-256 `0626e25f45c0ffb5dc801f13b7c82a3b75743ba07e3a71835a41e3d9f63c77af`. [Silesia corpus](https://sun.aei.polsl.pl/~sdeor/index.php?page=silesia)

@@ -1,0 +1,988 @@
+//! Raw DEFLATE ([RFC 1951](https://www.rfc-editor.org/rfc/rfc1951.html)) decoding into caller-owned buffers.
+//!
+//! The caller owns the [`Decoder`]: its 32 KiB history and its code tables. Decoding allocates nothing.
+//! The work of each call is linear in the lengths of its input and output.
+
+mod table;
+
+use core::fmt;
+
+use table::{
+    Alphabet, DIST_BITS, DIST_ENOUGH, FIXED, LINK, LITERAL, LITLEN_BITS, LITLEN_ENOUGH, SPECIAL, Tables, codeword,
+    consume, literal, value,
+};
+
+/// A distance reaches at most 32 KiB back.
+const WINDOW: usize = 1 << 15;
+
+/// The bytes of the history that repeat after its end: the longest match and the overrun of its copy. A
+/// multiple of 64 keeps the fields after the history on their cache lines. At 306 bytes, small streams
+/// took up to 14% longer.
+const MIRROR: usize = (258 + OVERRUN).next_multiple_of(64);
+
+/// The bytes past a match that the fast loop can write: each pass of a copy stores 48 bytes.
+const OVERRUN: usize = 48;
+
+/// The input of one fast iteration: two refills, which read 8 bytes and advance at most 7 each.
+const FAST_INPUT: usize = 7 + 8;
+
+/// A distance codeword and its extra bits.
+const DIST_CONSUME_MAX: u32 = 15 + 13;
+
+/// The order of the code-length codewords in a dynamic header, RFC 1951 §3.2.7.
+const ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+
+/// What the decoder needs next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Status {
+    /// The call read all of its input, and the stream continues. Call again with more input.
+    Input,
+    /// The output is full. Call again with more output and the unread input.
+    Output,
+    /// The final block ended. The bytes read end with the last byte of the stream.
+    Done,
+}
+
+/// The result of one call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Progress {
+    /// The bytes of the input that the call read.
+    pub read: usize,
+    /// The bytes at the start of the output that the call wrote. Bytes after them are unspecified.
+    pub written: usize,
+    /// What the decoder needs next.
+    pub status: Status,
+}
+
+/// The cause of a refusal. A later release can add a kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ErrorKind {
+    /// The block type is 3, which RFC 1951 reserves.
+    BlockType,
+    /// The length of a stored block is not the complement of its `NLEN`.
+    StoredLength,
+    /// The codeword lengths of a dynamic header give no prefix code, pass their count, repeat
+    /// nothing, or give the end of block no codeword.
+    CodeLengths,
+    /// A codeword means a symbol that no stream can hold: literal and length 286 or 287, or
+    /// distance 30 or 31.
+    Code,
+    /// A distance reaches behind the start of the stream.
+    Distance,
+}
+
+/// A refusal: its cause and the offset in the stream of the unit that holds it. After a refusal,
+/// each call gives it again until [`Decoder::reset`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Error {
+    kind: ErrorKind,
+    offset: u64,
+}
+
+impl Error {
+    /// The cause.
+    #[must_use]
+    pub const fn kind(self) -> ErrorKind {
+        self.kind
+    }
+
+    /// The offset in the stream of the byte that holds the first bit of the unit with the cause. A
+    /// unit is one header field, one codeword length, or one symbol with its distance.
+    #[must_use]
+    pub const fn offset(self) -> u64 {
+        self.offset
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let cause = match self.kind {
+            ErrorKind::BlockType => "a reserved block type",
+            ErrorKind::StoredLength => "a stored block length that does not match NLEN",
+            ErrorKind::CodeLengths => "codeword lengths that give no prefix code",
+            ErrorKind::Code => "a symbol that no DEFLATE stream holds",
+            ErrorKind::Distance => "a distance behind the start of the stream",
+        };
+        write!(f, "DEFLATE stream has {cause} at byte {}", self.offset)
+    }
+}
+
+impl core::error::Error for Error {}
+
+/// The next unit of the stream. A dynamic header is several units, so no unit holds more than 48 bits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Header,
+    /// The alignment, `LEN`, and `NLEN` of a stored block.
+    StoredLength,
+    Stored(usize),
+    /// `HLIT`, `HDIST`, and `HCLEN` of a dynamic header.
+    Counts,
+    /// The code-length codeword lengths that the header gave so far.
+    CodeLengths(usize),
+    /// The literal, length, and distance codeword lengths that the header gave so far.
+    Lengths(usize),
+    Fixed,
+    Dynamic,
+    Done,
+}
+
+/// A raw DEFLATE decoder for one stream at a time, about 44 KiB.
+///
+/// Call [`decode`](Self::decode) until it gives [`Status::Done`]. One call with the whole input and
+/// an output for all of it decodes the stream at once. A session can split the input and the output
+/// anywhere, also into single bytes, and gives the same bytes.
+pub struct Decoder {
+    /// The last bytes of the output, at the offset of their position in the stream modulo 32 KiB. The
+    /// first [`MIRROR`] bytes repeat after the end, so a copy that wraps reads on.
+    history: [u8; WINDOW + MIRROR],
+    /// The bytes written since the start of the stream.
+    total: u64,
+    /// The bytes read since the start of the stream.
+    offset: u64,
+    state: State,
+    last: bool,
+    /// The bits that the last call read and did not use: the start of a unit, or the rest of a byte.
+    buf: u64,
+    n: u32,
+    /// The length and distance of a match that the last output could not hold.
+    copy: (usize, usize),
+    /// The codeword counts of a dynamic header: literal and length, distance, and code length.
+    counts: (usize, usize, usize),
+    lens: [u8; 286 + 30],
+    codes: [u32; 1 << 7],
+    codes_bits: u32,
+    tables: Tables,
+    litlen_bits: u32,
+    failed: Option<Error>,
+}
+
+impl fmt::Debug for Decoder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Decoder")
+            .field("read", &self.offset)
+            .field("written", &self.total)
+            .field("state", &self.state)
+            .field("failed", &self.failed)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for Decoder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The input of one call and its 64-bit bit buffer, least significant bit first.
+#[derive(Clone, Copy)]
+struct Reader<'i> {
+    input: &'i [u8],
+    /// The unread end of `input`. Its length bounds each read, so the compiler can drop the checks.
+    rest: &'i [u8],
+    buf: u64,
+    /// The valid bits of `buf`, at most 63. Bits above them can hold the next bytes of the input. In
+    /// the fast loop only the low byte counts, as in libdeflate.
+    n: u32,
+}
+
+/// The input ends inside a unit, or the unit holds a refusal.
+enum Stop {
+    Input,
+    Refuse(ErrorKind),
+}
+
+impl From<ErrorKind> for Stop {
+    fn from(kind: ErrorKind) -> Self {
+        Self::Refuse(kind)
+    }
+}
+
+/// A refusal and the [`Reader::bits`] at the start of its unit.
+type Refusal = (ErrorKind, usize);
+
+impl Reader<'_> {
+    /// The bits read since 64 bits before the start of the input. The offset keeps the bits of an
+    /// earlier call, at most 47, above zero.
+    const fn bits(&self) -> usize {
+        self.pos() * 8 + 64 - (self.n & 0xff) as usize
+    }
+
+    /// The bytes of the input read so far.
+    const fn pos(&self) -> usize {
+        self.input.len() - self.rest.len()
+    }
+
+    /// Gives back the last `bytes` bytes read.
+    fn unread(&mut self, bytes: usize) {
+        self.rest = &self.input[self.pos() - bytes..];
+    }
+
+    /// Gives at least 56 valid bits while 8 bytes of input remain, and else all of the input up to 56 bits.
+    #[inline(always)]
+    fn refill(&mut self) {
+        if self.rest.len() >= 8 {
+            self.refill_fast();
+        } else {
+            while self.n < 56
+                && let Some((&byte, rest)) = self.rest.split_first()
+            {
+                self.buf |= u64::from(byte) << self.n;
+                self.rest = rest;
+                self.n += 8;
+            }
+        }
+    }
+
+    /// Gives at least 56 valid bits from the first 8 bytes of `rest`, which the caller holds.
+    #[inline(always)]
+    fn refill_fast(&mut self) {
+        let word = self.rest.first_chunk().expect("the input holds 8 bytes");
+        self.buf |= u64::from_le_bytes(*word) << (self.n & 63);
+        // The whole bytes that fit, (63 - n) / 8, for n below 64.
+        self.rest = &self.rest[(!self.n >> 3 & 7) as usize..];
+        self.n |= 56;
+    }
+
+    /// Consumes the codeword of `entry` in the fast loop. The whole entry leaves its consume field in
+    /// the low byte of `n`, and wrapping in the bytes above it is the contract.
+    #[inline(always)]
+    const fn consume_fast(&mut self, entry: u32) {
+        self.buf >>= consume(entry);
+        self.n = self.n.wrapping_sub(entry);
+    }
+
+    #[inline(always)]
+    #[expect(clippy::cast_possible_truncation, reason = "a peek reads at most 15 bits")]
+    const fn peek(&self, bits: u32) -> usize {
+        (self.buf & ((1 << bits) - 1)) as usize
+    }
+
+    #[inline(always)]
+    const fn need(&self, bits: u32) -> Result<(), Stop> {
+        if self.n < bits { Err(Stop::Input) } else { Ok(()) }
+    }
+
+    #[inline(always)]
+    const fn consume(&mut self, bits: u32) {
+        self.buf >>= bits;
+        self.n -= bits;
+    }
+
+    fn take(&mut self, bits: u32) -> Result<usize, Stop> {
+        self.refill();
+        self.need(bits)?;
+        let value = self.peek(bits);
+        self.consume(bits);
+        Ok(value)
+    }
+
+    /// The value of the extra bits of `entry`, which follow its codeword.
+    #[inline(always)]
+    #[expect(clippy::cast_possible_truncation, reason = "extra bits are at most 13 bits")]
+    const fn extra(&self, entry: u32) -> usize {
+        ((self.buf & ((1 << consume(entry)) - 1)) >> codeword(entry)) as usize
+    }
+
+    /// The index in the subtable of `link` of the codeword that the buffer starts with.
+    #[inline(always)]
+    #[expect(clippy::cast_possible_truncation, reason = "a subtable index has at most 15 bits")]
+    const fn sub(&self, link: u32) -> usize {
+        value(link) as usize + ((self.buf >> consume(link)) & ((1 << codeword(link)) - 1)) as usize
+    }
+
+    /// Looks up the next codeword, through a subtable for a long one. A subtable entry holds the whole
+    /// codeword, so the lookup consumes nothing.
+    #[inline(always)]
+    fn lookup(&self, table: &[u32], bits: u32) -> u32 {
+        let entry = table[self.peek(bits)];
+        if entry & LINK == 0 {
+            entry
+        } else {
+            table[self.sub(entry)]
+        }
+    }
+
+    /// Goes back from a unit that stops for input to its start, and keeps the rest of the input in the
+    /// buffer. The rest is shorter than the unit, at most 48 bits, so the buffer holds all of it.
+    fn rewind(&mut self, mark: Self) {
+        *self = mark;
+        self.refill();
+    }
+
+    /// Runs one unit. `None` means that the input ends inside it, and the next call runs it again.
+    fn unit<T>(&mut self, run: impl FnOnce(&mut Self) -> Result<T, Stop>) -> Result<Option<T>, Refusal> {
+        let mark = *self;
+        match run(self) {
+            Ok(value) => Ok(Some(value)),
+            Err(Stop::Input) => {
+                self.rewind(mark);
+                Ok(None)
+            }
+            Err(Stop::Refuse(kind)) => Err((kind, mark.bits())),
+        }
+    }
+}
+
+/// One decoded symbol.
+enum Symbol {
+    Literal(u8),
+    Match { len: usize, dist: usize },
+    End,
+}
+
+/// The code tables of one block.
+#[derive(Clone, Copy)]
+struct Codes<'t> {
+    tables: &'t Tables,
+    litlen_bits: u32,
+}
+
+impl Codes<'_> {
+    /// Decodes one symbol and checks each step against the valid bits.
+    #[inline(always)]
+    fn symbol(self, r: &mut Reader<'_>) -> Result<Symbol, Stop> {
+        let entry = r.lookup(&self.tables.litlen, self.litlen_bits);
+        r.need(consume(entry))?;
+        if entry & LITERAL != 0 {
+            r.consume(consume(entry));
+            return Ok(Symbol::Literal(literal(entry)));
+        }
+        if entry & SPECIAL != 0 {
+            if value(entry) != 0 {
+                return Err(ErrorKind::Code.into());
+            }
+            r.consume(consume(entry));
+            return Ok(Symbol::End);
+        }
+        let len = value(entry) as usize + r.extra(entry);
+        r.consume(consume(entry));
+        r.refill();
+        let entry = r.lookup(&self.tables.dist, DIST_BITS);
+        r.need(consume(entry))?;
+        if entry & SPECIAL != 0 {
+            return Err(ErrorKind::Code.into());
+        }
+        let dist = value(entry) as usize + r.extra(entry);
+        r.consume(consume(entry));
+        Ok(Symbol::Match { len, dist })
+    }
+}
+
+/// How a block stopped.
+enum Flow {
+    End,
+    Input,
+    /// The output is full. A match can still have the length and distance to copy.
+    Output(usize, usize),
+}
+
+impl Decoder {
+    /// A decoder at the start of a stream.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            history: [0; WINDOW + MIRROR],
+            total: 0,
+            offset: 0,
+            state: State::Header,
+            last: false,
+            buf: 0,
+            n: 0,
+            copy: (0, 0),
+            counts: (0, 0, 0),
+            lens: [0; 286 + 30],
+            codes: [0; 1 << 7],
+            codes_bits: 0,
+            tables: Tables {
+                litlen: [0; LITLEN_ENOUGH],
+                dist: [0; DIST_ENOUGH],
+            },
+            litlen_bits: 0,
+            failed: None,
+        }
+    }
+
+    /// Returns to the start of a stream.
+    pub const fn reset(&mut self) {
+        self.total = 0;
+        self.offset = 0;
+        self.state = State::Header;
+        self.last = false;
+        self.buf = 0;
+        self.n = 0;
+        self.copy = (0, 0);
+        self.failed = None;
+    }
+
+    /// Decodes the stream from `input` into `output`.
+    ///
+    /// A call that gives [`Status::Input`] read all of its input. A call that gives
+    /// [`Status::Output`] or [`Status::Done`] can leave input unread: after `Done`, the bytes that
+    /// follow the stream.
+    ///
+    /// # Errors
+    ///
+    /// The stream breaks RFC 1951. The output of the stream is then incomplete.
+    pub fn decode(&mut self, input: &[u8], output: &mut [u8]) -> Result<Progress, Error> {
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
+        let mut r = Reader {
+            input,
+            rest: input,
+            buf: self.buf,
+            n: self.n,
+        };
+        let mut written = 0;
+        match self.run(&mut r, output, &mut written) {
+            Ok(status) => {
+                if status == Status::Input {
+                    assert!(
+                        r.rest.is_empty(),
+                        "a unit that stops for input keeps the rest of the input"
+                    );
+                } else {
+                    // Whole bytes past the bits in use go back to the input. Only a unit that stops for
+                    // input keeps whole bytes of an earlier call, so these bytes are of this input.
+                    r.unread((r.n / 8) as usize);
+                    r.n = if status == Status::Done { 0 } else { r.n % 8 };
+                    r.buf &= (1 << r.n) - 1;
+                }
+                if status != Status::Done {
+                    self.remember(&output[..written]);
+                }
+                self.total += written as u64;
+                self.offset += r.pos() as u64;
+                (self.buf, self.n) = (r.buf, r.n);
+                Ok(Progress {
+                    read: r.pos(),
+                    written,
+                    status,
+                })
+            }
+            Err((kind, bits)) => {
+                let error = Error {
+                    kind,
+                    offset: (self.offset + (bits / 8) as u64).saturating_sub(8),
+                };
+                self.failed = Some(error);
+                Err(error)
+            }
+        }
+    }
+
+    fn run(&mut self, r: &mut Reader<'_>, out: &mut [u8], pos: &mut usize) -> Result<Status, Refusal> {
+        loop {
+            let (len, dist) = self.copy;
+            if len > 0 {
+                let copied = self.copy_match(out, *pos, dist, len);
+                *pos += copied;
+                self.copy = (len - copied, dist);
+                if copied < len {
+                    return Ok(Status::Output);
+                }
+            }
+            match self.state {
+                State::Done => return Ok(Status::Done),
+                State::Header => {
+                    let head = r.unit(|r| match r.take(3)? {
+                        head if head >> 1 == 3 => Err(ErrorKind::BlockType.into()),
+                        head => Ok(head),
+                    })?;
+                    let Some(head) = head else { return Ok(Status::Input) };
+                    self.last = head & 1 == 1;
+                    self.state = [State::StoredLength, State::Fixed, State::Counts][head >> 1];
+                }
+                State::StoredLength => {
+                    let len = r.unit(|r| {
+                        r.take(r.n % 8)?;
+                        let len = r.take(16)?;
+                        if r.take(16)? == !len & 0xffff {
+                            Ok(len)
+                        } else {
+                            Err(ErrorKind::StoredLength.into())
+                        }
+                    })?;
+                    let Some(len) = len else { return Ok(Status::Input) };
+                    // The stored bytes follow. The whole bytes of the buffer are of this input.
+                    r.unread((r.n / 8) as usize);
+                    (r.buf, r.n) = (0, 0);
+                    self.state = State::Stored(len);
+                }
+                State::Stored(left) => {
+                    let n = left.min(r.rest.len()).min(out.len() - *pos);
+                    let (stored, rest) = r.rest.split_at(n);
+                    out[*pos..*pos + n].copy_from_slice(stored);
+                    r.rest = rest;
+                    *pos += n;
+                    if left == n {
+                        self.state = self.after_block();
+                    } else {
+                        self.state = State::Stored(left - n);
+                        return Ok(if *pos == out.len() {
+                            Status::Output
+                        } else {
+                            Status::Input
+                        });
+                    }
+                }
+                State::Counts => {
+                    let counts = r.unit(|r| {
+                        let counts = (r.take(5)? + 257, r.take(5)? + 1, r.take(4)? + 4);
+                        if counts.0 > 286 || counts.1 > 30 {
+                            Err(ErrorKind::CodeLengths.into())
+                        } else {
+                            Ok(counts)
+                        }
+                    })?;
+                    let Some(counts) = counts else { return Ok(Status::Input) };
+                    self.counts = counts;
+                    // Only the code-length codewords need zeros. The lengths after them write each position.
+                    self.lens[..19].fill(0);
+                    self.state = State::CodeLengths(0);
+                }
+                State::CodeLengths(mut i) => {
+                    while i < self.counts.2 {
+                        let Some(len) = r.unit(|r| r.take(3))? else {
+                            self.state = State::CodeLengths(i);
+                            return Ok(Status::Input);
+                        };
+                        self.lens[ORDER[i]] = len.to_le_bytes()[0];
+                        i += 1;
+                    }
+                    let built = table::build(&mut self.codes, &self.lens[..19], Alphabet::Codes, 7);
+                    self.codes_bits = built.ok_or_else(|| (ErrorKind::CodeLengths, r.bits()))?;
+                    self.state = State::Lengths(0);
+                }
+                State::Lengths(mut i) => {
+                    while i < self.counts.0 + self.counts.1 {
+                        let Some((len, repeat)) = r.unit(|r| self.length(r, i))? else {
+                            self.state = State::Lengths(i);
+                            return Ok(Status::Input);
+                        };
+                        if repeat == 1 {
+                            self.lens[i] = len;
+                        } else {
+                            self.lens[i..i + repeat].fill(len);
+                        }
+                        i += repeat;
+                    }
+                    self.tables().map_err(|kind| (kind, r.bits()))?;
+                    self.state = State::Dynamic;
+                }
+                State::Fixed | State::Dynamic => match self.block(r, out, pos)? {
+                    Flow::End => self.state = self.after_block(),
+                    Flow::Input => return Ok(Status::Input),
+                    Flow::Output(len, dist) => {
+                        self.copy = (len, dist);
+                        return Ok(Status::Output);
+                    }
+                },
+            }
+        }
+    }
+
+    /// The state after a block. A header that stops for input reads its final bit again, so only an
+    /// ended block reads `last`.
+    const fn after_block(&self) -> State {
+        if self.last { State::Done } else { State::Header }
+    }
+
+    /// Reads the codeword length at `i` of a dynamic header: one length, or a repeat of one.
+    fn length(&self, r: &mut Reader<'_>, i: usize) -> Result<(u8, usize), Stop> {
+        r.refill();
+        let entry = self.codes[r.peek(self.codes_bits)];
+        r.need(consume(entry))?;
+        if entry & SPECIAL != 0 {
+            return Err(ErrorKind::CodeLengths.into());
+        }
+        let extra = r.extra(entry);
+        r.consume(consume(entry));
+        let (len, repeat) = match value(entry) {
+            symbol @ 0..16 => (symbol.to_le_bytes()[0], 1),
+            16 if i > 0 => (self.lens[i - 1], 3 + extra),
+            16 => return Err(ErrorKind::CodeLengths.into()),
+            17 => (0, 3 + extra),
+            _ => (0, 11 + extra),
+        };
+        if i + repeat > self.counts.0 + self.counts.1 {
+            return Err(ErrorKind::CodeLengths.into());
+        }
+        Ok((len, repeat))
+    }
+
+    /// Builds the tables of a dynamic block from its codeword lengths.
+    fn tables(&mut self) -> Result<(), ErrorKind> {
+        let (litlen, dist, _) = self.counts;
+        if self.lens[256] == 0 {
+            return Err(ErrorKind::CodeLengths);
+        }
+        let lens = &self.lens[..litlen];
+        self.litlen_bits =
+            table::build(&mut self.tables.litlen, lens, Alphabet::Litlen, LITLEN_BITS).ok_or(ErrorKind::CodeLengths)?;
+        let lens = &self.lens[litlen..litlen + dist];
+        table::build(&mut self.tables.dist, lens, Alphabet::Dist, DIST_BITS).ok_or(ErrorKind::CodeLengths)?;
+        Ok(())
+    }
+
+    /// Decodes the symbols of a block with the copy of the loop for this CPU.
+    fn block(&self, r: &mut Reader<'_>, out: &mut [u8], pos: &mut usize) -> Result<Flow, Refusal> {
+        #[cfg(target_arch = "x86_64")]
+        if let Some(flow) = bmi2::block(self, r, out, pos) {
+            return flow;
+        }
+        self.symbols(r, out, pos)
+    }
+
+    #[inline(always)]
+    fn symbols(&self, r: &mut Reader<'_>, out: &mut [u8], pos: &mut usize) -> Result<Flow, Refusal> {
+        let codes = if self.state == State::Fixed {
+            Codes {
+                tables: &FIXED,
+                litlen_bits: 9,
+            }
+        } else {
+            Codes {
+                tables: &self.tables,
+                litlen_bits: self.litlen_bits,
+            }
+        };
+        loop {
+            if let Some(stop) = self.fast(r, out, pos, codes) {
+                return stop;
+            }
+            let mark = *r;
+            r.refill();
+            match codes.symbol(r) {
+                // A full output ends the call before a symbol that writes, and not before the end of the
+                // block, so an output of the exact length takes the whole stream.
+                Ok(Symbol::Literal(_) | Symbol::Match { .. }) if *pos == out.len() => {
+                    *r = mark;
+                    return Ok(Flow::Output(0, 0));
+                }
+                Ok(Symbol::Literal(byte)) => {
+                    out[*pos] = byte;
+                    *pos += 1;
+                }
+                Ok(Symbol::Match { len, dist }) => {
+                    if dist as u64 > self.total + *pos as u64 {
+                        return Err((ErrorKind::Distance, mark.bits()));
+                    }
+                    let copied = self.copy_match(out, *pos, dist, len);
+                    *pos += copied;
+                    if copied < len {
+                        return Ok(Flow::Output(len - copied, dist));
+                    }
+                }
+                Ok(Symbol::End) => return Ok(Flow::End),
+                Err(Stop::Input) => {
+                    r.rewind(mark);
+                    return Ok(Flow::Input);
+                }
+                Err(Stop::Refuse(kind)) => return Err((kind, mark.bits())),
+            }
+        }
+    }
+
+    /// Decodes while [`FAST_INPUT`] bytes of input remain and the output holds the next symbol, as
+    /// libdeflate does. Each iteration starts with at least 56 valid bits and the entry of its first
+    /// codeword. It decodes three literals of at most 11 bits, or up to two and then a match of at most
+    /// 20 + 28 bits with a refill between them. It looks up the next entry before it refills and copies,
+    /// so the lookup does not wait for either. A match with [`OVERRUN`] bytes of room after it copies in
+    /// passes, and else exactly. `None` means the end of that room, at the start of a symbol.
+    #[inline(always)]
+    fn fast(
+        &self,
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+        codes: Codes<'_>,
+    ) -> Option<Result<Flow, Refusal>> {
+        let (mut b, mut op) = (*r, *pos);
+        // The last output position at which an iteration starts.
+        let out_end = out.len().checked_sub(3)?;
+        if b.rest.len() < FAST_INPUT || op > out_end {
+            return None;
+        }
+        // The constant masks bound each main-table index below the table length.
+        let litlen_mask = ((1 << codes.litlen_bits) - 1) & ((1 << LITLEN_BITS) - 1);
+        let dist_mask = (1 << DIST_BITS) - 1;
+        b.refill_fast();
+        let mut entry = codes.tables.litlen[low(b.buf, litlen_mask)];
+        let stop = 'fast: loop {
+            if b.rest.len() < FAST_INPUT || op > out_end {
+                break None;
+            }
+            let literals = &mut out[op..op + 3];
+            let mut k = 0;
+            while entry & LITERAL != 0 {
+                b.consume_fast(entry);
+                literals[k] = literal(entry);
+                k += 1;
+                entry = codes.tables.litlen[low(b.buf, litlen_mask)];
+                if k == 3 {
+                    op += k;
+                    b.refill_fast();
+                    continue 'fast;
+                }
+            }
+            op += k;
+            if entry & LINK != 0 {
+                entry = codes.tables.litlen[b.sub(entry)];
+                if entry & LITERAL != 0 {
+                    b.consume_fast(entry);
+                    out[op] = literal(entry);
+                    op += 1;
+                    entry = codes.tables.litlen[low(b.buf, litlen_mask)];
+                    b.refill_fast();
+                    continue;
+                }
+            }
+            if entry & SPECIAL != 0 {
+                if value(entry) != 0 {
+                    break Some(Err((ErrorKind::Code, b.bits())));
+                }
+                b.consume_fast(entry);
+                break Some(Ok(Flow::End));
+            }
+            let len = value(entry) as usize + b.extra(entry);
+            // The slow path splits a match that the output cannot hold.
+            let room = out.len() - op;
+            if room < len {
+                break None;
+            }
+            // The bits of the unit so far, for the offset of a refusal.
+            let unit = consume(entry) as usize;
+            b.consume_fast(entry);
+            let mut entry_dist = codes.tables.dist[low(b.buf, dist_mask)];
+            b.refill_fast();
+            if entry_dist & LINK != 0 {
+                entry_dist = codes.tables.dist[b.sub(entry_dist)];
+            }
+            if entry_dist & SPECIAL != 0 {
+                break Some(Err((ErrorKind::Code, b.bits() - unit)));
+            }
+            let dist = value(entry_dist) as usize + b.extra(entry_dist);
+            let unit = unit + consume(entry_dist) as usize;
+            b.consume_fast(entry_dist);
+            const { assert!(56 - DIST_CONSUME_MAX >= LITLEN_BITS) };
+            entry = codes.tables.litlen[low(b.buf, litlen_mask)];
+            b.refill_fast();
+            // One window from the source to the overrun past the match. A source behind the start of the
+            // call wraps the start past the end, so one check refuses it and a match without the overrun.
+            let Some(window) = out.get_mut(op.wrapping_sub(dist)..op + len + OVERRUN) else {
+                if dist as u64 > self.total + op as u64 {
+                    break Some(Err((ErrorKind::Distance, b.bits() - unit)));
+                }
+                op += self.copy_near(out, op, dist, len);
+                continue;
+            };
+            if dist >= 16 {
+                chunks(window, dist, len);
+            } else {
+                repeat(window, dist, len);
+            }
+            op += len;
+        };
+        b.n &= 0xff;
+        (*r, *pos) = (b, op);
+        stop
+    }
+
+    /// Copies a match of the fast loop that reaches behind the start of the call or ends near the end of
+    /// `out`. Out of the loop, it leaves the registers of the loop to one call.
+    #[inline(never)]
+    fn copy_near(&self, out: &mut [u8], op: usize, dist: usize, len: usize) -> usize {
+        if dist <= op || dist - op < len || out.len() - op < len + OVERRUN {
+            return self.copy_match(out, op, dist, len);
+        }
+        // The whole match is in the history, and the mirror holds its bytes past the wrap.
+        let at = ring(self.total + op as u64 - dist as u64);
+        copy_from(
+            &self.history[at..at + len + OVERRUN],
+            &mut out[op..op + len + OVERRUN],
+            len,
+        );
+        len
+    }
+
+    /// Copies a match of `len` bytes from `dist` back to `out[pos..]`, at most to the end of `out`,
+    /// and returns the bytes copied. It writes no byte past them.
+    fn copy_match(&self, out: &mut [u8], mut pos: usize, dist: usize, len: usize) -> usize {
+        let len = len.min(out.len() - pos);
+        let mut left = len;
+        // The part of the match behind the start of the call comes from the history.
+        if dist > pos {
+            let behind = (dist - pos).min(left);
+            let at = ring(self.total + pos as u64 - dist as u64);
+            out[pos..pos + behind].copy_from_slice(&self.history[at..at + behind]);
+            pos += behind;
+            left -= behind;
+            if left == 0 {
+                return len;
+            }
+        }
+        let src = pos - dist;
+        if dist == 1 {
+            let byte = out[src];
+            out[pos..pos + left].fill(byte);
+            return len;
+        }
+        if left <= 16 {
+            for i in 0..left {
+                out[pos + i] = out[src + i];
+            }
+            return len;
+        }
+        // Each step copies only finished bytes, and doubles them while they are fewer than the rest. The
+        // bytes copied stay a multiple of the distance, so each step continues the repeat.
+        let mut copied = 0;
+        while copied < left {
+            let n = (left - copied).min(dist + copied);
+            out.copy_within(src..src + n, pos + copied);
+            copied += n;
+        }
+        len
+    }
+
+    /// Keeps the last 32 KiB of the output of a call for the distances of the next calls.
+    fn remember(&mut self, out: &[u8]) {
+        let tail = &out[out.len().saturating_sub(WINDOW)..];
+        let at = ring(self.total + (out.len() - tail.len()) as u64);
+        let first = tail.len().min(WINDOW - at);
+        self.history[at..at + first].copy_from_slice(&tail[..first]);
+        self.history[..tail.len() - first].copy_from_slice(&tail[first..]);
+        let (ring, mirror) = self.history.split_at_mut(WINDOW);
+        mirror.copy_from_slice(&ring[..MIRROR]);
+    }
+}
+
+/// The block loop compiled for BMI2, as libdeflate does. A shift or mask by a bit count from the input
+/// is then one instruction.
+#[cfg(target_arch = "x86_64")]
+#[expect(unsafe_code, reason = "the BMI2 copy of the loop runs only on a CPU that has BMI2")]
+mod bmi2 {
+    use super::{Decoder, Flow, Reader, Refusal};
+
+    /// Decodes the symbols of a block, or gives `None` if the CPU does not have BMI2.
+    #[inline(always)]
+    pub(super) fn block(
+        decoder: &Decoder,
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+    ) -> Option<Result<Flow, Refusal>> {
+        // The macro of `std` caches its detection. BMI2 implies no other feature.
+        let bmi2 = cfg_select! {
+            feature = "std" => std::arch::is_x86_feature_detected!("bmi2"),
+            _ => cfg!(target_feature = "bmi2"),
+        };
+        // SAFETY: the CPU has BMI2.
+        bmi2.then(|| unsafe { symbols(decoder, r, out, pos) })
+    }
+
+    /// # Safety
+    /// The CPU must support BMI2.
+    #[target_feature(enable = "bmi2")]
+    fn symbols(decoder: &Decoder, r: &mut Reader<'_>, out: &mut [u8], pos: &mut usize) -> Result<Flow, Refusal> {
+        decoder.symbols(r, out, pos)
+    }
+}
+
+/// The offset in the history of the byte at stream position `at`.
+#[expect(clippy::cast_possible_truncation, reason = "a remainder of 32 KiB fits usize")]
+const fn ring(at: u64) -> usize {
+    (at % WINDOW as u64) as usize
+}
+
+/// The bits of `buf` under `mask`, as an index.
+#[inline(always)]
+#[expect(clippy::cast_possible_truncation, reason = "each mask has at most 15 bits")]
+const fn low(buf: u64, mask: u64) -> usize {
+    (buf & mask) as usize
+}
+
+/// Copies `len` bytes from the start of `window` to `window[dist..]`, in passes of three 16-byte chunks.
+/// Each chunk reads bytes that the earlier chunks wrote, because `dist` is at least 16. Each pass is the
+/// first `dist + 48` bytes of the rest of the window, so its chunks have constant bounds. The last pass
+/// writes up to 47 bytes past the match.
+#[inline(always)]
+fn chunks(mut window: &mut [u8], dist: usize, mut len: usize) {
+    let span = dist + 48;
+    loop {
+        let pass = &mut window[..span];
+        for at in [0, 16, 32] {
+            let chunk = *pass[at..].first_chunk::<16>().expect("the pass holds the chunk");
+            *pass[dist + at..].first_chunk_mut().expect("the pass holds the chunk") = chunk;
+        }
+        if len <= 48 {
+            break;
+        }
+        len -= 48;
+        window = &mut core::mem::take(&mut window)[48..];
+    }
+}
+
+/// Copies `len` bytes from `source` to `target` in passes of 48 bytes. Both hold the overrun of the last
+/// pass.
+#[inline(always)]
+fn copy_from(source: &[u8], target: &mut [u8], len: usize) {
+    let mut i = 0;
+    loop {
+        target[i..i + 48].copy_from_slice(&source[i..i + 48]);
+        i += 48;
+        if i >= len {
+            break;
+        }
+    }
+}
+
+/// For each distance below 16: the multiplier that repeats the bytes of the distance over 16 bytes, and
+/// the largest multiple of the distance up to 16. The `u8` bounds the passes without overflow checks.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a multiple of the distance up to 16 fits u8"
+)]
+const REPEAT: [(u128, u8); 16] = {
+    let mut table = [(0, 0); 16];
+    let mut dist = 1;
+    while dist < 16 {
+        let mut at = 0;
+        while at < 16 {
+            table[dist].0 |= 1 << (8 * at);
+            at += dist;
+        }
+        table[dist].1 = (16 - 16 % dist) as u8;
+        dist += 1;
+    }
+    table
+};
+
+/// Copies `len` bytes from the start of `window` to `window[dist..]` for a distance below 16. The match
+/// repeats the first `dist` bytes, so one 16-byte pattern of them goes to each multiple of the distance,
+/// and no store waits for an earlier one. One slice holds each pass of three stores, and the last pass
+/// writes up to 47 bytes past the match.
+#[inline(always)]
+fn repeat(window: &mut [u8], dist: usize, len: usize) {
+    let (spread, step) = REPEAT[dist];
+    let step = usize::from(step);
+    let first: [u8; 16] = window[..16].try_into().expect("the window holds 16 bytes");
+    let pattern = (u128::from_le_bytes(first) & !(u128::MAX << (8 * dist)))
+        .wrapping_mul(spread)
+        .to_le_bytes();
+    let mut rest = &mut window[dist..];
+    let mut len = len;
+    loop {
+        let pass = &mut rest[..2 * step + 16];
+        for at in [0, step, 2 * step] {
+            *pass[at..].first_chunk_mut().expect("the pass holds the pattern") = pattern;
+        }
+        if len <= 3 * step {
+            break;
+        }
+        len -= 3 * step;
+        rest = &mut core::mem::take(&mut rest)[3 * step..];
+    }
+}

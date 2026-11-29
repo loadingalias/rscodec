@@ -1,0 +1,312 @@
+//! Contracts of the raw DEFLATE decoder. Each expected result comes from RFC 1951, from zlib, or from an
+//! independent encoder: the input that it encoded.
+
+use rscodec::deflate::{Decoder, Error, ErrorKind, Status};
+
+/// The most calls of one session. A decoder that makes no progress fails at this limit.
+const CALLS_MAX: usize = 1 << 20;
+
+/// Decodes `stream` in one call into an output of `capacity` bytes.
+fn decode_once(stream: &[u8], capacity: usize) -> Result<Vec<u8>, Error> {
+    let mut out = vec![0; capacity];
+    let progress = Decoder::new().decode(stream, &mut out)?;
+    assert_eq!(
+        (progress.status, progress.read),
+        (Status::Done, stream.len()),
+        "one call reads the whole stream"
+    );
+    out.truncate(progress.written);
+    Ok(out)
+}
+
+/// Decodes `stream` in pieces of `piece` bytes into windows of `window` bytes. Each call gets only the
+/// bytes after the last byte read, so the decoder never sees a byte twice after it asks for input.
+fn decode_session(stream: &[u8], piece: usize, window: usize) -> Result<Vec<u8>, Error> {
+    let mut decoder = Decoder::new();
+    let (mut out, mut start, mut end) = (Vec::new(), 0, 0);
+    let mut buffer = vec![0; window];
+    for calls in 1.. {
+        assert!(calls <= CALLS_MAX, "the session passes {CALLS_MAX} calls");
+        let progress = decoder.decode(&stream[start..end], &mut buffer)?;
+        out.extend_from_slice(&buffer[..progress.written]);
+        start += progress.read;
+        if progress.status == Status::Done {
+            assert_eq!(start, stream.len(), "the stream ends at the end of its input");
+            break;
+        }
+        if progress.status == Status::Input {
+            assert_eq!(start, end, "a call that needs input reads all of it");
+            assert!(end < stream.len(), "a complete stream never needs more input");
+            end = (end + piece).min(stream.len());
+        }
+    }
+    Ok(out)
+}
+
+#[test]
+fn known_streams_of_rfc_1951_and_zlib_decode_to_their_bytes() {
+    // An empty fixed block, and zlib's raw stream of "a".
+    assert_eq!(decode_once(&[0x03, 0x00], 16), Ok(Vec::new()));
+    assert_eq!(decode_once(&[0x4b, 0x04, 0x00], 16), Ok(b"a".to_vec()));
+    // A final stored block of "abc": LEN 3 and its complement NLEN.
+    assert_eq!(
+        decode_once(&[0x01, 0x03, 0x00, 0xfc, 0xff, b'a', b'b', b'c'], 16),
+        Ok(b"abc".to_vec())
+    );
+    // The bytes after the stream, as a gzip trailer, stay unread.
+    let progress = Decoder::new().decode(&[0x4b, 0x04, 0x00, b'x', b'y', b'z'], &mut [0; 16]);
+    assert_eq!(
+        progress.map(|p| (p.read, p.written, p.status)),
+        Ok((3, 1, Status::Done))
+    );
+    for split in 0..=3 {
+        for window in 1..=2 {
+            assert_eq!(
+                decode_session(&[0x4b, 0x04, 0x00], split.max(1), window),
+                Ok(b"a".to_vec())
+            );
+        }
+    }
+}
+
+#[test]
+fn each_malformed_stream_gives_its_kind_at_the_offset_of_its_unit() {
+    let refusal = |stream: &[u8]| {
+        let error = Decoder::new()
+            .decode(stream, &mut [0; 64])
+            .expect_err("the stream breaks RFC 1951");
+        (error.kind(), error.offset())
+    };
+    // Block type 3.
+    assert_eq!(refusal(&[0x07]), (ErrorKind::BlockType, 0));
+    // A stored block of 3 bytes, then a final block of type 3 at byte 8.
+    assert_eq!(
+        refusal(&[0x00, 0x03, 0x00, 0xfc, 0xff, b'a', b'b', b'c', 0x07]),
+        (ErrorKind::BlockType, 8)
+    );
+    // LEN 1 with NLEN 0.
+    assert_eq!(refusal(&[0x01, 0x01, 0x00, 0x00, 0x00]), (ErrorKind::StoredLength, 0));
+    // A fixed block whose first symbol is the match of length 3 at distance 1.
+    assert_eq!(refusal(&[0x03, 0x02]), (ErrorKind::Distance, 0));
+    // A fixed block with literal and length symbol 286.
+    assert_eq!(refusal(&[0x1b, 0x03]), (ErrorKind::Code, 0));
+    // A dynamic header whose four code-length codewords all have length 0. The first codeword
+    // length starts at bit 29, in byte 3.
+    assert_eq!(
+        refusal(&[0x05, 0x00, 0x00, 0x00, 0x00, 0x00]),
+        (ErrorKind::CodeLengths, 3)
+    );
+    // A refusal stays until reset.
+    let mut decoder = Decoder::new();
+    let first = decoder.decode(&[0x07], &mut [0; 8]);
+    assert_eq!(decoder.decode(&[0x03, 0x00], &mut [0; 8]), first);
+    decoder.reset();
+    assert_eq!(
+        decoder.decode(&[0x03, 0x00], &mut [0; 8]).map(|p| p.status),
+        Ok(Status::Done)
+    );
+}
+
+#[test]
+fn an_output_of_zero_bytes_writes_nothing_and_asks_for_output() {
+    let progress = Decoder::new()
+        .decode(&[0x4b, 0x04, 0x00], &mut [])
+        .expect("the stream is valid");
+    assert_eq!((progress.written, progress.status), (0, Status::Output));
+}
+
+#[cfg(not(any(target_env = "msvc", target_family = "wasm")))]
+mod independent {
+    use super::{decode_once, decode_session};
+    use rscodec::deflate::{Decoder, Status};
+
+    /// Text of words from a small dictionary: dynamic codes, short codewords, and matches.
+    fn words(len: usize, seed: u64) -> Vec<u8> {
+        const WORDS: [&[u8]; 12] = [
+            b"the ",
+            b"codec ",
+            b"of ",
+            b"a ",
+            b"stream ",
+            b"window ",
+            b"literal ",
+            b"match ",
+            b"\n",
+            b"zeta ",
+            b"q",
+            b"!",
+        ];
+        let mut state = seed;
+        let mut out = Vec::with_capacity(len + 8);
+        while out.len() < len {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            out.extend_from_slice(WORDS[usize::from((state >> 60).to_le_bytes()[0]) % WORDS.len()]);
+        }
+        out.truncate(len);
+        out
+    }
+
+    fn random(len: usize, seed: u64) -> Vec<u8> {
+        let mut state = seed | 1;
+        (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state.to_le_bytes()[0]
+            })
+            .collect()
+    }
+
+    /// Random bytes of one `period`, repeated: each match is at the distance `period`.
+    fn far(len: usize, period: usize) -> Vec<u8> {
+        random(period, 9).into_iter().cycle().take(len).collect()
+    }
+
+    fn inputs() -> Vec<Vec<u8>> {
+        let mut runs = vec![b'x'; 5000];
+        runs.extend(words(3000, 3));
+        vec![
+            Vec::new(),
+            b"a".to_vec(),
+            words(1000, 1),
+            words(100_000, 2),
+            random(70_000, 4),
+            runs,
+            // The longest distance, 32 KiB, which libdeflate emits and zlib does not.
+            far(100_000, 1 << 15),
+        ]
+    }
+
+    /// The raw streams of three independent encoders at their levels.
+    fn streams(input: &[u8]) -> Vec<(String, Vec<u8>)> {
+        let mut streams = Vec::new();
+        for level in [0, 1, 6, 9, 10] {
+            streams.push((
+                format!("miniz_oxide-{level}"),
+                miniz_oxide::deflate::compress_to_vec(input, level),
+            ));
+        }
+        for level in [1, 6, 9] {
+            let mut out = vec![0; input.len() * 2 + 1024];
+            let config = zlib_rs::DeflateConfig {
+                level,
+                window_bits: -15,
+                ..zlib_rs::DeflateConfig::default()
+            };
+            let (stream, code) = zlib_rs::compress_slice(&mut out, input, config);
+            assert_eq!(code, zlib_rs::ReturnCode::Ok, "zlib-rs encodes the input");
+            streams.push((format!("zlib-rs-{level}"), stream.to_vec()));
+        }
+        for level in [1, 6, 12] {
+            let mut compressor = zenflate::Compressor::new(zenflate::CompressionLevel::libdeflate(level));
+            let mut out = vec![0; zenflate::Compressor::deflate_compress_bound(input.len())];
+            let len = compressor
+                .deflate_compress(input, &mut out, zenflate::Unstoppable)
+                .expect("the bound holds");
+            out.truncate(len);
+            streams.push((format!("zenflate-{level}"), out));
+        }
+        streams
+    }
+
+    #[test]
+    fn the_streams_of_independent_encoders_decode_to_their_input() {
+        for input in inputs() {
+            for (encoder, stream) in streams(&input) {
+                assert_eq!(
+                    decode_once(&stream, input.len() + 64).as_deref(),
+                    Ok(&input[..]),
+                    "{encoder}, one call"
+                );
+                // An output of the exact length also holds the whole stream in one call.
+                assert_eq!(
+                    decode_once(&stream, input.len()).as_deref(),
+                    Ok(&input[..]),
+                    "{encoder}, one call of the exact length"
+                );
+                assert_eq!(
+                    decode_session(&stream, 7, 13).as_deref(),
+                    Ok(&input[..]),
+                    "{encoder}, a session"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_match_at_each_short_distance_repeats_its_bytes() {
+        // Each period gives long matches at that distance. Below 16 the decoder stores a pattern, and
+        // below 48 its chunks read bytes that the same match wrote.
+        for period in 1..=50 {
+            let input = far(3000, period);
+            for (encoder, stream) in streams(&input) {
+                assert_eq!(
+                    decode_once(&stream, input.len() + 64).as_deref(),
+                    Ok(&input[..]),
+                    "{encoder}, period {period}"
+                );
+                assert_eq!(
+                    decode_session(&stream, 7, 13).as_deref(),
+                    Ok(&input[..]),
+                    "{encoder}, period {period}, a session"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn each_split_and_each_output_size_gives_the_bytes_of_one_call() {
+        let mut input = words(1500, 5);
+        input.extend(random(300, 6));
+        for (encoder, stream) in streams(&input) {
+            for piece in 1..=stream.len() {
+                assert_eq!(
+                    decode_session(&stream, piece, 4096).as_deref(),
+                    Ok(&input[..]),
+                    "{encoder}, piece {piece}"
+                );
+            }
+            for window in 1..=64 {
+                assert_eq!(
+                    decode_session(&stream, stream.len(), window).as_deref(),
+                    Ok(&input[..]),
+                    "{encoder}, window {window}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn each_truncated_prefix_asks_for_input() {
+        let input = words(2000, 7);
+        for (encoder, stream) in streams(&input) {
+            for end in 0..stream.len() {
+                let mut out = vec![0; input.len() + 64];
+                let progress = Decoder::new().decode(&stream[..end], &mut out);
+                assert_eq!(progress.map(|p| p.status), Ok(Status::Input), "{encoder}, prefix {end}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_match_behind_the_start_of_a_call_reads_the_history_across_its_wrap() {
+        // Each window is shorter than the period, so each match reaches behind the start of its call.
+        // Its source crosses the end of the 32 KiB history once for each 32 KiB of output.
+        let input = far(200_000, 20_000);
+        for (encoder, stream) in streams(&input) {
+            assert_eq!(
+                decode_session(&stream, 4096, 4096).as_deref(),
+                Ok(&input[..]),
+                "{encoder}"
+            );
+            assert_eq!(
+                decode_session(&stream, 1000, 3001).as_deref(),
+                Ok(&input[..]),
+                "{encoder}"
+            );
+        }
+    }
+}

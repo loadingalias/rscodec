@@ -1,6 +1,6 @@
 # rscodec
 
-Encode and decode base64, base64url, and lowercase hex. Read and write JSON in caller-owned buffers.
+Encode and decode base64, base64url, and lowercase hex. Read and write JSON. Decode raw DEFLATE. All codecs use caller-owned buffers.
 The library allocates no memory and has no dependencies.
 
 ```toml
@@ -22,17 +22,19 @@ Only enable the features you use. The default feature, `std`, enables runtime CP
 Set `default-features = false` for a `core`-only build. The crate includes the guides and examples. The minimum Rust version is 1.101.
 The repository tests `nightly-2026-11-02`.
 
-| Feature  | Operations                                                                       |
-| -------- | -------------------------------------------------------------------------------- |
-| `base64` | Padded base64 and unpadded base64url.                                            |
-| `hex`    | Lowercase hex.                                                                   |
-| `json`   | Read borrowed tokens or typed values. Reject duplicate keys. Write compact JSON. |
+| Feature   | Operations                                                                         |
+| --------- | ---------------------------------------------------------------------------------- |
+| `base64`  | Padded base64 and unpadded base64url.                                              |
+| `deflate` | Decode raw DEFLATE in one call, or in pieces through a short output. Not in 0.1.0. |
+| `hex`     | Lowercase hex.                                                                     |
+| `json`    | Read borrowed tokens or typed values. Reject duplicate keys. Write compact JSON.   |
 
 For secret data, the constant-time functions `encode_secret` and `decode_secret` avoid branches and memory addresses derived from secret bytes.
 [Timing evidence and limits](https://github.com/loadingalias/rscodec/blob/main/docs/content/base64-and-hex.md#timing-evidence)
 
 [Base64 and hex guide](https://github.com/loadingalias/rscodec/blob/main/docs/content/base64-and-hex.md) ·
 [JSON guide](https://github.com/loadingalias/rscodec/blob/main/docs/content/json.md) ·
+[DEFLATE guide](https://github.com/loadingalias/rscodec/blob/main/docs/content/deflate.md) ·
 [Runnable examples](https://github.com/loadingalias/rscodec/tree/main/examples) ·
 [Platform support](https://github.com/loadingalias/rscodec/blob/main/docs/content/support.md)
 

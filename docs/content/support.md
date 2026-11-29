@@ -3,7 +3,7 @@
 rscodec 0.1.0 requires Rust 1.101. The tested toolchain is `nightly-2026-11-02`.
 The lib uses no unstable Rust features. Before v1.0, minor releases can change (likely, will change) the API.
 
-`base64`, `hex`, and `json` are independent. The default enables only `std`.
+`base64`, `deflate`, `hex`, and `json` are independent. The default enables only `std`.
 With default features disabled, the library uses only `core`. All codecs use caller-owned storage.
 
 | Target        | Run evidence                                                                                                                                                                   |
@@ -15,7 +15,10 @@ With default features disabled, the library uses only `core`. All codecs use cal
 | Windows ARM64 | Cobalt 100 ran the tests with and without `std` at `ea85a8e`, with the DIT probe. A Windows CPU without DIT has no run evidence.                                               |
 | WebAssembly   | Wasmtime ran the WASI tests with SIMD128 enabled and disabled in [CI at `51b7280`](https://github.com/loadingalias/rscodec/actions/runs/46100650431).                          |
 
-The table lists the targets with run evidence.
+The table lists the targets with run evidence. The `deflate` decoder is portable code with no SIMD kernel.
+On x86_64, a CPU with BMI2 runs a copy of its loop compiled for BMI2. Without `std`, only a build that enables BMI2 uses that copy.
+Xeon 6975P-C ran the `deflate` tests with `std` on the BMI2 copy and without `std` on the portable copy. Graviton4 and macOS AArch64 ran them with and without `std`.
+macOS x86_64 ran them under Rosetta, which has no BMI2, on the portable copy.
 
 The JSON reader selects SWAR (word-at-a-time scalar code), AVX2, AVX-512, Neon, Neon w/ polynomial multiply, or SIMD128.
 The base64 and hex guide lists the kernels and hardware limits for secret data. [Base64 and hex](base64-and-hex.md#timing-evidence)
