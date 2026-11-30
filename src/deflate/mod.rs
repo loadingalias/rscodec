@@ -837,8 +837,9 @@ impl Decoder {
     }
 
     /// Copies a match of the fast loops that reaches behind the start of the call or ends near the end of
-    /// `out`. Inline, it costs the loops no call, which would move their registers.
-    #[inline(always)]
+    /// `out`. Out of line, it keeps the loops small. The six hot values of the main loop fit in the registers
+    /// that a call keeps.
+    #[inline(never)]
     fn copy_near(&self, out: &mut [u8], op: usize, dist: usize, len: usize) -> usize {
         if dist <= op || dist - op < len || out.len() - op < len + OVERRUN {
             return self.copy_match(out, op, dist, len);
@@ -995,60 +996,76 @@ mod main {
         let input = r.input;
         let in_limit = input.len().checked_sub(FAST_INPUT)?;
         let out_limit = out.len().checked_sub(ROOM)?;
-        let (mut b, mut ip, mut op) = (*r, r.pos(), *pos);
-        if ip > in_limit || op > out_limit {
+        let (mut b, start) = (*r, r.pos());
+        if start > in_limit || *pos > out_limit {
             return None;
         }
+        // One pointer for each buffer, as in libdeflate, keeps a register free for the loop.
         let inp = input.as_ptr();
         // The loop writes only through `base`, so a copy of a match behind the start of the call takes a slice
         // from it, and `base` stays valid.
         let (base, out_len) = (out.as_mut_ptr(), out.len());
+        // SAFETY: each offset is at most the length of its buffer.
+        let (in_end, out_end, mut ip, mut op) =
+            unsafe { (inp.add(in_limit), base.add(out_limit), inp.add(start), base.add(*pos)) };
         let litlen = &codes.tables.litlen;
         let dist_table = &codes.tables.dist;
         let mask = (1 << LITLEN_BITS) - 1;
-        // The bits read since 64 bits before the start of the input, as `Reader::bits` counts them.
-        let bits = |b: &Reader<'_>, ip: usize| ip * 8 + 64 - (b.n & 0xff) as usize;
-        // An iteration starts at `ip <= in_limit` and refills at most twice. Each refill reads 8 bytes and
-        // advances at most 7, so each read ends at most at `input.len()`.
+        // The bits read since 64 bits before the start of the input, as `Reader::bits` counts them. A macro
+        // keeps the reader in registers: a closure call that took it would put it in memory.
+        macro_rules! bits {
+            () => {
+                (ip.addr() - inp.addr()) * 8 + 64 - (b.n & 0xff) as usize
+            };
+        }
+        // An iteration starts at `ip <= in_end` and refills at most twice. Each refill reads 8 bytes and
+        // advances at most 7, so each read ends at most at the end of the input.
         macro_rules! refill {
             () => {{
                 // SAFETY: the 8 bytes at `ip` are in the input, as above.
-                let word = unsafe { inp.add(ip).cast::<u64>().read_unaligned() };
+                let word = unsafe { ip.cast::<u64>().read_unaligned() };
                 b.buf |= u64::from_le(word) << (b.n & 63);
-                ip += (!b.n >> 3 & 7) as usize;
+                // SAFETY: as above, `ip` stays in the input.
+                ip = unsafe { ip.add((!b.n >> 3 & 7) as usize) };
                 b.n |= 56;
             }};
         }
-        // An iteration starts at `op <= out_limit`, so it can write `ROOM` bytes from `op`.
+        // An iteration starts at `op <= out_end`, so it can write `ROOM` bytes from `op`.
         macro_rules! store {
             ($at:expr, $entry:expr) => {
-                // SAFETY: the byte at `$at` is among the `ROOM` bytes of the iteration.
-                unsafe { base.add($at).write(literal($entry)) }
+                // SAFETY: the byte at `op + $at` is among the `ROOM` bytes of the iteration.
+                unsafe { op.add($at).write(literal($entry)) }
+            };
+        }
+        macro_rules! advance {
+            ($n:expr) => {
+                // SAFETY: the `ROOM` bytes of the iteration hold the bytes that it writes.
+                op = unsafe { op.add($n) }
             };
         }
         refill!();
         let mut entry = litlen[low(b.buf, mask)];
         let stop = 'main: loop {
-            if ip > in_limit || op > out_limit {
+            if ip > in_end || op > out_end {
                 break None;
             }
             if entry & LITERAL != 0 {
                 b.consume_fast(entry);
-                store!(op, entry);
+                store!(0, entry);
                 entry = litlen[low(b.buf, mask)];
                 if entry & LITERAL == 0 {
-                    op += 1;
+                    advance!(1);
                 } else {
                     b.consume_fast(entry);
-                    store!(op + 1, entry);
+                    store!(1, entry);
                     entry = litlen[low(b.buf, mask)];
                     if entry & LITERAL == 0 {
-                        op += 2;
+                        advance!(2);
                     } else {
                         b.consume_fast(entry);
-                        store!(op + 2, entry);
+                        store!(2, entry);
                         entry = litlen[low(b.buf, mask)];
-                        op += 3;
+                        advance!(3);
                         refill!();
                         continue 'main;
                     }
@@ -1060,8 +1077,8 @@ mod main {
                     entry = litlen[b.sub(entry)];
                     if entry & LITERAL != 0 {
                         b.consume_fast(entry);
-                        store!(op, entry);
-                        op += 1;
+                        store!(0, entry);
+                        advance!(1);
                         entry = litlen[low(b.buf, mask)];
                         refill!();
                         continue;
@@ -1069,7 +1086,7 @@ mod main {
                 }
                 if entry & SPECIAL != 0 {
                     if value(entry) != 0 {
-                        break Some(Err((ErrorKind::Code, bits(&b, ip))));
+                        break Some(Err((ErrorKind::Code, bits!())));
                     }
                     b.consume_fast(entry);
                     break Some(Ok(Flow::End));
@@ -1092,27 +1109,28 @@ mod main {
             entry = litlen[low(b.buf, mask)];
             refill!();
             // One check refuses distance 0 and finds a source behind the start of the call.
-            let src = op.wrapping_sub(dist);
-            if src >= op {
+            // The position of `op` in the output. `op` never moves before `base`.
+            let at = op.addr().wrapping_sub(base.addr());
+            if at.wrapping_sub(dist) >= at {
                 if dist == 0 {
-                    break Some(Err((ErrorKind::Code, bits(&b, ip) - unit)));
+                    break Some(Err((ErrorKind::Code, bits!() - unit)));
                 }
-                if dist as u64 > decoder.total + op as u64 {
-                    break Some(Err((ErrorKind::Distance, bits(&b, ip) - unit)));
+                if dist as u64 > decoder.total + at as u64 {
+                    break Some(Err((ErrorKind::Distance, bits!() - unit)));
                 }
                 // SAFETY: `base` and `out_len` are of `out`, and no other access of `out` is live.
                 let out = unsafe { core::slice::from_raw_parts_mut(base, out_len) };
-                op += decoder.copy_near(out, op, dist, len);
+                advance!(decoder.copy_near(out, at, dist, len));
                 continue;
             }
-            // SAFETY: the source starts at `src`, in the output. The last pass of each copy ends at most
+            // SAFETY: the source starts `dist` bytes back, in the output. The last pass of each copy ends at most
             // `OVERRUN - 1` bytes past the match, which `ROOM` holds, and the source ends before it.
-            unsafe { copy(base.add(src), base.add(op), dist, len) };
-            op += len;
+            unsafe { copy(op.sub(dist), op, dist, len) };
+            advance!(len);
         };
-        b.rest = &input[ip..];
+        b.rest = &input[ip.addr() - inp.addr()..];
         b.n &= 0xff;
-        (*r, *pos) = (b, op);
+        (*r, *pos) = (b, op.addr() - base.addr());
         stop
     }
 
@@ -1131,9 +1149,10 @@ mod main {
                 // SAFETY: a pass starts before `end` and ends at most `OVERRUN - 1` bytes past it, as the caller
                 // holds.
                 unsafe {
+                    // A `u128` needs no array on the stack, which LLVM kept as a dead store.
                     for at in [0, 16, 32] {
-                        let chunk = src.add(at).cast::<[u8; 16]>().read_unaligned();
-                        dst.add(at).cast::<[u8; 16]>().write_unaligned(chunk);
+                        let chunk = src.add(at).cast::<u128>().read_unaligned();
+                        dst.add(at).cast::<u128>().write_unaligned(chunk);
                     }
                     (src, dst) = (src.add(48), dst.add(48));
                 }
