@@ -470,10 +470,12 @@ impl Decoder {
                         "a unit that stops for input keeps the rest of the input"
                     );
                 } else {
-                    // Whole bytes past the bits in use go back to the input. Only a unit that stops for
-                    // input keeps whole bytes of an earlier call, so these bytes are of this input.
-                    r.unread((r.n / 8) as usize);
-                    r.n = if status == Status::Done { 0 } else { r.n % 8 };
+                    // Whole bytes past the bits in use go back to the input. A unit that stopped for input in
+                    // the last call can leave whole bytes of that input, and a call without room before its
+                    // next symbol reads none of its own. Those bytes stay in the buffer for the next call.
+                    let back = (r.n / 8).min(u32::try_from(r.pos()).unwrap_or(u32::MAX));
+                    r.unread(back as usize);
+                    r.n = if status == Status::Done { 0 } else { r.n - 8 * back };
                     r.buf &= (1 << r.n) - 1;
                 }
                 if status != Status::Done {

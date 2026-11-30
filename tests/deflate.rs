@@ -280,6 +280,38 @@ mod independent {
     }
 
     #[test]
+    fn a_call_without_room_after_a_stop_for_input_gives_the_bytes_of_one_call() {
+        // A unit that stops for input keeps the whole bytes of that input. After each such stop, the next call
+        // has no room before its first symbol, so it reads none of its own input.
+        let input = words(5000, 10);
+        for (encoder, stream) in streams(&input) {
+            let mut decoder = Decoder::new();
+            let (mut out, mut start, mut end) = (Vec::new(), 0, 0);
+            let mut window = [0; 13];
+            loop {
+                let progress = decoder
+                    .decode(&stream[start..end], &mut window)
+                    .expect("the stream is valid");
+                out.extend_from_slice(&window[..progress.written]);
+                start += progress.read;
+                match progress.status {
+                    Status::Done => break,
+                    Status::Input => {
+                        end = (end + 7).min(stream.len());
+                        let empty = decoder
+                            .decode(&stream[start..end], &mut [])
+                            .expect("the stream is valid");
+                        assert_eq!(empty.written, 0, "{encoder}: an empty output holds nothing");
+                        start += empty.read;
+                    }
+                    Status::Output => {}
+                }
+            }
+            assert!(out == input, "{encoder}");
+        }
+    }
+
+    #[test]
     fn each_truncated_prefix_asks_for_input() {
         let input = words(2000, 7);
         for (encoder, stream) in streams(&input) {
