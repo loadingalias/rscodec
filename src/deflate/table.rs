@@ -12,6 +12,9 @@ pub(super) const LINK: u32 = 1 << 14;
 /// The end of the block with value 0, or a symbol that no stream can hold with value 1.
 pub(super) const SPECIAL: u32 = 1 << 15;
 const INVALID: u32 = SPECIAL | 1 << 16;
+/// A distance symbol that no stream can hold. Its distance is 0, so the one distance check of the main loop
+/// refuses it too.
+const DIST_INVALID: u32 = SPECIAL;
 
 /// The alphabets of RFC 1951 §3.2.5 and §3.2.7.
 #[derive(Clone, Copy)]
@@ -88,7 +91,8 @@ const fn results<const N: usize>(alphabet: Alphabet) -> [u32; N] {
             Alphabet::Litlen if symbol == 256 => SPECIAL,
             Alphabet::Litlen if symbol <= 285 => LENGTH_BASE[symbol - 257] << 16 | LENGTH_EXTRA[symbol - 257],
             Alphabet::Dist if symbol < 30 => DIST_BASE[symbol] << 16 | DIST_EXTRA[symbol],
-            Alphabet::Litlen | Alphabet::Dist => INVALID,
+            Alphabet::Litlen => INVALID,
+            Alphabet::Dist => DIST_INVALID,
         };
         symbol += 1;
     }
@@ -172,7 +176,12 @@ pub(super) const fn build(table: &mut [u32], lens: &[u8], alphabet: Alphabet, bi
     // each doubling copies the filled half, as in libdeflate. Entries that no codeword fills keep the
     // invalid marker of the first 2, which consumes the bits that decide it.
     let results = alphabet.results();
-    table[0] = INVALID | used << 8 | used;
+    let invalid = if matches!(alphabet, Alphabet::Dist) {
+        DIST_INVALID
+    } else {
+        INVALID
+    };
+    table[0] = invalid | used << 8 | used;
     table[1] = table[0];
     let mut size = 2usize;
     let mut code = 0u32;
@@ -234,6 +243,16 @@ pub(super) const fn build(table: &mut [u32], lens: &[u8], alphabet: Alphabet, bi
     Some(bits)
 }
 
+/// Widens a literal and length table of `bits` main bits to [`LITLEN_BITS`], so the main loop masks each
+/// index with a constant. A table of fewer bits has no subtables, so each doubling repeats it.
+pub(super) const fn widen(table: &mut [u32], mut bits: u32) -> u32 {
+    while bits < LITLEN_BITS {
+        double(table, 1 << bits);
+        bits += 1;
+    }
+    bits
+}
+
 /// Copies the first `size` entries after themselves and returns the new size.
 const fn double(table: &mut [u32], size: usize) -> usize {
     let (filled, rest) = table.split_at_mut(size);
@@ -254,8 +273,19 @@ pub(super) struct Tables {
     pub(super) dist: [u32; DIST_ENOUGH],
 }
 
-/// The tables of the fixed code of RFC 1951 §3.2.6, built at compile time. They have the size of the
-/// dynamic tables, so one loop with constant bounds reads both.
+/// The longest match. Each length entry decodes to at most this, which the unchecked copies of the main
+/// loop need: a base and all of its extra bits.
+pub(super) const MATCH_MAX: usize = 258;
+const _: () = {
+    let mut i = 0;
+    while i < LENGTH_BASE.len() {
+        assert!(LENGTH_BASE[i] as usize + (1 << LENGTH_EXTRA[i]) - 1 <= MATCH_MAX);
+        i += 1;
+    }
+};
+
+/// The tables of the fixed code of RFC 1951 §3.2.6, built at compile time. They have the size of the dynamic
+/// tables and [`LITLEN_BITS`] main bits, so the loops read both with the same constant bounds and mask.
 pub(super) static FIXED: Tables = {
     let mut lens = [8u8; 288];
     let mut symbol = 144;
@@ -272,6 +302,7 @@ pub(super) static FIXED: Tables = {
         dist: [0; DIST_ENOUGH],
     };
     assert!(matches!(build(&mut fixed.litlen, &lens, Alphabet::Litlen, 9), Some(9)));
+    assert!(widen(&mut fixed.litlen, 9) == LITLEN_BITS);
     assert!(matches!(
         build(&mut fixed.dist, &[5; 32], Alphabet::Dist, DIST_BITS),
         Some(DIST_BITS)

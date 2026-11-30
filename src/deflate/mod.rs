@@ -8,8 +8,8 @@ mod table;
 use core::fmt;
 
 use table::{
-    Alphabet, DIST_BITS, DIST_ENOUGH, FIXED, LINK, LITERAL, LITLEN_BITS, LITLEN_ENOUGH, SPECIAL, Tables, codeword,
-    consume, literal, value,
+    Alphabet, DIST_BITS, DIST_ENOUGH, FIXED, LINK, LITERAL, LITLEN_BITS, LITLEN_ENOUGH, MATCH_MAX, SPECIAL, Tables,
+    codeword, consume, literal, value,
 };
 
 /// A distance reaches at most 32 KiB back.
@@ -598,14 +598,25 @@ impl Decoder {
                     self.tables().map_err(|kind| (kind, r.bits()))?;
                     self.state = State::Dynamic;
                 }
-                State::Fixed | State::Dynamic => match self.block(r, out, pos)? {
-                    Flow::End => self.state = self.after_block(),
-                    Flow::Input => return Ok(Status::Input),
-                    Flow::Output(len, dist) => {
-                        self.copy = (len, dist);
-                        return Ok(Status::Output);
+                State::Fixed | State::Dynamic => {
+                    // The main loop needs a table of `LITLEN_BITS` main bits. Only a call with room for the loop
+                    // widens a narrow table, so a small stream skips the work.
+                    if self.state == State::Dynamic
+                        && self.litlen_bits < LITLEN_BITS
+                        && out.len() - *pos >= main::ROOM
+                        && r.rest.len() >= FAST_INPUT
+                    {
+                        self.litlen_bits = table::widen(&mut self.tables.litlen, self.litlen_bits);
                     }
-                },
+                    match self.block(r, out, pos)? {
+                        Flow::End => self.state = self.after_block(),
+                        Flow::Input => return Ok(Status::Input),
+                        Flow::Output(len, dist) => {
+                            self.copy = (len, dist);
+                            return Ok(Status::Output);
+                        }
+                    }
+                }
             }
         }
     }
@@ -659,15 +670,25 @@ impl Decoder {
         if let Some(flow) = bmi2::block(self, r, out, pos) {
             return flow;
         }
-        self.symbols(r, out, pos)
+        self.symbols(r, out, pos, |r, out, pos, codes| {
+            main::portable(self, r, out, pos, codes)
+        })
     }
 
+    /// Decodes the symbols of a block: the copy `main` of the main loop for this CPU while the input and
+    /// output are far from their ends, then the checked loops.
     #[inline(always)]
-    fn symbols(&self, r: &mut Reader<'_>, out: &mut [u8], pos: &mut usize) -> Result<Flow, Refusal> {
+    fn symbols(
+        &self,
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+        main: impl Fn(&mut Reader<'_>, &mut [u8], &mut usize, Codes<'_>) -> Option<Result<Flow, Refusal>>,
+    ) -> Result<Flow, Refusal> {
         let codes = if self.state == State::Fixed {
             Codes {
                 tables: &FIXED,
-                litlen_bits: 9,
+                litlen_bits: LITLEN_BITS,
             }
         } else {
             Codes {
@@ -676,6 +697,9 @@ impl Decoder {
             }
         };
         loop {
+            if let Some(stop) = main(r, out, pos, codes) {
+                return stop;
+            }
             if let Some(stop) = self.fast(r, out, pos, codes) {
                 return stop;
             }
@@ -812,9 +836,9 @@ impl Decoder {
         stop
     }
 
-    /// Copies a match of the fast loop that reaches behind the start of the call or ends near the end of
-    /// `out`. Out of the loop, it leaves the registers of the loop to one call.
-    #[inline(never)]
+    /// Copies a match of the fast loops that reaches behind the start of the call or ends near the end of
+    /// `out`. Inline, it costs the loops no call, which would move their registers.
+    #[inline(always)]
     fn copy_near(&self, out: &mut [u8], op: usize, dist: usize, len: usize) -> usize {
         if dist <= op || dist - op < len || out.len() - op < len + OVERRUN {
             return self.copy_match(out, op, dist, len);
@@ -885,7 +909,7 @@ impl Decoder {
 #[cfg(target_arch = "x86_64")]
 #[expect(unsafe_code, reason = "the BMI2 copy of the loop runs only on a CPU that has BMI2")]
 mod bmi2 {
-    use super::{Decoder, Flow, Reader, Refusal};
+    use super::{Codes, Decoder, Flow, Reader, Refusal, main};
 
     /// Decodes the symbols of a block, or gives `None` if the CPU does not have BMI2.
     #[inline(always)]
@@ -908,7 +932,236 @@ mod bmi2 {
     /// The CPU must support BMI2.
     #[target_feature(enable = "bmi2")]
     fn symbols(decoder: &Decoder, r: &mut Reader<'_>, out: &mut [u8], pos: &mut usize) -> Result<Flow, Refusal> {
-        decoder.symbols(r, out, pos)
+        decoder.symbols(r, out, pos, |r, out, pos, codes| main_loop(decoder, r, out, pos, codes))
+    }
+
+    /// The main loop compiled for BMI2, apart from the block loop, so that its registers serve the hot loop.
+    #[target_feature(enable = "bmi2")]
+    #[inline(never)]
+    fn main_loop(
+        decoder: &Decoder,
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+        codes: Codes<'_>,
+    ) -> Option<Result<Flow, Refusal>> {
+        main::run(decoder, r, out, pos, codes)
+    }
+}
+
+/// The main loop of a block: the loop of [`Decoder::fast`] with unchecked accesses, in the structure of
+/// libdeflate. An iteration starts only while [`FAST_INPUT`] bytes of input and [`ROOM`](main::ROOM) bytes
+/// of output remain, so no access of the iteration needs a check. A match checks only its distance.
+#[expect(
+    unsafe_code,
+    reason = "each access stays in the input or the output: an iteration starts only with `FAST_INPUT` bytes of \
+              input and `ROOM` bytes of output left, a length is at most `MATCH_MAX`, and a source starts in the output"
+)]
+mod main {
+    use super::{
+        Codes, DIST_MAIN_CONSUME_MAX, Decoder, ErrorKind, FAST_INPUT, Flow, LINK, LITERAL, LITLEN_BITS, MATCH_MAX,
+        OVERRUN, REPEAT, Reader, Refusal, SPECIAL, consume, literal, low, value,
+    };
+
+    /// The output of one iteration: two literals, the longest match, and the overrun of its last pass.
+    pub(super) const ROOM: usize = 2 + MATCH_MAX + OVERRUN - 1;
+
+    /// The main loop compiled for any CPU, apart from the block loop, so that its registers serve the hot loop.
+    #[inline(never)]
+    pub(super) fn portable(
+        decoder: &Decoder,
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+        codes: Codes<'_>,
+    ) -> Option<Result<Flow, Refusal>> {
+        run(decoder, r, out, pos, codes)
+    }
+
+    /// Decodes while [`FAST_INPUT`] bytes of input remain and the output holds [`ROOM`] bytes. The literal and
+    /// length table must have [`LITLEN_BITS`] main bits. `None` means the end of that room, at the start of a
+    /// symbol.
+    #[inline(always)]
+    pub(super) fn run(
+        decoder: &Decoder,
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+        codes: Codes<'_>,
+    ) -> Option<Result<Flow, Refusal>> {
+        if codes.litlen_bits != LITLEN_BITS {
+            return None;
+        }
+        let input = r.input;
+        let in_limit = input.len().checked_sub(FAST_INPUT)?;
+        let out_limit = out.len().checked_sub(ROOM)?;
+        let (mut b, mut ip, mut op) = (*r, r.pos(), *pos);
+        if ip > in_limit || op > out_limit {
+            return None;
+        }
+        let inp = input.as_ptr();
+        // The loop writes only through `base`, so a copy of a match behind the start of the call takes a slice
+        // from it, and `base` stays valid.
+        let (base, out_len) = (out.as_mut_ptr(), out.len());
+        let litlen = &codes.tables.litlen;
+        let dist_table = &codes.tables.dist;
+        let mask = (1 << LITLEN_BITS) - 1;
+        // The bits read since 64 bits before the start of the input, as `Reader::bits` counts them.
+        let bits = |b: &Reader<'_>, ip: usize| ip * 8 + 64 - (b.n & 0xff) as usize;
+        // An iteration starts at `ip <= in_limit` and refills at most twice. Each refill reads 8 bytes and
+        // advances at most 7, so each read ends at most at `input.len()`.
+        macro_rules! refill {
+            () => {{
+                // SAFETY: the 8 bytes at `ip` are in the input, as above.
+                let word = unsafe { inp.add(ip).cast::<u64>().read_unaligned() };
+                b.buf |= u64::from_le(word) << (b.n & 63);
+                ip += (!b.n >> 3 & 7) as usize;
+                b.n |= 56;
+            }};
+        }
+        // An iteration starts at `op <= out_limit`, so it can write `ROOM` bytes from `op`.
+        macro_rules! store {
+            ($at:expr, $entry:expr) => {
+                // SAFETY: the byte at `$at` is among the `ROOM` bytes of the iteration.
+                unsafe { base.add($at).write(literal($entry)) }
+            };
+        }
+        refill!();
+        let mut entry = litlen[low(b.buf, mask)];
+        let stop = 'main: loop {
+            if ip > in_limit || op > out_limit {
+                break None;
+            }
+            if entry & LITERAL != 0 {
+                b.consume_fast(entry);
+                store!(op, entry);
+                entry = litlen[low(b.buf, mask)];
+                if entry & LITERAL == 0 {
+                    op += 1;
+                } else {
+                    b.consume_fast(entry);
+                    store!(op + 1, entry);
+                    entry = litlen[low(b.buf, mask)];
+                    if entry & LITERAL == 0 {
+                        op += 2;
+                    } else {
+                        b.consume_fast(entry);
+                        store!(op + 2, entry);
+                        entry = litlen[low(b.buf, mask)];
+                        op += 3;
+                        refill!();
+                        continue 'main;
+                    }
+                }
+            }
+            // A long codeword, the end of the block, and a symbol that no stream holds share one test.
+            if entry & (LINK | SPECIAL) != 0 {
+                if entry & LINK != 0 {
+                    entry = litlen[b.sub(entry)];
+                    if entry & LITERAL != 0 {
+                        b.consume_fast(entry);
+                        store!(op, entry);
+                        op += 1;
+                        entry = litlen[low(b.buf, mask)];
+                        refill!();
+                        continue;
+                    }
+                }
+                if entry & SPECIAL != 0 {
+                    if value(entry) != 0 {
+                        break Some(Err((ErrorKind::Code, bits(&b, ip))));
+                    }
+                    b.consume_fast(entry);
+                    break Some(Ok(Flow::End));
+                }
+            }
+            let len = value(entry) as usize + b.extra(entry);
+            let unit = consume(entry) as usize;
+            b.consume_fast(entry);
+            let mut entry_dist = dist_table[low(b.buf, (1 << super::DIST_BITS) - 1)];
+            if entry_dist & LINK != 0 {
+                refill!();
+                entry_dist = dist_table[b.sub(entry_dist)];
+            } else if (b.n & 0xff) < DIST_MAIN_CONSUME_MAX + LITLEN_BITS {
+                refill!();
+            }
+            // A symbol that no stream holds decodes to distance 0.
+            let dist = value(entry_dist) as usize + b.extra(entry_dist);
+            let unit = unit + consume(entry_dist) as usize;
+            b.consume_fast(entry_dist);
+            entry = litlen[low(b.buf, mask)];
+            refill!();
+            // One check refuses distance 0 and finds a source behind the start of the call.
+            let src = op.wrapping_sub(dist);
+            if src >= op {
+                if dist == 0 {
+                    break Some(Err((ErrorKind::Code, bits(&b, ip) - unit)));
+                }
+                if dist as u64 > decoder.total + op as u64 {
+                    break Some(Err((ErrorKind::Distance, bits(&b, ip) - unit)));
+                }
+                // SAFETY: `base` and `out_len` are of `out`, and no other access of `out` is live.
+                let out = unsafe { core::slice::from_raw_parts_mut(base, out_len) };
+                op += decoder.copy_near(out, op, dist, len);
+                continue;
+            }
+            // SAFETY: the source starts at `src`, in the output. The last pass of each copy ends at most
+            // `OVERRUN - 1` bytes past the match, which `ROOM` holds, and the source ends before it.
+            unsafe { copy(base.add(src), base.add(op), dist, len) };
+            op += len;
+        };
+        b.rest = &input[ip..];
+        b.n &= 0xff;
+        (*r, *pos) = (b, op);
+        stop
+    }
+
+    /// Copies a match of `len` bytes from `src` to `dst`, `dist` bytes after it, in passes that write up to
+    /// `OVERRUN - 1` bytes past the match.
+    ///
+    /// # Safety
+    /// The bytes from `src` to `len + OVERRUN - 1` bytes past `dst` must be valid for reads and writes.
+    #[inline(always)]
+    unsafe fn copy(mut src: *mut u8, mut dst: *mut u8, dist: usize, len: usize) {
+        // SAFETY: the end of the match is in the bytes that the caller holds.
+        let end = unsafe { dst.add(len) };
+        if dist >= 16 {
+            // Each chunk reads only bytes that earlier chunks wrote, because the distance is at least 16.
+            loop {
+                // SAFETY: a pass starts before `end` and ends at most `OVERRUN - 1` bytes past it, as the caller
+                // holds.
+                unsafe {
+                    for at in [0, 16, 32] {
+                        let chunk = src.add(at).cast::<[u8; 16]>().read_unaligned();
+                        dst.add(at).cast::<[u8; 16]>().write_unaligned(chunk);
+                    }
+                    (src, dst) = (src.add(48), dst.add(48));
+                }
+                if dst >= end {
+                    return;
+                }
+            }
+        }
+        // A distance below 16 repeats a pattern of its first bytes at each multiple of the distance. A pass of
+        // three stores advances `3 * step`, at most 48 bytes.
+        let (spread, step) = REPEAT[dist];
+        let step = usize::from(step);
+        // SAFETY: the 16 bytes from `src` end before `dst + 16`, as the caller holds.
+        let first = u128::from_le_bytes(unsafe { src.cast::<[u8; 16]>().read_unaligned() });
+        let pattern = (first & !(u128::MAX << (8 * dist))).wrapping_mul(spread).to_le_bytes();
+        loop {
+            // SAFETY: a pass starts before `end` and ends at most `OVERRUN - 1` bytes past it, because `step` is
+            // at most 16, as the caller holds.
+            unsafe {
+                for at in [0, step, 2 * step] {
+                    dst.add(at).cast::<[u8; 16]>().write_unaligned(pattern);
+                }
+                dst = dst.add(3 * step);
+            }
+            if dst >= end {
+                return;
+            }
+        }
     }
 }
 
