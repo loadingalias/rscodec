@@ -16,9 +16,9 @@ With default features disabled, the library uses only `core`. All codecs use cal
 | WebAssembly   | Wasmtime ran the WASI tests with SIMD128 enabled and disabled in [CI at `51b7280`](https://github.com/loadingalias/rscodec/actions/runs/46100650431).                          |
 
 The table lists the targets with run evidence. The `deflate` decoder is portable code with no SIMD kernel.
-On x86_64, a CPU with BMI2 runs a copy of its loop compiled for BMI2. Without `std`, only a build that enables BMI2 uses that copy.
-Xeon 6975P-C ran the `deflate` tests with `std` on the BMI2 copy and without `std` on the portable copy. Graviton4 and macOS AArch64 ran them with and without `std`.
-macOS x86_64 ran them under Rosetta, which has no BMI2, on the portable copy.
+On x86_64, a CPU with BMI2 runs a copy of its loops compiled for BMI2. Without `std`, only a build that enables BMI2 uses that copy.
+At `38bc624`, M1 Pro ran the `deflate` tests. Xeon 6975P-C, on the BMI2 copy, and Graviton4 decoded each input of the DEFLATE benchmarks to its bytes, in one call and with `decode_at`.
+The Linux hosts last ran the `deflate` tests at `a9c187f`, before the main loop without bounds checks.
 
 The JSON reader selects SWAR (word-at-a-time scalar code), AVX2, AVX-512, Neon, Neon w/ polynomial multiply, or SIMD128.
 The base64 and hex guide lists the kernels and hardware limits for secret data. [Base64 and hex](base64-and-hex.md#timing-evidence)

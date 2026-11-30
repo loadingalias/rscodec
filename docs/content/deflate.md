@@ -58,6 +58,48 @@ The [body example](../../examples/deflate_body.rs) decodes a body in pieces of 1
 cargo run --locked --example deflate_body --features deflate
 ```
 
+## Decode into One Buffer
+
+If you keep the decoded bytes in one buffer, call `decode_at` in place of `decode`. The buffer then holds the history, so a call copies no history.
+`decode` keeps its own copy of the last 32 KiB, which costs one copy of each byte that it writes.
+
+1. Start each stream with `at = 0`.
+2. After each call, the call's output is `buf[at..at + written]`. Add `written` to `at`.
+3. On `Status::Input`, give the next piece. On `Status::Done`, stop.
+4. On `Status::Output`, the buffer is full. Call `slide`, which moves the last 32 KiB to the front and gives the new `at`. Then give the unread input again.
+
+Use a buffer of more than 32 KiB, so that `slide` can make room. To use a smaller buffer, grow it when it is full: copy it into a larger buffer, and keep `at`.
+
+```rust
+use rscodec::deflate::{Decoder, Status};
+
+fn main() -> Result<(), rscodec::deflate::Error> {
+    // The raw stream of "a" from zlib, in two pieces.
+    let pieces: [&[u8]; 2] = [&[0x4b], &[0x04, 0x00]];
+    let mut decoder = Box::new(Decoder::new());
+    let mut buf = vec![0; 64 * 1024];
+    let (mut at, mut body) = (0, Vec::new());
+    'stream: for piece in pieces {
+        let mut input = piece;
+        loop {
+            let progress = decoder.decode_at(input, &mut buf, at)?;
+            body.extend_from_slice(&buf[at..at + progress.written]);
+            at += progress.written;
+            input = &input[progress.read..];
+            match progress.status {
+                Status::Done => break 'stream,
+                Status::Input => break,
+                Status::Output => at = decoder.slide(&mut buf),
+            }
+        }
+    }
+    assert_eq!(body, b"a");
+    Ok(())
+}
+```
+
+A stream keeps the entry point that it started with. To change it, call `reset`.
+
 ## Handle a Refusal
 
 A call that finds a stream that breaks RFC 1951 returns an `Error`. `kind()` gives the cause, and `offset()` gives the byte of the stream that holds the start of the unit with the cause.
@@ -70,8 +112,10 @@ A unit is one header field, one codeword length, or one symbol with its distance
 | `CodeLengths`  | A dynamic header whose counts or codeword lengths give no valid code.           |
 | `Code`         | A codeword for literal and length 286 or 287, or for distance 30 or 31.         |
 | `Distance`     | A distance behind the start of the stream.                                      |
+| `Buffer`       | `at` is not where the last call of `decode_at` left the stream, or the stream started with `decode`. |
 
 After a refusal, each call returns the same error until `reset`. The output of the stream is then incomplete.
+`Buffer` is the exception: the call changes nothing, so a call with the right `at` continues the stream.
 A truncated stream returns `Status::Input` and never `Done`. If the body ends before `Done`, the body is truncated.
 
 Bytes of the output after `written` are unspecified. A call can change them.
