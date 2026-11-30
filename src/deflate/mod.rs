@@ -32,6 +32,12 @@ const DIST_CONSUME_MAX: u32 = 15 + 13;
 /// A distance codeword of the main table and its extra bits.
 const DIST_MAIN_CONSUME_MAX: u32 = DIST_BITS + 13;
 
+/// The longest repeat of a codeword length in a dynamic header: code 18 with all of its extra bits.
+const REPEAT_MAX: usize = 138;
+
+/// The output past the margin of the main loop that pays for widening a narrow table.
+const WIDEN_ROOM: usize = 2048;
+
 /// The order of the code-length codewords in a dynamic header, RFC 1951 §3.2.7.
 const ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 
@@ -159,7 +165,8 @@ pub struct Decoder {
     copy: (usize, usize),
     /// The codeword counts of a dynamic header: literal and length, distance, and code length.
     counts: (usize, usize, usize),
-    lens: [u8; 286 + 30],
+    /// The codeword lengths of a dynamic header, and room for the longest repeat past them.
+    lens: [u8; 286 + 30 + REPEAT_MAX],
     codes: [u32; 1 << 7],
     codes_bits: u32,
     tables: Tables,
@@ -427,7 +434,7 @@ impl Decoder {
             n: 0,
             copy: (0, 0),
             counts: (0, 0, 0),
-            lens: [0; 286 + 30],
+            lens: [0; 286 + 30 + REPEAT_MAX],
             codes: [0; 1 << 7],
             codes_bits: 0,
             tables: Tables {
@@ -680,10 +687,12 @@ impl Decoder {
                             self.state = State::Lengths(i);
                             return Ok(Status::Input);
                         };
-                        if repeat == 1 {
-                            self.lens[i] = len;
-                        } else {
-                            self.lens[i..i + repeat].fill(len);
+                        // A repeat writes its longest run, a constant size, so the fill needs no call, as in
+                        // libdeflate. The next lengths write over the bytes past it.
+                        match repeat {
+                            1 => self.lens[i] = len,
+                            2..=10 => self.lens[i..i + 10].fill(len),
+                            _ => self.lens[i..i + REPEAT_MAX].fill(len),
                         }
                         i += repeat;
                     }
@@ -691,11 +700,12 @@ impl Decoder {
                     self.state = State::Dynamic;
                 }
                 State::Fixed | State::Dynamic => {
-                    // The main loop needs a table of `LITLEN_BITS` main bits. Only a call with room for the loop
-                    // widens a narrow table, so a small stream skips the work.
+                    // The main loop needs a table of `LITLEN_BITS` main bits. Only a call whose main loop can decode
+                    // `WIDEN_ROOM` bytes widens a narrow table: on a small stream, the copy of up to 2,048 entries
+                    // costs more than the loop saves.
                     if self.state == State::Dynamic
                         && self.litlen_bits < LITLEN_BITS
-                        && out.len() - *pos >= main::ROOM
+                        && out.len() - *pos >= main::ROOM + WIDEN_ROOM
                         && r.rest.len() >= FAST_INPUT
                     {
                         self.litlen_bits = table::widen(&mut self.tables.litlen, self.litlen_bits);
