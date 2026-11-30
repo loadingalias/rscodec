@@ -73,6 +73,10 @@ pub enum ErrorKind {
     Code,
     /// A distance reaches behind the start of the stream.
     Distance,
+    /// The buffer of [`Decoder::decode_at`] does not continue the stream: `at` is not where the last call
+    /// left it, or the stream started with [`Decoder::decode`]. The call changes nothing, so a call with
+    /// the right buffer continues. The offset is the next byte to read.
+    Buffer,
 }
 
 /// A refusal: its cause and the offset in the stream of the unit that holds it. After a refusal,
@@ -106,6 +110,7 @@ impl fmt::Display for Error {
             ErrorKind::CodeLengths => "codeword lengths that give no prefix code",
             ErrorKind::Code => "a symbol that no DEFLATE stream holds",
             ErrorKind::Distance => "a distance behind the start of the stream",
+            ErrorKind::Buffer => "a buffer that does not continue it",
         };
         write!(f, "DEFLATE stream has {cause} at byte {}", self.offset)
     }
@@ -135,7 +140,8 @@ enum State {
 ///
 /// Call [`decode`](Self::decode) until it gives [`Status::Done`]. One call with the whole input and
 /// an output for all of it decodes the stream at once. A session can split the input and the output
-/// anywhere, also into single bytes, and gives the same bytes.
+/// anywhere, also into single bytes, and gives the same bytes. A caller that keeps the output in one
+/// buffer can call [`decode_at`](Self::decode_at) instead, which reads each match from that buffer.
 pub struct Decoder {
     /// The last bytes of the output, at the offset of their position in the stream modulo 32 KiB. The
     /// first [`MIRROR`] bytes repeat after the end, so a copy that wraps reads on.
@@ -159,6 +165,9 @@ pub struct Decoder {
     tables: Tables,
     litlen_bits: u32,
     failed: Option<Error>,
+    /// The bytes that the stream fills in the buffer of [`Decoder::decode_at`], or `None` for a stream of
+    /// [`Decoder::decode`], whose history the decoder keeps.
+    filled: Option<usize>,
 }
 
 impl fmt::Debug for Decoder {
@@ -427,6 +436,7 @@ impl Decoder {
             },
             litlen_bits: 0,
             failed: None,
+            filled: None,
         }
     }
 
@@ -440,6 +450,7 @@ impl Decoder {
         self.n = 0;
         self.copy = (0, 0);
         self.failed = None;
+        self.filled = None;
     }
 
     /// Decodes the stream from `input` into `output`.
@@ -455,14 +466,96 @@ impl Decoder {
         if let Some(error) = self.failed {
             return Err(error);
         }
-        let mut r = Reader {
+        if self.filled.is_some() {
+            return Err(self.buffer_error());
+        }
+        let mut r = self.reader(input);
+        let mut written = 0;
+        let result = self.run(&mut r, output, &mut written);
+        if result.is_ok_and(|status| status != Status::Done) {
+            self.remember(&output[..written]);
+        }
+        self.settle(r, result, written)
+    }
+
+    /// Decodes the stream from `input` into `buf` from `at`, and reads each match from `buf`, so the stream
+    /// keeps no history apart from it. A caller that keeps the output in one buffer saves the copy of the
+    /// history that each call of [`decode`](Self::decode) makes.
+    ///
+    /// The first call of a stream gives `at = 0`. Each later call gives the `at` of the last call plus the
+    /// bytes that it wrote, so `buf[..at]` holds the output so far, or its last 32 KiB after
+    /// [`slide`](Self::slide). The output of a call is `buf[at..at + written]`. [`Status::Output`] means a
+    /// full buffer: call [`slide`](Self::slide), then call again.
+    ///
+    /// # Errors
+    ///
+    /// The stream breaks RFC 1951, as for [`decode`](Self::decode). Or `at` and `buf` do not continue the
+    /// stream, which [`ErrorKind::Buffer`] gives without a change.
+    pub fn decode_at(&mut self, input: &[u8], buf: &mut [u8], at: usize) -> Result<Progress, Error> {
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
+        let expected = match self.filled {
+            Some(filled) => Some(filled),
+            None if self.total == 0 => Some(0),
+            None => None,
+        };
+        if expected != Some(at) || at > buf.len() {
+            return Err(self.buffer_error());
+        }
+        let mut r = self.reader(input);
+        // Each position in `buf` counts from the stream position of `buf[0]`, so each check of a distance
+        // holds. `buf[..at]` holds at least the last 32 KiB of the stream, or all of it, so each valid
+        // distance reads from `buf`.
+        let total = self.total;
+        self.total = total - at as u64;
+        let mut pos = at;
+        let result = self.run(&mut r, buf, &mut pos);
+        self.total = total;
+        let progress = self.settle(r, result, pos - at)?;
+        self.filled = Some(pos);
+        Ok(progress)
+    }
+
+    /// Makes room in the full buffer of [`decode_at`](Self::decode_at): moves the last 32 KiB of the output
+    /// to the front, and gives the `at` of the next call. While the output is at most 32 KiB, it moves
+    /// nothing.
+    pub fn slide(&mut self, buf: &mut [u8]) -> usize {
+        let Some(at) = self.filled else { return 0 };
+        if at <= WINDOW || at > buf.len() {
+            return at;
+        }
+        buf.copy_within(at - WINDOW..at, 0);
+        self.filled = Some(WINDOW);
+        WINDOW
+    }
+
+    /// The input of a call, after the bits that the last call kept.
+    const fn reader<'i>(&self, input: &'i [u8]) -> Reader<'i> {
+        Reader {
             input,
             rest: input,
             buf: self.buf,
             n: self.n,
-        };
-        let mut written = 0;
-        match self.run(&mut r, output, &mut written) {
+        }
+    }
+
+    /// The refusal of a buffer that does not continue the stream, at the next byte to read.
+    const fn buffer_error(&self) -> Error {
+        Error {
+            kind: ErrorKind::Buffer,
+            offset: self.offset,
+        }
+    }
+
+    /// Ends a call: gives back the whole bytes past the bits in use, and counts the bytes read and written.
+    fn settle(
+        &mut self,
+        mut r: Reader<'_>,
+        result: Result<Status, Refusal>,
+        written: usize,
+    ) -> Result<Progress, Error> {
+        match result {
             Ok(status) => {
                 if status == Status::Input {
                     assert!(
@@ -477,9 +570,6 @@ impl Decoder {
                     r.unread(back as usize);
                     r.n = if status == Status::Done { 0 } else { r.n - 8 * back };
                     r.buf &= (1 << r.n) - 1;
-                }
-                if status != Status::Done {
-                    self.remember(&output[..written]);
                 }
                 self.total += written as u64;
                 self.offset += r.pos() as u64;

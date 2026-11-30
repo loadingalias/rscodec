@@ -43,6 +43,34 @@ fn decode_session(stream: &[u8], piece: usize, window: usize) -> Result<Vec<u8>,
     Ok(out)
 }
 
+/// Decodes `stream` with `decode_at` in pieces of `piece` bytes into one buffer of `size` bytes, which slides
+/// when it is full.
+fn decode_in_buffer(stream: &[u8], piece: usize, size: usize) -> Result<Vec<u8>, Error> {
+    let mut decoder = Decoder::new();
+    let (mut out, mut start, mut end, mut at) = (Vec::new(), 0, 0, 0);
+    let mut buffer = vec![0; size];
+    for calls in 1.. {
+        assert!(calls <= CALLS_MAX, "the session passes {CALLS_MAX} calls");
+        let progress = decoder.decode_at(&stream[start..end], &mut buffer, at)?;
+        out.extend_from_slice(&buffer[at..at + progress.written]);
+        at += progress.written;
+        start += progress.read;
+        match progress.status {
+            Status::Done => {
+                assert_eq!(start, stream.len(), "the stream ends at the end of its input");
+                break;
+            }
+            Status::Input => {
+                assert_eq!(start, end, "a call that needs input reads all of it");
+                assert!(end < stream.len(), "a complete stream never needs more input");
+                end = (end + piece).min(stream.len());
+            }
+            Status::Output => at = decoder.slide(&mut buffer),
+        }
+    }
+    Ok(out)
+}
+
 #[test]
 fn known_streams_of_rfc_1951_and_zlib_decode_to_their_bytes() {
     // An empty fixed block, and zlib's raw stream of "a".
@@ -108,6 +136,38 @@ fn each_malformed_stream_gives_its_kind_at_the_offset_of_its_unit() {
 }
 
 #[test]
+fn a_buffer_that_does_not_continue_the_stream_is_refused_without_a_change() {
+    // zlib's raw stream of "a". Its first byte holds the block header and part of the literal.
+    let stream = [0x4b, 0x04, 0x00];
+    let mut buffer = [0; 16];
+    let mut decoder = Decoder::new();
+    let first = decoder
+        .decode_at(&stream[..1], &mut buffer, 0)
+        .expect("the stream is valid");
+    assert_eq!((first.read, first.written, first.status), (1, 0, Status::Input));
+    let wrong = decoder
+        .decode_at(&stream[1..], &mut buffer, 1)
+        .expect_err("the stream left the buffer at 0");
+    assert_eq!((wrong.kind(), wrong.offset()), (ErrorKind::Buffer, 1));
+    let right = decoder
+        .decode_at(&stream[1..], &mut buffer, 0)
+        .expect("the call changed nothing");
+    assert_eq!((right.written, right.status, buffer[0]), (1, Status::Done, b'a'));
+    // A stream continues with the entry point that it started with.
+    let mut decoder = Decoder::new();
+    decoder
+        .decode_at(&stream[..1], &mut buffer, 0)
+        .expect("the stream is valid");
+    let mixed = decoder.decode(&stream[1..], &mut buffer).map_err(|e| e.kind());
+    assert_eq!(mixed, Err(ErrorKind::Buffer));
+    let mut decoder = Decoder::new();
+    let progress = decoder.decode(&stream[..2], &mut buffer).expect("the stream is valid");
+    assert_eq!(progress.written, 1, "the decoder keeps the history of `a`");
+    let mixed = decoder.decode_at(&stream[2..], &mut buffer, 0).map_err(|e| e.kind());
+    assert_eq!(mixed, Err(ErrorKind::Buffer));
+}
+
+#[test]
 fn an_output_of_zero_bytes_writes_nothing_and_asks_for_output() {
     let progress = Decoder::new()
         .decode(&[0x4b, 0x04, 0x00], &mut [])
@@ -117,8 +177,8 @@ fn an_output_of_zero_bytes_writes_nothing_and_asks_for_output() {
 
 #[cfg(not(any(target_env = "msvc", target_family = "wasm")))]
 mod independent {
-    use super::{decode_once, decode_session};
-    use rscodec::deflate::{Decoder, Status};
+    use super::{decode_in_buffer, decode_once, decode_session};
+    use rscodec::deflate::{Decoder, Error, Status};
 
     /// Text of words from a small dictionary: dynamic codes, short codewords, and matches.
     fn words(len: usize, seed: u64) -> Vec<u8> {
@@ -319,6 +379,75 @@ mod independent {
                 let mut out = vec![0; input.len() + 64];
                 let progress = Decoder::new().decode(&stream[..end], &mut out);
                 assert_eq!(progress.map(|p| p.status), Ok(Status::Input), "{encoder}, prefix {end}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_buffer_that_holds_the_history_gives_the_bytes_of_one_call() {
+        // A buffer just over 32 KiB slides after each call that fills it, and one of the whole output never
+        // slides. The far inputs read 32 KiB back, across each slide.
+        const WINDOW: usize = 1 << 15;
+        for input in [words(100_000, 2), far(200_000, WINDOW), far(200_000, 20_000)] {
+            for (encoder, stream) in streams(&input) {
+                for (piece, size) in [
+                    (7, WINDOW + 97),
+                    (4096, WINDOW + 4096),
+                    (4096, 1 << 16),
+                    (stream.len(), input.len() + 64),
+                ] {
+                    assert_eq!(
+                        decode_in_buffer(&stream, piece, size).as_deref(),
+                        Ok(&input[..]),
+                        "{encoder}, piece {piece}, buffer {size}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Decodes `stream` in pieces of `piece` bytes into windows of at most 13 bytes, up to `cap` bytes of output.
+    /// Gives the output and the status of the last call: `Input` at the end of the stream, `Output` at `cap`.
+    fn decode_capped(stream: &[u8], piece: usize, cap: usize) -> Result<(Vec<u8>, Status), Error> {
+        let mut decoder = Decoder::new();
+        let (mut out, mut start, mut end) = (Vec::new(), 0, 0);
+        let mut window = [0; 13];
+        loop {
+            let room = window.len().min(cap - out.len());
+            let progress = decoder.decode(&stream[start..end], &mut window[..room])?;
+            out.extend_from_slice(&window[..progress.written]);
+            start += progress.read;
+            match progress.status {
+                Status::Done => return Ok((out, Status::Done)),
+                _ if out.len() == cap => return Ok((out, Status::Output)),
+                Status::Input if end == stream.len() => return Ok((out, Status::Input)),
+                Status::Input => end = (end + piece).min(stream.len()),
+                Status::Output => {}
+            }
+        }
+    }
+
+    #[test]
+    fn each_corrupt_stream_gives_the_result_of_the_checked_loops() {
+        // One call into a large output runs the main loop, which checks only the distance of each match. Pieces
+        // of 7 bytes and windows of 13 bytes run only the checked loops. A flipped byte gives the same bytes, or
+        // the same kind at the same offset.
+        let mut input = words(20_000, 8);
+        input.extend(random(2000, 9));
+        let cap = 4 * input.len();
+        for (encoder, stream) in streams(&input) {
+            for at in (0..stream.len()).step_by(stream.len() / 64 + 1) {
+                for flip in [0x01, 0x80, 0xff] {
+                    let mut corrupt = stream.clone();
+                    corrupt[at] ^= flip;
+                    let mut out = vec![0; cap];
+                    let main = Decoder::new()
+                        .decode(&corrupt, &mut out)
+                        .map(|p| (out[..p.written].to_vec(), p.status))
+                        .map_err(|e| (e.kind(), e.offset()));
+                    let checked = decode_capped(&corrupt, 7, cap).map_err(|e| (e.kind(), e.offset()));
+                    assert!(main == checked, "{encoder}, byte {at} flipped by {flip:#x}");
+                }
             }
         }
     }
