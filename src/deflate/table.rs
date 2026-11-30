@@ -57,9 +57,11 @@ pub(super) const fn consume(entry: u32) -> u32 {
     entry & 0x3f
 }
 
+/// The length of the codeword of an entry that is no literal, or the index bits of a subtable. Bits 12 and 13
+/// of such an entry are zero, so the count has 6 bits, and a shift by it needs no mask on x86_64.
 #[inline(always)]
 pub(super) const fn codeword(entry: u32) -> u32 {
-    (entry >> 8) & 0xf
+    (entry >> 8) & 0x3f
 }
 
 #[inline(always)]

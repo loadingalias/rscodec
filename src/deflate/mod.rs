@@ -29,6 +29,9 @@ const FAST_INPUT: usize = 7 + 8;
 /// A distance codeword and its extra bits.
 const DIST_CONSUME_MAX: u32 = 15 + 13;
 
+/// A distance codeword of the main table and its extra bits.
+const DIST_MAIN_CONSUME_MAX: u32 = DIST_BITS + 13;
+
 /// The order of the code-length codewords in a dynamic header, RFC 1951 §3.2.7.
 const ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 
@@ -367,6 +370,29 @@ impl Codes<'_> {
         let dist = value(entry) as usize + r.extra(entry);
         r.consume(consume(entry));
         Ok(Symbol::Match { len, dist })
+    }
+
+    /// Decodes the distance of a match in the fast loop, which holds its bits. `unit` counts the bits of the
+    /// length. Gives the distance and the bits of the whole unit, for the offset of a refusal.
+    #[inline(always)]
+    fn distance(self, b: &mut Reader<'_>, unit: usize) -> Result<(usize, usize), Refusal> {
+        let mut entry = self.tables.dist[low(b.buf, (1 << DIST_BITS) - 1)];
+        // A long codeword and a symbol that no stream holds share one test.
+        if entry & (LINK | SPECIAL) != 0 {
+            b.refill_fast();
+            if entry & LINK != 0 {
+                entry = self.tables.dist[b.sub(entry)];
+            }
+            if entry & SPECIAL != 0 {
+                return Err((ErrorKind::Code, b.bits() - unit));
+            }
+        } else if (b.n & 0xff) < DIST_MAIN_CONSUME_MAX + LITLEN_BITS {
+            // Most distances and the next lookup fit in the bits left, so they skip the refill, as in libdeflate.
+            b.refill_fast();
+        }
+        let dist = value(entry) as usize + b.extra(entry);
+        b.consume_fast(entry);
+        Ok((dist, unit + consume(entry) as usize))
     }
 }
 
@@ -708,7 +734,6 @@ impl Decoder {
         }
         // The constant masks bound each main-table index below the table length.
         let litlen_mask = ((1 << codes.litlen_bits) - 1) & ((1 << LITLEN_BITS) - 1);
-        let dist_mask = (1 << DIST_BITS) - 1;
         b.refill_fast();
         let mut entry = codes.tables.litlen[low(b.buf, litlen_mask)];
         let stop = 'fast: loop {
@@ -729,50 +754,46 @@ impl Decoder {
                 }
             }
             op += k;
-            if entry & LINK != 0 {
-                entry = codes.tables.litlen[b.sub(entry)];
-                if entry & LITERAL != 0 {
+            // A long codeword, the end of the block, and a symbol that no stream holds share one test.
+            if entry & (LINK | SPECIAL) != 0 {
+                if entry & LINK != 0 {
+                    entry = codes.tables.litlen[b.sub(entry)];
+                    if entry & LITERAL != 0 {
+                        b.consume_fast(entry);
+                        out[op] = literal(entry);
+                        op += 1;
+                        entry = codes.tables.litlen[low(b.buf, litlen_mask)];
+                        b.refill_fast();
+                        continue;
+                    }
+                }
+                if entry & SPECIAL != 0 {
+                    if value(entry) != 0 {
+                        break Some(Err((ErrorKind::Code, b.bits())));
+                    }
                     b.consume_fast(entry);
-                    out[op] = literal(entry);
-                    op += 1;
-                    entry = codes.tables.litlen[low(b.buf, litlen_mask)];
-                    b.refill_fast();
-                    continue;
+                    break Some(Ok(Flow::End));
                 }
-            }
-            if entry & SPECIAL != 0 {
-                if value(entry) != 0 {
-                    break Some(Err((ErrorKind::Code, b.bits())));
-                }
-                b.consume_fast(entry);
-                break Some(Ok(Flow::End));
             }
             let len = value(entry) as usize + b.extra(entry);
-            // The slow path splits a match that the output cannot hold.
-            let room = out.len() - op;
-            if room < len {
+            // The slow path splits a match that the output cannot hold. The loop keeps `op` below `out.len()`.
+            if out.len().wrapping_sub(op) < len {
                 break None;
             }
             // The bits of the unit so far, for the offset of a refusal.
             let unit = consume(entry) as usize;
             b.consume_fast(entry);
-            let mut entry_dist = codes.tables.dist[low(b.buf, dist_mask)];
-            b.refill_fast();
-            if entry_dist & LINK != 0 {
-                entry_dist = codes.tables.dist[b.sub(entry_dist)];
-            }
-            if entry_dist & SPECIAL != 0 {
-                break Some(Err((ErrorKind::Code, b.bits() - unit)));
-            }
-            let dist = value(entry_dist) as usize + b.extra(entry_dist);
-            let unit = unit + consume(entry_dist) as usize;
-            b.consume_fast(entry_dist);
+            let (dist, unit) = match codes.distance(&mut b, unit) {
+                Ok(distance) => distance,
+                Err(refusal) => break Some(Err(refusal)),
+            };
             const { assert!(56 - DIST_CONSUME_MAX >= LITLEN_BITS) };
             entry = codes.tables.litlen[low(b.buf, litlen_mask)];
             b.refill_fast();
             // One window from the source to the overrun past the match. A source behind the start of the
-            // call wraps the start past the end, so one check refuses it and a match without the overrun.
-            let Some(window) = out.get_mut(op.wrapping_sub(dist)..op + len + OVERRUN) else {
+            // call wraps the start past the end, so one check refuses it and a match without the overrun. The
+            // end cannot wrap: `op` is below `out.len()`, and `len` is at most 258.
+            let Some(window) = out.get_mut(op.wrapping_sub(dist)..op.wrapping_add(len + OVERRUN)) else {
                 if dist as u64 > self.total + op as u64 {
                     break Some(Err((ErrorKind::Distance, b.bits() - unit)));
                 }
