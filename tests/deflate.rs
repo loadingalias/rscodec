@@ -1,7 +1,8 @@
-//! Contracts of the raw DEFLATE decoder. Each expected result comes from RFC 1951, from zlib, or from an
-//! independent encoder: the input that it encoded.
+//! Contracts of the raw DEFLATE decoder and encoder. Each expected result of the decoder comes from RFC 1951,
+//! from zlib, or from an independent encoder: the input that it encoded. Each stream of the encoder decodes,
+//! in libdeflate and in the decoder, to its input.
 
-use rscodec::deflate::{Decoder, Error, ErrorKind, Status};
+use rscodec::deflate::{Decoder, Encoder, Error, ErrorKind, Flush, Level, Status};
 
 /// The most calls of one session. A decoder that makes no progress fails at this limit.
 const CALLS_MAX: usize = 1 << 20;
@@ -175,55 +176,215 @@ fn an_output_of_zero_bytes_writes_nothing_and_asks_for_output() {
     assert_eq!((progress.written, progress.status), (0, Status::Output));
 }
 
+/// Text of words from a small dictionary: dynamic codes, short codewords, and matches.
+fn words(len: usize, seed: u64) -> Vec<u8> {
+    const WORDS: [&[u8]; 12] = [
+        b"the ",
+        b"codec ",
+        b"of ",
+        b"a ",
+        b"stream ",
+        b"window ",
+        b"literal ",
+        b"match ",
+        b"\n",
+        b"zeta ",
+        b"q",
+        b"!",
+    ];
+    let mut state = seed;
+    let mut out = Vec::with_capacity(len + 8);
+    while out.len() < len {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        out.extend_from_slice(WORDS[usize::from((state >> 60).to_le_bytes()[0]) % WORDS.len()]);
+    }
+    out.truncate(len);
+    out
+}
+
+fn random(len: usize, seed: u64) -> Vec<u8> {
+    let mut state = seed | 1;
+    (0..len)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()[0]
+        })
+        .collect()
+}
+
+/// Random bytes of one `period`, repeated: each match is at the distance `period`.
+fn far(len: usize, period: usize) -> Vec<u8> {
+    random(period, 9).into_iter().cycle().take(len).collect()
+}
+
+/// The levels of rsnetwork N611.
+const LEVELS: [Level; 3] = [Level::L1, Level::L6, Level::L9];
+
+/// Encodes `input` in one call into an output of the bound.
+fn encode_once(level: Level, input: &[u8]) -> Vec<u8> {
+    let mut out = vec![0; Encoder::bound(input.len())];
+    let mut encoder = Box::new(Encoder::new(level));
+    let progress = encoder.encode(input, &mut out, Flush::Finish);
+    assert_eq!(
+        (progress.read, progress.status),
+        (input.len(), Status::Done),
+        "one call into the bound encodes the whole stream"
+    );
+    out.truncate(progress.written);
+    out
+}
+
+/// Encodes `input` in pieces of `piece` bytes into windows of `window` bytes. The last piece finishes the
+/// stream. Each call gets only the bytes after the last byte read.
+fn encode_session(encoder: &mut Encoder, input: &[u8], piece: usize, window: usize) -> Vec<u8> {
+    let (mut out, mut start, mut end) = (Vec::new(), 0, piece.min(input.len()));
+    let mut buffer = vec![0; window];
+    for calls in 1.. {
+        assert!(calls <= CALLS_MAX, "the session passes {CALLS_MAX} calls");
+        let flush = if end == input.len() { Flush::Finish } else { Flush::None };
+        let progress = encoder.encode(&input[start..end], &mut buffer, flush);
+        out.extend_from_slice(&buffer[..progress.written]);
+        start += progress.read;
+        match progress.status {
+            Status::Done => {
+                assert_eq!(start, input.len(), "the stream holds the whole input");
+                break;
+            }
+            Status::Input => {
+                assert_eq!(start, end, "a call that needs input read all of it");
+                assert!(flush == Flush::None, "a finished stream needs no input");
+                end = (end + piece).min(input.len());
+            }
+            Status::Output => assert!(progress.written == window, "a call that needs output filled it"),
+        }
+    }
+    out
+}
+
+/// Text, random bytes, and a long repeat: blocks of each kind, and slides of the window of a session.
+fn mixed() -> Vec<u8> {
+    let mut input = words(150_000, 11);
+    input.extend(random(40_000, 12));
+    input.extend(far(60_000, 20_000));
+    input
+}
+
+#[test]
+fn each_split_of_the_input_and_the_output_gives_the_bytes_of_one_call() {
+    let input = mixed();
+    for level in LEVELS {
+        let once = encode_once(level, &input);
+        let mut encoder = Box::new(Encoder::new(level));
+        for (piece, window) in [(1, 4096), (13, 7), (4096, 4096), (70_000, 1), (input.len(), 3)] {
+            encoder.reset(level);
+            let session = encode_session(&mut encoder, &input, piece, window);
+            assert!(session == once, "{level:?}, piece {piece}, window {window}");
+        }
+    }
+}
+
+#[test]
+fn each_output_size_gives_the_bytes_of_one_call() {
+    let mut input = words(3000, 13);
+    input.extend(random(500, 14));
+    for level in LEVELS {
+        let once = encode_once(level, &input);
+        let mut encoder = Box::new(Encoder::new(level));
+        for window in 1..=64 {
+            encoder.reset(level);
+            let session = encode_session(&mut encoder, &input, input.len(), window);
+            assert!(session == once, "{level:?}, window {window}");
+        }
+        // A call into an empty output writes nothing and asks for output.
+        encoder.reset(level);
+        let progress = encoder.encode(&input, &mut [], Flush::Finish);
+        assert_eq!((progress.written, progress.status), (0, Status::Output), "{level:?}");
+        let mut out = vec![0; Encoder::bound(input.len())];
+        let rest = encoder.encode(&input[progress.read..], &mut out, Flush::Finish);
+        assert_eq!(rest.status, Status::Done, "{level:?}");
+        assert!(out[..rest.written] == once, "{level:?}");
+    }
+}
+
+#[test]
+fn a_reused_encoder_gives_the_bytes_of_a_new_one() {
+    // The second stream repeats the first, so a position of the first stream that the reset kept would match.
+    let first = words(100_000, 15);
+    let mut second = first[..60_000].to_vec();
+    second.extend(words(40_000, 16));
+    for level in LEVELS {
+        let mut encoder = Box::new(Encoder::new(level));
+        encode_session(&mut encoder, &first, first.len(), 1 << 20);
+        encoder.reset(level);
+        let reused = encode_session(&mut encoder, &second, second.len(), 1 << 20);
+        assert!(reused == encode_once(level, &second), "{level:?}");
+    }
+}
+
+#[test]
+fn a_sync_flush_gives_a_decoder_all_of_the_input_so_far() {
+    let input = words(50_000, 17);
+    for level in LEVELS {
+        let mut encoder = Box::new(Encoder::new(level));
+        let mut window = vec![0; 1000];
+        // A sync flush with no input since the start or the last flush writes nothing.
+        let empty = encoder.encode(&[], &mut window, Flush::Sync);
+        assert_eq!((empty.written, empty.status), (0, Status::Input), "{level:?}");
+        let mut out = Vec::new();
+        for (i, piece) in input.chunks(7000).enumerate() {
+            let mut rest = piece;
+            loop {
+                let progress = encoder.encode(rest, &mut window, Flush::Sync);
+                out.extend_from_slice(&window[..progress.written]);
+                rest = &rest[progress.read..];
+                if progress.status == Status::Input {
+                    break;
+                }
+            }
+            assert!(out.ends_with(&[0, 0, 0xff, 0xff]), "{level:?}, piece {i}");
+            let again = encoder.encode(&[], &mut window, Flush::Sync);
+            assert_eq!(
+                (again.written, again.status),
+                (0, Status::Input),
+                "{level:?}, piece {i}"
+            );
+            let mut decoded = vec![0; input.len()];
+            let progress = Decoder::new().decode(&out, &mut decoded).expect("the stream is valid");
+            let so_far = 7000 * i + piece.len();
+            assert_eq!(progress.status, Status::Input, "{level:?}, piece {i}");
+            assert!(decoded[..progress.written] == input[..so_far], "{level:?}, piece {i}");
+        }
+        let done = encoder.encode(&[], &mut window, Flush::Finish);
+        assert_eq!(done.status, Status::Done, "{level:?}");
+        out.extend_from_slice(&window[..done.written]);
+        assert_eq!(decode_session(&out, 4096, 4096).as_deref(), Ok(&input[..]), "{level:?}");
+    }
+}
+
+#[test]
+fn after_done_a_call_reads_and_writes_nothing() {
+    for level in LEVELS {
+        let mut encoder = Box::new(Encoder::new(level));
+        let mut out = [0; 64];
+        let first = encoder.encode(b"abc", &mut out, Flush::Finish);
+        assert_eq!(first.status, Status::Done, "{level:?}");
+        let again = encoder.encode(b"more", &mut out, Flush::None);
+        assert_eq!(
+            (again.read, again.written, again.status),
+            (0, 0, Status::Done),
+            "{level:?}"
+        );
+    }
+}
+
 #[cfg(not(any(target_env = "msvc", target_family = "wasm")))]
 mod independent {
-    use super::{decode_in_buffer, decode_once, decode_session};
+    use super::{decode_in_buffer, decode_once, decode_session, far, random, words};
     use rscodec::deflate::{Decoder, Error, Status};
-
-    /// Text of words from a small dictionary: dynamic codes, short codewords, and matches.
-    fn words(len: usize, seed: u64) -> Vec<u8> {
-        const WORDS: [&[u8]; 12] = [
-            b"the ",
-            b"codec ",
-            b"of ",
-            b"a ",
-            b"stream ",
-            b"window ",
-            b"literal ",
-            b"match ",
-            b"\n",
-            b"zeta ",
-            b"q",
-            b"!",
-        ];
-        let mut state = seed;
-        let mut out = Vec::with_capacity(len + 8);
-        while out.len() < len {
-            state = state
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            out.extend_from_slice(WORDS[usize::from((state >> 60).to_le_bytes()[0]) % WORDS.len()]);
-        }
-        out.truncate(len);
-        out
-    }
-
-    fn random(len: usize, seed: u64) -> Vec<u8> {
-        let mut state = seed | 1;
-        (0..len)
-            .map(|_| {
-                state ^= state << 13;
-                state ^= state >> 7;
-                state ^= state << 17;
-                state.to_le_bytes()[0]
-            })
-            .collect()
-    }
-
-    /// Random bytes of one `period`, repeated: each match is at the distance `period`.
-    fn far(len: usize, period: usize) -> Vec<u8> {
-        random(period, 9).into_iter().cycle().take(len).collect()
-    }
 
     fn inputs() -> Vec<Vec<u8>> {
         let mut runs = vec![b'x'; 5000];
@@ -468,6 +629,35 @@ mod independent {
                 Ok(&input[..]),
                 "{encoder}"
             );
+        }
+    }
+
+    /// The output of libdeflate for `stream`, which decodes to `len` bytes.
+    fn libdeflate(stream: &[u8], len: usize) -> Vec<u8> {
+        let mut out = vec![0; len];
+        let written = libdeflater::Decompressor::new()
+            .deflate_decompress(stream, &mut out)
+            .expect("libdeflate decodes the stream");
+        out.truncate(written);
+        out
+    }
+
+    #[test]
+    fn libdeflate_and_the_decoder_decode_each_stream_of_the_encoder_to_its_input() {
+        let mut inputs = inputs();
+        // Repeats just past the window, and far past it: a match finder that keeps a position older than 32 KiB
+        // emits a distance that no stream can hold.
+        inputs.push(far(150_000, (1 << 15) + 1));
+        inputs.push(far(150_000, 40_000));
+        inputs.push(super::mixed());
+        inputs.push(random(1 << 20, 18));
+        for input in inputs {
+            for level in super::LEVELS {
+                let stream = super::encode_once(level, &input);
+                let label = format!("{level:?}, {} bytes", input.len());
+                assert!(libdeflate(&stream, input.len()) == input, "{label}");
+                assert_eq!(decode_once(&stream, input.len()).as_deref(), Ok(&input[..]), "{label}");
+            }
         }
     }
 }

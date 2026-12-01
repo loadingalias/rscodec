@@ -447,6 +447,135 @@ impl Decode for LibdeflateDecode {
     }
 }
 
+/// The level of rscodec at a zlib level of the benches, which encode at levels 1, 6, and 9.
+const fn rscodec_level(level: u8) -> Option<rscodec::deflate::Level> {
+    match level {
+        1 => Some(rscodec::deflate::Level::L1),
+        6 => Some(rscodec::deflate::Level::L6),
+        9 => Some(rscodec::deflate::Level::L9),
+        _ => None,
+    }
+}
+
+/// rscodec encodes raw DEFLATE. C302 adds the zlib and gzip wrappers.
+pub(super) struct RscodecEncode(rscodec::deflate::Level, Box<rscodec::deflate::Encoder>);
+
+impl Encode for RscodecEncode {
+    const NAME: &'static str = "rscodec";
+
+    fn new(format: Format, level: u8) -> Option<Self> {
+        let level = rscodec_level(level)?;
+        (format == Format::Raw).then(|| Self(level, Box::new(rscodec::deflate::Encoder::new(level))))
+    }
+
+    fn encode(&mut self, input: &[u8], out: &mut [u8]) -> usize {
+        self.1.reset(self.0);
+        let progress = self.1.encode(input, out, rscodec::deflate::Flush::Finish);
+        assert_eq!(
+            progress.status,
+            rscodec::deflate::Status::Done,
+            "one call with the bound finishes the stream"
+        );
+        progress.written
+    }
+}
+
+impl Session for RscodecEncode {
+    const NAME: &'static str = "rscodec";
+
+    fn new(format: Format, level: u8) -> Option<Self> {
+        <Self as Encode>::new(format, level)
+    }
+
+    fn run(&mut self, input: &[u8], window: &mut [u8], drain: &mut dyn FnMut(&[u8])) {
+        self.1.reset(self.0);
+        let mut pieces = pieces(input).peekable();
+        while let Some(mut piece) = pieces.next() {
+            let flush = if pieces.peek().is_some() {
+                rscodec::deflate::Flush::None
+            } else {
+                rscodec::deflate::Flush::Finish
+            };
+            loop {
+                let progress = self.1.encode(piece, window, flush);
+                drain(&window[..progress.written]);
+                piece = &piece[progress.read..];
+                match progress.status {
+                    rscodec::deflate::Status::Done => return,
+                    rscodec::deflate::Status::Input => break,
+                    rscodec::deflate::Status::Output => {}
+                }
+            }
+        }
+    }
+}
+
+fn sirocco_format(format: Format) -> sirocco::Format {
+    match format {
+        Format::Raw => sirocco::Format::Deflate,
+        Format::Zlib => sirocco::Format::Zlib,
+        Format::Gzip => sirocco::Format::Gzip,
+    }
+}
+
+/// A sirocco encoder starts the next stream after one is done.
+pub(super) struct SiroccoEncode(sirocco::deflate::Encoder);
+
+impl Encode for SiroccoEncode {
+    const NAME: &'static str = "sirocco";
+
+    fn new(format: Format, level: u8) -> Option<Self> {
+        let level = sirocco::deflate::Level::new(level);
+        Some(Self(sirocco::deflate::Encoder::new(sirocco_format(format), level)))
+    }
+
+    fn encode(&mut self, input: &[u8], out: &mut [u8]) -> usize {
+        let progress = self.0.compress(input, out, sirocco::deflate::Flush::Finish);
+        assert!(progress.done, "one call with the bound finishes the stream");
+        progress.output.len()
+    }
+}
+
+/// The input of a sirocco session stays in one buffer, which keeps the history. The size is the one that
+/// sirocco names as fastest.
+pub(super) struct SiroccoSession(SiroccoEncode, Vec<u8>);
+
+impl Session for SiroccoSession {
+    const NAME: &'static str = "sirocco";
+
+    fn new(format: Format, level: u8) -> Option<Self> {
+        Some(Self(<SiroccoEncode as Encode>::new(format, level)?, vec![0; 256 << 10]))
+    }
+
+    fn run(&mut self, input: &[u8], window: &mut [u8], drain: &mut dyn FnMut(&[u8])) {
+        let (encoder, buf) = (&mut self.0.0, &mut self.1);
+        let mut len = 0;
+        let mut pieces = pieces(input).peekable();
+        while let Some(piece) = pieces.next() {
+            let flush = if pieces.peek().is_some() {
+                sirocco::deflate::Flush::None
+            } else {
+                sirocco::deflate::Flush::Finish
+            };
+            if buf.len() - len < piece.len() {
+                len -= encoder.make_room(&mut buf[..len]);
+            }
+            buf[len..len + piece.len()].copy_from_slice(piece);
+            len += piece.len();
+            loop {
+                let progress = encoder.compress(&buf[..len], window, flush);
+                drain(progress.output);
+                if progress.done {
+                    return;
+                }
+                if !progress.full {
+                    break;
+                }
+            }
+        }
+    }
+}
+
 /// rscodec decodes raw DEFLATE. C302 adds the zlib and gzip wrappers.
 pub(super) struct RscodecDecode(Box<rscodec::deflate::Decoder>);
 

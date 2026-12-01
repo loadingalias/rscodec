@@ -60,6 +60,8 @@ simdutf = "=0.7.0"
 # libdeflate is a rival of the decode rows. Its C code stays in the benches.
 libdeflater = "=1.26.1"
 miniz_oxide = "=0.9.1"
+# The encode bar of C309 (the user, 2026-11-30).
+sirocco = "=0.4.1"
 zenflate = "=0.4.1"
 # 0.6.9 enters on 2026-12-01, after the 7-day publish-age cooldown.
 zlib-rs = "=0.6.8"

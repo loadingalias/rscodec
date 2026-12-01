@@ -27,6 +27,8 @@ Base64 and hex rows share 64-byte-aligned buffers. Base64 and hex output must ma
 JSON rows check values against serde_json. The harness records allocations and peak heap growth outside the timed loop.
 The DEFLATE rows need the [Silesia corpus](data/README.md#silesia-corpus) and run only on Linux and macOS. Before timing, each decoder decodes the stream of each encoder.
 libdeflate decodes the output of each encode row. It is a rival of the decode rows.
+An encode row wins when its stream is no larger than that of the fastest pure-Rust encoder at that level, and its time is shorter.
+A sirocco session copies each piece into one 256 KiB buffer, the size that sirocco names as fastest.
 A repeated stream lets the branch predictor learn it. On a Xeon, zenflate decoded a repeated 64 KiB stream 29% faster than 64 distinct ones. So the decode gate uses the rotation rows, and the repeated rows stay for comparison.
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.

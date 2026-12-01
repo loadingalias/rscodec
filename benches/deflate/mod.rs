@@ -1,4 +1,5 @@
-//! The DEFLATE rivals of C301. Each row measures one rival in one cell of the compression measurement profile.
+//! The DEFLATE rivals of C301 and C309. Each row measures one rival in one cell of the compression measurement
+//! profile.
 //! Before any timing, each decoder decodes the stream of each encoder back to its input.
 //! Each decode row checks its output against the input, and libdeflate decodes the output of each encode row.
 
@@ -10,7 +11,8 @@ use std::{fs, path::Path, sync::LazyLock};
 
 use codecs::{
     Decode, Encode, LibdeflateDecode, LibdeflateEncode, MinizDecode, MinizEncode, MinizSession, RscodecDecode,
-    RscodecSession, Session, ZenflateDecode, ZenflateEncode, ZenflateSession, ZlibRsDecode, ZlibRsEncode, ZuneDecode,
+    RscodecEncode, RscodecSession, Session, SiroccoEncode, SiroccoSession, ZenflateDecode, ZenflateEncode,
+    ZenflateSession, ZlibRsDecode, ZlibRsEncode, ZuneDecode,
 };
 use common::Group;
 use criterion::{Criterion, Throughput};
@@ -209,11 +211,15 @@ fn session_decoded<S: Session>(format: Format, stream: &[u8], len: usize) -> Opt
 type Encoder = fn(Format, u8, &[u8]) -> Option<(&'static str, Vec<u8>)>;
 type Decoder = fn(Format, &[u8], usize) -> Option<(&'static str, Vec<u8>)>;
 
-const ENCODERS: [Encoder; 6] = [
+const ENCODERS: [Encoder; 10] = [
+    encoded::<RscodecEncode>,
+    encoded::<SiroccoEncode>,
     encoded::<ZenflateEncode>,
     encoded::<ZlibRsEncode>,
     encoded::<MinizEncode>,
     encoded::<LibdeflateEncode>,
+    session_encoded::<RscodecEncode>,
+    session_encoded::<SiroccoSession>,
     session_encoded::<ZlibRsEncode>,
     session_encoded::<MinizEncode>,
 ];
@@ -346,6 +352,8 @@ fn encode(criterion: &mut Criterion) {
         for input in INPUTS.iter() {
             group.throughput(throughput(input.bytes.len()));
             for level in LEVELS {
+                encode_row::<RscodecEncode>(&mut group, &name, format, level, input);
+                encode_row::<SiroccoEncode>(&mut group, &name, format, level, input);
                 encode_row::<ZenflateEncode>(&mut group, &name, format, level, input);
                 encode_row::<ZlibRsEncode>(&mut group, &name, format, level, input);
                 encode_row::<MinizEncode>(&mut group, &name, format, level, input);
@@ -473,6 +481,8 @@ fn session_encode(criterion: &mut Criterion) {
         for input in INPUTS.iter() {
             group.throughput(throughput(input.bytes.len()));
             for level in LEVELS {
+                session_encode_row::<RscodecEncode>(&mut group, &name, format, level, input);
+                session_encode_row::<SiroccoSession>(&mut group, &name, format, level, input);
                 session_encode_row::<ZlibRsEncode>(&mut group, &name, format, level, input);
                 session_encode_row::<MinizEncode>(&mut group, &name, format, level, input);
             }

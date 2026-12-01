@@ -15,8 +15,8 @@ With default features disabled, the library uses only `core`. All codecs use cal
 | Windows ARM64 | Cobalt 100 ran the tests with and without `std` at `ea85a8e`, with the DIT probe. A Windows CPU without DIT has no run evidence.                                               |
 | WebAssembly   | Wasmtime ran the WASI tests with SIMD128 enabled and disabled in [CI at `51b7280`](https://github.com/loadingalias/rscodec/actions/runs/46100650431).                          |
 
-The table lists the targets with run evidence. The `deflate` decoder is portable code with no SIMD kernel.
-On x86_64, a CPU with BMI2 runs a copy of its loops compiled for BMI2. Without `std`, only a build that enables BMI2 uses that copy.
+The table lists the targets with run evidence. The `deflate` encoder and decoder are portable code with no SIMD kernel.
+On x86_64, a CPU with BMI2 runs a copy of their loops compiled for BMI2. Without `std`, only a build that enables BMI2 uses that copy.
 At `38bc624`, M1 Pro ran the `deflate` tests. Xeon 6975P-C, on the BMI2 copy, and Graviton4 decoded each input of the DEFLATE benchmarks to its bytes, in one call and with `decode_at`.
 The Linux hosts last ran the `deflate` tests at `a9c187f`, before the main loop without bounds checks.
 
