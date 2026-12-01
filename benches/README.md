@@ -21,6 +21,7 @@ Base64 and hex benchmarks require a host that can run `with_dit`. Fetch the thre
 | `deflate-decode`, `zlib-decode`, `gzip-decode` | Decode, in one call, the stream that zlib-rs writes at that level. |
 | `*-session-decode`, `*-session-encode` | Take the input in 4 KiB pieces, and write each call into a 4 KiB window. |
 | `*-decode-rotation`, `*-session-decode-rotation` | Decode consecutive chunks of one file in turn, up to 1 MiB of input and at least two chunks. These rows set the decode gate. |
+| `*-encode-rotation`, `*-session-encode-rotation` | Encode the same chunks in turn. Each row prints the sum of its stream sizes. These rows set the encode gate. |
 
 Base64 and hex rows share 64-byte-aligned buffers. Base64 and hex output must match the reference bytes.
 `rscodec-secret` measures calls within one DIT scope. `rscodec-secret-cold` opens a scope per call.
@@ -29,7 +30,7 @@ The DEFLATE rows need the [Silesia corpus](data/README.md#silesia-corpus) and ru
 libdeflate decodes the output of each encode row. It is a rival of the decode rows.
 An encode row wins when its stream is no larger than that of the fastest pure-Rust encoder at that level, and its time is shorter.
 A sirocco session copies each piece into one 256 KiB buffer, the size that sirocco names as fastest.
-A repeated stream lets the branch predictor learn it. On a Xeon, zenflate decoded a repeated 64 KiB stream 29% faster than 64 distinct ones. So the decode gate uses the rotation rows, and the repeated rows stay for comparison.
+A repeated input lets the branch predictor learn it. On a Xeon, zenflate decoded a repeated 64 KiB stream 29% faster than 64 distinct ones. So the decode and encode gates use the rotation rows, and the repeated rows stay for comparison.
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
 It used 0.1 seconds of warm-up and 0.3 seconds of measurement per row. Published results include every loss.

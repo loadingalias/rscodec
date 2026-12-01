@@ -48,9 +48,9 @@ const PIECE_BYTES: usize = 4096;
 const WINDOW_BYTES: usize = 4096;
 /// zenflate stores up to 32 bytes past the decoded end, within the output.
 const MARGIN: usize = 64;
-/// The distinct input that a rotating decode cell cycles through, in chunks of its cut. One repeated stream lets
-/// the branch predictor learn it, and a server never decodes one body twice in a row. A single stream of 1 MiB
-/// was too long to learn, so a cell has at least two chunks.
+/// The distinct input that a rotating cell cycles through, in chunks of its cut. One repeated input lets the
+/// branch predictor learn it, and a server never encodes or decodes one body twice in a row. A single input of
+/// 1 MiB was too long to learn, so a cell has at least two chunks.
 const ROTATION_BYTES: usize = 1 << 20;
 
 const SILESIA: [&str; 12] = [
@@ -94,9 +94,10 @@ static INPUTS: LazyLock<Vec<Input>> = LazyLock::new(|| {
         .collect()
 });
 
-/// One rotating decode cell: consecutive chunks of one file and the stream that zlib-rs writes for each.
+/// One rotating cell: consecutive chunks of one file and the stream that zlib-rs writes for each.
 struct Rotation {
     format: Format,
+    level: u8,
     label: String,
     cut: usize,
     chunks: Vec<(&'static [u8], Vec<u8>)>,
@@ -123,6 +124,7 @@ static ROTATIONS: LazyLock<Vec<Rotation>> = LazyLock::new(|| {
                         .collect();
                     rotations.push(Rotation {
                         format,
+                        level,
                         label: format!("{name}-{cut}-{level}"),
                         cut,
                         chunks,
@@ -389,6 +391,67 @@ fn decode_rotation_row<D: Decode>(group: &mut Group<'_>, rotation: &'static Rota
     );
 }
 
+/// Encodes the next chunk of the rotation in each iteration. The check encodes each chunk once, libdeflate
+/// decodes each stream, and the reported size is the sum of the streams.
+fn encode_rotation_row<E: Encode>(group: &mut Group<'_>, name: &str, rotation: &'static Rotation) {
+    let Some(encoder) = E::new(rotation.format, rotation.level) else {
+        return;
+    };
+    let group_name = name.to_owned();
+    group.row(
+        E::NAME,
+        &rotation.label,
+        (encoder, vec![0; bound(rotation.cut)], 0),
+        |(encoder, out, next)| {
+            let (chunk, _) = rotation.chunks[*next];
+            *next += 1;
+            if *next == rotation.chunks.len() {
+                *next = 0;
+            }
+            encoder.encode(chunk, out)
+        },
+        move |_, (encoder, out, _)| {
+            let mut total = 0;
+            for &(chunk, _) in &rotation.chunks {
+                let len = encoder.encode(chunk, out);
+                check_stream(rotation.format, &out[..len], chunk);
+                total += len;
+            }
+            report_size(&group_name, E::NAME, &rotation.label, total);
+        },
+    );
+}
+
+fn session_encode_rotation_row<S: Session>(group: &mut Group<'_>, name: &str, rotation: &'static Rotation) {
+    let Some(session) = S::new(rotation.format, rotation.level) else {
+        return;
+    };
+    let group_name = name.to_owned();
+    let state = (session, [0; WINDOW_BYTES], vec![0; bound(rotation.cut)], 0);
+    group.row(
+        S::NAME,
+        &rotation.label,
+        state,
+        |(session, window, out, next)| {
+            let (chunk, _) = rotation.chunks[*next];
+            *next += 1;
+            if *next == rotation.chunks.len() {
+                *next = 0;
+            }
+            drive(session, chunk, window, out)
+        },
+        move |_, (session, window, out, _)| {
+            let mut total = 0;
+            for &(chunk, _) in &rotation.chunks {
+                let len = drive(session, chunk, window, out);
+                check_stream(rotation.format, &out[..len], chunk);
+                total += len;
+            }
+            report_size(&group_name, S::NAME, &rotation.label, total);
+        },
+    );
+}
+
 fn session_decode_rotation_row<S: Session>(group: &mut Group<'_>, rotation: &'static Rotation) {
     let Some(session) = S::new(rotation.format, CHECK_LEVEL) else {
         return;
@@ -474,6 +537,36 @@ fn session_decode_rotation(criterion: &mut Criterion) {
     }
 }
 
+fn encode_rotation(criterion: &mut Criterion) {
+    for format in Format::ALL {
+        let name = format!("{}-encode-rotation", format.label());
+        let mut group = Group::new(criterion, &name);
+        for rotation in ROTATIONS.iter().filter(|rotation| rotation.format == format) {
+            group.throughput(throughput(rotation.cut));
+            encode_rotation_row::<RscodecEncode>(&mut group, &name, rotation);
+            encode_rotation_row::<SiroccoEncode>(&mut group, &name, rotation);
+            encode_rotation_row::<ZenflateEncode>(&mut group, &name, rotation);
+            encode_rotation_row::<ZlibRsEncode>(&mut group, &name, rotation);
+            encode_rotation_row::<MinizEncode>(&mut group, &name, rotation);
+            encode_rotation_row::<LibdeflateEncode>(&mut group, &name, rotation);
+        }
+    }
+}
+
+fn session_encode_rotation(criterion: &mut Criterion) {
+    for format in Format::ALL {
+        let name = format!("{}-session-encode-rotation", format.label());
+        let mut group = Group::new(criterion, &name);
+        for rotation in ROTATIONS.iter().filter(|rotation| rotation.format == format) {
+            group.throughput(throughput(rotation.cut));
+            session_encode_rotation_row::<RscodecEncode>(&mut group, &name, rotation);
+            session_encode_rotation_row::<SiroccoSession>(&mut group, &name, rotation);
+            session_encode_rotation_row::<ZlibRsEncode>(&mut group, &name, rotation);
+            session_encode_rotation_row::<MinizEncode>(&mut group, &name, rotation);
+        }
+    }
+}
+
 fn session_encode(criterion: &mut Criterion) {
     for format in Format::ALL {
         let name = format!("{}-session-encode", format.label());
@@ -499,5 +592,7 @@ pub(super) fn main() {
         session_decode,
         session_decode_rotation,
         session_encode,
+        encode_rotation,
+        session_encode_rotation,
     ]);
 }

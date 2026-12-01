@@ -18,14 +18,15 @@ const BUCKETS: usize = 64;
 pub(super) struct Scratch {
     keys: [u32; SYMBOLS_MAX],
     sorted: [u32; SYMBOLS_MAX],
-    depths: [u32; SYMBOLS_MAX],
+    /// The weights, and the slot after the last that [`minimum_redundancy`] reads.
+    depths: [u32; SYMBOLS_MAX + 1],
 }
 
 impl Scratch {
     pub(super) const NEW: Self = Self {
         keys: [0; SYMBOLS_MAX],
         sorted: [0; SYMBOLS_MAX],
-        depths: [0; SYMBOLS_MAX],
+        depths: [0; SYMBOLS_MAX + 1],
     };
 }
 
@@ -73,11 +74,12 @@ pub(super) fn lengths(freqs: &[u32], len_max: u32, lens: &mut [u8], used: &mut [
         return 2;
     }
     let keys = sort(&keys[..n], &mut scratch.sorted[..n]);
-    let depths = &mut scratch.depths[..n];
+    let depths = &mut scratch.depths[..=n];
     for (depth, key) in depths.iter_mut().zip(keys.iter()) {
         *depth = key >> SYMBOL_BITS;
     }
     minimum_redundancy(depths);
+    let depths = &depths[..n];
     // The count of each length, with each codeword past the limit at the limit.
     let mut counts = [0u32; 16];
     for &depth in depths.iter() {
@@ -109,48 +111,65 @@ pub(super) fn lengths(freqs: &[u32], len_max: u32, lens: &mut [u8], used: &mut [
 
 /// Sorts `keys`, which are in order of their symbols, into `sorted`. A counting sort by frequency keeps the
 /// order of the symbols, so it gives the order of the keys. A small block has small frequencies, so most keys
-/// need no comparison.
+/// need no comparison. Many keys share a frequency, so the two halves of the keys count and move with separate
+/// counters, which do not wait for each other. The keys of the first half go first in each bucket.
 fn sort<'s>(keys: &[u32], sorted: &'s mut [u32]) -> &'s [u32] {
     let bucket = |key: u32| ((key >> SYMBOL_BITS) as usize).min(BUCKETS - 1);
-    let mut starts = [0u16; BUCKETS];
-    for &key in keys {
-        starts[bucket(key)] += 1;
+    let (first, second) = keys.split_at(keys.len() / 2);
+    let mut starts = [[0u16; BUCKETS]; 2];
+    for (&a, &b) in first.iter().zip(second) {
+        starts[0][bucket(a)] += 1;
+        starts[1][bucket(b)] += 1;
+    }
+    if let Some(&b) = second.get(first.len()) {
+        starts[1][bucket(b)] += 1;
     }
     let mut start = 0;
-    for count in &mut starts {
-        (start, *count) = (start + *count, start);
+    for bucket in 0..BUCKETS {
+        let (a, b) = (starts[0][bucket], starts[1][bucket]);
+        (starts[0][bucket], starts[1][bucket]) = (start, start + a);
+        start += a + b;
     }
-    for &key in keys {
-        let at = &mut starts[bucket(key)];
+    let mut place = |half: usize, key: u32| {
+        let at = &mut starts[half][bucket(key)];
         sorted[usize::from(*at)] = key;
         *at += 1;
+    };
+    for (&a, &b) in first.iter().zip(second) {
+        place(0, a);
+        place(1, b);
+    }
+    if let Some(&b) = second.get(first.len()) {
+        place(1, b);
     }
     // The last bucket starts where the one before it ends.
-    let last = usize::from(starts[BUCKETS - 2]);
+    let last = usize::from(starts[1][BUCKETS - 2]);
     sorted[last..].sort_unstable();
     sorted
 }
 
 /// Turns the weights of `a`, sorted from the smallest, into the depths of their leaves in a minimum-redundancy
 /// code: Moffat and Katajainen, "In-Place Calculation of Minimum-Redundancy Codes" (1995). `a` holds at
-/// least two weights, and the deepest leaf is at `a[0]`.
+/// least two weights and one slot after them, and the deepest leaf is at `a[0]`.
 #[expect(clippy::cast_possible_truncation, reason = "a node index is below 288")]
 fn minimum_redundancy(a: &mut [u32]) {
-    let n = a.len();
+    let n = a.len() - 1;
     // Phase 1: each internal node takes the two smallest of the leaves left and the internal nodes made.
-    // A consumed internal node keeps the index of its parent.
+    // A consumed internal node keeps the index of its parent. Each choice is a select, not a branch, because
+    // the weights of the leaves and the nodes interleave as the data does. The slot after the leaves and each
+    // node not made yet weigh the most, so a choice never takes them.
+    a[n] = u32::MAX;
     let (mut leaf, mut root) = (0, 0);
     for next in 0..n - 1 {
-        let mut sum = 0;
+        let mut sum = 0u32;
         for _ in 0..2 {
-            if leaf >= n || (root < next && a[root] < a[leaf]) {
-                sum += a[root];
-                a[root] = next as u32;
-                root += 1;
-            } else {
-                sum += a[leaf];
-                leaf += 1;
-            }
+            let leaf_weight = a[leaf];
+            let root_weight = if root < next { a[root] } else { u32::MAX };
+            let take_root = root_weight < leaf_weight;
+            sum = sum.wrapping_add(if take_root { root_weight } else { leaf_weight });
+            a[root] = if take_root { next as u32 } else { a[root] };
+            root += usize::from(take_root);
+            leaf += usize::from(!take_root);
         }
         a[next] = sum;
     }

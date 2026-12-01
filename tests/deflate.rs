@@ -275,14 +275,20 @@ fn mixed() -> Vec<u8> {
 
 #[test]
 fn each_split_of_the_input_and_the_output_gives_the_bytes_of_one_call() {
-    let input = mixed();
-    for level in LEVELS {
-        let once = encode_once(level, &input);
-        let mut encoder = Box::new(Encoder::new(level));
-        for (piece, window) in [(1, 4096), (13, 7), (4096, 4096), (70_000, 1), (input.len(), 3)] {
-            encoder.reset(level);
-            let session = encode_session(&mut encoder, &input, piece, window);
-            assert!(session == once, "{level:?}, piece {piece}, window {window}");
+    // A stream short enough that one call sizes its hash to it, and a long one.
+    for input in [words(9000, 18), mixed()] {
+        for level in LEVELS {
+            let once = encode_once(level, &input);
+            let mut encoder = Box::new(Encoder::new(level));
+            for (piece, window) in [(1, 4096), (13, 7), (4096, 4096), (70_000, 1), (input.len(), 3)] {
+                encoder.reset(level);
+                let session = encode_session(&mut encoder, &input, piece, window);
+                assert!(
+                    session == once,
+                    "{level:?}, {} bytes, piece {piece}, window {window}",
+                    input.len()
+                );
+            }
         }
     }
 }

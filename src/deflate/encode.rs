@@ -104,8 +104,9 @@ static FIXED: Code = {
 struct Header {
     /// `HLIT + 257`, `HDIST + 1`, and `HCLEN + 4`.
     counts: (usize, usize, usize),
-    /// The codeword lengths in the order of the header.
-    all: [u8; 286 + 30],
+    /// The codeword lengths in the order of the header, and 8 bytes past them that no length equals, so a run
+    /// stops at the end.
+    all: [u8; 286 + 30 + 8],
     /// Each item: a code-length symbol in the low 5 bits, and the value of its extra bits above them.
     items: [u16; 286 + 30],
     len: usize,
@@ -130,7 +131,7 @@ const fn codes_extra(symbol: usize) -> u32 {
 impl Header {
     const NEW: Self = Self {
         counts: (0, 0, 0),
-        all: [0; 286 + 30],
+        all: [0; 286 + 30 + 8],
         items: [0; 286 + 30],
         len: 0,
         lens: [0; 19],
@@ -145,22 +146,32 @@ impl Header {
         let used = |lens: &[u8]| lens.iter().rposition(|&len| len > 0).map_or(0, |last| last + 1);
         let counts_lit = used(&litlen_lens[..286]).max(257);
         let counts_dist = used(&dist_lens[..30]).max(1);
-        let header = self;
-        header.all[..counts_lit].copy_from_slice(&litlen_lens[..counts_lit]);
-        header.all[counts_lit..counts_lit + counts_dist].copy_from_slice(&dist_lens[..counts_dist]);
-        let all = &header.all[..counts_lit + counts_dist];
-        header.counts = (counts_lit, counts_dist, 0);
-        header.len = 0;
+        let total = counts_lit + counts_dist;
+        self.all[..counts_lit].copy_from_slice(&litlen_lens[..counts_lit]);
+        self.all[counts_lit..total].copy_from_slice(&dist_lens[..counts_dist]);
+        self.all[total..total + 8].fill(u8::MAX);
+        let (all, items) = (&self.all, &mut self.items);
         let mut freqs = [0u32; 19];
+        let mut len_items = 0;
         let mut push = |symbol: usize, extra: usize| {
-            header.items[header.len] = (symbol | extra << 5) as u16;
-            header.len += 1;
+            items[len_items] = (symbol | extra << 5) as u16;
+            len_items += 1;
             freqs[symbol] += 1;
         };
         let mut i = 0;
-        while i < all.len() {
+        while i < total {
             let len = all[i];
-            let run = all[i..].iter().take_while(|&&next| next == len).count();
+            // The run of `len` from `i`, 8 lengths at a time: the first byte that differs ends it.
+            let mut run = 0;
+            loop {
+                let word = u64::from_le_bytes(*all[i + run..].first_chunk().expect("the padding holds 8 bytes"));
+                let differ = word ^ (u64::from(len) * 0x0101_0101_0101_0101);
+                if differ != 0 {
+                    run += (differ.trailing_zeros() / 8) as usize;
+                    break;
+                }
+                run += 8;
+            }
             let mut left = run;
             if len == 0 {
                 while left >= 11 {
@@ -186,16 +197,17 @@ impl Header {
             }
             i += run;
         }
-        header.used_len = lengths(&freqs, CODES_LEN_MAX, &mut header.lens, &mut header.used, scratch);
+        self.counts = (counts_lit, counts_dist, 0);
+        self.len = len_items;
+        self.used_len = lengths(&freqs, CODES_LEN_MAX, &mut self.lens, &mut self.used, scratch);
         let counts_codes = ORDER
             .iter()
-            .rposition(|&symbol| header.lens[symbol] > 0)
+            .rposition(|&symbol| self.lens[symbol] > 0)
             .map_or(0, |last| last + 1);
-        header.counts.2 = counts_codes.max(4);
-        header.bits = 5 + 5 + 4 + 3 * header.counts.2 as u32;
-        for &item in &header.items[..header.len] {
-            let symbol = usize::from(item & 0x1f);
-            header.bits += u32::from(header.lens[symbol]) + codes_extra(symbol);
+        self.counts.2 = counts_codes.max(4);
+        self.bits = 5 + 5 + 4 + 3 * self.counts.2 as u32;
+        for (symbol, &freq) in freqs.iter().enumerate() {
+            self.bits += freq * (u32::from(self.lens[symbol]) + codes_extra(symbol));
         }
     }
 }
@@ -398,6 +410,7 @@ impl Encoder {
     fn once(&mut self, input: &[u8], output: &mut [u8]) -> Progress {
         let chain = self.s.level.chain();
         let end = Some(input.len());
+        self.m.fit(input.len());
         let mut written = 0;
         loop {
             let last = !self.m.parse(input, input.len(), end, chain);
@@ -464,6 +477,10 @@ impl Encoder {
                     };
                 }
                 Stage::Ending(kind) => {
+                    // A stream that ends before its first parse is whole.
+                    if kind == Flush::Finish && self.m.pos == 0 && self.m.stream == 0 {
+                        self.m.fit(filled);
+                    }
                     let data = &self.window[..filled];
                     let end = Some(filled);
                     if self.m.pos < filled && self.m.parse(data, filled, end, chain) {
@@ -673,26 +690,15 @@ impl Encoder {
         let (code, header) = (&w.code, &w.header);
         let used_litlen = &w.used_litlen[..used_litlen];
         let used_dist = &w.used_dist[..used_dist];
-        // The bits of the symbols in the dynamic and the fixed code, and their extra bits.
-        let (mut dynamic, mut fixed, mut extra) = (0u64, 0u64, 0u64);
-        for &symbol in used_litlen {
-            let symbol = usize::from(symbol);
-            let count = u64::from(block.litlen[symbol]);
-            dynamic += count * u64::from(code.litlen_lens[symbol]);
-            fixed += count * u64::from(FIXED.litlen_lens[symbol]);
-            if symbol > 256 {
-                extra += count * u64::from(LENGTH_EXTRA[symbol - 257]);
-            }
-        }
-        for &symbol in used_dist {
-            let symbol = usize::from(symbol);
-            let count = u64::from(block.dist[symbol]);
-            dynamic += count * u64::from(code.dist_lens[symbol]);
-            fixed += count * 5;
-            extra += count * u64::from(DIST_EXTRA[symbol]);
-        }
-        let dynamic = 3 + u64::from(header.bits) + dynamic + extra;
-        let fixed = 3 + fixed + extra;
+        // The bits of the symbols in the dynamic and the fixed code, and their extra bits: sums over whole
+        // alphabets, which vectorize.
+        let dynamic = dot(&block.litlen, code.litlen_lens.iter().map(|&len| u32::from(len)))
+            + dot(&block.dist, code.dist_lens.iter().map(|&len| u32::from(len)));
+        let fixed = dot(&block.litlen, FIXED.litlen_lens.iter().map(|&len| u32::from(len)))
+            + dot(&block.dist, core::iter::repeat(5));
+        let extra = dot(&block.litlen[257..286], LENGTH_EXTRA) + dot(&block.dist[..30], DIST_EXTRA);
+        let dynamic = 3 + u64::from(header.bits) + u64::from(dynamic) + u64::from(extra);
+        let fixed = 3 + u64::from(fixed) + u64::from(extra);
         let stored = stored_bits(s.n, bytes.len());
         let (kind, bits) = if stored < dynamic.min(fixed) {
             (Kind::Stored, stored)
@@ -726,6 +732,16 @@ impl Encoder {
         m.next_block();
         direct
     }
+}
+
+/// The sum of each count times its bits. A block counts fewer than 2^18 symbols, each of at most 15 bits and 13
+/// extra bits, so the sum wraps never.
+#[inline(always)]
+fn dot(counts: &[u32], bits: impl IntoIterator<Item = u32>) -> u32 {
+    counts
+        .iter()
+        .zip(bits)
+        .fold(0, |sum, (&count, bits)| sum.wrapping_add(count.wrapping_mul(bits)))
 }
 
 /// Writes `bytes` in stored blocks of at most 65,535 bytes. Only the last of them is final, if `last`.
@@ -778,24 +794,6 @@ fn write_header(out: &mut Out<'_>, header: &Header) {
     out.flush();
 }
 
-/// Writes literals, four for each flush.
-#[inline(always)]
-fn write_literals(out: &mut Out<'_>, bytes: &[u8], code: &Code) {
-    let (quads, rest) = bytes.as_chunks::<4>();
-    for quad in quads {
-        for &byte in quad {
-            let byte = usize::from(byte);
-            out.put(u64::from(code.litlen[byte]), u32::from(code.litlen_lens[byte]));
-        }
-        out.flush();
-    }
-    for &byte in rest {
-        let byte = usize::from(byte);
-        out.put(u64::from(code.litlen[byte]), u32::from(code.litlen_lens[byte]));
-    }
-    out.flush();
-}
-
 /// Writes the sequences of a block, its last literals, and the end of the block: on x86_64 the BMI2 copy if
 /// the CPU has BMI2, as the decoder does.
 fn body(out: &mut Out<'_>, bytes: &[u8], seqs: &[Seq], code: &Code) {
@@ -840,30 +838,83 @@ mod bmi2 {
     }
 }
 
-/// Writes the sequences of a block, its last literals, and the end of the block.
+/// Writes the sequences of a block, its last literals, and the end of the block. The bit buffer lives in
+/// locals, so a store to the output does not make the compiler keep it in memory.
 #[inline(always)]
 fn write_body(out: &mut Out<'_>, bytes: &[u8], seqs: &[Seq], code: &Code) {
-    let mut at = 0;
+    let buf = &mut *out.buf;
+    let (mut at, mut bits, mut n) = (out.at, out.bits, out.n);
+    // A flush leaves at most 7 bits, and the puts between two flushes add at most 56: four literals of
+    // `LITLEN_LEN_MAX` bits, or a length and a distance with their extra bits. So `n` stays below 64, and
+    // each shift and sum wraps never.
+    macro_rules! put {
+        ($value:expr, $count:expr) => {{
+            bits |= u64::from($value).wrapping_shl(n);
+            n = n.wrapping_add($count);
+        }};
+    }
+    macro_rules! flush {
+        () => {{
+            *buf[at..].first_chunk_mut().expect("the output holds the block") = bits.to_le_bytes();
+            let whole = n >> 3;
+            at = at.wrapping_add(whole as usize);
+            bits = bits.wrapping_shr(whole << 3);
+            n &= 7;
+        }};
+    }
+    macro_rules! literals {
+        ($bytes:expr) => {{
+            let (quads, rest) = $bytes.as_chunks::<4>();
+            for quad in quads {
+                for &byte in quad {
+                    put!(
+                        code.litlen[usize::from(byte)],
+                        u32::from(code.litlen_lens[usize::from(byte)])
+                    );
+                }
+                flush!();
+            }
+            for &byte in rest {
+                put!(
+                    code.litlen[usize::from(byte)],
+                    u32::from(code.litlen_lens[usize::from(byte)])
+                );
+            }
+            flush!();
+        }};
+    }
+    let mut from = 0;
     for seq in seqs {
-        let lits = seq.lits as usize;
-        write_literals(out, &bytes[at..at + lits], code);
-        let len = u32::from(seq.len);
-        let slot = usize::from(LEN_SLOT[len as usize]);
-        out.put(
-            u64::from(code.litlen[257 + slot]),
-            u32::from(code.litlen_lens[257 + slot]),
-        );
-        out.put(u64::from(len - LENGTH_BASE[slot]), LENGTH_EXTRA[slot]);
+        let (lits, len) = (seq.lits as usize, usize::from(seq.len));
+        let run = &bytes[from..from + lits + len];
+        // The first three literals, with no branch on their count, because most runs are that short: a byte
+        // past the run puts no bits. The match after the run holds 3 bytes or more, so the 3 bytes lie in it.
+        let first: &[u8; 3] = run.first_chunk().expect("a match follows the literals");
+        for (i, &byte) in first.iter().enumerate() {
+            let keep = 0u32.wrapping_sub(u32::from(i < lits));
+            put!(
+                u32::from(code.litlen[usize::from(byte)]) & keep,
+                u32::from(code.litlen_lens[usize::from(byte)]) & keep
+            );
+        }
+        flush!();
+        if lits > 3 {
+            literals!(&run[3..lits]);
+        }
+        let slot = usize::from(LEN_SLOT[len]);
+        put!(code.litlen[257 + slot], u32::from(code.litlen_lens[257 + slot]));
+        put!(u32::from(seq.len).wrapping_sub(LENGTH_BASE[slot]), LENGTH_EXTRA[slot]);
         let dist = u32::from(seq.dist);
         let slot = dist_slot(dist);
-        out.put(u64::from(code.dist[slot]), u32::from(code.dist_lens[slot]));
-        out.put(u64::from(dist - DIST_BASE[slot]), DIST_EXTRA[slot]);
-        out.flush();
-        at += lits + len as usize;
+        put!(code.dist[slot], u32::from(code.dist_lens[slot]));
+        put!(dist.wrapping_sub(DIST_BASE[slot]), DIST_EXTRA[slot]);
+        flush!();
+        from += lits + len;
     }
-    write_literals(out, &bytes[at..], code);
-    out.put(u64::from(code.litlen[256]), u32::from(code.litlen_lens[256]));
-    out.flush();
+    literals!(&bytes[from..]);
+    put!(code.litlen[256], u32::from(code.litlen_lens[256]));
+    flush!();
+    (out.at, out.bits, out.n) = (at, bits, n);
 }
 
 impl Default for Encoder {

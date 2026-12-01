@@ -13,8 +13,15 @@
 use super::WINDOW;
 use super::table::{DIST_BASE, LENGTH_BASE, MATCH_MAX};
 
+/// The longest distance that the match finders take: below 32 KiB, as in libdeflate.
+const DIST_MAX: usize = WINDOW - 1;
+
 /// The bits of the hash of 4 bytes.
 const HASH_BITS: u32 = 16;
+
+/// The fewest and the most bits of the hash of a small stream.
+const HASH_BITS_MIN: u32 = 10;
+const HASH_BITS_SMALL: u32 = 14;
 
 /// A block ends by its statistics only after this many bytes, and only this far or further from the end of
 /// the data, as in libdeflate.
@@ -22,6 +29,10 @@ pub(super) const BLOCK_MIN: usize = 5000;
 
 /// A block ends at this length unless the data ends less than [`BLOCK_MIN`] bytes after it.
 const BLOCK_SOFT: usize = 1 << 16;
+
+/// The length at which a level 1 block ends, unless the data ends less than [`BLOCK_MIN`] bytes after it. A
+/// skip stops there, so the next block searches its first positions, as in libdeflate.
+const BLOCK_SOFT_FAST: usize = u16::MAX as usize;
 
 /// The most bytes that one step of a parser passes: a lazy chain of [`LAZY_MAX`] positions and a match, or
 /// a skip of [`SKIP_MAX`] positions.
@@ -100,15 +111,13 @@ pub(super) const LEN_SLOT: [u8; MATCH_MAX + 1] = {
     slots
 };
 
-/// The distance symbol of a distance from 1 to 32,768.
+/// The distance symbol of a distance from 1 to 32,768: twice the position of the high bit of `dist - 1`, plus
+/// the bit below it. Distances 1 and 2 give their own symbols, 0 and 1. No branch depends on the distance.
 #[inline(always)]
 pub(super) const fn dist_slot(dist: u32) -> usize {
     let x = dist - 1;
-    if x < 2 {
-        return x as usize;
-    }
-    let bits = 31 - x.leading_zeros();
-    (2 * bits + ((x >> (bits - 1)) & 1)) as usize
+    let bits = 31 - (x | 1).leading_zeros();
+    (2 * bits + ((x >> bits.saturating_sub(1)) & 1)) as usize
 }
 
 const _: () = {
@@ -228,6 +237,8 @@ pub(super) struct Matcher {
     pub(super) stream: u64,
     /// The level 1 positions in a row without a match, which set the skip.
     misses: u32,
+    /// The shift of the hash: 32 less its bits.
+    hash_shift: u32,
 }
 
 /// The level parameters of the chain parser: the depth of a search and the length that stops it.
@@ -237,9 +248,17 @@ pub(super) struct Chain {
     pub(super) nice: u32,
 }
 
+/// The hash of 4 bytes: the high `32 - shift` bits of a product, at most [`HASH_BITS`].
 #[inline(always)]
-const fn hash(seq: u32) -> usize {
-    (seq.wrapping_mul(0x1e35_a7bd) >> (32 - HASH_BITS)) as usize
+const fn hash(seq: u32, shift: u32) -> usize {
+    (seq.wrapping_mul(0x1e35_a7bd) >> shift) as usize & ((1 << HASH_BITS) - 1)
+}
+
+/// Adds one to a count of a block, which stays below the length of the block, so it wraps never. The parse
+/// loops count with it, so no overflow check takes their registers.
+#[inline(always)]
+fn bump(count: &mut u32) {
+    *count = count.wrapping_add(1);
 }
 
 #[inline(always)]
@@ -301,6 +320,7 @@ impl Matcher {
         top: ORIGIN_MIN,
         stream: 0,
         misses: 0,
+        hash_shift: 32 - HASH_BITS,
     };
 
     /// Starts a stream. Its values start above each value of the stream before it, so the tables need no
@@ -317,7 +337,19 @@ impl Matcher {
         self.pos = 0;
         self.stream = 0;
         self.misses = 0;
+        self.hash_shift = 32 - HASH_BITS;
         self.block = Block::NEW;
+    }
+
+    /// Sizes the hash to a whole stream of `len` bytes, before its first parse: up to eight slots for each
+    /// position and at most 2^14 slots. So a small stream touches a small part of the table, as in sirocco. A
+    /// stream longer than [`AHEAD`] keeps the full hash, because a session can parse it before it knows its
+    /// length.
+    pub(super) fn fit(&mut self, len: usize) {
+        if len <= AHEAD {
+            let bits = usize::BITS - len.leading_zeros() + 2;
+            self.hash_shift = 32 - bits.clamp(HASH_BITS_MIN, HASH_BITS_SMALL);
+        }
     }
 
     /// Moves data index `by` to index 0: a session that drops the start of its window calls it.
@@ -352,12 +384,14 @@ impl Matcher {
         self.origin = self.origin.wrapping_sub(delta);
     }
 
-    /// Starts the next block at the parse position. Its first parse sets its minimum match length.
+    /// Starts the next block at the parse position. Its first parse sets its minimum match length. Level 1
+    /// searches each position again until a block has a run of misses.
     pub(super) fn next_block(&mut self) {
         self.block = Block {
             start: self.pos,
             ..Block::NEW
         };
+        self.misses = 0;
     }
 
     /// Sets the minimum match length of a block from the distinct literals in its first 4 KiB, as libdeflate
@@ -441,21 +475,34 @@ impl Matcher {
     /// positions, as lz4 does, but not in the first 32 KiB of a stream, where the table is still empty.
     #[inline(always)]
     fn fast(&mut self, data: &[u8], limit: usize, end: Option<usize>) -> bool {
-        let bulk = limit.min(data.len().saturating_sub(FAST_MARGIN));
-        self.fast_run::<false>(data, bulk, end) || self.fast_run::<true>(data, limit, end)
+        let soft_end = self.block.start + BLOCK_SOFT_FAST;
+        let block_end = if end.is_some_and(|end| end < soft_end + BLOCK_MIN) {
+            usize::MAX
+        } else {
+            soft_end
+        };
+        let stop = limit.min(block_end);
+        let bulk = stop.min(data.len().saturating_sub(FAST_MARGIN));
+        // The data index from which the table holds a window of the stream, so a miss counts.
+        let warm = usize::try_from((WINDOW as u64).saturating_sub(self.stream)).unwrap_or(usize::MAX);
+        let full = self.fast_run::<false, false>(data, bulk.min(warm), block_end)
+            || self.fast_run::<false, true>(data, bulk, block_end)
+            || self.fast_run::<true, false>(data, stop.min(warm), block_end)
+            || self.fast_run::<true, true>(data, stop, block_end);
+        full || self.pos >= block_end
     }
 
-    /// The loop of [`fast`](Self::fast) up to `limit`. Unless `NEAR`, each position starts [`FAST_MARGIN`]
-    /// bytes or more before the end of the data, so the loop checks no end of the data.
+    /// The loop of [`fast`](Self::fast) up to `limit`. Gives whether the store of sequences is full. Unless
+    /// `NEAR`, each position starts [`FAST_MARGIN`] bytes or more before the end of the data, so the loop
+    /// checks no end of the data. Only a loop that `SKIP`s counts misses.
     #[inline(always)]
-    fn fast_run<const NEAR: bool>(&mut self, data: &[u8], limit: usize, end: Option<usize>) -> bool {
+    fn fast_run<const NEAR: bool, const SKIP: bool>(&mut self, data: &[u8], limit: usize, block_end: usize) -> bool {
         let data_end = data.len();
+        let skip_end = data_end.min(block_end);
         let origin = self.origin;
-        let start = self.block.start;
         let (mut n, mut lits) = (self.block.seqs, self.block.lits);
         let mut misses = self.misses;
-        // The data index at which the table holds a window of the stream.
-        let warm = usize::try_from((WINDOW as u64).saturating_sub(self.stream)).unwrap_or(usize::MAX);
+        let shift = self.hash_shift;
         let (head, seqs, litlen, dist_counts) = (
             &mut self.head,
             &mut self.seqs,
@@ -463,53 +510,64 @@ impl Matcher {
             &mut self.block.dist,
         );
         let mut pos = self.pos;
-        let mut ended = false;
+        let mut full = false;
         // The hash and the table entry of the next position, loaded before the branch on a match, so a wrong
-        // prediction does not delay the load. Valid while `ahead` is set.
+        // prediction does not delay the load. Valid while `ahead` is set, which is always away from the end.
         let (mut ahead, mut next_h, mut next_node) = (false, 0, 0);
+        macro_rules! probe {
+            ($at:expr) => {{
+                next_h = hash(load32(data, $at), shift);
+                next_node = head[next_h];
+            }};
+        }
+        if !NEAR && pos < limit {
+            probe!(pos);
+            ahead = true;
+        }
         while pos < limit {
             let rest = if NEAR { data_end - pos } else { FAST_MARGIN };
             if NEAR && rest < 4 {
-                litlen[usize::from(data[pos])] += 1;
-                lits += 1;
+                bump(&mut litlen[usize::from(data[pos])]);
+                bump(&mut lits);
                 pos += 1;
                 continue;
             }
             #[expect(clippy::cast_possible_truncation, reason = "the tables count modulo 2^32")]
             let value = origin.wrapping_add(pos as u32);
-            let (h, node) = if ahead {
-                (next_h, next_node)
-            } else {
-                let h = hash(load32(data, pos));
-                (h, head[h])
-            };
+            if !ahead {
+                probe!(pos);
+            }
+            let (h, node) = (next_h, next_node);
             head[h] = value;
             ahead = !NEAR || rest >= 5;
             if ahead {
-                next_h = hash(load32(data, pos + 1));
-                next_node = head[next_h];
+                probe!(pos + 1);
             }
             let mut dist = value.wrapping_sub(node);
             #[expect(clippy::cast_possible_truncation, reason = "a match is at most 258 bytes")]
             let mut len = hot::candidate(data, pos, dist, rest.min(MATCH_MAX) as u32);
             if len == 0 {
-                litlen[usize::from(data[pos])] += 1;
-                lits += 1;
+                bump(&mut litlen[usize::from(data[pos])]);
+                bump(&mut lits);
                 pos += 1;
-                if pos >= warm {
-                    misses += 1;
+                if SKIP {
+                    bump(&mut misses);
                     let step = (misses as usize * 12 / 64).min(SKIP_MAX);
                     if step > 0 {
-                        let to = (pos + step).min(data_end);
+                        let to = (pos + step).min(skip_end);
                         for &byte in &data[pos..to] {
-                            litlen[usize::from(byte)] += 1;
+                            bump(&mut litlen[usize::from(byte)]);
                         }
                         #[expect(clippy::cast_possible_truncation, reason = "a skip is at most SKIP_MAX")]
                         {
                             lits += (to - pos) as u32;
                         }
                         pos = to;
-                        ahead = false;
+                        // Away from the end, the loop goes on only below `limit`, so `ahead` stays set.
+                        ahead = !NEAR;
+                        if !NEAR && pos < limit {
+                            probe!(pos);
+                        }
                     }
                 }
             } else {
@@ -531,14 +589,13 @@ impl Matcher {
                     if !(next_len > len && better(len, dist, next_len, next_dist)) {
                         break;
                     }
-                    litlen[usize::from(data[pos])] += 1;
-                    lits += 1;
+                    bump(&mut litlen[usize::from(data[pos])]);
+                    bump(&mut lits);
                     (pos, len, dist) = (next, next_len, next_dist);
                     steps += 1;
                     ahead = !NEAR || data_end - pos >= 5;
                     if ahead {
-                        next_h = hash(load32(data, pos + 1));
-                        next_node = head[next_h];
+                        probe!(pos + 1);
                     }
                 }
                 #[expect(clippy::cast_possible_truncation, reason = "a match is at most 258 bytes")]
@@ -551,28 +608,30 @@ impl Matcher {
                 }
                 n += 1;
                 lits = 0;
-                litlen[257 + usize::from(LEN_SLOT[len as usize])] += 1;
-                dist_counts[dist_slot(dist)] += 1;
+                bump(&mut litlen[257 + usize::from(LEN_SLOT[len as usize])]);
+                bump(&mut dist_counts[dist_slot(dist)]);
                 let last = pos + len as usize - 1;
                 if !NEAR || data_end - last >= 4 {
                     #[expect(clippy::cast_possible_truncation, reason = "the tables count modulo 2^32")]
                     let value = origin.wrapping_add(last as u32);
-                    head[hash(load32(data, last))] = value;
+                    head[hash(load32(data, last), shift)] = value;
                 }
                 pos += len as usize;
                 misses = 0;
-                ahead = false;
-            }
-            // The rule of `ends` without the block split.
-            if n >= SEQ_MAX_FAST || (pos - start >= BLOCK_SOFT && end.is_none_or(|end| end - pos >= BLOCK_MIN)) {
-                ended = true;
-                break;
+                if n >= SEQ_MAX_FAST {
+                    full = true;
+                    break;
+                }
+                ahead = !NEAR;
+                if !NEAR && pos < limit {
+                    probe!(pos);
+                }
             }
         }
         (self.block.seqs, self.block.lits) = (n, lits);
         self.misses = misses;
         self.pos = pos;
-        ended
+        full
     }
 
     /// Inserts the positions `from..to` in their hash chains, each that has 4 bytes in the data.
@@ -584,8 +643,9 @@ impl Matcher {
         }
         #[expect(clippy::cast_possible_truncation, reason = "the tables count modulo 2^32")]
         let mut value = self.origin.wrapping_add(from as u32);
+        let shift = self.hash_shift;
         for seq in data[from..to + 3].array_windows::<4>() {
-            let h = hash(u32::from_le_bytes(*seq));
+            let h = hash(u32::from_le_bytes(*seq), shift);
             self.prev[value as usize & (WINDOW - 1)] = link(value, self.head[h]);
             self.head[h] = value;
             value = value.wrapping_add(1);
@@ -616,9 +676,9 @@ impl Matcher {
         while pos < limit {
             let rest = if NEAR { data_end - pos } else { LAZY_MARGIN };
             if NEAR && rest < 4 {
-                self.block.litlen[usize::from(data[pos])] += 1;
-                lits += 1;
-                items += 1;
+                bump(&mut self.block.litlen[usize::from(data[pos])]);
+                bump(&mut lits);
+                bump(&mut items);
                 pos += 1;
                 continue;
             }
@@ -631,9 +691,9 @@ impl Matcher {
             let max = rest.min(MATCH_MAX) as u32;
             let (mut len, mut dist) = self.search(data, pos, max, min_len - 1, nice, depth, &mut ahead);
             if len < min_len {
-                self.block.litlen[usize::from(data[pos])] += 1;
-                lits += 1;
-                items += 1;
+                bump(&mut self.block.litlen[usize::from(data[pos])]);
+                bump(&mut lits);
+                bump(&mut items);
                 pos += 1;
             } else {
                 let mut steps = 0;
@@ -652,9 +712,9 @@ impl Matcher {
                     let (next_len, next_dist) = self.search(data, pos, next_max, len - 1, nice, half, &mut ahead);
                     pos += 1;
                     if next_dist != 0 && better(len, dist, next_len, next_dist) {
-                        self.block.litlen[usize::from(data[pos - 2])] += 1;
-                        lits += 1;
-                        items += 1;
+                        bump(&mut self.block.litlen[usize::from(data[pos - 2])]);
+                        bump(&mut lits);
+                        bump(&mut items);
                         (len, dist) = (next_len, next_dist);
                         steps += 1;
                         continue;
@@ -671,9 +731,9 @@ impl Matcher {
                 }
                 n += 1;
                 lits = 0;
-                items += 1;
-                self.block.litlen[257 + usize::from(LEN_SLOT[len as usize])] += 1;
-                self.block.dist[dist_slot(dist)] += 1;
+                bump(&mut items);
+                bump(&mut self.block.litlen[257 + usize::from(LEN_SLOT[len as usize])]);
+                bump(&mut self.block.dist[dist_slot(dist)]);
                 // The positions of the match after those that the searches inserted. Inside a match at `dist`,
                 // the 4 bytes at each position repeat `dist` later. So once the last `depth * dist + 3` positions
                 // are in, each earlier one is behind `depth` newer entries of its chain, which no search
@@ -683,6 +743,12 @@ impl Matcher {
                 let from = if to - pos >= keep + 32 { to - keep } else { pos };
                 self.insert(data, from, to);
                 pos = to;
+                // The next search is at `pos`. Its entry, loaded now, spares that search a branch on whether a
+                // match came before it.
+                if data_end - pos >= 4 {
+                    let h = hash(load32(data, pos), self.hash_shift);
+                    ahead = (pos, h, self.head[h]);
+                }
             }
             let len = pos - start;
             if (n >= SEQ_MAX || len >= BLOCK_SOFT || (items >= SPLIT_STEP && len >= BLOCK_MIN)) && {
@@ -722,14 +788,14 @@ impl Matcher {
         let (h, node) = if ahead.0 == at {
             (ahead.1, ahead.2)
         } else {
-            let h = hash(load32(data, at));
+            let h = hash(load32(data, at), self.hash_shift);
             (h, self.head[h])
         };
         self.head[h] = value;
         self.prev[value as usize & (WINDOW - 1)] = link(value, node);
         // The next search is most often at the next position: after a literal, and for the lazy look.
         *ahead = if data.len() - at >= 5 {
-            let h = hash(load32(data, at + 1));
+            let h = hash(load32(data, at + 1), self.hash_shift);
             (at + 1, h, self.head[h])
         } else {
             (usize::MAX, 0, 0)
@@ -801,73 +867,74 @@ mod bmi2 {
     reason = "each read lies in the data: the span of a search is checked once, and each candidate starts before it"
 )]
 mod hot {
-    use super::WINDOW;
+    use super::{DIST_MAX, WINDOW};
 
-    /// The 4 bytes at `at`.
+    /// The 4 bytes at `p`.
     ///
     /// # Safety
     ///
-    /// `at + 4 <= data.len()`.
+    /// The 4 bytes lie in the data.
     #[inline(always)]
-    unsafe fn read32(data: &[u8], at: usize) -> u32 {
+    unsafe fn read32(p: *const u8) -> u32 {
         // SAFETY: the caller proves that the 4 bytes lie in the data.
-        u32::from_le_bytes(unsafe { data.as_ptr().add(at).cast::<[u8; 4]>().read() })
+        u32::from_le_bytes(unsafe { p.cast::<[u8; 4]>().read() })
     }
 
-    /// The 8 bytes at `at`.
+    /// The 8 bytes at `p`.
     ///
     /// # Safety
     ///
-    /// `at + 8 <= data.len()`.
+    /// The 8 bytes lie in the data.
     #[inline(always)]
-    unsafe fn read64(data: &[u8], at: usize) -> u64 {
+    unsafe fn read64(p: *const u8) -> u64 {
         // SAFETY: the caller proves that the 8 bytes lie in the data.
-        u64::from_le_bytes(unsafe { data.as_ptr().add(at).cast::<[u8; 8]>().read() })
+        u64::from_le_bytes(unsafe { p.cast::<[u8; 8]>().read() })
     }
 
-    /// The length of the match between `data[from..]` and `data[at..]`, which match in their first `start`
-    /// bytes, up to `max`.
+    /// The length of the match between the bytes at `from` and at `here`, which match in their first `start`
+    /// bytes, up to `max`. Each sum stays below `max`, so it wraps never.
     ///
     /// # Safety
     ///
-    /// `from < at` and `at + max <= data.len()`.
+    /// `from` is before `here` in the data, and the `max` bytes at `here` lie in it.
     #[inline(always)]
     #[expect(clippy::cast_possible_truncation, reason = "a match is at most 258 bytes")]
-    unsafe fn extend(data: &[u8], from: usize, at: usize, start: u32, max: u32) -> u32 {
+    unsafe fn extend(from: *const u8, here: *const u8, start: u32, max: u32) -> u32 {
         let (mut len, max) = (start as usize, max as usize);
-        while len + 8 <= max {
-            // SAFETY: `from + len + 8 <= at + max`, which the caller proves in the data.
-            let diff = unsafe { read64(data, from + len) ^ read64(data, at + len) };
+        while max.wrapping_sub(len) >= 8 {
+            // SAFETY: `len + 8 <= max`, and the span of `from` ends before the span of `here`.
+            let diff = unsafe { read64(from.add(len)) ^ read64(here.add(len)) };
             if diff != 0 {
-                return (len + (diff.trailing_zeros() >> 3) as usize) as u32;
+                return len.wrapping_add((diff.trailing_zeros() >> 3) as usize) as u32;
             }
-            len += 8;
+            len = len.wrapping_add(8);
         }
         // SAFETY: as above, byte by byte.
-        while len < max && unsafe { *data.get_unchecked(from + len) == *data.get_unchecked(at + len) } {
-            len += 1;
+        while len < max && unsafe { *from.add(len) == *here.add(len) } {
+            len = len.wrapping_add(1);
         }
         len as u32
     }
 
     /// The length of the match at `at` with the position `dist` before it, up to `max`, if its first 4 bytes
-    /// match, and else 0. A distance of 0 or past the window or the data gives 0.
+    /// match, and else 0. A distance of 0, above [`DIST_MAX`], or past the start of the data gives 0.
     #[inline(always)]
     pub(super) fn candidate(data: &[u8], at: usize, dist: u32, max: u32) -> u32 {
         assert!(
             max >= 4 && at.checked_add(max as usize).is_some_and(|end| end <= data.len()),
             "the span lies in the data"
         );
-        if dist.wrapping_sub(1) as usize >= WINDOW.min(at) {
+        if dist.wrapping_sub(1) as usize >= DIST_MAX.min(at) {
             return 0;
         }
-        let from = at - dist as usize;
-        // SAFETY: `from < at` and `at + max <= data.len()`, with `max >= 4`.
+        // SAFETY: `at + max <= data.len()` with `max >= 4`, and `1 <= dist <= at`.
         unsafe {
-            if read32(data, from) != read32(data, at) {
+            let here = data.as_ptr().add(at);
+            let from = here.sub(dist as usize);
+            if read32(from) != read32(here) {
                 return 0;
             }
-            extend(data, from, at, 4, max)
+            extend(from, here, 4, max)
         }
     }
 
@@ -893,44 +960,49 @@ mod hot {
             best >= 3 && max <= 258 && at.checked_add(max as usize).is_some_and(|end| end <= data.len()),
             "the span lies in the data"
         );
-        let (mut best, mut best_dist) = (best, 0);
+        let (mut best, mut best_node) = (best, value);
         if best >= max {
             return (best, 0);
         }
         #[expect(clippy::cast_possible_truncation, reason = "the reach is at most 32 KiB")]
-        let reach = WINDOW.min(at) as u32;
+        let reach = DIST_MAX.min(at) as u32;
+        // A node in `low..value` lies in the reach.
+        let low = value.wrapping_sub(reach);
         let nice = nice.min(max);
         let mut depth = depth;
-        // SAFETY: `best + 1 <= max` here and wherever `best` grows below `nice`, so each read of the span lies in
-        // it.
-        let (seq, mut tail) = unsafe { (read32(data, at), read32(data, at + best as usize - 3)) };
+        // SAFETY: `at + max <= data.len()`.
+        let here = unsafe { data.as_ptr().add(at) };
+        // SAFETY: `best + 1 <= max` here and wherever `best` grows below `nice`, so each read at `here` lies in the
+        // span.
+        let (seq, mut tail) = unsafe { (read32(here), read32(here.add(best as usize - 3))) };
         loop {
-            let dist = value.wrapping_sub(node);
-            if dist.wrapping_sub(1) >= reach {
+            if node.wrapping_sub(low) >= reach {
                 break;
             }
-            let from = at - dist as usize;
-            // The 4 bytes that end one past the best length, then the first 4. SAFETY: `from < at`, and each read
-            // is at an offset of the span below `max`.
-            if unsafe { read32(data, from + best as usize - 3) == tail && read32(data, from) == seq } {
-                // SAFETY: `from < at` and `at + max <= data.len()`.
-                let len = unsafe { extend(data, from, at, 4, max) };
+            // SAFETY: `1 <= value - node <= reach <= at`, so the candidate starts in the data, before `here`.
+            let from = unsafe { here.sub(value.wrapping_sub(node) as usize) };
+            // The 4 bytes that end one past the best length, then the first 4. SAFETY: each read is at an offset
+            // of the span below `max`, and the candidate is before `here`.
+            if unsafe { read32(from.add(best as usize - 3)) == tail && read32(from) == seq } {
+                // SAFETY: as above.
+                let len = unsafe { extend(from, here, 4, max) };
                 if len > best {
-                    (best, best_dist) = (len, dist);
+                    (best, best_node) = (len, node);
                     if len >= nice {
                         break;
                     }
                     // SAFETY: `best < nice <= max`.
-                    tail = unsafe { read32(data, at + best as usize - 3) };
+                    tail = unsafe { read32(here.add(best as usize - 3)) };
                 }
             }
-            depth -= 1;
+            // `depth` starts at 1 or more, so it wraps never.
+            depth = depth.wrapping_sub(1);
             if depth == 0 {
                 break;
             }
-            // A link of `FAR` puts the next node out of the window, which the check above stops at.
+            // A link of `FAR` puts the next node out of the reach, which the check above stops at.
             node = node.wrapping_sub(u32::from(prev[node as usize & (WINDOW - 1)]));
         }
-        (best, best_dist)
+        (best, value.wrapping_sub(best_node))
     }
 }
