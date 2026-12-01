@@ -1039,6 +1039,10 @@ mod bmi2 {
     }
 
     /// The main loop compiled for BMI2, apart from the block loop, so that its registers serve the hot loop.
+    ///
+    /// # Safety
+    ///
+    /// The CPU must support BMI2.
     #[target_feature(enable = "bmi2")]
     #[inline(never)]
     fn main_loop(
