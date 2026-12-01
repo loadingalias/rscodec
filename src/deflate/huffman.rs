@@ -111,39 +111,24 @@ pub(super) fn lengths(freqs: &[u32], len_max: u32, lens: &mut [u8], used: &mut [
 
 /// Sorts `keys`, which are in order of their symbols, into `sorted`. A counting sort by frequency keeps the
 /// order of the symbols, so it gives the order of the keys. A small block has small frequencies, so most keys
-/// need no comparison. Many keys share a frequency, so the two halves of the keys count and move with separate
-/// counters, which do not wait for each other. The keys of the first half go first in each bucket.
+/// need no comparison.
 fn sort<'s>(keys: &[u32], sorted: &'s mut [u32]) -> &'s [u32] {
     let bucket = |key: u32| ((key >> SYMBOL_BITS) as usize).min(BUCKETS - 1);
-    let (first, second) = keys.split_at(keys.len() / 2);
-    let mut starts = [[0u16; BUCKETS]; 2];
-    for (&a, &b) in first.iter().zip(second) {
-        starts[0][bucket(a)] += 1;
-        starts[1][bucket(b)] += 1;
-    }
-    if let Some(&b) = second.get(first.len()) {
-        starts[1][bucket(b)] += 1;
+    let mut starts = [0u16; BUCKETS];
+    for &key in keys {
+        starts[bucket(key)] += 1;
     }
     let mut start = 0;
-    for bucket in 0..BUCKETS {
-        let (a, b) = (starts[0][bucket], starts[1][bucket]);
-        (starts[0][bucket], starts[1][bucket]) = (start, start + a);
-        start += a + b;
+    for count in &mut starts {
+        (start, *count) = (start + *count, start);
     }
-    let mut place = |half: usize, key: u32| {
-        let at = &mut starts[half][bucket(key)];
+    for &key in keys {
+        let at = &mut starts[bucket(key)];
         sorted[usize::from(*at)] = key;
         *at += 1;
-    };
-    for (&a, &b) in first.iter().zip(second) {
-        place(0, a);
-        place(1, b);
-    }
-    if let Some(&b) = second.get(first.len()) {
-        place(1, b);
     }
     // The last bucket starts where the one before it ends.
-    let last = usize::from(starts[1][BUCKETS - 2]);
+    let last = usize::from(starts[BUCKETS - 2]);
     sorted[last..].sort_unstable();
     sorted
 }
