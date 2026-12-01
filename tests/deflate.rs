@@ -44,34 +44,6 @@ fn decode_session(stream: &[u8], piece: usize, window: usize) -> Result<Vec<u8>,
     Ok(out)
 }
 
-/// Decodes `stream` with `decode_at` in pieces of `piece` bytes into one buffer of `size` bytes, which slides
-/// when it is full.
-fn decode_in_buffer(stream: &[u8], piece: usize, size: usize) -> Result<Vec<u8>, Error> {
-    let mut decoder = Decoder::new();
-    let (mut out, mut start, mut end, mut at) = (Vec::new(), 0, 0, 0);
-    let mut buffer = vec![0; size];
-    for calls in 1.. {
-        assert!(calls <= CALLS_MAX, "the session passes {CALLS_MAX} calls");
-        let progress = decoder.decode_at(&stream[start..end], &mut buffer, at)?;
-        out.extend_from_slice(&buffer[at..at + progress.written]);
-        at += progress.written;
-        start += progress.read;
-        match progress.status {
-            Status::Done => {
-                assert_eq!(start, stream.len(), "the stream ends at the end of its input");
-                break;
-            }
-            Status::Input => {
-                assert_eq!(start, end, "a call that needs input reads all of it");
-                assert!(end < stream.len(), "a complete stream never needs more input");
-                end = (end + piece).min(stream.len());
-            }
-            Status::Output => at = decoder.slide(&mut buffer),
-        }
-    }
-    Ok(out)
-}
-
 #[test]
 fn known_streams_of_rfc_1951_and_zlib_decode_to_their_bytes() {
     // An empty fixed block, and zlib's raw stream of "a".
@@ -390,8 +362,36 @@ fn after_done_a_call_reads_and_writes_nothing() {
 
 #[cfg(not(any(target_env = "msvc", target_family = "wasm")))]
 mod independent {
-    use super::{decode_in_buffer, decode_once, decode_session, far, random, words};
+    use super::{CALLS_MAX, decode_once, decode_session, far, random, words};
     use rscodec::deflate::{Decoder, Error, Status};
+
+    /// Decodes `stream` with `decode_at` in pieces of `piece` bytes into one buffer of `size` bytes, which slides
+    /// when it is full.
+    fn decode_in_buffer(stream: &[u8], piece: usize, size: usize) -> Result<Vec<u8>, Error> {
+        let mut decoder = Decoder::new();
+        let (mut out, mut start, mut end, mut at) = (Vec::new(), 0, 0, 0);
+        let mut buffer = vec![0; size];
+        for calls in 1.. {
+            assert!(calls <= CALLS_MAX, "the session passes {CALLS_MAX} calls");
+            let progress = decoder.decode_at(&stream[start..end], &mut buffer, at)?;
+            out.extend_from_slice(&buffer[at..at + progress.written]);
+            at += progress.written;
+            start += progress.read;
+            match progress.status {
+                Status::Done => {
+                    assert_eq!(start, stream.len(), "the stream ends at the end of its input");
+                    break;
+                }
+                Status::Input => {
+                    assert_eq!(start, end, "a call that needs input reads all of it");
+                    assert!(end < stream.len(), "a complete stream never needs more input");
+                    end = (end + piece).min(stream.len());
+                }
+                Status::Output => at = decoder.slide(&mut buffer),
+            }
+        }
+        Ok(out)
+    }
 
     fn inputs() -> Vec<Vec<u8>> {
         let mut runs = vec![b'x'; 5000];
