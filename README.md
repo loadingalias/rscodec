@@ -1,6 +1,6 @@
 # rscodec
 
-Encode and decode base64, base64url, and lowercase hex. Read and write JSON. Decode raw DEFLATE. All codecs use caller-owned buffers.
+Encode and decode base64, base64url, and lowercase hex. Read and write JSON. Encode and decode raw DEFLATE. All codecs use caller-owned buffers.
 The library allocates no memory and has no dependencies.
 
 ```toml
