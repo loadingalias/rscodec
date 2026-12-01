@@ -51,6 +51,7 @@ fn pieces(input: &[u8]) -> impl Iterator<Item = &[u8]> {
     input.chunks(PIECE_BYTES).chain(input.is_empty().then_some(&[][..]))
 }
 
+/// zenflate at the levels of libdeflate, whose bytes it writes.
 pub(super) struct ZenflateEncode(Format, zenflate::Compressor);
 
 impl Encode for ZenflateEncode {
@@ -69,6 +70,22 @@ impl Encode for ZenflateEncode {
             Format::Gzip => self.1.gzip_compress(input, out, stop),
         }
         .expect("the output holds the bound")
+    }
+}
+
+/// zenflate on its own scale of effort.
+pub(super) struct ZenflateEffort(ZenflateEncode);
+
+impl Encode for ZenflateEffort {
+    const NAME: &'static str = "zenflate-effort";
+
+    fn new(format: Format, level: u8) -> Option<Self> {
+        let level = zenflate::CompressionLevel::new(level.into());
+        Some(Self(ZenflateEncode(format, zenflate::Compressor::new(level))))
+    }
+
+    fn encode(&mut self, input: &[u8], out: &mut [u8]) -> usize {
+        self.0.encode(input, out)
     }
 }
 

@@ -21,14 +21,22 @@ Base64 and hex benchmarks require a host that can run `with_dit`. Fetch the thre
 | `deflate-decode`, `zlib-decode`, `gzip-decode` | Decode, in one call, the stream that zlib-rs writes at that level. |
 | `*-session-decode`, `*-session-encode` | Take the input in 4 KiB pieces, and write each call into a 4 KiB window. |
 | `*-decode-rotation`, `*-session-decode-rotation` | Decode consecutive chunks of one file in turn, up to 1 MiB of input and at least two chunks. These rows set the decode gate. |
-| `*-encode-rotation`, `*-session-encode-rotation` | Encode the same chunks in turn. Each row prints the sum of its stream sizes. These rows set the encode gate. |
+| `*-encode-rotation`, `*-session-encode-rotation` | Encode the same chunks in turn, in each format that rscodec writes. These rows set the encode gate. |
 
 Base64 and hex rows share 64-byte-aligned buffers. Base64 and hex output must match the reference bytes.
 `rscodec-secret` measures calls within one DIT scope. `rscodec-secret-cold` opens a scope per call.
 JSON rows check values against serde_json. The harness records allocations and peak heap growth outside the timed loop.
 The DEFLATE rows need the [Silesia corpus](data/README.md#silesia-corpus) and run only on Linux and macOS. Before timing, each decoder decodes the stream of each encoder.
-libdeflate decodes the output of each encode row. It is a rival of the decode rows.
-An encode row wins when its stream is no larger than that of the fastest pure-Rust encoder at that level, and its time is shorter.
+libdeflate decodes the output of each encode row. It is a rival of the decode rows and a reference row of the encode gate.
+The rival of an encode gate cell is the fastest pure-Rust configuration, at any level, whose stream total is no larger than that of rscodec.
+If no configuration is that small, the rival is the configuration with the smallest total. rscodec wins the cell when its time is shorter.
+A level number names a different algorithm in each library. For example, zlib-rs level 1 writes only fixed codes. So the gate compares times at one output size.
+Before a gate cell registers its rows, it encodes its chunks with each rival at each level, from the lowest level up. The bench prints each total as a `size` line.
+For each rscodec level, the bench times the lowest level of each rival whose total is no larger. Each rival documents a higher level as slower.
+A rival with no such level is timed at its smallest total. The scan of a rival stops when it has a level for each rscodec level.
+The scales are sirocco and zlib-rs 0 to 9, miniz_oxide 0 to 10, and libdeflate 0 to 12.
+zenflate has two scales: the levels of libdeflate, whose bytes it writes, and `zenflate-effort` 0 to 30. Efforts above 30 run its Zopfli parser.
+A gate session cell compares sessions only. libdeflate has no session. zenflate's incremental encoder takes the whole input so far in one buffer on each call.
 A sirocco session copies each piece into one 256 KiB buffer, the size that sirocco names as fastest.
 A repeated input lets the branch predictor learn it. On a Xeon, zenflate decoded a repeated 64 KiB stream 29% faster than 64 distinct ones. So the decode and encode gates use the rotation rows, and the repeated rows stay for comparison.
 

@@ -7,12 +7,13 @@ mod codecs;
 #[path = "../common/mod.rs"]
 mod common;
 
+use core::ops::RangeInclusive;
 use std::{fs, path::Path, sync::LazyLock};
 
 use codecs::{
     Decode, Encode, LibdeflateDecode, LibdeflateEncode, MinizDecode, MinizEncode, MinizSession, RscodecDecode,
-    RscodecEncode, RscodecSession, Session, SiroccoEncode, SiroccoSession, ZenflateDecode, ZenflateEncode,
-    ZenflateSession, ZlibRsDecode, ZlibRsEncode, ZuneDecode,
+    RscodecEncode, RscodecSession, Session, SiroccoEncode, SiroccoSession, ZenflateDecode, ZenflateEffort,
+    ZenflateEncode, ZenflateSession, ZlibRsDecode, ZlibRsEncode, ZuneDecode,
 };
 use common::Group;
 use criterion::{Criterion, Throughput};
@@ -38,6 +39,8 @@ impl Format {
 
 /// The encode levels of N611, on the scale of zlib.
 const LEVELS: [u8; 3] = [1, 6, 9];
+/// The highest effort of zenflate that the gate scans. Higher efforts run its Zopfli parser.
+const ZENFLATE_EFFORT_MAX: u8 = 30;
 /// The level of the streams in the cross-decode check.
 const CHECK_LEVEL: u8 = 6;
 /// Each input is the first bytes of one corpus file. A file shorter than a cut gives no input of that cut.
@@ -94,46 +97,62 @@ static INPUTS: LazyLock<Vec<Input>> = LazyLock::new(|| {
         .collect()
 });
 
-/// One rotating cell: consecutive chunks of one file and the stream that zlib-rs writes for each.
+/// One rotating encode cell: consecutive chunks of one file. Its rows add the level to its label.
+struct Cell {
+    format: Format,
+    label: String,
+    cut: usize,
+    chunks: Vec<&'static [u8]>,
+}
+
+static CELLS: LazyLock<Vec<Cell>> = LazyLock::new(|| {
+    let mut cells = Vec::new();
+    for format in Format::ALL {
+        for (name, bytes) in FILES.iter() {
+            for cut in CUTS {
+                let count = (ROTATION_BYTES / cut).max(2).min(bytes.len() / cut);
+                if count >= 2 {
+                    cells.push(Cell {
+                        format,
+                        label: format!("{name}-{cut}"),
+                        cut,
+                        chunks: bytes.chunks_exact(cut).take(count).collect(),
+                    });
+                }
+            }
+        }
+    }
+    cells
+});
+
+/// One rotating decode cell: the chunks of a cell and the stream that zlib-rs writes for each at one level.
 struct Rotation {
     format: Format,
-    level: u8,
     label: String,
     cut: usize,
     chunks: Vec<(&'static [u8], Vec<u8>)>,
 }
 
 static ROTATIONS: LazyLock<Vec<Rotation>> = LazyLock::new(|| {
-    let mut rotations = Vec::new();
-    for format in Format::ALL {
-        for (name, bytes) in FILES.iter() {
-            for cut in CUTS {
-                let count = (ROTATION_BYTES / cut).max(2).min(bytes.len() / cut);
-                if count < 2 {
-                    continue;
-                }
-                for level in LEVELS {
-                    let chunks = bytes
-                        .chunks_exact(cut)
-                        .take(count)
-                        .map(|chunk| {
-                            let (_, stream) =
-                                encoded::<ZlibRsEncode>(format, level, chunk).expect("zlib-rs writes each format");
-                            (chunk, stream)
-                        })
-                        .collect();
-                    rotations.push(Rotation {
-                        format,
-                        level,
-                        label: format!("{name}-{cut}-{level}"),
-                        cut,
-                        chunks,
-                    });
-                }
-            }
-        }
-    }
-    rotations
+    CELLS
+        .iter()
+        .flat_map(|cell| {
+            LEVELS.map(|level| Rotation {
+                format: cell.format,
+                label: format!("{}-{level}", cell.label),
+                cut: cell.cut,
+                chunks: cell
+                    .chunks
+                    .iter()
+                    .map(|&chunk| {
+                        let (_, stream) =
+                            encoded::<ZlibRsEncode>(cell.format, level, chunk).expect("zlib-rs writes each format");
+                        (chunk, stream)
+                    })
+                    .collect(),
+            })
+        })
+        .collect()
 });
 
 /// One decode cell: the stream that zlib-rs writes, as an HTTP server based on zlib does.
@@ -213,10 +232,11 @@ fn session_decoded<S: Session>(format: Format, stream: &[u8], len: usize) -> Opt
 type Encoder = fn(Format, u8, &[u8]) -> Option<(&'static str, Vec<u8>)>;
 type Decoder = fn(Format, &[u8], usize) -> Option<(&'static str, Vec<u8>)>;
 
-const ENCODERS: [Encoder; 10] = [
+const ENCODERS: [Encoder; 11] = [
     encoded::<RscodecEncode>,
     encoded::<SiroccoEncode>,
     encoded::<ZenflateEncode>,
+    encoded::<ZenflateEffort>,
     encoded::<ZlibRsEncode>,
     encoded::<MinizEncode>,
     encoded::<LibdeflateEncode>,
@@ -391,65 +411,141 @@ fn decode_rotation_row<D: Decode>(group: &mut Group<'_>, rotation: &'static Rota
     );
 }
 
-/// Encodes the next chunk of the rotation in each iteration. The check encodes each chunk once, libdeflate
-/// decodes each stream, and the reported size is the sum of the streams.
-fn encode_rotation_row<E: Encode>(group: &mut Group<'_>, name: &str, rotation: &'static Rotation) {
-    let Some(encoder) = E::new(rotation.format, rotation.level) else {
-        return;
-    };
-    let group_name = name.to_owned();
+/// Encodes each chunk of a cell once, has libdeflate decode each stream, and prints and returns the sum of the
+/// stream sizes.
+fn scan_total(
+    name: &str,
+    codec: &str,
+    cell: &Cell,
+    level: u8,
+    mut encode: impl FnMut(&[u8], &mut [u8]) -> usize,
+) -> usize {
+    let mut out = vec![0; bound(cell.cut)];
+    let mut total = 0;
+    for chunk in &cell.chunks {
+        let len = encode(chunk, &mut out);
+        check_stream(cell.format, &out[..len], chunk);
+        total += len;
+    }
+    report_size(name, codec, &format!("{}-{level}", cell.label), total);
+    total
+}
+
+fn encode_total<E: Encode>(name: &str, cell: &Cell, level: u8) -> Option<usize> {
+    let mut encoder = E::new(cell.format, level)?;
+    Some(scan_total(name, E::NAME, cell, level, |chunk, out| {
+        encoder.encode(chunk, out)
+    }))
+}
+
+fn session_total<S: Session>(name: &str, cell: &Cell, level: u8) -> Option<usize> {
+    let mut session = S::new(cell.format, level)?;
+    let mut window = [0; WINDOW_BYTES];
+    Some(scan_total(name, S::NAME, cell, level, |chunk, out| {
+        drive(&mut session, chunk, &mut window, out)
+    }))
+}
+
+/// The levels of one rival that a cell times, with their totals. For each total of rscodec, the scan from the
+/// lowest level takes the first level whose total is no larger. Where no level is, it takes the smallest total.
+/// Each rival documents a higher level as slower, so a level above the one taken is not faster at that size.
+fn gate_levels(
+    ours: &[usize],
+    levels: RangeInclusive<u8>,
+    mut total_at: impl FnMut(u8) -> Option<usize>,
+) -> Vec<(u8, usize)> {
+    let mut open = ours.to_vec();
+    let mut taken = Vec::new();
+    let mut smallest: Option<(u8, usize)> = None;
+    for level in levels {
+        let Some(total) = total_at(level) else { return taken };
+        if smallest.is_none_or(|(_, least)| total < least) {
+            smallest = Some((level, total));
+        }
+        let before = open.len();
+        open.retain(|&our| total > our);
+        if open.len() < before {
+            taken.push((level, total));
+        }
+        if open.is_empty() {
+            return taken;
+        }
+    }
+    if let Some(level) = smallest.filter(|level| !taken.contains(level)) {
+        taken.push(level);
+    }
+    taken
+}
+
+/// Encodes the next chunk of the cell in each iteration. The check encodes each chunk again and finds the total
+/// of the scan, so the timed encoder writes the streams that libdeflate decoded.
+fn encode_rotation_row<E: Encode>(group: &mut Group<'_>, cell: &'static Cell, level: u8, total: usize) {
+    let encoder = E::new(cell.format, level).expect("the scan built this encoder");
     group.row(
         E::NAME,
-        &rotation.label,
-        (encoder, vec![0; bound(rotation.cut)], 0),
+        &format!("{}-{level}", cell.label),
+        (encoder, vec![0; bound(cell.cut)], 0),
         |(encoder, out, next)| {
-            let (chunk, _) = rotation.chunks[*next];
+            let chunk = cell.chunks[*next];
             *next += 1;
-            if *next == rotation.chunks.len() {
+            if *next == cell.chunks.len() {
                 *next = 0;
             }
             encoder.encode(chunk, out)
         },
         move |_, (encoder, out, _)| {
-            let mut total = 0;
-            for &(chunk, _) in &rotation.chunks {
-                let len = encoder.encode(chunk, out);
-                check_stream(rotation.format, &out[..len], chunk);
-                total += len;
-            }
-            report_size(&group_name, E::NAME, &rotation.label, total);
+            let again: usize = cell.chunks.iter().map(|chunk| encoder.encode(chunk, out)).sum();
+            assert_eq!(again, total, "the timed encoder writes the streams of the scan");
         },
     );
 }
 
-fn session_encode_rotation_row<S: Session>(group: &mut Group<'_>, name: &str, rotation: &'static Rotation) {
-    let Some(session) = S::new(rotation.format, rotation.level) else {
-        return;
-    };
-    let group_name = name.to_owned();
-    let state = (session, [0; WINDOW_BYTES], vec![0; bound(rotation.cut)], 0);
+fn session_encode_rotation_row<S: Session>(group: &mut Group<'_>, cell: &'static Cell, level: u8, total: usize) {
+    let session = S::new(cell.format, level).expect("the scan built this session");
+    let state = (session, [0; WINDOW_BYTES], vec![0; bound(cell.cut)], 0);
     group.row(
         S::NAME,
-        &rotation.label,
+        &format!("{}-{level}", cell.label),
         state,
         |(session, window, out, next)| {
-            let (chunk, _) = rotation.chunks[*next];
+            let chunk = cell.chunks[*next];
             *next += 1;
-            if *next == rotation.chunks.len() {
+            if *next == cell.chunks.len() {
                 *next = 0;
             }
             drive(session, chunk, window, out)
         },
         move |_, (session, window, out, _)| {
-            let mut total = 0;
-            for &(chunk, _) in &rotation.chunks {
-                let len = drive(session, chunk, window, out);
-                check_stream(rotation.format, &out[..len], chunk);
-                total += len;
-            }
-            report_size(&group_name, S::NAME, &rotation.label, total);
+            let again: usize = cell.chunks.iter().map(|chunk| drive(session, chunk, window, out)).sum();
+            assert_eq!(again, total, "the timed session writes the streams of the scan");
         },
     );
+}
+
+/// The rows of one rival in a one-call cell: the levels that [`gate_levels`] takes.
+fn encode_gate<E: Encode>(
+    group: &mut Group<'_>,
+    name: &str,
+    cell: &'static Cell,
+    ours: &[usize],
+    levels: RangeInclusive<u8>,
+) {
+    for (level, total) in gate_levels(ours, levels, |level| encode_total::<E>(name, cell, level)) {
+        encode_rotation_row::<E>(group, cell, level, total);
+    }
+}
+
+/// The rows of one rival in a session cell: the levels that [`gate_levels`] takes.
+fn session_gate<S: Session>(
+    group: &mut Group<'_>,
+    name: &str,
+    cell: &'static Cell,
+    ours: &[usize],
+    levels: RangeInclusive<u8>,
+) {
+    for (level, total) in gate_levels(ours, levels, |level| session_total::<S>(name, cell, level)) {
+        session_encode_rotation_row::<S>(group, cell, level, total);
+    }
 }
 
 fn session_decode_rotation_row<S: Session>(group: &mut Group<'_>, rotation: &'static Rotation) {
@@ -537,18 +633,26 @@ fn session_decode_rotation(criterion: &mut Criterion) {
     }
 }
 
+/// The gate rows of each format that rscodec writes. Each rival scans its own scale of levels.
 fn encode_rotation(criterion: &mut Criterion) {
     for format in Format::ALL {
         let name = format!("{}-encode-rotation", format.label());
         let mut group = Group::new(criterion, &name);
-        for rotation in ROTATIONS.iter().filter(|rotation| rotation.format == format) {
-            group.throughput(throughput(rotation.cut));
-            encode_rotation_row::<RscodecEncode>(&mut group, &name, rotation);
-            encode_rotation_row::<SiroccoEncode>(&mut group, &name, rotation);
-            encode_rotation_row::<ZenflateEncode>(&mut group, &name, rotation);
-            encode_rotation_row::<ZlibRsEncode>(&mut group, &name, rotation);
-            encode_rotation_row::<MinizEncode>(&mut group, &name, rotation);
-            encode_rotation_row::<LibdeflateEncode>(&mut group, &name, rotation);
+        for cell in CELLS.iter().filter(|cell| cell.format == format) {
+            let ours = LEVELS.map(|level| encode_total::<RscodecEncode>(&name, cell, level));
+            let Some(ours) = ours.into_iter().collect::<Option<Vec<_>>>() else {
+                continue;
+            };
+            group.throughput(throughput(cell.cut));
+            for (level, total) in LEVELS.into_iter().zip(ours.iter().copied()) {
+                encode_rotation_row::<RscodecEncode>(&mut group, cell, level, total);
+            }
+            encode_gate::<SiroccoEncode>(&mut group, &name, cell, &ours, 0..=9);
+            encode_gate::<ZlibRsEncode>(&mut group, &name, cell, &ours, 0..=9);
+            encode_gate::<ZenflateEncode>(&mut group, &name, cell, &ours, 0..=12);
+            encode_gate::<ZenflateEffort>(&mut group, &name, cell, &ours, 0..=ZENFLATE_EFFORT_MAX);
+            encode_gate::<MinizEncode>(&mut group, &name, cell, &ours, 0..=10);
+            encode_gate::<LibdeflateEncode>(&mut group, &name, cell, &ours, 0..=12);
         }
     }
 }
@@ -557,12 +661,18 @@ fn session_encode_rotation(criterion: &mut Criterion) {
     for format in Format::ALL {
         let name = format!("{}-session-encode-rotation", format.label());
         let mut group = Group::new(criterion, &name);
-        for rotation in ROTATIONS.iter().filter(|rotation| rotation.format == format) {
-            group.throughput(throughput(rotation.cut));
-            session_encode_rotation_row::<RscodecEncode>(&mut group, &name, rotation);
-            session_encode_rotation_row::<SiroccoSession>(&mut group, &name, rotation);
-            session_encode_rotation_row::<ZlibRsEncode>(&mut group, &name, rotation);
-            session_encode_rotation_row::<MinizEncode>(&mut group, &name, rotation);
+        for cell in CELLS.iter().filter(|cell| cell.format == format) {
+            let ours = LEVELS.map(|level| session_total::<RscodecEncode>(&name, cell, level));
+            let Some(ours) = ours.into_iter().collect::<Option<Vec<_>>>() else {
+                continue;
+            };
+            group.throughput(throughput(cell.cut));
+            for (level, total) in LEVELS.into_iter().zip(ours.iter().copied()) {
+                session_encode_rotation_row::<RscodecEncode>(&mut group, cell, level, total);
+            }
+            session_gate::<SiroccoSession>(&mut group, &name, cell, &ours, 0..=9);
+            session_gate::<ZlibRsEncode>(&mut group, &name, cell, &ours, 0..=9);
+            session_gate::<MinizEncode>(&mut group, &name, cell, &ours, 0..=10);
         }
     }
 }

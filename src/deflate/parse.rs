@@ -896,13 +896,13 @@ mod hot {
     ///
     /// # Safety
     ///
-    /// `from` is before `here` in the data, and the `max` bytes at `here` lie in it.
+    /// `from` is before `here` in the data, the `max` bytes at `here` lie in it, and `start <= max`.
     #[inline(always)]
     #[expect(clippy::cast_possible_truncation, reason = "a match is at most 258 bytes")]
     unsafe fn extend(from: *const u8, here: *const u8, start: u32, max: u32) -> u32 {
         let (mut len, max) = (start as usize, max as usize);
         while max.wrapping_sub(len) >= 8 {
-            // SAFETY: `len + 8 <= max`, and the span of `from` ends before the span of `here`.
+            // SAFETY: `len + 8 <= max`, and `from` is before `here`, so both reads end at or before `here + max`.
             let diff = unsafe { read64(from.add(len)) ^ read64(here.add(len)) };
             if diff != 0 {
                 return len.wrapping_add((diff.trailing_zeros() >> 3) as usize) as u32;
