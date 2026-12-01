@@ -11,16 +11,13 @@
 //! end of its window until it knows the end, makes the decisions of one call.
 
 use super::WINDOW;
-use super::table::{DIST_BASE, DIST_EXTRA, LENGTH_BASE, MATCH_MAX};
+use super::table::{DIST_BASE, LENGTH_BASE, MATCH_MAX};
 
 /// The longest distance that the match finders take: below 32 KiB, as in libdeflate.
 const DIST_MAX: usize = WINDOW - 1;
 
 /// The bits of the hash of 4 bytes.
 const HASH_BITS: u32 = 16;
-
-/// The bits of the hash of 3 bytes. Its table of 64 KiB holds as many bytes as that of libdeflate.
-const HASH3_BITS: u32 = HASH_BITS - 2;
 
 /// A block that the data ends within this many bytes of takes matches of 4.
 const SHORT_4: usize = 2048;
@@ -233,8 +230,6 @@ impl Block {
 pub(super) struct Matcher {
     /// The newest position of each hash of 4 bytes.
     head: [u32; 1 << HASH_BITS],
-    /// The newest position of each hash of 3 bytes, while a block of levels 6 and 9 takes matches of 3.
-    head3: [u32; 1 << HASH3_BITS],
     /// The distance from each position to the next older position with its hash, at the position modulo
     /// 32 KiB, or [`FAR`] for none in the window. Levels 6 and 9 only.
     prev: [u16; WINDOW],
@@ -265,22 +260,6 @@ pub(super) struct Chain {
 #[inline(always)]
 const fn hash(seq: u32, shift: u32) -> usize {
     (seq.wrapping_mul(0x1e35_a7bd) >> shift) as usize & ((1 << HASH_BITS) - 1)
-}
-
-/// The base-2 logarithm of `x`, which is at least 1, in sixteenths of a bit. The fraction is linear in `x` and cut
-/// to sixteenths, so the result is at most 0.15 bits below the exact value.
-#[inline(always)]
-const fn log2_16(x: u32) -> u32 {
-    let int = x.ilog2();
-    let frac = if int >= 4 { x >> (int - 4) } else { x << (4 - int) };
-    int * 16 + (frac & 15)
-}
-
-/// The hash of the first 3 bytes of `seq`, with [`HASH3_BITS`] for each [`HASH_BITS`] of the hash of 4 bytes of shift
-/// `shift`.
-#[inline(always)]
-const fn hash3(seq: u32, shift: u32) -> usize {
-    ((seq << 8).wrapping_mul(0x1e35_a7bd) >> (shift + HASH_BITS - HASH3_BITS)) as usize & ((1 << HASH3_BITS) - 1)
 }
 
 /// Adds one to a count of a block, which stays below the length of the block, so it wraps never. The parse
@@ -321,14 +300,12 @@ const fn better(len: u32, dist: u32, next_len: u32, next_dist: u32) -> bool {
 /// literals, a literal is cheap and a short match does not pay. A shallow search finds few long matches.
 fn choose_min_len(used: usize, depth: u32) -> u32 {
     #[rustfmt::skip]
-    const MIN_LENS: [u8; 80] = [
+    const MIN_LENS: [u8; 45] = [
         9, 9, 9, 9, 9, 9, 8, 8, 7, 7, 6, 6, 6, 6, 6, 6,
         5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
-        5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4,
-        4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
-        4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
+        5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
     ];
-    let min_len = MIN_LENS.get(used).map_or(3, |&len| u32::from(len));
+    let min_len = MIN_LENS.get(used).map_or(4, |&len| u32::from(len));
     match depth {
         0..10 => min_len.min(5),
         10..16 => min_len.min(7),
@@ -339,7 +316,6 @@ fn choose_min_len(used: usize, depth: u32) -> u32 {
 impl Matcher {
     pub(super) const NEW: Self = Self {
         head: [0; 1 << HASH_BITS],
-        head3: [0; 1 << HASH3_BITS],
         prev: [FAR; WINDOW],
         seqs: [Seq {
             lits: 0,
@@ -362,7 +338,6 @@ impl Matcher {
             Some(origin) if origin < ORIGIN_MAX => self.origin = origin,
             _ => {
                 self.head.fill(0);
-                self.head3.fill(0);
                 self.origin = ORIGIN_MIN;
             }
         }
@@ -411,7 +386,7 @@ impl Matcher {
             return;
         }
         let delta = now - ORIGIN_MIN;
-        for value in self.head.iter_mut().chain(&mut self.head3) {
+        for value in &mut self.head {
             *value = value.saturating_sub(delta);
         }
         self.origin = self.origin.wrapping_sub(delta);
@@ -428,25 +403,20 @@ impl Matcher {
     }
 
     /// Sets the minimum match length of a block from the distinct literals in its first 4 KiB, as libdeflate
-    /// does. A block that the data ends within 512 bytes of takes matches of 3. Short data, as a shallow
-    /// search, finds few long matches: a block that the data ends within [`SHORT_4`] bytes of takes matches
-    /// of 4, and within [`SHORT_5`] bytes, of 5.
+    /// does. Short data, as a shallow search, finds few long matches: a block that the data ends within
+    /// [`SHORT_4`] bytes of takes matches of 4, and within [`SHORT_5`] bytes, of 5.
     fn first_min_len(&mut self, data: &[u8], end: Option<usize>, depth: u32) {
         let pos = self.pos;
         let rest = end.map_or(usize::MAX, |end| end - pos);
-        self.block.min_len = if rest < 512 {
-            3
+        self.block.min_len = if rest < SHORT_4 {
+            4
         } else {
             let mut used = [false; 256];
             for &byte in &data[pos..pos + rest.min(4096)] {
                 used[usize::from(byte)] = true;
             }
-            let min_len = choose_min_len(used.iter().filter(|&&used| used).count(), depth);
-            match rest {
-                0..SHORT_4 => min_len.min(4),
-                SHORT_4..SHORT_5 => min_len.min(5),
-                _ => min_len,
-            }
+            let min_len = choose_min_len(used.iter().filter(|&&used| used).count(), depth).max(4);
+            if rest < SHORT_5 { min_len.min(5) } else { min_len }
         };
         self.block.recalc = rest.min(10_000);
     }
@@ -674,10 +644,9 @@ impl Matcher {
         full
     }
 
-    /// Inserts the positions `from..to` in their hash chains, each that has 4 bytes in the data, and if `LEN3`
-    /// in the table of the hashes of 3 bytes.
+    /// Inserts the positions `from..to` in their hash chains, each that has 4 bytes in the data.
     #[inline(always)]
-    fn insert<const LEN3: bool>(&mut self, data: &[u8], from: usize, to: usize) {
+    fn insert(&mut self, data: &[u8], from: usize, to: usize) {
         let to = to.min(data.len().saturating_sub(3));
         if from >= to {
             return;
@@ -686,13 +655,9 @@ impl Matcher {
         let mut value = self.origin.wrapping_add(from as u32);
         let shift = self.hash_shift;
         for seq in data[from..to + 3].array_windows::<4>() {
-            let seq = u32::from_le_bytes(*seq);
-            let h = hash(seq, shift);
+            let h = hash(u32::from_le_bytes(*seq), shift);
             self.prev[value as usize & (WINDOW - 1)] = link(value, self.head[h]);
             self.head[h] = value;
-            if LEN3 {
-                self.head3[hash3(seq, shift)] = value;
-            }
             value = value.wrapping_add(1);
         }
     }
@@ -702,37 +667,13 @@ impl Matcher {
     #[inline(always)]
     fn lazy(&mut self, data: &[u8], limit: usize, end: Option<usize>, chain: Chain) -> bool {
         let bulk = limit.min(data.len().saturating_sub(LAZY_MARGIN));
-        self.lazy_class::<false>(data, bulk, end, chain) || self.lazy_class::<true>(data, limit, end, chain)
+        self.lazy_run::<false>(data, bulk, end, chain) || self.lazy_run::<true>(data, limit, end, chain)
     }
 
-    /// Runs the loop of the class of the minimum match length of the block: with matches of 3 or without. A
-    /// block without them so runs no work of theirs. A loop returns `None` when a recalculation changes the
-    /// class, and only after it parses up to the next one, so this loop ends.
+    /// The loop of [`lazy`](Self::lazy) up to `limit`. Unless `NEAR`, each position starts [`LAZY_MARGIN`]
+    /// bytes or more before the end of the data, so the loop checks no end of the data.
     #[inline(always)]
-    fn lazy_class<const NEAR: bool>(&mut self, data: &[u8], limit: usize, end: Option<usize>, chain: Chain) -> bool {
-        loop {
-            let ended = if self.block.min_len == 3 {
-                self.lazy_run::<NEAR, true>(data, limit, end, chain)
-            } else {
-                self.lazy_run::<NEAR, false>(data, limit, end, chain)
-            };
-            if let Some(ended) = ended {
-                return ended;
-            }
-        }
-    }
-
-    /// The loop of [`lazy`](Self::lazy) up to `limit`, for a block that takes matches of 3 if `LEN3`. Unless
-    /// `NEAR`, each position starts [`LAZY_MARGIN`] bytes or more before the end of the data, so the loop checks
-    /// no end of the data. Gives whether the block ends, or `None` when the class of the block changes.
-    #[inline(always)]
-    fn lazy_run<const NEAR: bool, const LEN3: bool>(
-        &mut self,
-        data: &[u8],
-        limit: usize,
-        end: Option<usize>,
-        chain: Chain,
-    ) -> Option<bool> {
+    fn lazy_run<const NEAR: bool>(&mut self, data: &[u8], limit: usize, end: Option<usize>, chain: Chain) -> bool {
         let data_end = data.len();
         let Chain { depth, nice } = chain;
         let half = (depth / 2).max(1);
@@ -754,19 +695,12 @@ impl Matcher {
             if pos - start >= self.block.recalc {
                 self.block.min_len = self.recalc_min_len(depth);
                 self.block.recalc += (pos - start).max(1);
-                if (self.block.min_len == 3) != LEN3 {
-                    (self.block.seqs, self.block.lits, self.block.split.new_count) = (n, lits, items);
-                    self.pos = pos;
-                    return None;
-                }
             }
             let min_len = self.block.min_len;
             #[expect(clippy::cast_possible_truncation, reason = "a match is at most 258 bytes")]
             let max = rest.min(MATCH_MAX) as u32;
-            let (mut len, mut dist) = self.search::<LEN3>(data, pos, max, min_len - 1, nice, depth, &mut ahead);
-            if len < min_len
-                || (LEN3 && len == 3 && !self.len3_pays(data, pos, dist, self.block.split.seen_count + items, n))
-            {
+            let (mut len, mut dist) = self.search(data, pos, max, min_len - 1, nice, depth, &mut ahead);
+            if len < min_len {
                 bump(&mut self.block.litlen[usize::from(data[pos])]);
                 bump(&mut lits);
                 bump(&mut items);
@@ -785,8 +719,7 @@ impl Matcher {
                     } else {
                         MATCH_MAX
                     } as u32;
-                    let (next_len, next_dist) =
-                        self.search::<LEN3>(data, pos, next_max, len - 1, nice, half, &mut ahead);
+                    let (next_len, next_dist) = self.search(data, pos, next_max, len - 1, nice, half, &mut ahead);
                     pos += 1;
                     if next_dist != 0 && better(len, dist, next_len, next_dist) {
                         bump(&mut self.block.litlen[usize::from(data[pos - 2])]);
@@ -818,7 +751,7 @@ impl Matcher {
                 let to = pos + len as usize - skip;
                 let keep = depth as usize * dist as usize + 3;
                 let from = if to - pos >= keep + 32 { to - keep } else { pos };
-                self.insert::<LEN3>(data, from, to);
+                self.insert(data, from, to);
                 pos = to;
                 // The next search is at `pos`. Its entry, loaded now, spares that search a branch on whether a
                 // match came before it.
@@ -840,7 +773,7 @@ impl Matcher {
         }
         (self.block.seqs, self.block.lits, self.block.split.new_count) = (n, lits, items);
         self.pos = pos;
-        Some(ended)
+        ended
     }
 
     /// Inserts the position `at` in its hash chain and gives the longest match there longer than `best`, up
@@ -850,7 +783,7 @@ impl Matcher {
         clippy::too_many_arguments,
         reason = "the parse loop keeps each argument in a register"
     )]
-    fn search<const LEN3: bool>(
+    fn search(
         &mut self,
         data: &[u8],
         at: usize,
@@ -877,41 +810,7 @@ impl Matcher {
         } else {
             (usize::MAX, 0, 0)
         };
-        if !LEN3 {
-            return hot::longest(&self.prev, data, at, value, node, max, best, nice, depth);
-        }
-        // A block that takes matches of 3 keeps the newest position of each hash of 3 bytes.
-        let node3 = core::mem::replace(&mut self.head3[hash3(load32(data, at), self.hash_shift)], value);
-        let found = hot::longest(&self.prev, data, at, value, node, max, best.max(3), nice, depth);
-        if found.1 != 0 || best >= 3 {
-            return found;
-        }
-        // No match of 4 bytes or more: a match of 3 in the window, which the parse takes only if it pays.
-        let dist = value.wrapping_sub(node3);
-        if (dist.wrapping_sub(1) as usize) < DIST_MAX.min(at)
-            && load32(data, at - dist as usize) << 8 == load32(data, at) << 8
-        {
-            (3, dist)
-        } else {
-            (best, 0)
-        }
-    }
-
-    /// Whether a match of 3 at `at` and `dist` costs fewer bits than its 3 literals, by the counts of the
-    /// block so far: `symbols` literals and lengths, of which `matches` are lengths. Each count counts one more,
-    /// so a symbol not yet seen has a finite cost.
-    #[inline(never)]
-    fn len3_pays(&self, data: &[u8], at: usize, dist: u32, symbols: u32, matches: usize) -> bool {
-        let bits = |count: u32, total: u32| log2_16(total + 1) - log2_16(count.min(total) + 1);
-        let litlen = &self.block.litlen;
-        let lits: u32 = data[at..at + 3]
-            .iter()
-            .map(|&byte| bits(litlen[usize::from(byte)], symbols))
-            .sum();
-        let slot = dist_slot(dist);
-        #[expect(clippy::cast_possible_truncation, reason = "a block holds fewer than 2^32 matches")]
-        let matches = matches as u32;
-        bits(litlen[257], symbols) + bits(self.block.dist[slot], matches) + 16 * DIST_EXTRA[slot] < lits
+        hot::longest(&self.prev, data, at, value, node, max, best, nice, depth)
     }
 
     /// The shortest match worth taking from the literals of the block so far. Literals used rarely do not
@@ -919,7 +818,7 @@ impl Matcher {
     fn recalc_min_len(&self, depth: u32) -> u32 {
         let lits = &self.block.litlen[..256];
         let cutoff = lits.iter().sum::<u32>() >> 10;
-        choose_min_len(lits.iter().filter(|&&count| count > cutoff).count(), depth)
+        choose_min_len(lits.iter().filter(|&&count| count > cutoff).count(), depth).max(4)
     }
 }
 

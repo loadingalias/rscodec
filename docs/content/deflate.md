@@ -23,7 +23,7 @@ Each call of either type returns a `Progress`: the bytes that it read, the bytes
 ## Encode in One Call
 
 Choose `Level::L1`, `Level::L6`, or `Level::L9`. The levels are on the scale of zlib: level 1 is the fastest, and level 9 searches the most.
-In 57 of the 58 benchmark inputs, level 9 wrote the fewest bytes. On the dickens text cut into 512-byte chunks, level 1 wrote 0.06% less than level 9.
+In each of the 58 benchmark inputs, level 9 wrote the fewest bytes.
 
 Give the whole input, `Flush::Finish`, and an output of `Encoder::bound(input.len())` bytes. One call then returns `Status::Done` and reads the input in place, with no copy.
 

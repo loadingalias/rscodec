@@ -216,22 +216,6 @@ fn random(len: usize, seed: u64) -> Vec<u8> {
         .collect()
 }
 
-/// Random bytes in which each group of 4 repeats 3 bytes from at most 64 bytes back, then adds a new byte: binary
-/// data whose matches are 3 bytes long.
-fn threes(len: usize, seed: u64) -> Vec<u8> {
-    let noise = random(len, seed);
-    let mut out = noise[..64].to_vec();
-    for pair in noise[64..].as_chunks::<2>().0 {
-        let from = out.len() - 1 - usize::from(pair[0] % 64);
-        for at in from..from + 3 {
-            out.push(out[at]);
-        }
-        out.push(pair[1]);
-    }
-    out.truncate(len);
-    out
-}
-
 /// Random bytes of one `period`, repeated: each match is at the distance `period`.
 fn far(len: usize, period: usize) -> Vec<u8> {
     random(period, 9).into_iter().cycle().take(len).collect()
@@ -281,21 +265,19 @@ fn encode_session(encoder: &mut Encoder, input: &[u8], piece: usize, window: usi
     out
 }
 
-/// Text, random bytes, matches of 3, and a long repeat: blocks of each kind, and slides of the window of a
-/// session.
+/// Text, random bytes, and a long repeat: blocks of each kind, and slides of the window of a session.
 fn mixed() -> Vec<u8> {
     let mut input = words(150_000, 11);
     input.extend(random(40_000, 12));
-    input.extend(threes(40_000, 19));
     input.extend(far(60_000, 20_000));
     input
 }
 
 #[test]
 fn each_split_of_the_input_and_the_output_gives_the_bytes_of_one_call() {
-    // Streams short enough that one call sizes its hash to them, the binary one also its minimum match length,
+    // Streams short enough that one call sizes its hash to them, the shorter one also its minimum match length,
     // and a long one.
-    for input in [words(9000, 18), threes(6000, 20), mixed()] {
+    for input in [words(9000, 18), words(6000, 20), mixed()] {
         for level in LEVELS {
             let once = encode_once(level, &input);
             let mut encoder = Box::new(Encoder::new(level));
