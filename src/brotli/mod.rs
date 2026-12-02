@@ -276,6 +276,9 @@ enum Step {
 /// The input that the fast path takes before it leaves: one refill of 8 bytes, twice.
 const FAST_INPUT: usize = 16;
 
+/// The most distance codes: 16, 120 direct codes, and 48 codes for each of 8 postfix values.
+const DISTANCE_CODES: usize = 16 + 120 + (48 << 3);
+
 /// The work of a byte written to the arena: one table entry.
 const ENTRY_WORK: usize = 4;
 
@@ -315,6 +318,10 @@ struct State {
     postfix: u32,
     direct: u32,
     distance_alphabet: u32,
+    /// The base distance and the extra bits of each distance code from 16, for the postfix bits and the direct codes
+    /// in `far_for`, so a distance decodes with one load.
+    far: [(u32, u32); DISTANCE_CODES],
+    far_for: Option<(u32, u32)>,
     modes: [u8; 256],
     trees: [u32; 2],
     rle: u32,
@@ -487,6 +494,8 @@ impl State {
         postfix: 0,
         direct: 0,
         distance_alphabet: 0,
+        far: [(0, 0); DISTANCE_CODES],
+        far_for: None,
         modes: [0; 256],
         trees: [1, 1],
         rle: 0,
@@ -748,6 +757,15 @@ impl State {
                 self.postfix = bits & 3;
                 self.direct = (bits >> 2) << self.postfix;
                 self.distance_alphabet = 16 + self.direct + (48 << self.postfix);
+                let params = (self.postfix, self.direct);
+                if self.far_for != Some(params) {
+                    for code in 16..self.distance_alphabet {
+                        // A code from 16 always names a distance.
+                        let base = distance_of(code, 0, params.0, params.1, &[0; 4]).unwrap_or_default();
+                        self.far[code as usize] = (base, distance_bits(code, params.0, params.1));
+                    }
+                    self.far_for = Some(params);
+                }
                 self.step = Step::Modes(0);
             }
             Step::Modes(at) => {
@@ -1033,12 +1051,43 @@ impl State {
         let end = end.min(pos.saturating_add(self.work));
         let start = *pos;
         let result = if self.root_bits == WIDE_BITS {
-            self.fast_commands::<WIDE>(tables, r, out, pos, end)
+            self.commands::<WIDE>(tables, r, out, pos, end)
         } else {
-            self.fast_commands::<ROOT>(tables, r, out, pos, end)
+            self.commands::<ROOT>(tables, r, out, pos, end)
         };
         self.work -= *pos - start;
         result
+    }
+
+    /// The loop of the fast path for the CPU: with BMI2 on x86-64, where a shift or a mask by a bit count of the
+    /// stream is then one instruction, as in libdeflate.
+    #[inline(always)]
+    fn commands<const N: usize>(
+        &mut self,
+        tables: &[u32],
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+        end: usize,
+    ) -> Result<(), Stop> {
+        #[cfg(target_arch = "x86_64")]
+        if let Some(result) = bmi2::commands::<N>(self, tables, r, out, pos, end) {
+            return result;
+        }
+        self.portable_commands::<N>(tables, r, out, pos, end)
+    }
+
+    /// The loop of the fast path compiled for any CPU.
+    #[inline(never)]
+    fn portable_commands<const N: usize>(
+        &mut self,
+        tables: &[u32],
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+        end: usize,
+    ) -> Result<(), Stop> {
+        self.fast_commands::<N>(tables, r, out, pos, end)
     }
 
     /// The commands of the fast path, with each hot value in a local value. A rare block switch, distance, or
@@ -1050,7 +1099,7 @@ impl State {
     /// The arithmetic of the loop wraps where an invariant excludes overflow, because a check in the hot path
     /// costs a branch: `start <= at <= end`, `at <= meta_end`, a count goes down only from above zero, and a
     /// length is below 2^25.
-    #[inline(never)]
+    #[inline(always)]
     #[expect(
         clippy::too_many_lines,
         reason = "one loop keeps the hot values of a command in registers"
@@ -1087,6 +1136,7 @@ impl State {
             window_size,
             postfix,
             direct,
+            far,
             ..
         } = self;
         let (postfix, direct, window) = (*postfix, *direct, *window_size as u64);
@@ -1207,11 +1257,14 @@ impl State {
                 command_left = command_left.wrapping_sub(1);
                 let sym = found >> 16;
                 let command = COMMANDS[sym as usize];
-                refill!('run, {
-                    *command_state = sym;
-                    Ok(Step::Extra)
-                });
                 let (insert_bits, copy_bits) = (u32::from(command.insert_bits), u32::from(command.copy_bits));
+                // At least 41 bits are left after the symbol, which most commands do not pass.
+                if insert_bits + copy_bits > n {
+                    refill!('run, {
+                        *command_state = sym;
+                        Ok(Step::Extra)
+                    });
+                }
                 #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
                 let insert = command.insert_base.wrapping_add((buf & mask(insert_bits)) as u32);
                 #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
@@ -1306,11 +1359,16 @@ impl State {
                 let found = lookup_root(distance_roots[context], tables, distance_offsets[context], buf);
                 let len = found & 0xff;
                 let code = found >> 16;
-                let extra_bits = distance_bits(code, postfix, direct);
-                #[expect(clippy::cast_possible_truncation, reason = "the extra bits are at most 24")]
-                let extra = (buf.wrapping_shr(len) & mask(extra_bits)) as u32;
-                let Some(distance) = distance_of(code, extra, postfix, direct, &distances) else {
-                    break 'run Err((ErrorKind::Distance, mark!()));
+                let (distance, extra_bits) = if code < 16 {
+                    let Some(distance) = distance_of(code, 0, postfix, direct, &distances) else {
+                        break 'run Err((ErrorKind::Distance, mark!()));
+                    };
+                    (distance, 0)
+                } else {
+                    let (base, bits) = far[code as usize];
+                    #[expect(clippy::cast_possible_truncation, reason = "the extra bits are at most 24")]
+                    let extra = (buf.wrapping_shr(len) & mask(bits)) as u32;
+                    (base.wrapping_add(extra.wrapping_shl(postfix)), bits)
                 };
                 taken = len + extra_bits;
                 consume!(taken);
@@ -1587,6 +1645,48 @@ fn copy_back(out: &mut [u8], pos: usize, distance: usize, len: usize) {
         for at in pos..pos + len {
             out[at] = out[at - distance];
         }
+    }
+}
+
+/// The loop of the fast path compiled for BMI2, as in the DEFLATE decoder.
+#[cfg(target_arch = "x86_64")]
+#[expect(unsafe_code, reason = "the BMI2 copy of the loop runs only on a CPU that has BMI2")]
+mod bmi2 {
+    use super::{Reader, State, Stop};
+
+    /// Runs the loop of the fast path, or gives `None` if the CPU does not have BMI2.
+    #[inline(always)]
+    pub(super) fn commands<const N: usize>(
+        state: &mut State,
+        tables: &[u32],
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+        end: usize,
+    ) -> Option<Result<(), Stop>> {
+        // The macro of `std` caches its detection. BMI2 implies no other feature.
+        let bmi2 = cfg_select! {
+            feature = "std" => std::arch::is_x86_feature_detected!("bmi2"),
+            _ => cfg!(target_feature = "bmi2"),
+        };
+        // SAFETY: the CPU has BMI2.
+        bmi2.then(|| unsafe { run::<N>(state, tables, r, out, pos, end) })
+    }
+
+    /// # Safety
+    ///
+    /// The CPU must support BMI2.
+    #[target_feature(enable = "bmi2")]
+    #[inline(never)]
+    fn run<const N: usize>(
+        state: &mut State,
+        tables: &[u32],
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+        end: usize,
+    ) -> Result<(), Stop> {
+        state.fast_commands::<N>(tables, r, out, pos, end)
     }
 }
 
