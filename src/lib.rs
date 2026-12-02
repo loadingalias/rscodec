@@ -2,6 +2,7 @@
 //!
 //! Enable `base64` for padded base64 and unpadded base64url, `hex` for lowercase hex,
 //! `json` for the JSON reader and writer, or `deflate` for the raw DEFLATE encoder and decoder.
+//! `gzip` and `zlib` add the gzip and zlib wrappers of DEFLATE, with their checksums from rscrypto.
 //! The default feature, `std`, enables runtime CPU detection. Without it, the crate uses only
 //! `core` and build-time target features.
 //!
@@ -41,11 +42,18 @@ mod vector;
 #[cfg_attr(docsrs, doc(cfg(any(feature = "base64", feature = "hex"))))]
 pub use cpu::{Dit, DitUnknown, with_dit};
 
+#[cfg(any(feature = "gzip", feature = "zlib"))]
+mod wrapper;
+
 #[cfg(feature = "base64")]
 pub mod base64;
 #[cfg(feature = "deflate")]
 pub mod deflate;
+#[cfg(feature = "gzip")]
+pub mod gzip;
 #[cfg(feature = "hex")]
 pub mod hex;
 #[cfg(feature = "json")]
 pub mod json;
+#[cfg(feature = "zlib")]
+pub mod zlib;

@@ -151,6 +151,8 @@ jobs:
           cargo run --locked --example jose_header --features json
           cargo run --locked --example sparse_index --features json
           cargo run --locked --example ceremony_options --features json,base64
+          cargo run --locked --example deflate_body --features deflate
+          cargo run --locked --example gzip_body --features gzip
 
       # The runner of wasm32-wasip1 in .cargo/config.toml. The SHA-256 is the
       # digest that GitHub publishes for the archive.

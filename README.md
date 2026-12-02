@@ -1,7 +1,7 @@
 # rscodec
 
-Encode and decode base64, base64url, and lowercase hex. Read and write JSON. Encode and decode raw DEFLATE. All codecs use caller-owned buffers.
-The library allocates no memory and has no dependencies.
+Encode and decode base64, base64url, and lowercase hex. Read and write JSON. Encode and decode raw DEFLATE, gzip, and zlib. All codecs use caller-owned buffers.
+The library allocates no memory. Only `gzip` and `zlib` have a dependency: rscrypto, for their checksums.
 
 ```toml
 [dependencies]
@@ -26,8 +26,10 @@ The repository tests `nightly-2026-11-02`.
 | --------- | ---------------------------------------------------------------------------------- |
 | `base64`  | Padded base64 and unpadded base64url.                                              |
 | `deflate` | Encode raw DEFLATE at levels 1, 6, and 9. Decode it in one call, in pieces through a short output, or into one buffer that holds the history. Not in 0.1.0. |
+| `gzip`    | The same operations for gzip members, with their CRC-32 and length checks. Not in 0.1.0. |
 | `hex`     | Lowercase hex.                                                                     |
 | `json`    | Read borrowed tokens or typed values. Reject duplicate keys. Write compact JSON.   |
+| `zlib`    | The same operations for zlib, which is HTTP `deflate`, with its Adler-32 check. Not in 0.1.0. |
 
 For secret data, the constant-time functions `encode_secret` and `decode_secret` avoid branches and memory addresses derived from secret bytes.
 [Timing evidence and limits](https://github.com/loadingalias/rscodec/blob/main/docs/content/base64-and-hex.md#timing-evidence)
@@ -35,6 +37,7 @@ For secret data, the constant-time functions `encode_secret` and `decode_secret`
 [Base64 and hex guide](https://github.com/loadingalias/rscodec/blob/main/docs/content/base64-and-hex.md) ·
 [JSON guide](https://github.com/loadingalias/rscodec/blob/main/docs/content/json.md) ·
 [DEFLATE guide](https://github.com/loadingalias/rscodec/blob/main/docs/content/deflate.md) ·
+[gzip and zlib guide](https://github.com/loadingalias/rscodec/blob/main/docs/content/gzip-and-zlib.md) ·
 [Runnable examples](https://github.com/loadingalias/rscodec/tree/main/examples) ·
 [Platform support](https://github.com/loadingalias/rscodec/blob/main/docs/content/support.md)
 

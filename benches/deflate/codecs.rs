@@ -12,6 +12,8 @@ use miniz_oxide::{
 };
 use zlib_rs::{DeflateConfig, DeflateFlush, InflateFlush, Status};
 
+use core::num::NonZero;
+
 use super::{Format, PIECE_BYTES};
 
 /// Writes the stream of a whole input in one call.
@@ -474,15 +476,47 @@ const fn rscodec_level(level: u8) -> Option<rscodec::deflate::Level> {
     }
 }
 
-/// rscodec encodes raw DEFLATE. C302 adds the zlib and gzip wrappers.
-pub(super) struct RscodecEncode(rscodec::deflate::Level, Box<rscodec::deflate::Encoder>);
+/// The rscodec encoder of each format.
+enum RscodecEncoder {
+    Raw(Box<rscodec::deflate::Encoder>),
+    Zlib(Box<rscodec::zlib::Encoder>),
+    Gzip(Box<rscodec::gzip::Encoder>),
+}
+
+impl RscodecEncoder {
+    fn new(format: Format, level: rscodec::deflate::Level) -> Self {
+        match format {
+            Format::Raw => Self::Raw(Box::new(rscodec::deflate::Encoder::new(level))),
+            Format::Zlib => Self::Zlib(Box::new(rscodec::zlib::Encoder::new(level))),
+            Format::Gzip => Self::Gzip(Box::new(rscodec::gzip::Encoder::new(level))),
+        }
+    }
+
+    fn reset(&mut self, level: rscodec::deflate::Level) {
+        match self {
+            Self::Raw(encoder) => encoder.reset(level),
+            Self::Zlib(encoder) => encoder.reset(level),
+            Self::Gzip(encoder) => encoder.reset(level),
+        }
+    }
+
+    fn encode(&mut self, input: &[u8], out: &mut [u8], flush: rscodec::deflate::Flush) -> rscodec::deflate::Progress {
+        match self {
+            Self::Raw(encoder) => encoder.encode(input, out, flush),
+            Self::Zlib(encoder) => encoder.encode(input, out, flush),
+            Self::Gzip(encoder) => encoder.encode(input, out, flush),
+        }
+    }
+}
+
+pub(super) struct RscodecEncode(rscodec::deflate::Level, RscodecEncoder);
 
 impl Encode for RscodecEncode {
     const NAME: &'static str = "rscodec";
 
     fn new(format: Format, level: u8) -> Option<Self> {
         let level = rscodec_level(level)?;
-        (format == Format::Raw).then(|| Self(level, Box::new(rscodec::deflate::Encoder::new(level))))
+        Some(Self(level, RscodecEncoder::new(format, level)))
     }
 
     fn encode(&mut self, input: &[u8], out: &mut [u8]) -> usize {
@@ -593,19 +627,51 @@ impl Session for SiroccoSession {
     }
 }
 
-/// rscodec decodes raw DEFLATE. C302 adds the zlib and gzip wrappers.
-pub(super) struct RscodecDecode(Box<rscodec::deflate::Decoder>);
+/// The rscodec decoder of each format. A gzip stream of the benches holds one member.
+enum RscodecDecoder {
+    Raw(Box<rscodec::deflate::Decoder>),
+    Zlib(Box<rscodec::zlib::Decoder>),
+    Gzip(Box<rscodec::gzip::Decoder>),
+}
+
+impl RscodecDecoder {
+    fn new(format: Format) -> Self {
+        match format {
+            Format::Raw => Self::Raw(Box::default()),
+            Format::Zlib => Self::Zlib(Box::default()),
+            Format::Gzip => Self::Gzip(Box::new(rscodec::gzip::Decoder::new(NonZero::<u32>::MIN))),
+        }
+    }
+
+    fn reset(&mut self) {
+        match self {
+            Self::Raw(decoder) => decoder.reset(),
+            Self::Zlib(decoder) => decoder.reset(),
+            Self::Gzip(decoder) => decoder.reset(),
+        }
+    }
+
+    fn decode(&mut self, stream: &[u8], out: &mut [u8]) -> rscodec::deflate::Progress {
+        match self {
+            Self::Raw(decoder) => decoder.decode(stream, out).expect("the reference stream decodes"),
+            Self::Zlib(decoder) => decoder.decode(stream, out).expect("the reference stream decodes"),
+            Self::Gzip(decoder) => decoder.decode(stream, out).expect("the reference stream decodes"),
+        }
+    }
+}
+
+pub(super) struct RscodecDecode(RscodecDecoder);
 
 impl Decode for RscodecDecode {
     const NAME: &'static str = "rscodec";
 
     fn new(format: Format) -> Option<Self> {
-        (format == Format::Raw).then(|| Self(Box::default()))
+        Some(Self(RscodecDecoder::new(format)))
     }
 
     fn decode<'o>(&'o mut self, stream: &[u8], out: &'o mut [u8]) -> &'o [u8] {
         self.0.reset();
-        let progress = self.0.decode(stream, out).expect("the reference stream decodes");
+        let progress = self.0.decode(stream, out);
         assert_eq!(
             progress.status,
             rscodec::deflate::Status::Done,
@@ -616,23 +682,20 @@ impl Decode for RscodecDecode {
 }
 
 /// Each call passes the next piece, or after a full window the unread rest of the last one.
-pub(super) struct RscodecSession(Box<rscodec::deflate::Decoder>);
+pub(super) struct RscodecSession(RscodecDecoder);
 
 impl Session for RscodecSession {
     const NAME: &'static str = "rscodec";
 
     fn new(format: Format, _level: u8) -> Option<Self> {
-        (format == Format::Raw).then(|| Self(Box::default()))
+        Some(Self(RscodecDecoder::new(format)))
     }
 
     fn run(&mut self, stream: &[u8], window: &mut [u8], drain: &mut dyn FnMut(&[u8])) {
         self.0.reset();
         let (mut start, mut end) = (0, PIECE_BYTES.min(stream.len()));
         loop {
-            let progress = self
-                .0
-                .decode(&stream[start..end], window)
-                .expect("the reference stream decodes");
+            let progress = self.0.decode(&stream[start..end], window);
             drain(&window[..progress.written]);
             start += progress.read;
             if progress.status == rscodec::deflate::Status::Done {

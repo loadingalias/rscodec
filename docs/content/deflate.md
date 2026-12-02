@@ -8,7 +8,7 @@ rscodec = { git = "https://github.com/loadingalias/rscodec", features = ["deflat
 ```
 
 `deflate::Encoder` writes raw DEFLATE streams ([RFC 1951](https://www.rfc-editor.org/rfc/rfc1951.html)), and `deflate::Decoder` reads them. A raw stream has no zlib or gzip header and no checksum.
-Add or remove the header and the trailer of a wrapper yourself.
+For gzip, or for zlib, which is HTTP `deflate`, use the `gzip` and `zlib` features. [gzip and zlib guide](gzip-and-zlib.md)
 
 Neither type allocates. You own the encoder or the decoder, the input, and the output. Keep each one on the heap, for example in a `Box`:
 
