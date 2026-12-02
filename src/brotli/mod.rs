@@ -1658,6 +1658,48 @@ fn put_word(out: &mut [u8], at: usize, word: &[u8; WORD_BUFFER], len: usize) {
     }
 }
 
+/// The loop of the fast path compiled for BMI2, as in the DEFLATE decoder.
+#[cfg(target_arch = "x86_64")]
+#[expect(unsafe_code, reason = "the BMI2 copy of the loop runs only on a CPU that has BMI2")]
+mod bmi2 {
+    use super::{Reader, State, Stop};
+
+    /// Runs the loop of the fast path, or gives `None` if the CPU does not have BMI2.
+    #[inline(always)]
+    pub(super) fn commands<const N: usize>(
+        state: &mut State,
+        tables: &[u32],
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+        end: usize,
+    ) -> Option<Result<(), Stop>> {
+        // The macro of `std` caches its detection. BMI2 implies no other feature.
+        let bmi2 = cfg_select! {
+            feature = "std" => std::arch::is_x86_feature_detected!("bmi2"),
+            _ => cfg!(target_feature = "bmi2"),
+        };
+        // SAFETY: the CPU has BMI2.
+        bmi2.then(|| unsafe { run::<N>(state, tables, r, out, pos, end) })
+    }
+
+    /// # Safety
+    ///
+    /// The CPU must support BMI2.
+    #[target_feature(enable = "bmi2")]
+    #[inline(never)]
+    fn run<const N: usize>(
+        state: &mut State,
+        tables: &[u32],
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+        end: usize,
+    ) -> Result<(), Stop> {
+        state.fast_commands::<N>(tables, r, out, pos, end)
+    }
+}
+
 /// The copies in chunks of 16 bytes, which check their bounds once for each copy.
 #[expect(
     unsafe_code,
