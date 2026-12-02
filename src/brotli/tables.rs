@@ -23,7 +23,11 @@ pub(super) const DOFFSET: [u32; 25] = {
 };
 
 /// The longest dictionary word after a transform: a word of 24 bytes, a prefix of 5, and a suffix of 8.
-pub(super) const WORD_MAX: usize = 24 + 5 + 8;
+const WORD_MAX: usize = 24 + 5 + 8;
+
+/// The buffer of a transformed word: room to write its parts in fixed sizes of 8, 24, and 8 bytes, and to read the
+/// whole word in chunks of 16.
+pub(super) const WORD_BUFFER: usize = WORD_MAX.next_multiple_of(16);
 
 /// The base and the extra bits of each insert length code, RFC 7932 Section 5.
 const INSERT: [(u32, u32); 24] = [
@@ -228,30 +232,60 @@ pub(super) enum Kind {
     OmitLast(u8),
 }
 
-/// A transform: a prefix, a change of the word, and a suffix.
+/// A transform: a prefix, a change of the word, and a suffix. The prefix and the suffix are padded to 8 bytes, so
+/// each moves as one fixed write.
 pub(super) struct Transform {
-    prefix: &'static [u8],
+    prefix: [u8; 8],
+    prefix_len: u8,
     kind: Kind,
-    suffix: &'static [u8],
+    suffix: [u8; 8],
+    suffix_len: u8,
+}
+
+/// The bytes of `bytes`, at most 8, padded with zeros.
+const fn pad(bytes: &[u8]) -> ([u8; 8], u8) {
+    let mut padded = [0; 8];
+    let mut at = 0;
+    while at < bytes.len() {
+        padded[at] = bytes[at];
+        at += 1;
+    }
+    #[expect(clippy::cast_possible_truncation, reason = "the index of `padded` is below 8")]
+    let len = at as u8;
+    (padded, len)
 }
 
 impl Transform {
     const fn new(prefix: &'static [u8], kind: Kind, suffix: &'static [u8]) -> Self {
-        Self { prefix, kind, suffix }
+        let ((prefix, prefix_len), (suffix, suffix_len)) = (pad(prefix), pad(suffix));
+        Self {
+            prefix,
+            prefix_len,
+            kind,
+            suffix,
+            suffix_len,
+        }
     }
 
-    /// Writes the transformed `word` to the start of `out` and gives its length.
-    pub(super) fn apply(&self, word: &[u8], out: &mut [u8; WORD_MAX]) -> usize {
-        let word = match self.kind {
-            Kind::OmitFirst(n) => word.get(usize::from(n)..).unwrap_or_default(),
-            Kind::OmitLast(n) => &word[..word.len().saturating_sub(usize::from(n))],
-            Kind::Identity | Kind::FermentFirst | Kind::FermentAll => word,
+    /// Writes the transform of the word of `len` bytes at the start of `source` to the start of `out`, and gives its
+    /// length. The bytes of `source` past the word let the word move as one fixed write of 24 bytes.
+    pub(super) fn apply(&self, source: &[u8], len: usize, out: &mut [u8; WORD_BUFFER]) -> usize {
+        let (skip, len) = match self.kind {
+            Kind::OmitFirst(n) => (usize::from(n).min(len), len.saturating_sub(usize::from(n))),
+            Kind::OmitLast(n) => (0, len.saturating_sub(usize::from(n))),
+            Kind::Identity | Kind::FermentFirst | Kind::FermentAll => (0, len),
         };
-        let (prefix, rest) = out.split_at_mut(self.prefix.len());
-        prefix.copy_from_slice(self.prefix);
-        let (body, rest) = rest.split_at_mut(word.len());
-        body.copy_from_slice(word);
-        rest[..self.suffix.len()].copy_from_slice(self.suffix);
+        let source = &source[skip..];
+        let prefix = usize::from(self.prefix_len);
+        // Each part overwrites the padding of the part before it.
+        out[..8].copy_from_slice(&self.prefix);
+        if let Some(chunk) = source.first_chunk::<24>() {
+            out[prefix..prefix + 24].copy_from_slice(chunk);
+        } else {
+            out[prefix..prefix + len].copy_from_slice(&source[..len]);
+        }
+        out[prefix + len..prefix + len + 8].copy_from_slice(&self.suffix);
+        let body = &mut out[prefix..prefix + len];
         match self.kind {
             Kind::FermentFirst => {
                 ferment(body, 0);
@@ -264,7 +298,7 @@ impl Transform {
             }
             Kind::Identity | Kind::OmitFirst(_) | Kind::OmitLast(_) => {}
         }
-        self.prefix.len() + word.len() + self.suffix.len()
+        prefix + len + usize::from(self.suffix_len)
     }
 }
 

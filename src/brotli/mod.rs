@@ -12,7 +12,7 @@ use prefix::{
     CodeReader, ROOT, ROOT_BITS, TABLE_COMMAND, TABLE_COUNTS, TABLE_DISTANCE, TABLE_LITERAL, TABLE_MAP, TABLE_TYPES,
     WIDE, WIDE_BITS, WIDE_COMMAND, WIDE_DISTANCE, WIDE_LITERAL, lookup, lookup_root,
 };
-use tables::{BLOCK_COUNT, COMMANDS, CONTEXT, DICTIONARY, DOFFSET, IMPLICIT_END, NDBITS, TRANSFORMS, WORD_MAX};
+use tables::{BLOCK_COUNT, COMMANDS, CONTEXT, DICTIONARY, DOFFSET, IMPLICIT_END, NDBITS, TRANSFORMS, WORD_BUFFER};
 
 use crate::stream::{Progress, Status};
 
@@ -338,7 +338,7 @@ struct State {
     insert: u32,
     copy: u32,
     distance: usize,
-    word: [u8; WORD_MAX],
+    word: [u8; WORD_BUFFER],
     word_len: usize,
     word_at: usize,
     last_distances: [u32; 4],
@@ -510,7 +510,7 @@ impl State {
         insert: 0,
         copy: 0,
         distance: 0,
-        word: [0; WORD_MAX],
+        word: [0; WORD_BUFFER],
         word_len: 0,
         word_at: 0,
         last_distances: [4, 11, 15, 16],
@@ -1407,7 +1407,7 @@ impl State {
                     *word_at = 0;
                     break 'run Ok(Step::Word);
                 }
-                out[at..at + len].copy_from_slice(&word[..len]);
+                put_word(out, at, word, len);
                 len
             };
             at = at.wrapping_add(len);
@@ -1626,7 +1626,7 @@ fn copy_ring(out: &mut [u8], at: usize, distance: usize, len: usize) {
 }
 
 /// Copies `len` bytes from `distance` bytes behind `pos`, all inside `out`. With 16 bytes of room past the copy, it
-/// moves 16 or 8 bytes at a time and can write past the copy, where the output is unspecified.
+/// moves 16 bytes at a time and can write past the copy, where the output is unspecified.
 #[inline(always)]
 fn copy_back(out: &mut [u8], pos: usize, distance: usize, len: usize) {
     let source = pos - distance;
@@ -1634,11 +1634,8 @@ fn copy_back(out: &mut [u8], pos: usize, distance: usize, len: usize) {
         .checked_add(len)
         .and_then(|end| end.checked_add(16))
         .is_some_and(|end| end <= out.len());
-    if room && distance >= 8 {
-        chunks::copy(out, source, pos, len, distance >= 16);
-    } else if distance == 1 {
-        let byte = out[source];
-        out[pos..pos + len].fill(byte);
+    if room {
+        chunks::copy(out, pos, distance, len);
     } else if distance >= len {
         out.copy_within(source..source + len, pos);
     } else {
@@ -1648,88 +1645,77 @@ fn copy_back(out: &mut [u8], pos: usize, distance: usize, len: usize) {
     }
 }
 
-/// The loop of the fast path compiled for BMI2, as in the DEFLATE decoder.
-#[cfg(target_arch = "x86_64")]
-#[expect(unsafe_code, reason = "the BMI2 copy of the loop runs only on a CPU that has BMI2")]
-mod bmi2 {
-    use super::{Reader, State, Stop};
-
-    /// Runs the loop of the fast path, or gives `None` if the CPU does not have BMI2.
-    #[inline(always)]
-    pub(super) fn commands<const N: usize>(
-        state: &mut State,
-        tables: &[u32],
-        r: &mut Reader<'_>,
-        out: &mut [u8],
-        pos: &mut usize,
-        end: usize,
-    ) -> Option<Result<(), Stop>> {
-        // The macro of `std` caches its detection. BMI2 implies no other feature.
-        let bmi2 = cfg_select! {
-            feature = "std" => std::arch::is_x86_feature_detected!("bmi2"),
-            _ => cfg!(target_feature = "bmi2"),
-        };
-        // SAFETY: the CPU has BMI2.
-        bmi2.then(|| unsafe { run::<N>(state, tables, r, out, pos, end) })
-    }
-
-    /// # Safety
-    ///
-    /// The CPU must support BMI2.
-    #[target_feature(enable = "bmi2")]
-    #[inline(never)]
-    fn run<const N: usize>(
-        state: &mut State,
-        tables: &[u32],
-        r: &mut Reader<'_>,
-        out: &mut [u8],
-        pos: &mut usize,
-        end: usize,
-    ) -> Result<(), Stop> {
-        state.fast_commands::<N>(tables, r, out, pos, end)
+/// Writes the first `len` bytes of `word` at `at`, in chunks of 16 bytes while `out` has room for them, as a copy
+/// writes past its end.
+#[inline(always)]
+fn put_word(out: &mut [u8], at: usize, word: &[u8; WORD_BUFFER], len: usize) {
+    if let Some(dst) = out.get_mut(at..at + len.next_multiple_of(16)) {
+        for (to, from) in dst.as_chunks_mut::<16>().0.iter_mut().zip(word.as_chunks::<16>().0) {
+            *to = *from;
+        }
+    } else {
+        out[at..at + len].copy_from_slice(&word[..len]);
     }
 }
 
-/// The copies in chunks, which check their bounds once for each copy.
+/// The copies in chunks of 16 bytes, which check their bounds once for each copy.
 #[expect(
     unsafe_code,
-    reason = "each chunk stays in `out`: the caller checked `source < pos` and `pos + len + 16 <= out.len()`, and a \
+    reason = "each chunk stays in `out`: the copy checked `distance <= pos` and `pos + len + 16 <= out.len()`, and a \
               chunk starts before `pos + len`"
 )]
 mod chunks {
-    /// Copies `len` bytes from `source` to `pos` in chunks of 16 bytes, or 8 without `wide`. The chunks write up to 15
-    /// bytes past the copy, and each chunk reads only bytes that are before it, so the copy repeats a short source.
+    /// The step of a copy at each distance below 16: the largest multiple of the distance up to 16.
+    const STEP: [usize; 16] = [16, 16, 16, 15, 16, 15, 12, 14, 16, 9, 10, 11, 12, 13, 14, 15];
+
+    /// Copies `len` bytes from `distance` bytes behind `pos` in chunks of 16 bytes, which write up to 15 bytes past
+    /// the copy. A chunk reads only bytes before it, so the copy repeats a source shorter than itself.
     ///
     /// # Panics
     ///
-    /// If `source` is not before `pos`, the distance is below the chunk, or `out` has no room for 16 bytes past the
-    /// copy. The caller checked each, so the checks fold into its own.
+    /// If `distance` is zero or passes `pos`, or `out` has no room for 16 bytes past the copy. The caller checked
+    /// each, so these checks fold into its own.
     #[inline(always)]
-    pub(super) fn copy(out: &mut [u8], source: usize, pos: usize, len: usize, wide: bool) {
-        let chunk = if wide { 16 } else { 8 };
+    pub(super) fn copy(out: &mut [u8], pos: usize, distance: usize, len: usize) {
         assert!(
-            source.checked_add(chunk).is_some_and(|end| end <= pos)
+            distance != 0
+                && distance <= pos
                 && pos
                     .checked_add(len)
                     .and_then(|end| end.checked_add(16))
                     .is_some_and(|end| end <= out.len()),
             "the copy has its room"
         );
+        let source = pos - distance;
         let base = out.as_mut_ptr();
         let mut at = 0;
-        while at < len {
-            // SAFETY: `at < len`, so the chunk at `pos + at` ends before `pos + len + 16`, which is in `out`, and the
-            // chunk at `source + at` ends at most at `pos + at`.
-            unsafe {
-                if wide {
-                    let bytes = base.add(source + at).cast::<[u8; 16]>().read_unaligned();
-                    base.add(pos + at).cast::<[u8; 16]>().write_unaligned(bytes);
-                } else {
-                    let bytes = base.add(source + at).cast::<[u8; 8]>().read_unaligned();
-                    base.add(pos + at).cast::<[u8; 8]>().write_unaligned(bytes);
+        if distance >= 16 {
+            while at < len {
+                // SAFETY: `at < len`, so the chunk at `pos + at` ends before `pos + len + 16`, which is in `out`, and
+                // the chunk at `source + at` ends at most at `pos + at`.
+                unsafe {
+                    let chunk = base.add(source + at).cast::<[u8; 16]>().read_unaligned();
+                    base.add(pos + at).cast::<[u8; 16]>().write_unaligned(chunk);
                 }
+                at += 16;
             }
-            at += chunk;
+            return;
+        }
+        // The copy repeats its first `distance` bytes. A chunk of 16 bytes of that period, written at each multiple
+        // of the distance up to 16, gives each byte its value, as each write starts at the same point of the period.
+        let mut pattern = [0; 16];
+        for at in 0..16 {
+            pattern[at] = if at < distance {
+                out[source + at]
+            } else {
+                pattern[at - distance]
+            };
+        }
+        let step = STEP[distance];
+        while at < len {
+            // SAFETY: `at < len`, so the chunk at `pos + at` ends before `pos + len + 16`, which is in `out`.
+            unsafe { base.add(pos + at).cast::<[u8; 16]>().write_unaligned(pattern) };
+            at += step;
         }
     }
 }
@@ -1821,7 +1807,7 @@ fn distance_of(code: u32, extra: u32, postfix: u32, direct: u32, last: &[u32; 4]
 /// The dictionary word of a copy of `len` bytes and the word ID `id`, after its transform, in `word`. Gives the
 /// length of the word.
 #[cold]
-fn dictionary_word(len: usize, id: u64, word: &mut [u8; WORD_MAX]) -> Result<usize, ErrorKind> {
+fn dictionary_word(len: usize, id: u64, word: &mut [u8; WORD_BUFFER]) -> Result<usize, ErrorKind> {
     if !(4..=24).contains(&len) {
         return Err(ErrorKind::Distance);
     }
@@ -1833,7 +1819,7 @@ fn dictionary_word(len: usize, id: u64, word: &mut [u8; WORD_MAX]) -> Result<usi
         .and_then(|at| TRANSFORMS.get(at))
         .ok_or(ErrorKind::Distance)?;
     let start = DOFFSET[len] as usize + index * len;
-    Ok(transform.apply(&DICTIONARY[start..start + len], word))
+    Ok(transform.apply(&DICTIONARY[start..], len, word))
 }
 
 /// `NBLTYPES` or `NTREES`: a count from 1 to 256 in 1 to 11 bits, RFC 7932 Section 9.2. One unit.
