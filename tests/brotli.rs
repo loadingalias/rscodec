@@ -230,7 +230,7 @@ mod rivals {
         }
     }
 
-    /// A stream of about 4 KiB with copies that wrap the smallest window, 1,008 bytes.
+    /// A stream of about 4 KiB with copies that wrap the smallest window that `decode` takes, 1,024 bytes.
     fn wrapping_stream() -> (Vec<u8>, Vec<u8>) {
         let input = [&text()[..9_000], &far(12_000, 900)].concat();
         let stream = google(&input, 11, 10);
@@ -245,7 +245,7 @@ mod rivals {
     #[test]
     fn each_split_of_the_input_and_the_output_gives_the_bytes_of_one_call() {
         let (input, stream) = wrapping_stream();
-        let window = (1 << 10) - 16;
+        let window = 1 << 10;
         for piece in 1..=64 {
             assert_eq!(
                 decode_session(&stream, piece, 4096, window).as_deref(),
@@ -411,12 +411,15 @@ mod rivals {
     fn a_window_of_any_size_from_the_stream_window_decodes_each_session() {
         let input = far(300_000, 40_000);
         let stream = google(&input, 5, 16);
-        for window in [(1 << 16) - 16, 1 << 16, 100_000] {
+        for window in [1 << 16, (1 << 16) + 1, 100_000] {
             assert_eq!(
                 decode_session(&stream, 1000, 777, window).as_deref(),
                 Ok(input.as_slice()),
                 "a window of {window} bytes"
             );
         }
+        // A window without the 16 bytes past the stream window refuses.
+        let error = decode_session(&stream, 1000, 777, (1 << 16) - 1).expect_err("the window is 1 byte short");
+        assert_eq!(error.kind(), ErrorKind::Window);
     }
 }

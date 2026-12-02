@@ -21,15 +21,16 @@ use crate::stream::{Progress, Status};
 /// roots in the worst case gets them, and decodes faster: one with a few codes of each kind needs some 10,000.
 pub const TABLES_MAX: usize = 256 * (TABLE_LITERAL + TABLE_COMMAND + TABLE_DISTANCE);
 
-/// The largest window of RFC 7932, `(1 << 24) - 16` bytes.
-pub const WINDOW_MAX: usize = (1 << 24) - 16;
+/// The window that [`Decoder::decode`] needs for each stream: `1 << 24` bytes. A stream whose header gives
+/// `WBITS` needs `1 << WBITS` bytes, 16 more than its window, so a copy can move 16 bytes at a time.
+pub const WINDOW_MAX: usize = 1 << 24;
 
 /// The cause of a refusal. A later release can add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ErrorKind {
-    /// The window of the stream is larger than the window that the caller lent to [`Decoder::decode`]. The
-    /// decoder refuses at the stream header, before it writes a table.
+    /// The stream needs a larger window than the caller lent to [`Decoder::decode`]: `1 << WBITS` bytes for the
+    /// `WBITS` of its header. The decoder refuses at the stream header, before it writes a table.
     Window,
     /// A header field breaks RFC 7932: a reserved value, a padding bit that is not zero, or a length with
     /// a needless last byte or nibble.
@@ -278,6 +279,11 @@ const ENTRY_WORK: usize = 4;
 pub struct Decoder<T, W> {
     tables: T,
     window: W,
+    state: State,
+}
+
+/// The state of a stream: each part of the decoder apart from the arena and the window that the caller lends.
+struct State {
     /// The next byte of the window to write, for [`Decoder::decode`].
     ring: usize,
     step: Step,
@@ -330,10 +336,10 @@ pub struct Decoder<T, W> {
 impl<T, W> fmt::Debug for Decoder<T, W> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Decoder")
-            .field("read_bits", &self.bits)
-            .field("written", &self.total)
-            .field("step", &self.step)
-            .field("failed", &self.failed)
+            .field("read_bits", &self.state.bits)
+            .field("written", &self.state.total)
+            .field("step", &self.state.step)
+            .field("failed", &self.state.failed)
             .finish_non_exhaustive()
     }
 }
@@ -344,69 +350,21 @@ where
     W: AsRef<[u8]> + AsMut<[u8]>,
 {
     /// A decoder with a table arena of any size and a window, each owned or borrowed: a `Vec`, a boxed slice,
-    /// an array, or `&mut` of one. [`TABLES_MAX`] entries serve each stream. The window of
-    /// [`decode`](Self::decode) must hold the window of the stream, at most [`WINDOW_MAX`] bytes. A decoder
-    /// that only calls [`decode_at`](Self::decode_at) can take an empty window.
+    /// an array, or `&mut` of one. [`TABLES_MAX`] entries and [`WINDOW_MAX`] bytes serve each stream. A stream
+    /// with a smaller window needs `1 << WBITS` bytes for the `WBITS` of its header. A decoder that only calls
+    /// [`decode_at`](Self::decode_at) can take an empty window.
     #[must_use]
     pub const fn new(tables: T, window: W) -> Self {
         Self {
             tables,
             window,
-            ring: 0,
-            step: Step::Stream,
-            buf: 0,
-            n: 0,
-            bits: 0,
-            total: 0,
-            window_size: 0,
-            failed: None,
-            filled: None,
-            work: 0,
-            last: false,
-            left: 0,
-            cats: [Category::EMPTY, Category::EMPTY, Category::EMPTY],
-            postfix: 0,
-            direct: 0,
-            distance_alphabet: 0,
-            modes: [0; 256],
-            trees: [1, 1],
-            rle: 0,
-            map_l: [0; 64 * 256],
-            map_d: [0; 4 * 256],
-            map_table: [0; TABLE_MAP],
-            reader: CodeReader::EMPTY,
-            offsets: [[0; 256]; 3],
-            used: 0,
-            root_bits: ROOT_BITS,
-            command: 0,
-            insert: 0,
-            copy: 0,
-            distance: 0,
-            word: [0; WORD_MAX],
-            word_len: 0,
-            word_at: 0,
-            last_distances: [4, 11, 15, 16],
-            p1: 0,
-            p2: 0,
-            literal_codes: [0; 64],
-            literal_mode: 0,
+            state: State::START,
         }
     }
 
     /// Returns to the start of a stream. The decoder keeps its arena and its window.
     pub const fn reset(&mut self) {
-        self.ring = 0;
-        self.step = Step::Stream;
-        self.buf = 0;
-        self.n = 0;
-        self.bits = 0;
-        self.total = 0;
-        self.window_size = 0;
-        self.failed = None;
-        self.filled = None;
-        self.last_distances = [4, 11, 15, 16];
-        self.p1 = 0;
-        self.p2 = 0;
+        self.state.reset();
     }
 
     /// Decodes the stream from `input` into `output`, and writes at most `work` bytes: output bytes, table
@@ -418,28 +376,40 @@ where
     ///
     /// # Errors
     ///
-    /// The stream breaks RFC 7932, its window is larger than the lent window, its codes do not fit the arena,
-    /// or the call passed `work`. The output of the stream is then incomplete.
+    /// The stream breaks RFC 7932, it needs a larger window than the lent window, its codes do not fit the
+    /// arena, or the call passed `work`. The output of the stream is then incomplete.
     pub fn decode(&mut self, input: &[u8], output: &mut [u8], work: usize) -> Result<Progress, Error> {
-        if let Some(error) = self.failed {
+        let Self { tables, window, state } = self;
+        if let Some(error) = state.failed {
             return Err(error);
         }
-        if self.filled.is_some() {
-            return Err(self.buffer_error());
+        if state.filled.is_some() {
+            return Err(state.buffer_error());
         }
-        let mut r = self.reader(input);
-        let mut pos = 0;
-        self.work = work;
-        let result = self.run(&mut r, output, &mut pos);
-        if result.is_ok() {
-            self.remember(&output[..pos]);
-        }
-        self.settle(r, result, pos)
+        let (tables, ring) = (tables.as_mut(), window.as_mut());
+        let mut r = state.reader(input);
+        state.work = work;
+        let mut written = 0;
+        // Each round decodes into the window, which is a ring, up to its end or to the room of `output`, and copies
+        // the new bytes out. So each copy reads one buffer, as in `decode_at`.
+        let result = loop {
+            let start = state.ring;
+            let end = ring.len().min(start + (output.len() - written));
+            let mut pos = start;
+            let result = state.run(tables, &mut r, ring, &mut pos, end);
+            output[written..written + (pos - start)].copy_from_slice(&ring[start..pos]);
+            written += pos - start;
+            state.ring = if pos == ring.len() { 0 } else { pos };
+            if result != Ok(Status::Output) || written == output.len() {
+                break result;
+            }
+        };
+        state.settle(r, result, written)
     }
 
     /// Decodes the stream from `input` into `buf` from `at`, and reads each copy from `buf`, so the stream
-    /// needs no window. A caller that keeps the output in one buffer saves the copy into the window that each
-    /// call of [`decode`](Self::decode) makes.
+    /// needs no window. A caller that keeps the output in one buffer saves the copy from the window to the output
+    /// that each call of [`decode`](Self::decode) makes.
     ///
     /// The first call of a stream gives `at = 0`. Each later call gives the `at` of the last call plus the
     /// bytes that it wrote, so `buf[..at]` holds the output so far, or its last window after
@@ -452,24 +422,25 @@ where
     /// [`decode`](Self::decode). Or `at` and `buf` do not continue the stream, which [`ErrorKind::Buffer`]
     /// gives without a change.
     pub fn decode_at(&mut self, input: &[u8], buf: &mut [u8], at: usize, work: usize) -> Result<Progress, Error> {
-        if let Some(error) = self.failed {
+        let Self { tables, state, .. } = self;
+        if let Some(error) = state.failed {
             return Err(error);
         }
-        let expected = match self.filled {
+        let expected = match state.filled {
             Some(filled) => Some(filled),
-            None if self.step == Step::Stream && self.bits == 0 => Some(0),
+            None if state.step == Step::Stream && state.bits == 0 => Some(0),
             None => None,
         };
         if expected != Some(at) || at > buf.len() {
-            return Err(self.buffer_error());
+            return Err(state.buffer_error());
         }
-        self.filled = Some(at);
-        let mut r = self.reader(input);
+        state.filled = Some(at);
+        let mut r = state.reader(input);
         let mut pos = at;
-        self.work = work;
-        let result = self.run(&mut r, buf, &mut pos);
-        let progress = self.settle(r, result, pos - at)?;
-        self.filled = Some(pos);
+        state.work = work;
+        let result = state.run(tables.as_mut(), &mut r, buf, &mut pos, buf.len());
+        let progress = state.settle(r, result, pos - at)?;
+        state.filled = Some(pos);
         Ok(progress)
     }
 
@@ -477,14 +448,73 @@ where
     /// the front, and gives the `at` of the next call. While the output is at most one window, it moves
     /// nothing, so a buffer needs room past the window of its stream.
     pub fn slide(&mut self, buf: &mut [u8]) -> usize {
-        let Some(at) = self.filled else { return 0 };
-        let keep = self.window_size;
+        let state = &mut self.state;
+        let Some(at) = state.filled else { return 0 };
+        let keep = state.window_size;
         if keep == 0 || at <= keep || at > buf.len() {
             return at;
         }
         buf.copy_within(at - keep..at, 0);
-        self.filled = Some(keep);
+        state.filled = Some(keep);
         keep
+    }
+}
+
+impl State {
+    const START: Self = Self {
+        ring: 0,
+        step: Step::Stream,
+        buf: 0,
+        n: 0,
+        bits: 0,
+        total: 0,
+        window_size: 0,
+        failed: None,
+        filled: None,
+        work: 0,
+        last: false,
+        left: 0,
+        cats: [Category::EMPTY, Category::EMPTY, Category::EMPTY],
+        postfix: 0,
+        direct: 0,
+        distance_alphabet: 0,
+        modes: [0; 256],
+        trees: [1, 1],
+        rle: 0,
+        map_l: [0; 64 * 256],
+        map_d: [0; 4 * 256],
+        map_table: [0; TABLE_MAP],
+        reader: CodeReader::EMPTY,
+        offsets: [[0; 256]; 3],
+        used: 0,
+        root_bits: ROOT_BITS,
+        command: 0,
+        insert: 0,
+        copy: 0,
+        distance: 0,
+        word: [0; WORD_MAX],
+        word_len: 0,
+        word_at: 0,
+        last_distances: [4, 11, 15, 16],
+        p1: 0,
+        p2: 0,
+        literal_codes: [0; 64],
+        literal_mode: 0,
+    };
+
+    const fn reset(&mut self) {
+        self.ring = 0;
+        self.step = Step::Stream;
+        self.buf = 0;
+        self.n = 0;
+        self.bits = 0;
+        self.total = 0;
+        self.window_size = 0;
+        self.failed = None;
+        self.filled = None;
+        self.last_distances = [4, 11, 15, 16];
+        self.p1 = 0;
+        self.p2 = 0;
     }
 
     const fn reader<'i>(&self, input: &'i [u8]) -> Reader<'i> {
@@ -536,22 +566,6 @@ where
         }
     }
 
-    /// Appends the output of a call of [`Decoder::decode`] to the window.
-    fn remember(&mut self, bytes: &[u8]) {
-        let window = self.window.as_mut();
-        let len = window.len();
-        if len == 0 || bytes.is_empty() {
-            return;
-        }
-        let kept = bytes.len().min(len);
-        let start = (self.ring + (bytes.len() - kept)) % len;
-        let bytes = &bytes[bytes.len() - kept..];
-        let first = (len - start).min(kept);
-        window[start..start + first].copy_from_slice(&bytes[..first]);
-        window[..kept - first].copy_from_slice(&bytes[first..]);
-        self.ring = (start + kept) % len;
-    }
-
     /// Takes `bytes` of the work of the call.
     const fn charge(&mut self, bytes: usize) -> Result<(), Stop> {
         if bytes > self.work {
@@ -574,10 +588,18 @@ where
         Ok(())
     }
 
-    fn run(&mut self, r: &mut Reader<'_>, out: &mut [u8], pos: &mut usize) -> Result<Status, Refusal> {
+    /// Decodes into `out` from `pos` up to `end`. Each copy reads `out`, whose end continues at its start.
+    fn run(
+        &mut self,
+        tables: &mut [u32],
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+        end: usize,
+    ) -> Result<Status, Refusal> {
         loop {
             let start = r.bits;
-            match self.step(r, out, pos) {
+            match self.step(tables, r, out, pos, end) {
                 Ok(Some(status)) => return Ok(status),
                 Ok(None) => {}
                 Err(Stop::Input) => return Ok(Status::Input),
@@ -592,7 +614,14 @@ where
         clippy::too_many_lines,
         reason = "one arm for each unit of RFC 7932 keeps the format in one place"
     )]
-    fn step(&mut self, r: &mut Reader<'_>, out: &mut [u8], pos: &mut usize) -> Result<Option<Status>, Stop> {
+    fn step(
+        &mut self,
+        tables: &mut [u32],
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+        end: usize,
+    ) -> Result<Option<Status>, Stop> {
         match self.step {
             Step::Stream => {
                 r.refill();
@@ -611,12 +640,13 @@ where
                     (7, 17)
                 };
                 r.peek(len)?;
-                let size = (1usize << wbits) - 16;
-                if self.filled.is_none() && size > self.window.as_ref().len() {
+                // The window of `decode` is the ring `out`, with 16 bytes past the window of the stream, so a copy
+                // that writes past its end never overwrites a byte that a later copy reads.
+                if self.filled.is_none() && 1 << wbits > out.len() {
                     return Err(Stop::Refuse(ErrorKind::Window));
                 }
                 r.consume(len);
-                self.window_size = size;
+                self.window_size = (1 << wbits) - 16;
                 self.step = Step::Header;
             }
             Step::Header => self.header(r)?,
@@ -633,7 +663,7 @@ where
             }
             Step::Uncompressed => {
                 while self.left > 0 {
-                    if *pos == out.len() {
+                    if *pos == end {
                         return Ok(Some(Status::Output));
                     }
                     let unit = r.bits;
@@ -715,7 +745,7 @@ where
                     let size = self.map_size(map);
                     self.charge(size)?;
                     self.map_mut(map)[..size].fill(0);
-                    self.after_map(map);
+                    self.after_map(map, tables.len());
                 }
             }
             Step::MapCode(map) => {
@@ -783,18 +813,16 @@ where
                     self.charge(size)?;
                     inverse_move_to_front(&mut self.map_mut(map)[..size]);
                 }
-                self.after_map(map);
+                self.after_map(map, tables.len());
             }
             Step::Code(group, at) => {
                 self.reader.read(r)?;
                 let size = self.reader.code.prepare(self.root_bits);
-                if size > self.tables.as_ref().len() - self.used {
+                if size > tables.len() - self.used {
                     return Err(Stop::Refuse(ErrorKind::Workspace));
                 }
                 self.charge(size * ENTRY_WORK)?;
-                self.reader
-                    .code
-                    .build(&mut self.tables.as_mut()[self.used..], self.root_bits);
+                self.reader.code.build(&mut tables[self.used..], self.root_bits);
                 #[expect(clippy::cast_possible_truncation, reason = "an arena offset fits u32 on each target")]
                 let offset = self.used as u32;
                 self.offsets[group][at as usize] = offset;
@@ -802,8 +830,8 @@ where
                 self.next_code(group, at + 1);
             }
             Step::Command => {
-                if r.rest.len() >= FAST_INPUT && *pos < out.len() && self.work > 0 {
-                    self.fast(r, out, pos)?;
+                if r.rest.len() >= FAST_INPUT && *pos < end && self.work > 0 {
+                    self.fast(tables, r, out, pos, end)?;
                     return Ok(None);
                 }
                 if self.cats[COMMAND].left == 0 {
@@ -812,8 +840,7 @@ where
                     return Ok(None);
                 }
                 r.refill();
-                let table =
-                    &self.tables.as_ref()[self.offsets[COMMAND][self.cats[COMMAND].current as usize] as usize..];
+                let table = &tables[self.offsets[COMMAND][self.cats[COMMAND].current as usize] as usize..];
                 let found = lookup(table, r.buf, self.root_bits);
                 let len = found & 0xff;
                 r.peek(len)?;
@@ -840,7 +867,7 @@ where
             }
             Step::Literals => {
                 while self.insert > 0 {
-                    if *pos == out.len() {
+                    if *pos == end {
                         return Ok(Some(Status::Output));
                     }
                     if self.cats[LITERAL].left == 0 {
@@ -852,7 +879,7 @@ where
                     let id = context[0][usize::from(self.p1)] | context[1][usize::from(self.p2)];
                     r.refill();
                     let offset = self.literal_codes[usize::from(id)] as usize;
-                    let found = lookup(&self.tables.as_ref()[offset..], r.buf, self.root_bits);
+                    let found = lookup(&tables[offset..], r.buf, self.root_bits);
                     let len = found & 0xff;
                     r.peek(len)?;
                     r.consume(len);
@@ -880,7 +907,7 @@ where
                     let tree = self.map_d[4 * self.cats[DISTANCE].current as usize + context];
                     r.refill();
                     let offset = self.offsets[DISTANCE][usize::from(tree)] as usize;
-                    let found = lookup(&self.tables.as_ref()[offset..], r.buf, self.root_bits);
+                    let found = lookup(&tables[offset..], r.buf, self.root_bits);
                     let len = found & 0xff;
                     let code = found >> 16;
                     let extra_bits = distance_bits(code, self.postfix, self.direct);
@@ -904,9 +931,9 @@ where
                 self.start_copy(distance)?;
             }
             Step::Copy => {
-                let len = (self.copy as usize).min(out.len() - *pos);
+                let len = (self.copy as usize).min(end - *pos);
                 self.charge(len)?;
-                copy_match(out, *pos, self.distance, len, self.window.as_ref(), self.ring);
+                copy_ring(out, *pos, self.distance, len);
                 *pos += len;
                 #[expect(
                     clippy::cast_possible_truncation,
@@ -928,7 +955,7 @@ where
             }
             Step::Word => {
                 while self.word_at < self.word_len {
-                    if *pos == out.len() {
+                    if *pos == end {
                         return Ok(Some(Status::Output));
                     }
                     let byte = self.word[self.word_at];
@@ -962,13 +989,20 @@ where
 
     /// Decodes whole commands while 8 bytes of input remain and the output and the work have room. Leaves at a
     /// unit boundary with the step that continues there, so the checked steps go on from the same state.
-    fn fast(&mut self, r: &mut Reader<'_>, out: &mut [u8], pos: &mut usize) -> Result<(), Stop> {
-        let end = out.len().min(pos.saturating_add(self.work));
+    fn fast(
+        &mut self,
+        tables: &[u32],
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+        end: usize,
+    ) -> Result<(), Stop> {
+        let end = end.min(pos.saturating_add(self.work));
         let start = *pos;
         let result = if self.root_bits == WIDE_BITS {
-            self.fast_commands::<WIDE>(r, out, pos, end)
+            self.fast_commands::<WIDE>(tables, r, out, pos, end)
         } else {
-            self.fast_commands::<ROOT>(r, out, pos, end)
+            self.fast_commands::<ROOT>(tables, r, out, pos, end)
         };
         self.work -= *pos - start;
         result
@@ -986,15 +1020,13 @@ where
     )]
     fn fast_commands<const N: usize>(
         &mut self,
+        tables: &[u32],
         r: &mut Reader<'_>,
         out: &mut [u8],
         pos: &mut usize,
         end: usize,
     ) -> Result<(), Stop> {
         let Self {
-            tables,
-            window: history,
-            ring,
             cats,
             map_d,
             map_l,
@@ -1020,7 +1052,6 @@ where
             direct,
             ..
         } = self;
-        let tables: &[u32] = (*tables).as_ref();
         let (postfix, direct, window) = (*postfix, *direct, *window_size as u64);
         let (mut buf, mut n, mut rest) = (r.buf, r.n, r.rest);
         let (rest_start, n_start, bits_start) = (rest.len(), n, r.bits);
@@ -1238,7 +1269,7 @@ where
                     (*command_state, *copy_state, *distance_state) = (sym, copy, distance);
                     break 'run Ok(Step::Copy);
                 }
-                copy_match(out, at, distance, len, history.as_ref(), *ring);
+                copy_ring(out, at, distance, len);
                 len
             } else {
                 let len = match dictionary_word(copy as usize, u64::from(distance) - max - 1, word) {
@@ -1374,7 +1405,7 @@ where
         if map == 0 { &mut self.map_l } else { &mut self.map_d }
     }
 
-    fn after_map(&mut self, map: usize) {
+    fn after_map(&mut self, map: usize, arena: usize) {
         if map == 0 {
             self.step = Step::Trees(1);
         } else {
@@ -1383,11 +1414,7 @@ where
             let wide = self.trees[0] as usize * WIDE_LITERAL
                 + self.cats[COMMAND].types as usize * WIDE_COMMAND
                 + self.trees[1] as usize * WIDE_DISTANCE;
-            self.root_bits = if wide <= self.tables.as_ref().len() {
-                WIDE_BITS
-            } else {
-                ROOT_BITS
-            };
+            self.root_bits = if wide <= arena { WIDE_BITS } else { ROOT_BITS };
             self.next_code(LITERAL, 0);
         }
     }
@@ -1456,47 +1483,22 @@ where
     }
 }
 
-/// Copies `len` bytes from `distance` bytes behind `at`: the part behind the start of `out` from the window of
-/// [`Decoder::decode`], which ends at `ring`, and the rest inside `out`.
+/// Copies `len` bytes from `distance` bytes behind `at` in `out`. A source before the start of `out` continues from
+/// its end, where the window of [`Decoder::decode`] keeps its older bytes.
 #[inline(always)]
-fn copy_match(out: &mut [u8], at: usize, distance: usize, len: usize, window: &[u8], ring: usize) {
+fn copy_ring(out: &mut [u8], at: usize, distance: usize, len: usize) {
     if distance <= at {
         copy_back(out, at, distance, len);
         return;
     }
-    // Only a call of `decode` reads behind its output, and its window holds each valid distance.
-    let behind = distance - at;
-    assert!(
-        behind <= window.len() && ring < window.len(),
-        "the window holds each distance behind the call"
-    );
-    let first = behind.min(len);
-    let start = if behind <= ring {
-        ring - behind
-    } else {
-        ring + window.len() - behind
-    };
-    let part = first.min(window.len() - start);
-    copy_apart(&mut out[at..], &window[start..], part);
-    if part < first {
-        out[at + part..at + first].copy_from_slice(&window[..first - part]);
-    }
+    // Only the window of `decode` holds a source behind `at`, and the window holds each valid distance.
+    assert!(distance <= out.len(), "the window holds each distance");
+    // The source is ahead of the destination, so a forward copy reads each byte before a write reaches it.
+    let from = at + out.len() - distance;
+    let first = (out.len() - from).min(len);
+    out.copy_within(from..from + first, at);
     if len > first {
         copy_back(out, at + first, distance, len - first);
-    }
-}
-
-/// Copies the first `len` bytes of `src` to `dst`. With 16 bytes of room past the copy in both, it moves 16 bytes at
-/// a time and can write past the copy, where the output is unspecified.
-#[inline(always)]
-fn copy_apart(dst: &mut [u8], src: &[u8], len: usize) {
-    let padded = len.next_multiple_of(16);
-    if let (Some(dst), Some(src)) = (dst.get_mut(..padded), src.get(..padded)) {
-        for (to, from) in dst.as_chunks_mut::<16>().0.iter_mut().zip(src.as_chunks::<16>().0) {
-            *to = *from;
-        }
-    } else {
-        dst[..len].copy_from_slice(&src[..len]);
     }
 }
 
