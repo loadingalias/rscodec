@@ -20,7 +20,7 @@ On x86_64, a CPU with BMI2 runs a copy of their loops compiled for BMI2. Without
 At `38bc624`, M1 Pro ran the `deflate` tests. Xeon 6975P-C, on the BMI2 copy, and Graviton4 decoded each input of the DEFLATE benchmarks to its bytes, in one call and with `decode_at`.
 The Linux hosts last ran the `deflate` tests at `a9c187f`, before the main loop without bounds checks.
 At `f90bdad`, Xeon 6975P-C, on the BMI2 copies, and Graviton4 encoded the rotating chunks of the DEFLATE benchmarks at levels 1, 6, and 9, in one call and in 4 KiB pieces, and libdeflate decoded each stream to its input. M1 Pro ran the `deflate` tests at `f90bdad`.
-Only M1 Pro ran the `gzip` and `zlib` tests. Their checksums come from rscrypto 0.13.0, which selects its own kernels.
+Only M1 Pro ran the `gzip` and `zlib` tests. Their checksums come from rscrypto 0.13.0. With `std`, rscrypto selects the kernel for the CPU at run time. Without `std`, it uses only the target features of the build.
 
 The JSON reader selects SWAR (word-at-a-time scalar code), AVX2, AVX-512, Neon, Neon w/ polynomial multiply, or SIMD128.
 The base64 and hex guide lists the kernels and hardware limits for secret data. [Base64 and hex](base64-and-hex.md#timing-evidence)

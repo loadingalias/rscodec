@@ -9,6 +9,7 @@ rscodec = { git = "https://github.com/loadingalias/rscodec", features = ["gzip",
 
 gzip ([RFC 1952](https://www.rfc-editor.org/rfc/rfc1952.html)) and zlib ([RFC 1950](https://www.rfc-editor.org/rfc/rfc1950.html)) put a header and a checksum around a raw DEFLATE stream.
 Each feature turns on `deflate` and the one checksum of rscrypto that its format uses. Enable only the formats that you read or write.
+With the default feature, `std`, rscrypto selects the fastest checksum kernel for the CPU at run time. Without `std`, it uses only the target features of the build.
 
 | Feature | Module          | HTTP `Content-Encoding` | Checksum                                         |
 | ------- | --------------- | ----------------------- | ------------------------------------------------ |

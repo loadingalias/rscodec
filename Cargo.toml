@@ -17,7 +17,9 @@ targets = ["x86_64-unknown-linux-gnu"]
 
 [features]
 default = ["std"]
-std = []
+# rscrypto detects the CPU at run time only with its `std` feature. Without it, the gzip and zlib checksums ran
+# portable kernels on Linux, and gzip decode took up to 6 times as long (C302).
+std = ["rscrypto?/std"]
 base64 = []
 hex = []
 json = []
