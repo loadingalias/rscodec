@@ -139,6 +139,19 @@ jobs:
           done
           sha256sum -c numbers.sha256
 
+      # The Brotli tests read Google's test vectors, which tests/data/README.md fetches.
+      - name: Fetch the Brotli vectors
+        shell: bash
+        working-directory: tests/data
+        run: |
+          set -euo pipefail
+          mkdir -p fetched/brotli
+          base=https://raw.githubusercontent.com/google/brotli/db24a98aed38a16de78cc05ca15cdd8dc2a0d92d/tests/testdata
+          for name in $(sed 's|.*fetched/brotli/||' brotli.sha256); do
+            curl -fsSL -o "fetched/brotli/$name" "$base/$name"
+          done
+          sha256sum -c brotli.sha256
+
       - name: cargo xtask test
         shell: bash
         run: cargo xtask test

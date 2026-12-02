@@ -122,6 +122,36 @@ fn known_streams_of_rfc_7932_decode_to_their_bytes() {
 }
 
 #[test]
+fn the_test_vectors_of_googles_repository_decode_to_their_files() {
+    // The checksum list names each fetched file: `X.compressed` and `X.compressed.NN` decode to `X`.
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    let read = |name: &str| std::fs::read(data.join(name)).expect("fetch the Brotli vectors of tests/data/README.md");
+    let list = String::from_utf8(read("brotli.sha256")).expect("the list is text");
+    let mut vectors = 0;
+    for name in list
+        .lines()
+        .filter_map(|line| line.split_once("  ").map(|(_, name)| name))
+    {
+        let Some((file, _)) = name.split_once(".compressed") else {
+            continue;
+        };
+        let (stream, expected) = (read(name), read(file));
+        assert_eq!(
+            decode_once(&stream, expected.len()).as_deref(),
+            Ok(expected.as_slice()),
+            "{name}"
+        );
+        assert_eq!(
+            decode_session(&stream, 61, 777, WINDOW_MAX).as_deref(),
+            Ok(expected.as_slice()),
+            "{name} in a session"
+        );
+        vectors += 1;
+    }
+    assert_eq!(vectors, 45, "each vector of the list decodes");
+}
+
+#[test]
 fn each_malformed_header_gives_its_kind_at_the_offset_of_its_unit() {
     let refusal = |stream: &[u8]| {
         let (mut tables, mut window) = (vec![0; TABLES_MAX], vec![0; WINDOW_MAX]);

@@ -23,6 +23,23 @@ sha256sum -c numbers.sha256    # On macOS: shasum -a 256 -c numbers.sha256
 Numeric fixtures come from <https://github.com/nigeltao/parse-number-fxx-test-data> at commit
 `55d79b184b7d8fac2e143e89dc19b766ec4e54b8` (2022-04-13), under Apache-2.0.
 
+Fetch the Brotli test vectors (3.4 MB) before testing. Each of the 45 streams `X.compressed` and `X.compressed.NN`
+decodes to the file `X`. The checksum list names each of the 67 files.
+
+```sh
+cd tests/data
+mkdir -p fetched/brotli
+base=https://raw.githubusercontent.com/google/brotli/db24a98aed38a16de78cc05ca15cdd8dc2a0d92d/tests/testdata
+for name in $(sed 's|.*fetched/brotli/||' brotli.sha256); do
+  curl -fsSL -o "fetched/brotli/$name" "$base/$name"
+done
+sha256sum -c brotli.sha256    # On macOS: shasum -a 256 -c brotli.sha256
+```
+
+The Brotli test vectors come from `tests/testdata/` of <https://github.com/google/brotli> at commit
+`db24a98aed38a16de78cc05ca15cdd8dc2a0d92d` (v1.2.1, 2026-10-21), under MIT. The list leaves out `bb.binast` and
+`random_chunks`, which have no stream.
+
 | Directory | Upstream | Version | License |
 | --- | --- | --- | --- |
 | `JSONTestSuite/` | `test_parsing/` and `LICENSE` of <https://github.com/nst/JSONTestSuite> | commit `1ef36fa01286573e846ac449e8683f8833c5b26a` (2024-11-22) | MIT, in `JSONTestSuite/LICENSE` |
