@@ -866,6 +866,10 @@ impl State {
                 self.step = Step::Literals;
             }
             Step::Literals => {
+                if r.rest.len() >= FAST_INPUT && *pos < end && self.work > 0 {
+                    self.fast(tables, r, out, pos, end)?;
+                    return Ok(None);
+                }
                 while self.insert > 0 {
                     if *pos == end {
                         return Ok(Some(Status::Output));
@@ -1145,35 +1149,43 @@ impl State {
             }};
         }
 
+        // A call can start in the literals of a command, after an output that ended inside them.
+        let mut resume = *step == Step::Literals;
         let result: Result<Step, (ErrorKind, u64)> = 'run: loop {
-            // A block switch of 54 bits when the block ends, then a command symbol of 15 bits.
-            refill!('run, Ok(Step::Command));
-            if command_left == 0 {
-                let used = block_switch(&mut cats[COMMAND], buf, n).unwrap_or(n);
-                consume!(used);
-                command_left = cats[COMMAND].left;
-                command_offset = offsets[COMMAND][cats[COMMAND].current as usize];
-                command_root = root(tables, command_offset);
+            let (sym, insert, copy) = if resume {
+                resume = false;
+                (*command_state, *insert_state, *copy_state)
+            } else {
+                // A block switch of 54 bits when the block ends, then a command symbol of 15 bits.
                 refill!('run, Ok(Step::Command));
-            }
-            let found = lookup_root(command_root, tables, command_offset, buf);
-            consume!(found & 0xff);
-            command_left = command_left.wrapping_sub(1);
-            let sym = found >> 16;
-            let command = COMMANDS[sym as usize];
-            refill!('run, {
-                *command_state = sym;
-                Ok(Step::Extra)
-            });
-            let (insert_bits, copy_bits) = (u32::from(command.insert_bits), u32::from(command.copy_bits));
-            #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
-            let insert = command.insert_base.wrapping_add((buf & mask(insert_bits)) as u32);
-            #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
-            let copy = u32::from(command.copy_base).wrapping_add((buf >> insert_bits & mask(copy_bits)) as u32);
-            if insert as usize > meta_end.wrapping_sub(at) {
-                break 'run Err((ErrorKind::Length, position!()));
-            }
-            consume!(insert_bits + copy_bits);
+                if command_left == 0 {
+                    let used = block_switch(&mut cats[COMMAND], buf, n).unwrap_or(n);
+                    consume!(used);
+                    command_left = cats[COMMAND].left;
+                    command_offset = offsets[COMMAND][cats[COMMAND].current as usize];
+                    command_root = root(tables, command_offset);
+                    refill!('run, Ok(Step::Command));
+                }
+                let found = lookup_root(command_root, tables, command_offset, buf);
+                consume!(found & 0xff);
+                command_left = command_left.wrapping_sub(1);
+                let sym = found >> 16;
+                let command = COMMANDS[sym as usize];
+                refill!('run, {
+                    *command_state = sym;
+                    Ok(Step::Extra)
+                });
+                let (insert_bits, copy_bits) = (u32::from(command.insert_bits), u32::from(command.copy_bits));
+                #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
+                let insert = command.insert_base.wrapping_add((buf & mask(insert_bits)) as u32);
+                #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
+                let copy = u32::from(command.copy_base).wrapping_add((buf >> insert_bits & mask(copy_bits)) as u32);
+                if insert as usize > meta_end.wrapping_sub(at) {
+                    break 'run Err((ErrorKind::Length, position!()));
+                }
+                consume!(insert_bits + copy_bits);
+                (sym, insert, copy)
+            };
 
             // The literals, in stretches that stay inside one literal block.
             let mut todo = insert;
