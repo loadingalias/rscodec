@@ -75,7 +75,8 @@ pub(super) fn lookup_root<const N: usize>(root: &[u32; N], tables: &[u32], offse
     }
     #[expect(clippy::cast_possible_truncation, reason = "the mask keeps at most 7 bits")]
     let low = (bits >> root_bits & mask(len - root_bits)) as usize;
-    tables[offset as usize + (entry >> 16) as usize + low]
+    // The link stays inside the table of the code, and the access is checked.
+    tables[(offset as usize).wrapping_add((entry >> 16) as usize).wrapping_add(low)]
 }
 
 /// The bits of `code`, `len` bits long, in the order in which the stream holds them.

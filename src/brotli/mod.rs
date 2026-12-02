@@ -1013,6 +1013,10 @@ impl State {
     ///
     /// Each unit starts after a refill, which gives at least 56 valid bits from the next 8 bytes or leaves the
     /// loop. No unit takes more, and 3 literals take at most 45 bits, so the bit count never passes zero.
+    ///
+    /// The arithmetic of the loop wraps where an invariant excludes overflow, because a check in the hot path
+    /// costs a branch: `start <= at <= end`, `at <= meta_end`, a count goes down only from above zero, and a
+    /// length is below 2^25.
     #[inline(never)]
     #[expect(
         clippy::too_many_lines,
@@ -1091,13 +1095,16 @@ impl State {
         }
         macro_rules! position {
             () => {
-                bits_start + ((rest_start - rest.len()) as u64) * 8 + u64::from(n_start) - u64::from(n)
+                bits_start
+                    .wrapping_add(((rest_start - rest.len()) as u64) << 3)
+                    .wrapping_add(u64::from(n_start))
+                    .wrapping_sub(u64::from(n))
             };
         }
         // The two bytes before `out[at]`, for a literal context.
         macro_rules! context_bytes {
             () => {
-                if at >= start + 2 {
+                if at.wrapping_sub(start) >= 2 {
                     (out[at - 1], out[at - 2])
                 } else if at > start {
                     (out[at - 1], p1_start)
@@ -1151,7 +1158,7 @@ impl State {
             }
             let found = lookup_root(command_root, tables, command_offset, buf);
             consume!(found & 0xff);
-            command_left -= 1;
+            command_left = command_left.wrapping_sub(1);
             let sym = found >> 16;
             let command = COMMANDS[sym as usize];
             refill!('run, {
@@ -1160,10 +1167,10 @@ impl State {
             });
             let (insert_bits, copy_bits) = (u32::from(command.insert_bits), u32::from(command.copy_bits));
             #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
-            let insert = command.insert_base + (buf & mask(insert_bits)) as u32;
+            let insert = command.insert_base.wrapping_add((buf & mask(insert_bits)) as u32);
             #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
-            let copy = u32::from(command.copy_base) + (buf >> insert_bits & mask(copy_bits)) as u32;
-            if insert as usize > meta_end - at {
+            let copy = u32::from(command.copy_base).wrapping_add((buf >> insert_bits & mask(copy_bits)) as u32);
+            if insert as usize > meta_end.wrapping_sub(at) {
                 break 'run Err((ErrorKind::Length, position!()));
             }
             consume!(insert_bits + copy_bits);
@@ -1186,15 +1193,18 @@ impl State {
                     }
                     (roots, single) = literal_roots(tables, &codes);
                 }
-                let run = todo.min(literal_left).min(u32::try_from(end - at).unwrap_or(u32::MAX));
+                let run = todo
+                    .min(literal_left)
+                    .min(u32::try_from(end.wrapping_sub(at)).unwrap_or(u32::MAX));
+                let run_end = at.wrapping_add(run as usize);
                 let done = if single {
                     let (root, offset) = (roots[0], codes[0]);
-                    let dst = &mut out[at..at + run as usize];
+                    let dst = &mut out[at..run_end];
                     literals!(dst, literal!(root, offset))
                 } else {
                     let (mut last, mut before) = context_bytes!();
                     let context = &CONTEXT[mode];
-                    let dst = &mut out[at..at + run as usize];
+                    let dst = &mut out[at..run_end];
                     literals!(dst, {
                         let id = usize::from(context[0][usize::from(last)] | context[1][usize::from(before)]) & 63;
                         before = last;
@@ -1202,9 +1212,9 @@ impl State {
                         last
                     })
                 };
-                literal_left -= done;
-                todo -= done;
-                at += done as usize;
+                literal_left = literal_left.wrapping_sub(done);
+                todo = todo.wrapping_sub(done);
+                at = at.wrapping_add(done as usize);
                 if done < run || at == end {
                     break;
                 }
@@ -1228,7 +1238,7 @@ impl State {
                 distance_left = cats[DISTANCE].left;
             }
             let mark = position!();
-            let written = written_base + at as u64;
+            let written = written_base.wrapping_add(at as u64);
             let distance = if sym < IMPLICIT_END {
                 distances[0]
             } else {
@@ -1236,7 +1246,8 @@ impl State {
                     (*command_state, *copy_state) = (sym, copy);
                     Ok(Step::Distance)
                 });
-                let context = (copy.min(5) - 2) as usize;
+                // A copy length is at least 2.
+                let context = copy.min(5).wrapping_sub(2) as usize;
                 let tree = map_d[4 * cats[DISTANCE].current as usize + context];
                 let offset = offsets[DISTANCE][usize::from(tree)] as usize;
                 let found = lookup(&tables[offset..], buf, N.trailing_zeros());
@@ -1244,12 +1255,12 @@ impl State {
                 let code = found >> 16;
                 let extra_bits = distance_bits(code, postfix, direct);
                 #[expect(clippy::cast_possible_truncation, reason = "the extra bits are at most 24")]
-                let extra = (buf >> len & mask(extra_bits)) as u32;
+                let extra = (buf.wrapping_shr(len) & mask(extra_bits)) as u32;
                 let Some(distance) = distance_of(code, extra, postfix, direct, &distances) else {
                     break 'run Err((ErrorKind::Distance, mark));
                 };
                 consume!(len + extra_bits);
-                distance_left -= 1;
+                distance_left = distance_left.wrapping_sub(1);
                 if code != 0 && u64::from(distance) <= written.min(window) {
                     distances = [distance, distances[0], distances[1], distances[2]];
                 }
@@ -1258,8 +1269,8 @@ impl State {
 
             // The copy, or the word of the dictionary past the farthest distance.
             let max = written.min(window);
-            let room = end - at;
-            let left = meta_end - at;
+            let room = end.wrapping_sub(at);
+            let left = meta_end.wrapping_sub(at);
             let len = if u64::from(distance) <= max {
                 if copy as usize > left {
                     break 'run Err((ErrorKind::Length, mark));
@@ -1287,7 +1298,7 @@ impl State {
                 out[at..at + len].copy_from_slice(&word[..len]);
                 len
             };
-            at += len;
+            at = at.wrapping_add(len);
             if at == meta_end {
                 break 'run Ok(Step::Header);
             }
@@ -1506,19 +1517,23 @@ fn copy_ring(out: &mut [u8], at: usize, distance: usize, len: usize) {
 /// copy, it moves 16 or 8 bytes at a time and can write past the copy, where the output is unspecified.
 #[inline(always)]
 fn copy_back(out: &mut [u8], pos: usize, distance: usize, len: usize) {
-    let source = pos - distance;
-    let room = pos + len + 16 <= out.len();
+    // `distance <= pos`, and `pos` and `len` are below the length of `out`, so no index wraps. Each access is
+    // checked.
+    let source = pos.wrapping_sub(distance);
+    let room = pos.wrapping_add(len).wrapping_add(16) <= out.len();
     if room && distance >= 16 {
         let mut at = 0;
         while at < len {
-            out.copy_within(source + at..source + at + 16, pos + at);
-            at += 16;
+            let from = source.wrapping_add(at);
+            out.copy_within(from..from.wrapping_add(16), pos.wrapping_add(at));
+            at = at.wrapping_add(16);
         }
     } else if room && distance >= 8 {
         let mut at = 0;
         while at < len {
-            out.copy_within(source + at..source + at + 8, pos + at);
-            at += 8;
+            let from = source.wrapping_add(at);
+            out.copy_within(from..from.wrapping_add(8), pos.wrapping_add(at));
+            at = at.wrapping_add(8);
         }
     } else if distance == 1 {
         let byte = out[source];
@@ -1577,10 +1592,14 @@ fn root<const N: usize>(tables: &[u32], offset: u32) -> &[u32; N] {
 /// The extra bits of a distance code.
 #[inline(always)]
 const fn distance_bits(code: u32, postfix: u32, direct: u32) -> u32 {
-    if code < 16 + direct {
+    // `direct` is at most 120 and `postfix` at most 3, so nothing wraps.
+    if code < 16u32.wrapping_add(direct) {
         0
     } else {
-        1 + ((code - direct - 16) >> (postfix + 1))
+        code.wrapping_sub(direct)
+            .wrapping_sub(16)
+            .wrapping_shr(postfix.wrapping_add(1))
+            .wrapping_add(1)
     }
 }
 
@@ -1589,19 +1608,27 @@ const fn distance_bits(code: u32, postfix: u32, direct: u32) -> u32 {
 fn distance_of(code: u32, extra: u32, postfix: u32, direct: u32, last: &[u32; 4]) -> Option<u32> {
     const INDEX: [usize; 16] = [0, 1, 2, 3, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1];
     const DELTA: [i64; 16] = [0, 0, 0, 0, -1, 1, -2, 2, -3, 3, -1, 1, -2, 2, -3, 3];
+    // `direct` is at most 120, `postfix` at most 3, and `extra` has at most 24 bits, so nothing wraps.
     if code < 16 {
-        let distance = i64::from(last[INDEX[code as usize]]) + DELTA[code as usize];
+        let distance = i64::from(last[INDEX[code as usize]]).wrapping_add(DELTA[code as usize]);
         return u32::try_from(distance).ok().filter(|&distance| distance > 0);
     }
-    if code < 16 + direct {
-        return Some(code - 15);
+    if code < 16u32.wrapping_add(direct) {
+        return Some(code.wrapping_sub(15));
     }
-    let rest = code - direct - 16;
-    let bits = 1 + (rest >> (postfix + 1));
-    let high = rest >> postfix;
-    let low = rest & ((1 << postfix) - 1);
-    let offset = ((2 + (high & 1)) << bits) - 4;
-    Some(((offset + extra) << postfix) + low + direct + 1)
+    let rest = code.wrapping_sub(direct).wrapping_sub(16);
+    let bits = rest.wrapping_shr(postfix.wrapping_add(1)).wrapping_add(1);
+    let high = rest.wrapping_shr(postfix);
+    let low = rest & 1u32.wrapping_shl(postfix).wrapping_sub(1);
+    let offset = (2 + (high & 1)).wrapping_shl(bits).wrapping_sub(4);
+    Some(
+        offset
+            .wrapping_add(extra)
+            .wrapping_shl(postfix)
+            .wrapping_add(low)
+            .wrapping_add(direct)
+            .wrapping_add(1),
+    )
 }
 
 /// The dictionary word of a copy of `len` bytes and the word ID `id`, after its transform, in `word`. Gives the
