@@ -3,19 +3,27 @@
 
 use super::{ErrorKind, Reader, Stop, mask};
 
-/// The bits of the root of each table. A longer code continues in a second-level table.
+/// The bits of the root of a table. A longer code continues in a second-level table.
 pub(super) const ROOT_BITS: u32 = 8;
 pub(super) const ROOT: usize = 1 << ROOT_BITS;
+/// The bits of the wide root of the literal, command, and distance codes of a meta-block whose wide tables fit the
+/// arena. Fewer codes then continue in a second-level table, whose test the CPU often mispredicts.
+pub(super) const WIDE_BITS: u32 = 10;
+pub(super) const WIDE: usize = 1 << WIDE_BITS;
 
-/// The largest tables that a complete code with an 8-bit root needs, from the bounds of Google's decoder: block
-/// types (alphabet 258), block counts (26), context maps (272), literals (256), commands (704), and distances
-/// (at most 520).
+/// The largest table of a complete code with lengths of at most 15 bits, by the method of zlib's
+/// `examples/enough.c`, which gives the bounds of Google's decoder for an 8-bit root: block types (alphabet 258),
+/// block counts (26), context maps (272), literals (256), commands (704), and distances (at most 520).
 pub(super) const TABLE_TYPES: usize = 632;
 pub(super) const TABLE_COUNTS: usize = 396;
 pub(super) const TABLE_MAP: usize = 646;
 pub(super) const TABLE_LITERAL: usize = 630;
 pub(super) const TABLE_COMMAND: usize = 1080;
-pub(super) const TABLE_DISTANCE: usize = 920;
+pub(super) const TABLE_DISTANCE: usize = 896;
+/// The same bounds for a wide root.
+pub(super) const WIDE_LITERAL: usize = 1302;
+pub(super) const WIDE_COMMAND: usize = 1752;
+pub(super) const WIDE_DISTANCE: usize = 1568;
 
 /// The largest alphabet: insert-and-copy lengths.
 pub(super) const ALPHABET_MAX: usize = 704;
@@ -39,30 +47,34 @@ pub(super) const fn entry(len: u32, value: u32) -> u32 {
     (value << 16) | len
 }
 
-/// The entry of the code that `bits` starts. `bits` holds the code in its low bits.
+/// The entry of the code that `bits` starts, in a table with a root of `root_bits`. `bits` holds the code in its
+/// low bits.
 #[inline(always)]
-pub(super) fn lookup(table: &[u32], bits: u64) -> u32 {
-    #[expect(clippy::cast_possible_truncation, reason = "the mask keeps the low 8 bits")]
-    let root = table[(bits as usize) & (ROOT - 1)];
+pub(super) fn lookup(table: &[u32], bits: u64, root_bits: u32) -> u32 {
+    #[expect(clippy::cast_possible_truncation, reason = "the mask keeps the bits of the root")]
+    let root = table[(bits as usize) & ((1 << root_bits) - 1)];
     let len = root & 0xff;
-    if len <= ROOT_BITS {
+    if len <= root_bits {
         return root;
     }
-    let low = ((bits >> ROOT_BITS) as usize) & ((1 << (len - ROOT_BITS)) - 1);
+    #[expect(clippy::cast_possible_truncation, reason = "the mask keeps at most 7 bits")]
+    let low = (bits >> root_bits & mask(len - root_bits)) as usize;
     table[(root >> 16) as usize + low]
 }
 
-/// The entry of the code at `offset` in `tables` that `bits` starts, from `root`, the first [`ROOT`] entries
-/// of that code. A root of a fixed size needs no bounds check.
+/// The entry of the code at `offset` in `tables` that `bits` starts, from `root`, the first `N` entries of that
+/// code. A root of a fixed size needs no bounds check.
 #[inline(always)]
-pub(super) fn lookup_root(root: &[u32; ROOT], tables: &[u32], offset: u32, bits: u64) -> u32 {
-    #[expect(clippy::cast_possible_truncation, reason = "the mask keeps the low 8 bits")]
-    let entry = root[(bits as usize) & (ROOT - 1)];
+pub(super) fn lookup_root<const N: usize>(root: &[u32; N], tables: &[u32], offset: u32, bits: u64) -> u32 {
+    let root_bits = N.trailing_zeros();
+    #[expect(clippy::cast_possible_truncation, reason = "the mask keeps the bits of the root")]
+    let entry = root[(bits as usize) & (N - 1)];
     let len = entry & 0xff;
-    if len <= ROOT_BITS {
+    if len <= root_bits {
         return entry;
     }
-    let low = ((bits >> ROOT_BITS) as usize) & ((1 << (len - ROOT_BITS)) - 1);
+    #[expect(clippy::cast_possible_truncation, reason = "the mask keeps at most 7 bits")]
+    let low = (bits >> root_bits & mask(len - root_bits)) as usize;
     tables[offset as usize + (entry >> 16) as usize + low]
 }
 
@@ -86,8 +98,8 @@ pub(super) struct Code {
     syms: [(u16, u8); ALPHABET_MAX],
     len: usize,
     counts: [u16; 16],
-    /// The bits of the second-level table of each root slot, while a code passes [`ROOT_BITS`].
-    sub: [u8; ROOT],
+    /// The bits of the second-level table of each root slot, while a code passes its root.
+    sub: [u8; WIDE],
     long: bool,
 }
 
@@ -96,7 +108,7 @@ impl Code {
         syms: [(0, 0); ALPHABET_MAX],
         len: 0,
         counts: [0; 16],
-        sub: [0; ROOT],
+        sub: [0; WIDE],
         long: false,
     };
 
@@ -116,26 +128,28 @@ impl Code {
         self.counts[usize::from(len)] += 1;
     }
 
-    /// Lays out the table of the code, and gives its entries: the root and each second-level table.
-    pub(super) fn prepare(&mut self) -> usize {
-        self.long = self.counts[ROOT_BITS as usize + 1..].iter().any(|&count| count != 0);
+    /// Lays out the table of the code with a root of `root_bits`, and gives its entries: the root and each
+    /// second-level table.
+    pub(super) fn prepare(&mut self, root_bits: u32) -> usize {
+        let root = 1 << root_bits;
+        self.long = self.counts[root_bits as usize + 1..].iter().any(|&count| count != 0);
         if !self.long {
-            return ROOT;
+            return root;
         }
-        self.sub.fill(0);
         let mut next = self.first_codes();
+        let sub = &mut self.sub[..root];
+        sub.fill(0);
         for &(_, len) in &self.syms[..self.len] {
-            if u32::from(len) > ROOT_BITS {
+            if u32::from(len) > root_bits {
                 let code = next[usize::from(len)];
                 next[usize::from(len)] += 1;
-                let slot = reverse(code, u32::from(len)) & (ROOT - 1);
+                let slot = reverse(code, u32::from(len)) & (root - 1);
                 #[expect(clippy::cast_possible_truncation, reason = "a code has at most 15 bits")]
-                let bits = (u32::from(len) - ROOT_BITS) as u8;
-                self.sub[slot] = self.sub[slot].max(bits);
+                let bits = (u32::from(len) - root_bits) as u8;
+                sub[slot] = sub[slot].max(bits);
             }
         }
-        ROOT + self
-            .sub
+        root + sub
             .iter()
             .filter(|&&bits| bits != 0)
             .map(|&bits| 1 << bits)
@@ -153,11 +167,13 @@ impl Code {
         next
     }
 
-    /// Writes the table of the code to the start of `table`, which holds the entries of [`Code::prepare`].
-    pub(super) fn build(&self, table: &mut [u32]) {
+    /// Writes the table of the code to the start of `table`, which holds the entries of [`Code::prepare`] with
+    /// the same `root_bits`.
+    pub(super) fn build(&self, table: &mut [u32], root_bits: u32) {
+        let root = 1 << root_bits;
         let syms = &self.syms[..self.len];
         if let [(sym, 0)] = syms {
-            table[..ROOT].fill(entry(0, u32::from(*sym)));
+            table[..root].fill(entry(0, u32::from(*sym)));
             return;
         }
         let mut next = self.first_codes();
@@ -172,20 +188,20 @@ impl Code {
                 replicate(&mut table[..period], reverse(code, u32::from(len)), 1 << len, value);
             }
             let mut filled = period;
-            while filled < ROOT {
+            while filled < root {
                 table.copy_within(..filled, filled);
                 filled *= 2;
             }
             return;
         }
-        let mut offsets = [0u16; ROOT];
-        let mut end = ROOT;
-        for (slot, &bits) in self.sub.iter().enumerate() {
+        let mut offsets = [0u16; WIDE];
+        let mut end = root;
+        for (slot, &bits) in self.sub[..root].iter().enumerate() {
             if bits != 0 {
-                #[expect(clippy::cast_possible_truncation, reason = "a table has at most 1,080 entries")]
+                #[expect(clippy::cast_possible_truncation, reason = "a table has at most 1,752 entries")]
                 let start = end as u16;
                 offsets[slot] = start;
-                table[slot] = entry(ROOT_BITS + u32::from(bits), u32::from(start));
+                table[slot] = entry(root_bits + u32::from(bits), u32::from(start));
                 end += 1 << bits;
             }
         }
@@ -195,15 +211,15 @@ impl Code {
             next[usize::from(len)] += 1;
             let rev = reverse(code, len32);
             let value = entry(len32, u32::from(sym));
-            if len32 <= ROOT_BITS {
-                replicate(&mut table[..ROOT], rev, 1 << len, value);
+            if len32 <= root_bits {
+                replicate(&mut table[..root], rev, 1 << len, value);
             } else {
-                let slot = rev & (ROOT - 1);
+                let slot = rev & (root - 1);
                 let start = usize::from(offsets[slot]);
                 replicate(
                     &mut table[start..start + (1 << self.sub[slot])],
-                    rev >> ROOT_BITS,
-                    1 << (len32 - ROOT_BITS),
+                    rev >> root_bits,
+                    1 << (len32 - root_bits),
                     value,
                 );
             }

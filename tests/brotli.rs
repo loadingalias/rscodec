@@ -332,12 +332,35 @@ mod rivals {
             .decode_at(&stream, &mut vec![0; input.len()], 0, WORK)
             .expect_err("one code of 256 entries leaves no room");
         assert_eq!(error.kind(), ErrorKind::Workspace);
-        // A typical stream needs a small part of the worst case.
-        let mut tables = vec![0; TABLES_MAX / 64];
-        let mut buf = vec![0; input.len()];
-        let progress = Decoder::new(&mut tables, [0u8; 0]).decode_at(&stream, &mut buf, 0, WORK);
-        assert_eq!(progress.map(|p| (p.status, p.written)), Ok((Status::Done, input.len())));
-        assert_eq!(buf, input);
+        // The smallest arena that serves the stream is too small for the wide roots, so it decodes with narrow
+        // roots, and one entry less refuses. A typical stream needs a small part of the worst case.
+        let decode = |entries: usize| {
+            let mut tables = vec![0; entries];
+            let mut buf = vec![0; input.len()];
+            let progress = Decoder::new(&mut tables, [0u8; 0]).decode_at(&stream, &mut buf, 0, WORK);
+            progress.map(|p| (p.status, buf[..p.written] == *input))
+        };
+        let (mut refused, mut served) = (256, TABLES_MAX / 64);
+        while served - refused > 1 {
+            let middle = refused.midpoint(served);
+            match decode(middle) {
+                Ok(_) => served = middle,
+                Err(error) if error.kind() == ErrorKind::Workspace => refused = middle,
+                Err(error) => panic!("an arena of {middle} entries gives {error}"),
+            }
+        }
+        assert_eq!(decode(served), Ok((Status::Done, true)));
+        assert_eq!(
+            decode(served - 1).map_err(rscodec::brotli::Error::kind),
+            Err(ErrorKind::Workspace)
+        );
+        // One short code of each kind needs one root of 256 entries each, so wider roots must not take the room.
+        let short = b"ab".repeat(64);
+        let mut tables = vec![0; 3 * 256];
+        let mut buf = vec![0; short.len()];
+        let progress = Decoder::new(&mut tables, [0u8; 0]).decode_at(&google(&short, 11, 22), &mut buf, 0, WORK);
+        assert_eq!(progress.map(|p| (p.status, p.written)), Ok((Status::Done, short.len())));
+        assert_eq!(buf, short);
     }
 
     #[test]

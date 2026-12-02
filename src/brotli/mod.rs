@@ -9,15 +9,16 @@ mod tables;
 use core::fmt;
 
 use prefix::{
-    CodeReader, ROOT, TABLE_COMMAND, TABLE_COUNTS, TABLE_DISTANCE, TABLE_LITERAL, TABLE_MAP, TABLE_TYPES, lookup,
-    lookup_root,
+    CodeReader, ROOT, ROOT_BITS, TABLE_COMMAND, TABLE_COUNTS, TABLE_DISTANCE, TABLE_LITERAL, TABLE_MAP, TABLE_TYPES,
+    WIDE, WIDE_BITS, WIDE_COMMAND, WIDE_DISTANCE, WIDE_LITERAL, lookup, lookup_root,
 };
 use tables::{BLOCK_COUNT, COMMANDS, CONTEXT, DICTIONARY, DOFFSET, IMPLICIT_END, NDBITS, TRANSFORMS, WORD_MAX};
 
 use crate::stream::{Progress, Status};
 
 /// The table entries that the largest meta-block needs: 256 codes of literals, of commands, and of distances.
-/// A smaller arena serves each meta-block whose codes fit it.
+/// A smaller arena serves each meta-block whose codes fit it. A meta-block whose codes fit the arena with 10-bit
+/// roots in the worst case gets them, and decodes faster: one with a few codes of each kind needs some 10,000.
 pub const TABLES_MAX: usize = 256 * (TABLE_LITERAL + TABLE_COMMAND + TABLE_DISTANCE);
 
 /// The largest window of RFC 7932, `(1 << 24) - 16` bytes.
@@ -306,9 +307,10 @@ pub struct Decoder<T, W> {
     map_d: [u8; 4 * 256],
     map_table: [u32; TABLE_MAP],
     reader: CodeReader,
-    /// The arena offset of each code of the literals, the commands, and the distances.
+    /// The arena offset of each code of the literals, the commands, and the distances, and the bits of their roots.
     offsets: [[u32; 256]; 3],
     used: usize,
+    root_bits: u32,
     /// The command: its insert-and-copy symbol, and its insert length and copy length after its extra bits.
     command: u32,
     insert: u32,
@@ -375,6 +377,7 @@ where
             reader: CodeReader::EMPTY,
             offsets: [[0; 256]; 3],
             used: 0,
+            root_bits: ROOT_BITS,
             command: 0,
             insert: 0,
             copy: 0,
@@ -657,22 +660,22 @@ where
             }
             Step::TypeCode(cat) => {
                 self.reader.read(r)?;
-                let size = self.reader.code.prepare();
+                let size = self.reader.code.prepare(ROOT_BITS);
                 self.charge(size * ENTRY_WORK)?;
-                self.reader.code.build(&mut self.cats[cat].type_table);
+                self.reader.code.build(&mut self.cats[cat].type_table, ROOT_BITS);
                 self.reader.start(26);
                 self.step = Step::CountCode(cat);
             }
             Step::CountCode(cat) => {
                 self.reader.read(r)?;
-                let size = self.reader.code.prepare();
+                let size = self.reader.code.prepare(ROOT_BITS);
                 self.charge(size * ENTRY_WORK)?;
-                self.reader.code.build(&mut self.cats[cat].count_table);
+                self.reader.code.build(&mut self.cats[cat].count_table, ROOT_BITS);
                 self.step = Step::FirstCount(cat);
             }
             Step::FirstCount(cat) => {
                 r.refill();
-                let found = lookup(&self.cats[cat].count_table, r.buf);
+                let found = lookup(&self.cats[cat].count_table, r.buf, ROOT_BITS);
                 let len = found & 0xff;
                 let (base, extra) = BLOCK_COUNT[(found >> 16) as usize];
                 #[expect(clippy::cast_possible_truncation, reason = "the extra bits are at most 24")]
@@ -732,9 +735,9 @@ where
                     self.reader.start(self.trees[map] + rle);
                 }
                 self.reader.read(r)?;
-                let size = self.reader.code.prepare();
+                let size = self.reader.code.prepare(ROOT_BITS);
                 self.charge(size * ENTRY_WORK)?;
-                self.reader.code.build(&mut self.map_table);
+                self.reader.code.build(&mut self.map_table, ROOT_BITS);
                 self.step = Step::Map(map, 0);
             }
             Step::Map(map, at) => {
@@ -742,7 +745,7 @@ where
                 let mut at = at;
                 while at < size {
                     r.refill();
-                    let found = lookup(&self.map_table, r.buf);
+                    let found = lookup(&self.map_table, r.buf, ROOT_BITS);
                     let len = found & 0xff;
                     let sym = found >> 16;
                     if sym == 0 || sym > self.rle {
@@ -784,12 +787,14 @@ where
             }
             Step::Code(group, at) => {
                 self.reader.read(r)?;
-                let size = self.reader.code.prepare();
+                let size = self.reader.code.prepare(self.root_bits);
                 if size > self.tables.as_ref().len() - self.used {
                     return Err(Stop::Refuse(ErrorKind::Workspace));
                 }
                 self.charge(size * ENTRY_WORK)?;
-                self.reader.code.build(&mut self.tables.as_mut()[self.used..]);
+                self.reader
+                    .code
+                    .build(&mut self.tables.as_mut()[self.used..], self.root_bits);
                 #[expect(clippy::cast_possible_truncation, reason = "an arena offset fits u32 on each target")]
                 let offset = self.used as u32;
                 self.offsets[group][at as usize] = offset;
@@ -809,7 +814,7 @@ where
                 r.refill();
                 let table =
                     &self.tables.as_ref()[self.offsets[COMMAND][self.cats[COMMAND].current as usize] as usize..];
-                let found = lookup(table, r.buf);
+                let found = lookup(table, r.buf, self.root_bits);
                 let len = found & 0xff;
                 r.peek(len)?;
                 r.consume(len);
@@ -847,7 +852,7 @@ where
                     let id = context[0][usize::from(self.p1)] | context[1][usize::from(self.p2)];
                     r.refill();
                     let offset = self.literal_codes[usize::from(id)] as usize;
-                    let found = lookup(&self.tables.as_ref()[offset..], r.buf);
+                    let found = lookup(&self.tables.as_ref()[offset..], r.buf, self.root_bits);
                     let len = found & 0xff;
                     r.peek(len)?;
                     r.consume(len);
@@ -875,7 +880,7 @@ where
                     let tree = self.map_d[4 * self.cats[DISTANCE].current as usize + context];
                     r.refill();
                     let offset = self.offsets[DISTANCE][usize::from(tree)] as usize;
-                    let found = lookup(&self.tables.as_ref()[offset..], r.buf);
+                    let found = lookup(&self.tables.as_ref()[offset..], r.buf, self.root_bits);
                     let len = found & 0xff;
                     let code = found >> 16;
                     let extra_bits = distance_bits(code, self.postfix, self.direct);
@@ -960,7 +965,11 @@ where
     fn fast(&mut self, r: &mut Reader<'_>, out: &mut [u8], pos: &mut usize) -> Result<(), Stop> {
         let end = out.len().min(pos.saturating_add(self.work));
         let start = *pos;
-        let result = self.fast_commands(r, out, pos, end);
+        let result = if self.root_bits == WIDE_BITS {
+            self.fast_commands::<WIDE>(r, out, pos, end)
+        } else {
+            self.fast_commands::<ROOT>(r, out, pos, end)
+        };
         self.work -= *pos - start;
         result
     }
@@ -975,7 +984,13 @@ where
         clippy::too_many_lines,
         reason = "one loop keeps the hot values of a command in registers"
     )]
-    fn fast_commands(&mut self, r: &mut Reader<'_>, out: &mut [u8], pos: &mut usize, end: usize) -> Result<(), Stop> {
+    fn fast_commands<const N: usize>(
+        &mut self,
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+        end: usize,
+    ) -> Result<(), Stop> {
         let Self {
             tables,
             window: history,
@@ -1019,10 +1034,10 @@ where
         let mut distances = *last_distances;
         let mut codes = *literal_codes;
         let mut mode = *literal_mode;
-        let (mut roots, mut single) = literal_roots(tables, &codes);
+        let (mut roots, mut single) = literal_roots::<N>(tables, &codes);
         let [mut literal_left, mut command_left, mut distance_left] = cats.each_ref().map(|cat| cat.left);
         let mut command_offset = offsets[COMMAND][cats[COMMAND].current as usize];
-        let mut command_root = root(tables, command_offset);
+        let mut command_root = root::<N>(tables, command_offset);
 
         // Gives at least 56 valid bits from the next 8 bytes, or leaves `$label` with `$exit`. The bits above
         // the valid bits are the next bits of `rest`, so a later refill adds the same bits there.
@@ -1192,7 +1207,8 @@ where
                 });
                 let context = (copy.min(5) - 2) as usize;
                 let tree = map_d[4 * cats[DISTANCE].current as usize + context];
-                let found = lookup(&tables[offsets[DISTANCE][usize::from(tree)] as usize..], buf);
+                let offset = offsets[DISTANCE][usize::from(tree)] as usize;
+                let found = lookup(&tables[offset..], buf, N.trailing_zeros());
                 let len = found & 0xff;
                 let code = found >> 16;
                 let extra_bits = distance_bits(code, postfix, direct);
@@ -1362,6 +1378,16 @@ where
         if map == 0 {
             self.step = Step::Trees(1);
         } else {
+            // The codes of the meta-block take wide roots if their worst case fits the arena, so a wide root never
+            // refuses a stream that fits with narrow roots.
+            let wide = self.trees[0] as usize * WIDE_LITERAL
+                + self.cats[COMMAND].types as usize * WIDE_COMMAND
+                + self.trees[1] as usize * WIDE_DISTANCE;
+            self.root_bits = if wide <= self.tables.as_ref().len() {
+                WIDE_BITS
+            } else {
+                ROOT_BITS
+            };
             self.next_code(LITERAL, 0);
         }
     }
@@ -1508,9 +1534,9 @@ fn copy_back(out: &mut [u8], pos: usize, distance: usize, len: usize) {
 /// unit of at most 54 bits. Gives the bits that it takes, or `None` and no change when `n` holds fewer.
 #[inline(always)]
 fn block_switch(category: &mut Category, buf: u64, n: u32) -> Option<u32> {
-    let found = lookup(&category.type_table, buf);
+    let found = lookup(&category.type_table, buf, ROOT_BITS);
     let type_len = found & 0xff;
-    let counted = lookup(&category.count_table, buf >> type_len);
+    let counted = lookup(&category.count_table, buf >> type_len, ROOT_BITS);
     let count_len = counted & 0xff;
     let (base, extra) = BLOCK_COUNT[(counted >> 16) as usize];
     let used = type_len + count_len + extra;
@@ -1532,7 +1558,7 @@ fn block_switch(category: &mut Category, buf: u64, n: u32) -> Option<u32> {
 }
 
 /// The root of the table of each literal context ID of a block, and whether all the IDs share one code.
-fn literal_roots<'t>(tables: &'t [u32], codes: &[u32; 64]) -> ([&'t [u32; ROOT]; 64], bool) {
+fn literal_roots<'t, const N: usize>(tables: &'t [u32], codes: &[u32; 64]) -> ([&'t [u32; N]; 64], bool) {
     (
         codes.map(|offset| root(tables, offset)),
         codes.iter().all(|&code| code == codes[0]),
@@ -1540,7 +1566,7 @@ fn literal_roots<'t>(tables: &'t [u32], codes: &[u32; 64]) -> ([&'t [u32; ROOT];
 }
 
 /// The root of the code at `offset` in the arena.
-fn root(tables: &[u32], offset: u32) -> &[u32; ROOT] {
+fn root<const N: usize>(tables: &[u32], offset: u32) -> &[u32; N] {
     tables[offset as usize..]
         .first_chunk()
         .expect("each code that a block uses has its table in the arena")
