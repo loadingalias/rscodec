@@ -94,14 +94,13 @@ fn replicate(table: &mut [u32], start: usize, step: usize, value: u32) {
 }
 
 /// The symbols of one code with their lengths, in increasing symbol order, the count of each length, and the
-/// layout of its table.
+/// symbols longer than the root in the order of their canonical codes.
 pub(super) struct Code {
     syms: [(u16, u8); ALPHABET_MAX],
     len: usize,
     counts: [u16; 16],
-    /// The bits of the second-level table of each root slot, while a code passes its root.
-    sub: [u8; WIDE],
-    long: bool,
+    /// The symbols longer than the root, by length and then by symbol, as [`Code::prepare`] sorts them.
+    long: [u16; ALPHABET_MAX],
 }
 
 impl Code {
@@ -109,8 +108,7 @@ impl Code {
         syms: [(0, 0); ALPHABET_MAX],
         len: 0,
         counts: [0; 16],
-        sub: [0; WIDE],
-        long: false,
+        long: [0; ALPHABET_MAX],
     };
 
     fn clear(&mut self) {
@@ -119,42 +117,89 @@ impl Code {
     }
 
     fn push(&mut self, sym: u32, len: u8) {
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "a symbol is below the largest alphabet, 704"
-        )]
-        let sym = sym as u16;
-        self.syms[self.len] = (sym, len);
-        self.len += 1;
-        self.counts[usize::from(len)] += 1;
+        self.push_run(sym, 1, len);
+    }
+
+    /// Adds `count` symbols from `first`, each with the code length `len`, with one update of the counts.
+    fn push_run(&mut self, first: u32, count: u32, len: u8) {
+        let end = self.len + count as usize;
+        for (slot, sym) in self.syms[self.len..end].iter_mut().zip(first..) {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "a symbol is below the largest alphabet, 704"
+            )]
+            let sym = sym as u16;
+            *slot = (sym, len);
+        }
+        self.len = end;
+        #[expect(clippy::cast_possible_truncation, reason = "a code has at most 704 symbols")]
+        let count = count as u16;
+        self.counts[usize::from(len)] += count;
     }
 
     /// Lays out the table of the code with a root of `root_bits`, and gives its entries: the root and each
-    /// second-level table.
+    /// second-level table. The layout follows from the counts alone, as each code is canonical.
     pub(super) fn prepare(&mut self, root_bits: u32) -> usize {
-        let root = 1 << root_bits;
-        self.long = self.counts[root_bits as usize + 1..].iter().any(|&count| count != 0);
-        if !self.long {
-            return root;
+        let root = 1usize << root_bits;
+        let first = root_bits as usize + 1;
+        // A counting sort of the long symbols puts them in the order of their codes.
+        let mut at = [0; 16];
+        let mut total = 0;
+        for (len, count) in self.counts.iter().enumerate().skip(first) {
+            at[len] = total;
+            total += usize::from(*count);
         }
-        let mut next = self.first_codes();
-        let sub = &mut self.sub[..root];
-        sub.fill(0);
-        for &(_, len) in &self.syms[..self.len] {
-            if u32::from(len) > root_bits {
-                let code = next[usize::from(len)];
-                next[usize::from(len)] += 1;
-                let slot = reverse(code, u32::from(len)) & (root - 1);
-                #[expect(clippy::cast_possible_truncation, reason = "a code has at most 15 bits")]
-                let bits = (u32::from(len) - root_bits) as u8;
-                sub[slot] = sub[slot].max(bits);
+        for &(sym, len) in &self.syms[..self.len] {
+            let len = usize::from(len);
+            if len >= first {
+                self.long[at[len]] = sym;
+                at[len] += 1;
             }
         }
-        root + sub
-            .iter()
-            .filter(|&&bits| bits != 0)
-            .map(|&bits| 1 << bits)
-            .sum::<usize>()
+        let mut size = root;
+        self.sub_tables(root_bits, |_, _, _, bits, start| {
+            if start {
+                size += 1 << bits;
+            }
+        });
+        size
+    }
+
+    /// Calls `each` for each code longer than the root, in the order of the codes, with its index in the long
+    /// symbols, its code, its length, the bits of its second-level table, and whether that table starts here.
+    /// A table holds the codes that share its root slot, and its bits follow from the counts of the codes left,
+    /// as in zlib.
+    fn sub_tables(&self, root_bits: u32, mut each: impl FnMut(usize, u32, u32, u32, bool)) {
+        let longest = self.counts.iter().rposition(|&count| count != 0).unwrap_or_default();
+        let mut left = self.counts;
+        let mut next = self.first_codes();
+        let (mut index, mut slot, mut bits) = (0, u32::MAX, 0);
+        for len in root_bits as usize + 1..=longest {
+            for _ in 0..self.counts[len] {
+                let code = next[len];
+                next[len] += 1;
+                #[expect(clippy::cast_possible_truncation, reason = "a length is at most 15")]
+                let len32 = len as u32;
+                let prefix = code >> (len32 - root_bits);
+                let start = prefix != slot;
+                if start {
+                    slot = prefix;
+                    bits = len32 - root_bits;
+                    let mut free = 1i32 << bits;
+                    while ((bits + root_bits) as usize) < longest {
+                        free -= i32::from(left[(bits + root_bits) as usize]);
+                        if free <= 0 {
+                            break;
+                        }
+                        bits += 1;
+                        free <<= 1;
+                    }
+                }
+                each(index, code, len32, bits, start);
+                left[len] -= 1;
+                index += 1;
+            }
+        }
     }
 
     /// The first canonical code of each length.
@@ -178,53 +223,41 @@ impl Code {
             return;
         }
         let mut next = self.first_codes();
-        if !self.long {
-            // The root repeats with the period of the longest code: write one period, then double it.
-            let longest = self.counts.iter().rposition(|&count| count != 0).unwrap_or_default();
-            let period = 1 << longest;
-            for &(sym, len) in syms {
+        // The root repeats with the period of its longest code: write one period, then double it.
+        let longest = self.counts.iter().rposition(|&count| count != 0).unwrap_or_default();
+        let period = 1 << longest.min(root_bits as usize);
+        for &(sym, len) in syms {
+            if u32::from(len) <= root_bits {
                 let code = next[usize::from(len)];
                 next[usize::from(len)] += 1;
                 let value = entry(u32::from(len), u32::from(sym));
                 replicate(&mut table[..period], reverse(code, u32::from(len)), 1 << len, value);
             }
-            let mut filled = period;
-            while filled < root {
-                table.copy_within(..filled, filled);
-                filled *= 2;
-            }
-            return;
         }
-        let mut offsets = [0u16; WIDE];
-        let mut end = root;
-        for (slot, &bits) in self.sub[..root].iter().enumerate() {
-            if bits != 0 {
+        let mut filled = period;
+        while filled < root {
+            table.copy_within(..filled, filled);
+            filled *= 2;
+        }
+        // Each long code links its root slot to a second-level table after the root.
+        let (mut end, mut start) = (root, root);
+        self.sub_tables(root_bits, |index, code, len, bits, new| {
+            let rev = reverse(code, len);
+            if new {
+                start = end;
                 #[expect(clippy::cast_possible_truncation, reason = "a table has at most 1,752 entries")]
-                let start = end as u16;
-                offsets[slot] = start;
-                table[slot] = entry(root_bits + u32::from(bits), u32::from(start));
+                let link = entry(root_bits + bits, start as u32);
+                table[rev & (root - 1)] = link;
                 end += 1 << bits;
             }
-        }
-        for &(sym, len) in syms {
-            let len32 = u32::from(len);
-            let code = next[usize::from(len)];
-            next[usize::from(len)] += 1;
-            let rev = reverse(code, len32);
-            let value = entry(len32, u32::from(sym));
-            if len32 <= root_bits {
-                replicate(&mut table[..root], rev, 1 << len, value);
-            } else {
-                let slot = rev & (root - 1);
-                let start = usize::from(offsets[slot]);
-                replicate(
-                    &mut table[start..start + (1 << self.sub[slot])],
-                    rev >> root_bits,
-                    1 << (len32 - root_bits),
-                    value,
-                );
-            }
-        }
+            let value = entry(len, u32::from(self.long[index]));
+            replicate(
+                &mut table[start..start + (1 << bits)],
+                rev >> root_bits,
+                1 << (len - root_bits),
+                value,
+            );
+        });
     }
 }
 
@@ -376,52 +409,80 @@ impl CodeReader {
     }
 
     fn read_lengths(&mut self, r: &mut Reader<'_>) -> Result<(), Stop> {
-        while self.at < self.alphabet && self.space > 0 {
-            r.refill();
+        // The state stays in locals while the loop runs, because a store into the symbols could change it in
+        // memory. Each exit is at a unit boundary.
+        let alphabet = self.alphabet;
+        let (mut at, mut space, mut prev) = (self.at, self.space, self.prev);
+        let (mut repeat, mut repeat_len) = (self.repeat, self.repeat_len);
+        let mut pushed = self.code.len;
+        let result = loop {
+            if at >= alphabet || space <= 0 {
+                break Ok(());
+            }
+            // A unit has at most 8 bits: a code of 5 and 3 extra bits.
+            if r.n < 8 {
+                r.refill();
+            }
             let found = self.cl_table[(r.peek_some(5) & 31) as usize];
             let len = found & 0xff;
             #[expect(clippy::cast_possible_truncation, reason = "a code length symbol is below 18")]
             let sym = (found >> 16) as u8;
             if sym < 16 {
-                r.peek(len)?;
+                if len > r.n {
+                    break Err(Stop::Input);
+                }
                 r.consume(len);
                 if sym != 0 {
-                    self.code.push(self.at, sym);
-                    self.prev = sym;
-                    self.space -= SPACE >> sym;
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        reason = "a symbol is below the largest alphabet, 704"
+                    )]
+                    let symbol = at as u16;
+                    self.code.syms[pushed] = (symbol, sym);
+                    pushed += 1;
+                    self.code.counts[usize::from(sym)] += 1;
+                    prev = sym;
+                    space -= SPACE >> sym;
                 }
-                self.repeat = 0;
-                self.at += 1;
+                repeat = 0;
+                at += 1;
                 continue;
             }
-            let (extra_bits, new_len) = if sym == 16 { (2, self.prev) } else { (3, 0) };
+            let (extra_bits, new_len) = if sym == 16 { (2, prev) } else { (3, 0) };
+            let Ok(bits) = r.peek(len + extra_bits) else {
+                break Err(Stop::Input);
+            };
             #[expect(clippy::cast_possible_truncation, reason = "the extra bits are at most 3")]
-            let extra = (r.peek(len + extra_bits)? >> len) as u32;
+            let extra = (bits >> len) as u32;
             r.consume(len + extra_bits);
-            if self.repeat_len != new_len {
-                self.repeat = 0;
-                self.repeat_len = new_len;
+            if repeat_len != new_len {
+                repeat = 0;
+                repeat_len = new_len;
             }
-            let old = self.repeat;
-            if self.repeat > 0 {
-                self.repeat = (self.repeat - 2) << extra_bits;
+            let old = repeat;
+            if repeat > 0 {
+                repeat = (repeat - 2) << extra_bits;
             }
-            self.repeat += extra + 3;
-            let delta = self.repeat - old;
-            if self.at + delta > self.alphabet {
-                return Err(Stop::Refuse(ErrorKind::CodeLengths));
+            repeat += extra + 3;
+            let delta = repeat - old;
+            if at + delta > alphabet {
+                break Err(Stop::Refuse(ErrorKind::CodeLengths));
             }
-            if self.repeat_len != 0 {
-                for sym in self.at..self.at + delta {
-                    self.code.push(sym, self.repeat_len);
-                }
+            if repeat_len != 0 {
+                self.code.len = pushed;
+                self.code.push_run(at, delta, repeat_len);
+                pushed = self.code.len;
                 #[expect(clippy::cast_possible_wrap, reason = "a repeat is below the largest alphabet, 704")]
-                let used = (delta as i32) << (15 - self.repeat_len);
-                self.space -= used;
+                let used = (delta as i32) << (15 - repeat_len);
+                space -= used;
             }
-            self.at += delta;
-        }
-        if self.space != 0 {
+            at += delta;
+        };
+        (self.at, self.space, self.prev) = (at, space, prev);
+        (self.repeat, self.repeat_len) = (repeat, repeat_len);
+        self.code.len = pushed;
+        result?;
+        if space != 0 {
             return Err(Stop::Refuse(ErrorKind::CodeLengths));
         }
         self.unit = Unit::Start;

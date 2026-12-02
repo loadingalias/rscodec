@@ -159,10 +159,11 @@ impl Reader<'_> {
         self.buf & mask(bits)
     }
 
-    fn consume(&mut self, bits: u32) {
-        self.buf >>= bits;
-        self.n -= bits;
-        self.bits += u64::from(bits);
+    /// Takes `bits` valid bits, which a peek checked, so nothing wraps.
+    const fn consume(&mut self, bits: u32) {
+        self.buf = self.buf.wrapping_shr(bits);
+        self.n = self.n.wrapping_sub(bits);
+        self.bits = self.bits.wrapping_add(bits as u64);
     }
 
     /// One field of `bits` bits as one unit.
@@ -665,6 +666,25 @@ impl State {
                 while self.left > 0 {
                     if *pos == end {
                         return Ok(Some(Status::Output));
+                    }
+                    // After the bytes of the bit buffer, a stretch of the input moves at once. A byte past the work
+                    // limit or the input goes through `put` and `byte`, which give its refusal or `Input`.
+                    let len = (self.left as usize).min(end - *pos).min(r.rest.len()).min(self.work);
+                    if r.n == 0 && len > 0 {
+                        out[*pos..*pos + len].copy_from_slice(&r.rest[..len]);
+                        r.rest = &r.rest[len..];
+                        r.bits += len as u64 * 8;
+                        // The bits above the valid bits were of the bytes that the copy took.
+                        r.buf = 0;
+                        self.work -= len;
+                        self.total += len as u64;
+                        #[expect(clippy::cast_possible_truncation, reason = "a meta-block has at most 2^24 bytes")]
+                        let copied = len as u32;
+                        self.left -= copied;
+                        *pos += len;
+                        self.p2 = if len >= 2 { out[*pos - 2] } else { self.p1 };
+                        self.p1 = out[*pos - 1];
+                        continue;
                     }
                     let unit = r.bits;
                     let Some(byte) = r.byte() else {
