@@ -62,13 +62,20 @@ pub(super) fn lookup(table: &[u32], bits: u64, root_bits: u32) -> u32 {
     table[(root >> 16) as usize + low]
 }
 
-/// The entry of the code at `offset` in `tables` that `bits` starts, from `root`, the first `N` entries of that
-/// code. A root of a fixed size needs no bounds check.
+/// The entry of the code at `offset` in `tables` that `bits` starts, from `root`, the first `N` entries from that
+/// offset, of which the root of the code takes `root_mask + 1`. A root of a fixed size needs no bounds check. A root
+/// of fewer than `N` entries has no second level.
 #[inline(always)]
-pub(super) fn lookup_root<const N: usize>(root: &[u32; N], tables: &[u32], offset: u32, bits: u64) -> u32 {
+pub(super) fn lookup_root<const N: usize>(
+    root: &[u32; N],
+    root_mask: usize,
+    tables: &[u32],
+    offset: u32,
+    bits: u64,
+) -> u32 {
     let root_bits = N.trailing_zeros();
     #[expect(clippy::cast_possible_truncation, reason = "the mask keeps the bits of the root")]
-    let entry = root[(bits as usize) & (N - 1)];
+    let entry = root[(bits as usize) & root_mask & (N - 1)];
     let len = entry & 0xff;
     if len <= root_bits {
         return entry;
@@ -200,6 +207,13 @@ impl Code {
                 index += 1;
             }
         }
+    }
+
+    /// The length of the longest code.
+    pub(super) fn longest(&self) -> u32 {
+        #[expect(clippy::cast_possible_truncation, reason = "a length is at most 15")]
+        let longest = self.counts.iter().rposition(|&count| count != 0).unwrap_or_default() as u32;
+        longest
     }
 
     /// The first canonical code of each length.

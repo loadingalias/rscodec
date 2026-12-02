@@ -279,6 +279,21 @@ const FAST_INPUT: usize = 16;
 /// The most distance codes: 16, 120 direct codes, and 48 codes for each of 8 postfix values.
 const DISTANCE_CODES: usize = 16 + 120 + (48 << 3);
 
+/// A meta-block shorter than this takes fitted roots, where the table writes of each code cost more than the mask of
+/// each lookup. The same length decides the wide root of `burli`.
+const FITTED_MAX: u32 = 4096;
+
+/// The roots of the literal, command, and distance codes of a meta-block.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Roots {
+    /// 8 bits, when the worst case of the other roots does not fit the arena.
+    Narrow,
+    /// 10 bits, in a meta-block of at least [`FITTED_MAX`] bytes.
+    Wide,
+    /// The bits of the longest code, at most 10, in a shorter meta-block: each lookup masks with the root of its code.
+    Fitted,
+}
+
 /// The work of a byte written to the arena: one table entry.
 const ENTRY_WORK: usize = 4;
 
@@ -332,7 +347,9 @@ struct State {
     /// The arena offset of each code of the literals, the commands, and the distances, and the bits of their roots.
     offsets: [[u32; 256]; 3],
     used: usize,
-    root_bits: u32,
+    roots: Roots,
+    /// The bits of the root of each code.
+    code_bits: [[u8; 256]; 3],
     /// The command: its insert-and-copy symbol, and its insert length and copy length after its extra bits.
     command: u32,
     insert: u32,
@@ -346,6 +363,7 @@ struct State {
     p2: u8,
     /// The arena offset of the literal code of each context ID in the current literal block, and its mode.
     literal_codes: [u32; 64],
+    literal_bits: [u8; 64],
     literal_mode: usize,
 }
 
@@ -505,7 +523,8 @@ impl State {
         reader: CodeReader::EMPTY,
         offsets: [[0; 256]; 3],
         used: 0,
-        root_bits: ROOT_BITS,
+        roots: Roots::Narrow,
+        code_bits: [[0; 256]; 3],
         command: 0,
         insert: 0,
         copy: 0,
@@ -517,6 +536,7 @@ impl State {
         p1: 0,
         p2: 0,
         literal_codes: [0; 64],
+        literal_bits: [0; 64],
         literal_mode: 0,
     };
 
@@ -864,15 +884,24 @@ impl State {
             }
             Step::Code(group, at) => {
                 self.reader.read(r)?;
-                let size = self.reader.code.prepare(self.root_bits);
+                // A fitted root takes the bits of the longest code. The worst case of the wide roots, which the arena
+                // holds, leaves `WIDE` entries after each code for the fixed view of its root.
+                #[expect(clippy::cast_possible_truncation, reason = "root bits are at most 10")]
+                let bits = match self.roots {
+                    Roots::Narrow => ROOT_BITS,
+                    Roots::Wide => WIDE_BITS,
+                    Roots::Fitted => self.reader.code.longest().min(WIDE_BITS),
+                } as u8;
+                let size = self.reader.code.prepare(u32::from(bits));
                 if size > tables.len() - self.used {
                     return Err(Stop::Refuse(ErrorKind::Workspace));
                 }
                 self.charge(size * ENTRY_WORK)?;
-                self.reader.code.build(&mut tables[self.used..], self.root_bits);
+                self.reader.code.build(&mut tables[self.used..], u32::from(bits));
                 #[expect(clippy::cast_possible_truncation, reason = "an arena offset fits u32 on each target")]
                 let offset = self.used as u32;
                 self.offsets[group][at as usize] = offset;
+                self.code_bits[group][at as usize] = bits;
                 self.used += size;
                 self.next_code(group, at + 1);
             }
@@ -888,7 +917,8 @@ impl State {
                 }
                 r.refill();
                 let table = &tables[self.offsets[COMMAND][self.cats[COMMAND].current as usize] as usize..];
-                let found = lookup(table, r.buf, self.root_bits);
+                let bits = self.code_bits[COMMAND][self.cats[COMMAND].current as usize];
+                let found = lookup(table, r.buf, u32::from(bits));
                 let len = found & 0xff;
                 r.peek(len)?;
                 r.consume(len);
@@ -930,7 +960,8 @@ impl State {
                     let id = context[0][usize::from(self.p1)] | context[1][usize::from(self.p2)];
                     r.refill();
                     let offset = self.literal_codes[usize::from(id)] as usize;
-                    let found = lookup(&tables[offset..], r.buf, self.root_bits);
+                    let bits = self.literal_bits[usize::from(id)];
+                    let found = lookup(&tables[offset..], r.buf, u32::from(bits));
                     let len = found & 0xff;
                     r.peek(len)?;
                     r.consume(len);
@@ -958,7 +989,8 @@ impl State {
                     let tree = self.map_d[4 * self.cats[DISTANCE].current as usize + context];
                     r.refill();
                     let offset = self.offsets[DISTANCE][usize::from(tree)] as usize;
-                    let found = lookup(&tables[offset..], r.buf, self.root_bits);
+                    let bits = self.code_bits[DISTANCE][usize::from(tree)];
+                    let found = lookup(&tables[offset..], r.buf, u32::from(bits));
                     let len = found & 0xff;
                     let code = found >> 16;
                     let extra_bits = distance_bits(code, self.postfix, self.direct);
@@ -1029,12 +1061,9 @@ impl State {
     fn literal_block(&mut self) {
         let block = self.cats[LITERAL].current as usize;
         self.literal_mode = usize::from(self.modes[block]);
-        for (code, &tree) in self
-            .literal_codes
-            .iter_mut()
-            .zip(&self.map_l[64 * block..64 * block + 64])
-        {
-            *code = self.offsets[LITERAL][usize::from(tree)];
+        for (at, &tree) in self.map_l[64 * block..64 * block + 64].iter().enumerate() {
+            self.literal_codes[at] = self.offsets[LITERAL][usize::from(tree)];
+            self.literal_bits[at] = self.code_bits[LITERAL][usize::from(tree)];
         }
     }
 
@@ -1050,10 +1079,10 @@ impl State {
     ) -> Result<(), Stop> {
         let end = end.min(pos.saturating_add(self.work));
         let start = *pos;
-        let result = if self.root_bits == WIDE_BITS {
-            self.commands::<WIDE>(tables, r, out, pos, end)
-        } else {
-            self.commands::<ROOT>(tables, r, out, pos, end)
+        let result = match self.roots {
+            Roots::Narrow => self.commands::<ROOT, false>(tables, r, out, pos, end),
+            Roots::Wide => self.commands::<WIDE, false>(tables, r, out, pos, end),
+            Roots::Fitted => self.commands::<WIDE, true>(tables, r, out, pos, end),
         };
         self.work -= *pos - start;
         result
@@ -1062,7 +1091,7 @@ impl State {
     /// The loop of the fast path for the CPU: with BMI2 on x86-64, where a shift or a mask by a bit count of the
     /// stream is then one instruction, as in libdeflate.
     #[inline(always)]
-    fn commands<const N: usize>(
+    fn commands<const N: usize, const FITTED: bool>(
         &mut self,
         tables: &[u32],
         r: &mut Reader<'_>,
@@ -1071,15 +1100,15 @@ impl State {
         end: usize,
     ) -> Result<(), Stop> {
         #[cfg(target_arch = "x86_64")]
-        if let Some(result) = bmi2::commands::<N>(self, tables, r, out, pos, end) {
+        if let Some(result) = bmi2::commands::<N, FITTED>(self, tables, r, out, pos, end) {
             return result;
         }
-        self.portable_commands::<N>(tables, r, out, pos, end)
+        self.portable_commands::<N, FITTED>(tables, r, out, pos, end)
     }
 
     /// The loop of the fast path compiled for any CPU.
     #[inline(never)]
-    fn portable_commands<const N: usize>(
+    fn portable_commands<const N: usize, const FITTED: bool>(
         &mut self,
         tables: &[u32],
         r: &mut Reader<'_>,
@@ -1087,7 +1116,7 @@ impl State {
         pos: &mut usize,
         end: usize,
     ) -> Result<(), Stop> {
-        self.fast_commands::<N>(tables, r, out, pos, end)
+        self.fast_commands::<N, FITTED>(tables, r, out, pos, end)
     }
 
     /// The commands of the fast path, with each hot value in a local value. A rare block switch, distance, or
@@ -1104,7 +1133,7 @@ impl State {
         clippy::too_many_lines,
         reason = "one loop keeps the hot values of a command in registers"
     )]
-    fn fast_commands<const N: usize>(
+    fn fast_commands<const N: usize, const FITTED: bool>(
         &mut self,
         tables: &[u32],
         r: &mut Reader<'_>,
@@ -1118,7 +1147,9 @@ impl State {
             map_l,
             modes,
             offsets,
+            code_bits,
             literal_codes,
+            literal_bits,
             literal_mode,
             last_distances,
             left: meta_left,
@@ -1150,19 +1181,46 @@ impl State {
         let written_base = *total - start as u64;
         let (p1_start, p2_start) = (*p1, *p2);
         let mut distances = *last_distances;
-        let mut codes = *literal_codes;
+        let (mut codes, mut block_bits) = (*literal_codes, *literal_bits);
         let mut mode = *literal_mode;
         let (mut roots, mut single) = literal_roots::<N>(tables, &codes);
-        let [mut literal_left, mut command_left, mut distance_left] = cats.each_ref().map(|cat| cat.left);
-        let mut command_offset = offsets[COMMAND][cats[COMMAND].current as usize];
-        let mut command_root = root::<N>(tables, command_offset);
-        // The code of each distance context of the current distance block.
-        let distance_codes = |block: u32| {
-            let offsets: [u32; 4] =
-                core::array::from_fn(|context| offsets[DISTANCE][usize::from(map_d[4 * block as usize + context])]);
-            (offsets, offsets.map(|offset| root::<N>(tables, offset)))
+        // The mask of each literal root, which only a fitted root reads. A root has at most 10 bits.
+        let masks_of = |bits: &[u8; 64]| {
+            if FITTED {
+                bits.map(|bits| 1usize.wrapping_shl(u32::from(bits)) - 1)
+            } else {
+                [0; 64]
+            }
         };
-        let (mut distance_offsets, mut distance_roots) = distance_codes(cats[DISTANCE].current);
+        let mut masks = masks_of(&block_bits);
+        let [mut literal_left, mut command_left, mut distance_left] = cats.each_ref().map(|cat| cat.left);
+        // A code: its root, the mask of a fitted root, and its offset in the arena.
+        let code_of = |group: usize, code: usize| {
+            let offset = offsets[group][code];
+            (
+                root::<N>(tables, offset),
+                1usize.wrapping_shl(u32::from(code_bits[group][code])) - 1,
+                offset,
+            )
+        };
+        let (mut command_root, mut command_mask, mut command_offset) = code_of(COMMAND, cats[COMMAND].current as usize);
+        // The code of each distance context of the current distance block.
+        let distance_codes_of = |block: u32| {
+            let codes: [_; 4] =
+                core::array::from_fn(|context| code_of(DISTANCE, usize::from(map_d[4 * block as usize + context])));
+            (
+                codes.map(|code| code.0),
+                codes.map(|code| code.1),
+                codes.map(|code| code.2),
+            )
+        };
+        let (mut distance_roots, mut distance_masks, mut distance_offsets) = distance_codes_of(cats[DISTANCE].current);
+        // The mask of a root, which only a fitted root reads.
+        macro_rules! fitted {
+            ($mask:expr) => {
+                if FITTED { $mask } else { N - 1 }
+            };
+        }
 
         // Gives at least 56 valid bits from the next 8 bytes, or leaves `$label` with `$exit`. The bits above
         // the valid bits are the next bits of `rest`, so a later refill adds the same bits there.
@@ -1226,8 +1284,9 @@ impl State {
             };
         }
         macro_rules! literal {
-            ($root:expr, $offset:expr) => {{
-                let found = lookup_root($root, tables, $offset, buf);
+            ($id:expr) => {{
+                let id = $id;
+                let found = lookup_root(roots[id], fitted!(masks[id]), tables, codes[id], buf);
                 consume!(found & 0xff);
                 #[expect(clippy::cast_possible_truncation, reason = "a literal is below 256")]
                 let byte = (found >> 16) as u8;
@@ -1248,11 +1307,10 @@ impl State {
                     let used = block_switch(&mut cats[COMMAND], buf, n).unwrap_or(n);
                     consume!(used);
                     command_left = cats[COMMAND].left;
-                    command_offset = offsets[COMMAND][cats[COMMAND].current as usize];
-                    command_root = root(tables, command_offset);
+                    (command_root, command_mask, command_offset) = code_of(COMMAND, cats[COMMAND].current as usize);
                     refill!('run, Ok(Step::Command));
                 }
-                let found = lookup_root(command_root, tables, command_offset, buf);
+                let found = lookup_root(command_root, fitted!(command_mask), tables, command_offset, buf);
                 consume!(found & 0xff);
                 command_left = command_left.wrapping_sub(1);
                 let sym = found >> 16;
@@ -1293,15 +1351,21 @@ impl State {
                         *code = offsets[LITERAL][usize::from(tree)];
                     }
                     (roots, single) = literal_roots(tables, &codes);
+                    // Wide and narrow roots give each code of a meta-block the same bits, which need no update.
+                    if FITTED {
+                        for (bits, &tree) in block_bits.iter_mut().zip(&map_l[64 * block..64 * block + 64]) {
+                            *bits = code_bits[LITERAL][usize::from(tree)];
+                        }
+                        masks = masks_of(&block_bits);
+                    }
                 }
                 let run = todo
                     .min(literal_left)
                     .min(u32::try_from(end.wrapping_sub(at)).unwrap_or(u32::MAX));
                 let run_end = at.wrapping_add(run as usize);
                 let done = if single {
-                    let (root, offset) = (roots[0], codes[0]);
                     let dst = &mut out[at..run_end];
-                    literals!(dst, literal!(root, offset))
+                    literals!(dst, literal!(0))
                 } else {
                     let (mut last, mut before) = context_bytes!();
                     let context = &CONTEXT[mode];
@@ -1309,7 +1373,7 @@ impl State {
                     literals!(dst, {
                         let id = usize::from(context[0][usize::from(last)] | context[1][usize::from(before)]) & 63;
                         before = last;
-                        last = literal!(roots[id], codes[id]);
+                        last = literal!(id);
                         last
                     })
                 };
@@ -1337,7 +1401,7 @@ impl State {
                 let used = block_switch(&mut cats[DISTANCE], buf, n).unwrap_or(n);
                 consume!(used);
                 distance_left = cats[DISTANCE].left;
-                (distance_offsets, distance_roots) = distance_codes(cats[DISTANCE].current);
+                (distance_roots, distance_masks, distance_offsets) = distance_codes_of(cats[DISTANCE].current);
             }
             // A refusal from here gives the bit where the distance starts: before the bits that it took.
             let mut taken = 0;
@@ -1356,7 +1420,13 @@ impl State {
                 });
                 // A copy length is at least 2.
                 let context = copy.min(5).wrapping_sub(2) as usize & 3;
-                let found = lookup_root(distance_roots[context], tables, distance_offsets[context], buf);
+                let found = lookup_root(
+                    distance_roots[context],
+                    fitted!(distance_masks[context]),
+                    tables,
+                    distance_offsets[context],
+                    buf,
+                );
                 let len = found & 0xff;
                 let code = found >> 16;
                 let (distance, extra_bits) = if code < 16 {
@@ -1430,7 +1500,7 @@ impl State {
             cat.left = left;
         }
         *last_distances = distances;
-        *literal_codes = codes;
+        (*literal_codes, *literal_bits) = (codes, block_bits);
         *literal_mode = mode;
         match result {
             Ok(Step::Header) => {
@@ -1537,7 +1607,13 @@ impl State {
             let wide = self.trees[0] as usize * WIDE_LITERAL
                 + self.cats[COMMAND].types as usize * WIDE_COMMAND
                 + self.trees[1] as usize * WIDE_DISTANCE;
-            self.root_bits = if wide <= arena { WIDE_BITS } else { ROOT_BITS };
+            self.roots = if wide > arena {
+                Roots::Narrow
+            } else if self.left < FITTED_MAX {
+                Roots::Fitted
+            } else {
+                Roots::Wide
+            };
             self.next_code(LITERAL, 0);
         }
     }
@@ -1666,7 +1742,7 @@ mod bmi2 {
 
     /// Runs the loop of the fast path, or gives `None` if the CPU does not have BMI2.
     #[inline(always)]
-    pub(super) fn commands<const N: usize>(
+    pub(super) fn commands<const N: usize, const FITTED: bool>(
         state: &mut State,
         tables: &[u32],
         r: &mut Reader<'_>,
@@ -1680,7 +1756,7 @@ mod bmi2 {
             _ => cfg!(target_feature = "bmi2"),
         };
         // SAFETY: the CPU has BMI2.
-        bmi2.then(|| unsafe { run::<N>(state, tables, r, out, pos, end) })
+        bmi2.then(|| unsafe { run::<N, FITTED>(state, tables, r, out, pos, end) })
     }
 
     /// # Safety
@@ -1688,7 +1764,7 @@ mod bmi2 {
     /// The CPU must support BMI2.
     #[target_feature(enable = "bmi2")]
     #[inline(never)]
-    fn run<const N: usize>(
+    fn run<const N: usize, const FITTED: bool>(
         state: &mut State,
         tables: &[u32],
         r: &mut Reader<'_>,
@@ -1696,7 +1772,7 @@ mod bmi2 {
         pos: &mut usize,
         end: usize,
     ) -> Result<(), Stop> {
-        state.fast_commands::<N>(tables, r, out, pos, end)
+        state.fast_commands::<N, FITTED>(tables, r, out, pos, end)
     }
 }
 
@@ -1707,9 +1783,6 @@ mod bmi2 {
               chunk starts before `pos + len`"
 )]
 mod chunks {
-    /// The step of a copy at each distance below 16: the largest multiple of the distance up to 16.
-    const STEP: [usize; 16] = [16, 16, 16, 15, 16, 15, 12, 14, 16, 9, 10, 11, 12, 13, 14, 15];
-
     /// Copies `len` bytes from `distance` bytes behind `pos` in chunks of 16 bytes, which write up to 15 bytes past
     /// the copy. A chunk reads only bytes before it, so the copy repeats a source shorter than itself.
     ///
@@ -1728,36 +1801,27 @@ mod chunks {
                     .is_some_and(|end| end <= out.len()),
             "the copy has its room"
         );
-        let source = pos - distance;
         let base = out.as_mut_ptr();
-        let mut at = 0;
-        if distance >= 16 {
-            while at < len {
-                // SAFETY: `at < len`, so the chunk at `pos + at` ends before `pos + len + 16`, which is in `out`, and
-                // the chunk at `source + at` ends at most at `pos + at`.
-                unsafe {
-                    let chunk = base.add(source + at).cast::<[u8; 16]>().read_unaligned();
-                    base.add(pos + at).cast::<[u8; 16]>().write_unaligned(chunk);
-                }
-                at += 16;
+        let (mut at, mut distance) = (0, distance);
+        // Below 16, a chunk gives `distance` right bytes, and the bytes so far repeat the source, so the next chunk
+        // can read twice as far back and give twice as many.
+        while distance < 16 && at < len {
+            // SAFETY: `at < len`, so the chunk at `pos + at` ends before `pos + len + 16`, which is in `out`. The
+            // chunk that it reads starts at `pos - distance` of the call, as `at` grows with `distance`.
+            unsafe {
+                let chunk = base.add(pos + at - distance).cast::<[u8; 16]>().read_unaligned();
+                base.add(pos + at).cast::<[u8; 16]>().write_unaligned(chunk);
             }
-            return;
+            at += distance;
+            distance *= 2;
         }
-        // The copy repeats its first `distance` bytes. A chunk of 16 bytes of that period, written at each multiple
-        // of the distance up to 16, gives each byte its value, as each write starts at the same point of the period.
-        let mut pattern = [0; 16];
-        for at in 0..16 {
-            pattern[at] = if at < distance {
-                out[source + at]
-            } else {
-                pattern[at - distance]
-            };
-        }
-        let step = STEP[distance];
         while at < len {
-            // SAFETY: `at < len`, so the chunk at `pos + at` ends before `pos + len + 16`, which is in `out`.
-            unsafe { base.add(pos + at).cast::<[u8; 16]>().write_unaligned(pattern) };
-            at += step;
+            // SAFETY: as above, and the chunk that it reads ends at most at `pos + at`.
+            unsafe {
+                let chunk = base.add(pos + at - distance).cast::<[u8; 16]>().read_unaligned();
+                base.add(pos + at).cast::<[u8; 16]>().write_unaligned(chunk);
+            }
+            at += 16;
         }
     }
 }
@@ -1789,7 +1853,7 @@ fn block_switch(category: &mut Category, buf: u64, n: u32) -> Option<u32> {
     Some(used)
 }
 
-/// The root of the table of each literal context ID of a block, and whether all the IDs share one code.
+/// The root of the code of each literal context ID of a block, and whether all the IDs share one code.
 fn literal_roots<'t, const N: usize>(tables: &'t [u32], codes: &[u32; 64]) -> ([&'t [u32; N]; 64], bool) {
     (
         codes.map(|offset| root(tables, offset)),
@@ -1797,11 +1861,11 @@ fn literal_roots<'t, const N: usize>(tables: &'t [u32], codes: &[u32; 64]) -> ([
     )
 }
 
-/// The root of the code at `offset` in the arena.
+/// The first `N` entries from `offset` in the arena.
 fn root<const N: usize>(tables: &[u32], offset: u32) -> &[u32; N] {
     tables[offset as usize..]
         .first_chunk()
-        .expect("each code that a block uses has its table in the arena")
+        .expect("the arena holds `N` entries after each code that a block uses")
 }
 
 /// The extra bits of a distance code.
