@@ -74,6 +74,11 @@ zenflate = "=0.4.1"
 # 0.6.9 enters on 2026-12-01, after the 7-day publish-age cooldown.
 zlib-rs = "=0.6.8"
 zune-inflate = "=0.2.54"
+# The Brotli rivals of C305 (the user, 2026-12-02). Only `benches/brotli.rs` uses them.
+# brotlic binds Google's C library, a reference row that sets no gate.
+brotlic = "=0.8.4"
+burli = "=0.3.8"
+mbrotli = "=0.5.23"
 
 [[example]]
 name = "base64url"
@@ -109,6 +114,10 @@ harness = false
 
 [[bench]]
 name = "deflate"
+harness = false
+
+[[bench]]
+name = "brotli"
 harness = false
 
 [workspace]

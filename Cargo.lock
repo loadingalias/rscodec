@@ -156,10 +156,75 @@ dependencies = [
 ]
 
 [[package]]
+name = "borrowed-buf"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f17ad7280ae7c89e7f53e05a9cd48d66b77b51c4ad7fb7a5195cec0e2548b50"
+
+[[package]]
+name = "branches"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "570b591f2c5947596f3e5b0fcf59a71068ece15aa710446ce7eb670c3620350c"
+
+[[package]]
+name = "brotlic"
+version = "0.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2191d58e061de06588bbed469453b84b6f732c1040a4ea76ae0551ea1c203958"
+dependencies = [
+ "brotlic-sys",
+]
+
+[[package]]
+name = "brotlic-sys"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44564126338ef14526ee5eddb56795cde7fc432ced4f3cfc39f1ec4fe74929c8"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
+
+[[package]]
+name = "burli"
+version = "0.3.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "87dba72e51d630e5011e19c53f052e527d4f55e5cc4bf70c9d79049a19ef3b4c"
+dependencies = [
+ "burli-core",
+ "burli-decode",
+ "burli-encode",
+]
+
+[[package]]
+name = "burli-core"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35e485b05bf984b3ec41921ac734239b4c3d02acaa1e3d143b08ffa6d98705a6"
+
+[[package]]
+name = "burli-decode"
+version = "0.3.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "590d0c434f413916b4328d0eac394a340424b4bf31641b1d37debc1f3dbd018b"
+dependencies = [
+ "burli-core",
+]
+
+[[package]]
+name = "burli-encode"
+version = "0.3.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34d3b3edb3e3ea238de9a7b19622436932a47243f6171f96af5d8ae6ab1410ba"
+dependencies = [
+ "burli-core",
+]
 
 [[package]]
 name = "bytes"
@@ -433,6 +498,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "fearless_simd"
+version = "1.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a7107516a8be9a4ffe92495f3dbfe04348be0ad18f17c67a1d846511f99e599"
+
+[[package]]
+name = "fearless_simd_macros"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3e91d94c6885390b81782d7ee60fd6583b33907333a8b340de25ccf468353315"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -652,6 +734,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0cbb8285d2e2bd4b8d4155840ae81929354b4ba0d7b3c272c84761ffa2141e1f"
 dependencies = [
  "libdeflate-sys",
+]
+
+[[package]]
+name = "mbrotli"
+version = "0.5.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f9800f1043f87166734ce06a693b395ab75f71bb8ae0f6090b13e2a7ec17387d"
+dependencies = [
+ "borrowed-buf",
+ "branches",
+ "fearless_simd",
+ "fearless_simd_macros",
+ "thiserror",
 ]
 
 [[package]]
@@ -932,6 +1027,8 @@ dependencies = [
  "base64-simd",
  "base64-turbo",
  "base64ct",
+ "brotlic",
+ "burli",
  "const-hex",
  "criterion",
  "data-encoding",
@@ -940,6 +1037,7 @@ dependencies = [
  "flexon",
  "jiter",
  "libdeflater",
+ "mbrotli",
  "miniz_oxide",
  "rscodec",
  "rscrypto",

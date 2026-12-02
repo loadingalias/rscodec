@@ -6,9 +6,11 @@
 mod codecs;
 #[path = "../common/mod.rs"]
 mod common;
+#[path = "../common/corpus.rs"]
+mod corpus;
 
 use core::ops::RangeInclusive;
-use std::{fs, path::Path, sync::LazyLock};
+use std::sync::LazyLock;
 
 use codecs::{
     Decode, Encode, LibdeflateDecode, LibdeflateEncode, MinizDecode, MinizEncode, MinizSession, RscodecDecode,
@@ -16,6 +18,7 @@ use codecs::{
     ZenflateEncode, ZenflateSession, ZlibRsDecode, ZlibRsEncode, ZuneDecode,
 };
 use common::Group;
+use corpus::{CHUNKS, INPUTS, Input};
 use criterion::{Criterion, Throughput};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,59 +46,12 @@ const LEVELS: [u8; 3] = [1, 6, 9];
 const ZENFLATE_EFFORT_MAX: u8 = 30;
 /// The level of the streams in the cross-decode check.
 const CHECK_LEVEL: u8 = 6;
-/// Each input is the first bytes of one corpus file. A file shorter than a cut gives no input of that cut.
-const CUTS: [usize; 4] = [512, 4096, 65536, 1 << 20];
 /// The input of each session call.
 const PIECE_BYTES: usize = 4096;
 /// The output window of each session call.
 const WINDOW_BYTES: usize = 4096;
 /// zenflate stores up to 32 bytes past the decoded end, within the output.
 const MARGIN: usize = 64;
-/// The distinct input that a rotating cell cycles through, in chunks of its cut. One repeated input lets the
-/// branch predictor learn it, and a server never encodes or decodes one body twice in a row. A single input of
-/// 1 MiB was too long to learn, so a cell has at least two chunks.
-const ROTATION_BYTES: usize = 1 << 20;
-
-const SILESIA: [&str; 12] = [
-    "dickens", "mozilla", "mr", "nci", "ooffice", "osdb", "reymont", "samba", "sao", "webster", "x-ray", "xml",
-];
-const JSON: [&str; 3] = ["twitter", "citm_catalog", "canada"];
-
-struct Input {
-    label: String,
-    bytes: Vec<u8>,
-}
-
-/// Each corpus file and its name.
-static FILES: LazyLock<Vec<(&str, Vec<u8>)>> = LazyLock::new(|| {
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("benches/data/fetched");
-    let silesia = SILESIA.map(|name| (name, data.join("silesia").join(name)));
-    let json = JSON.map(|name| (name, data.join(format!("{name}.json"))));
-    silesia
-        .into_iter()
-        .chain(json)
-        .map(|(name, path)| {
-            (
-                name,
-                fs::read(path).expect("fetch the corpora of benches/data/README.md first"),
-            )
-        })
-        .collect()
-});
-
-static INPUTS: LazyLock<Vec<Input>> = LazyLock::new(|| {
-    FILES
-        .iter()
-        .flat_map(|(name, bytes)| {
-            CUTS.into_iter()
-                .filter(|&cut| cut <= bytes.len())
-                .map(move |cut| Input {
-                    label: format!("{name}-{cut}"),
-                    bytes: bytes[..cut].to_vec(),
-                })
-        })
-        .collect()
-});
 
 /// One rotating encode cell: consecutive chunks of one file. Its rows add the level to its label.
 struct Cell {
@@ -106,23 +62,17 @@ struct Cell {
 }
 
 static CELLS: LazyLock<Vec<Cell>> = LazyLock::new(|| {
-    let mut cells = Vec::new();
-    for format in Format::ALL {
-        for (name, bytes) in FILES.iter() {
-            for cut in CUTS {
-                let count = (ROTATION_BYTES / cut).max(2).min(bytes.len() / cut);
-                if count >= 2 {
-                    cells.push(Cell {
-                        format,
-                        label: format!("{name}-{cut}"),
-                        cut,
-                        chunks: bytes.chunks_exact(cut).take(count).collect(),
-                    });
-                }
-            }
-        }
-    }
-    cells
+    Format::ALL
+        .into_iter()
+        .flat_map(|format| {
+            CHUNKS.iter().map(move |chunks| Cell {
+                format,
+                label: chunks.label.clone(),
+                cut: chunks.cut,
+                chunks: chunks.chunks.clone(),
+            })
+        })
+        .collect()
 });
 
 /// One rotating decode cell: the chunks of a cell and the stream that zlib-rs writes for each at one level.

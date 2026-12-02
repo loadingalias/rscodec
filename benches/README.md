@@ -6,6 +6,7 @@ Run these commands from the repository root. The last argument selects the opera
 cargo bench --locked --bench base_n -- 'base64-decode/.*/url-32$'
 cargo bench --locked --bench json -- 'json-typed/.*/a2-jose-header$'
 cargo bench --locked --bench deflate -- 'deflate-decode/.*/dickens-65536-6$'
+cargo bench --locked --bench brotli -- 'brotli-decode-rotation/.*/dickens-65536-q5-w22$'
 ```
 
 Base64 and hex benchmarks require a host that can run `with_dit`. Fetch the three large corpora before running the JSON benchmarks. [Benchmark inputs and checksums](data/README.md)
@@ -22,6 +23,8 @@ Base64 and hex benchmarks require a host that can run `with_dit`. Fetch the thre
 | `*-session-decode`, `*-session-encode` | Take the input in 4 KiB pieces, and write each call into a 4 KiB window. |
 | `*-decode-rotation`, `*-session-decode-rotation` | Decode consecutive chunks of one file in turn, up to 1 MiB of input and at least two chunks. These rows set the decode gate. |
 | `*-encode-rotation`, `*-session-encode-rotation` | Encode the same chunks in turn, in each format that rscodec writes. These rows set the encode gate. |
+| `brotli-decode`, `brotli-decode-rotation`, `brotli-session-decode-rotation` | Decode the stream that `mbrotli` writes at quality 0, 2, 5, 8, or 11 and window 22 or 24. `mbrotli` states that it writes the bytes of Google's encoder. |
+| `brotli-encode-rotation`, `brotli-session-encode-rotation` | Encode the chunks in turn at quality 4, 5, or 6 and window 22. Each row prints the sum of its stream sizes. |
 
 Base64 and hex rows share 64-byte-aligned buffers. Base64 and hex output must match the reference bytes.
 `rscodec-secret` measures calls within one DIT scope. `rscodec-secret-cold` opens a scope per call.
@@ -38,6 +41,13 @@ The scales are sirocco and zlib-rs 0 to 9, miniz_oxide 0 to 10, and libdeflate 0
 zenflate has two scales: the levels of libdeflate, whose bytes it writes, and `zenflate-effort` 0 to 30. Efforts above 30 run its Zopfli parser.
 A gate session cell compares sessions only. libdeflate has no session. zenflate's incremental encoder takes the whole input so far in one buffer on each call.
 A sirocco session copies each piece into one 256 KiB buffer, the size that sirocco names as fastest.
+The Brotli rows compare `mbrotli` and `burli`, with Google's C library through `brotlic` as a reference row. [Rivals](../docs/competitors/brotli.md)
+Before timing, each Brotli decoder decodes the stream of each encoder at each quality of a cell and each window. Google's decoder decodes the output of each encode row.
+A row named `-cold` sets up a new context in each call. Google's one-call API always does, and each Google or `burli` session starts a new state.
+`burli` encodes qualities 0 to 5 only. Its encoder session writes to an `io::Write`, so it fills no caller buffer.
+The heap columns count only the Rust allocator. Google's C code allocates with `malloc`, so its rows report no heap use.
+The C305 screen ran the shipped build at one stack position on Xeon and Graviton4, pinned to one core, with 10 samples of 0.2 s per row. [Brotli screen](results/c305-brotli-screen.csv)
+Its `low_ns` and `high_ns` bound Criterion's confidence interval of one run. Its `stream_bytes` is the sum of the stream sizes of an encode row.
 A repeated input lets the branch predictor learn it. On a Xeon, zenflate decoded a repeated 64 KiB stream 29% faster than 64 distinct ones. So the decode and encode gates use the rotation rows, and the repeated rows stay for comparison.
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
