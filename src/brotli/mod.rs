@@ -8,8 +8,11 @@ mod tables;
 
 use core::fmt;
 
-use prefix::{CodeReader, TABLE_COMMAND, TABLE_COUNTS, TABLE_DISTANCE, TABLE_LITERAL, TABLE_MAP, TABLE_TYPES, lookup};
-use tables::{BLOCK_COUNT, COMMAND_CELLS, CONTEXT, COPY, DICTIONARY, DOFFSET, INSERT, NDBITS, TRANSFORMS, WORD_MAX};
+use prefix::{
+    CodeReader, ROOT, TABLE_COMMAND, TABLE_COUNTS, TABLE_DISTANCE, TABLE_LITERAL, TABLE_MAP, TABLE_TYPES, lookup,
+    lookup_root,
+};
+use tables::{BLOCK_COUNT, COMMANDS, CONTEXT, DICTIONARY, DOFFSET, IMPLICIT_END, NDBITS, TRANSFORMS, WORD_MAX};
 
 use crate::stream::{Progress, Status};
 
@@ -110,8 +113,9 @@ type Refusal = (ErrorKind, u64);
 pub(crate) struct Reader<'i> {
     input: &'i [u8],
     rest: &'i [u8],
+    /// Above the valid bits, the next bits of `rest`, or zero.
     buf: u64,
-    /// The valid bits of `buf`, at most 64. Bits above them are zero.
+    /// The valid bits of `buf`, at most 63.
     n: u32,
     /// The bits read since the start of the stream.
     bits: u64,
@@ -122,9 +126,15 @@ const fn mask(bits: u32) -> u64 {
 }
 
 impl Reader<'_> {
-    /// Gives at least 57 valid bits while the input lasts. No unit holds more.
+    /// Gives at least 56 valid bits while the input lasts. No unit holds more.
     fn refill(&mut self) {
-        while self.n <= 56
+        if let Some(chunk) = self.rest.first_chunk::<8>() {
+            self.buf |= u64::from_le_bytes(*chunk) << self.n;
+            self.rest = &self.rest[((63 - self.n) >> 3) as usize..];
+            self.n |= 56;
+            return;
+        }
+        while self.n < 56
             && let Some((&byte, rest)) = self.rest.split_first()
         {
             self.buf |= u64::from(byte) << self.n;
@@ -134,7 +144,7 @@ impl Reader<'_> {
     }
 
     /// The next `bits` bits, or [`Stop::Input`] when the input ended before them. After a refill, a unit of at
-    /// most 57 bits stops only at the end of the input.
+    /// most 56 bits stops only at the end of the input.
     fn peek(&self, bits: u32) -> Result<u64, Stop> {
         if bits > self.n {
             return Err(Stop::Input);
@@ -142,7 +152,7 @@ impl Reader<'_> {
         Ok(self.buf & mask(bits))
     }
 
-    /// The next `bits` bits, with zeros past the valid bits.
+    /// The next `bits` bits, which can pass the valid bits.
     const fn peek_some(&self, bits: u32) -> u64 {
         self.buf & mask(bits)
     }
@@ -187,6 +197,8 @@ impl Reader<'_> {
         }
         let (&byte, rest) = self.rest.split_first()?;
         self.rest = rest;
+        // The buffer held no valid bit, and its other bits are of the byte that this takes.
+        self.buf = 0;
         self.bits += 8;
         Some(byte)
     }
@@ -253,9 +265,6 @@ enum Step {
 /// The input that the fast path takes before it leaves: one refill of 8 bytes, twice.
 const FAST_INPUT: usize = 16;
 
-/// The bits of a block switch: a type code, a count code, and 24 extra bits.
-const SWITCH_BITS: u32 = 15 + 15 + 24;
-
 /// The work of a byte written to the arena: one table entry.
 const ENTRY_WORK: usize = 4;
 
@@ -300,12 +309,10 @@ pub struct Decoder<T, W> {
     /// The arena offset of each code of the literals, the commands, and the distances.
     offsets: [[u32; 256]; 3],
     used: usize,
-    /// The command: insert length and copy length, or the parts of its symbol before its extra bits.
+    /// The command: its insert-and-copy symbol, and its insert length and copy length after its extra bits.
+    command: u32,
     insert: u32,
     copy: u32,
-    insert_code: u32,
-    copy_code: u32,
-    implicit: bool,
     distance: usize,
     word: [u8; WORD_MAX],
     word_len: usize,
@@ -368,11 +375,9 @@ where
             reader: CodeReader::EMPTY,
             offsets: [[0; 256]; 3],
             used: 0,
+            command: 0,
             insert: 0,
             copy: 0,
-            insert_code: 0,
-            copy_code: 0,
-            implicit: false,
             distance: 0,
             word: [0; WORD_MAX],
             word_len: 0,
@@ -509,9 +514,9 @@ where
                     let back = (r.n / 8).min(u32::try_from(r.pos()).unwrap_or(u32::MAX));
                     r.rest = &r.input[r.pos() - back as usize..];
                     r.n -= back * 8;
-                    r.buf &= mask(r.n);
                 }
-                self.buf = r.buf;
+                // The next call reads its input after the valid bits.
+                self.buf = r.buf & mask(r.n);
                 self.n = r.n;
                 self.bits = r.bits;
                 Ok(Progress {
@@ -553,9 +558,10 @@ where
         Ok(())
     }
 
-    /// Writes one byte of the meta-block. The caller checked the room in `out`.
-    fn put(&mut self, out: &mut [u8], pos: &mut usize, byte: u8) -> Result<(), Stop> {
-        self.charge(1)?;
+    /// Writes one byte of the meta-block, from the unit that starts at bit `unit`. The caller checked the room in
+    /// `out`.
+    fn put(&mut self, out: &mut [u8], pos: &mut usize, byte: u8, unit: u64) -> Result<(), Stop> {
+        self.charge(1).map_err(|_| Stop::At(ErrorKind::Work, unit))?;
         out[*pos] = byte;
         *pos += 1;
         self.p2 = self.p1;
@@ -627,10 +633,11 @@ where
                     if *pos == out.len() {
                         return Ok(Some(Status::Output));
                     }
+                    let unit = r.bits;
                     let Some(byte) = r.byte() else {
                         return Err(Stop::Input);
                     };
-                    self.put(out, pos, byte)?;
+                    self.put(out, pos, byte, unit)?;
                 }
                 self.end_meta_block();
             }
@@ -795,7 +802,9 @@ where
                     return Ok(None);
                 }
                 if self.cats[COMMAND].left == 0 {
+                    // A block switch is a unit of its own.
                     self.switch(r, COMMAND)?;
+                    return Ok(None);
                 }
                 r.refill();
                 let table =
@@ -805,27 +814,23 @@ where
                 r.peek(len)?;
                 r.consume(len);
                 self.cats[COMMAND].left -= 1;
-                let sym = found >> 16;
-                let (insert, copy, implicit) = COMMAND_CELLS[(sym >> 6) as usize];
-                self.insert_code = u32::from(insert) + (sym >> 3 & 7);
-                self.copy_code = u32::from(copy) + (sym & 7);
-                self.implicit = implicit;
+                self.command = found >> 16;
                 self.step = Step::Extra;
             }
             Step::Extra => {
-                let (insert_base, insert_bits) = INSERT[self.insert_code as usize];
-                let (copy_base, copy_bits) = COPY[self.copy_code as usize];
+                let command = COMMANDS[self.command as usize];
+                let (insert_bits, copy_bits) = (u32::from(command.insert_bits), u32::from(command.copy_bits));
                 r.refill();
                 let bits = r.peek(insert_bits + copy_bits)?;
                 #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
                 let (insert_extra, copy_extra) = ((bits & mask(insert_bits)) as u32, (bits >> insert_bits) as u32);
-                let insert = insert_base + insert_extra;
+                let insert = command.insert_base + insert_extra;
                 if insert > self.left {
                     return Err(Stop::Refuse(ErrorKind::Length));
                 }
                 r.consume(insert_bits + copy_bits);
                 self.insert = insert;
-                self.copy = copy_base + copy_extra;
+                self.copy = u32::from(command.copy_base) + copy_extra;
                 self.step = Step::Literals;
             }
             Step::Literals => {
@@ -837,6 +842,7 @@ where
                         self.switch(r, LITERAL)?;
                         self.literal_block();
                     }
+                    let unit = r.bits;
                     let context = &CONTEXT[self.literal_mode];
                     let id = context[0][usize::from(self.p1)] | context[1][usize::from(self.p2)];
                     r.refill();
@@ -848,7 +854,7 @@ where
                     self.cats[LITERAL].left -= 1;
                     #[expect(clippy::cast_possible_truncation, reason = "a literal is below 256")]
                     let byte = (found >> 16) as u8;
-                    self.put(out, pos, byte)?;
+                    self.put(out, pos, byte, unit)?;
                     self.insert -= 1;
                 }
                 if self.left == 0 {
@@ -858,11 +864,12 @@ where
                 }
             }
             Step::Distance => {
-                let distance = if self.implicit {
+                let distance = if self.command < IMPLICIT_END {
                     self.last_distances[0]
                 } else {
                     if self.cats[DISTANCE].left == 0 {
                         self.switch(r, DISTANCE)?;
+                        return Ok(None);
                     }
                     let context = (self.copy.min(5) - 2) as usize;
                     let tree = self.map_d[4 * self.cats[DISTANCE].current as usize + context];
@@ -920,7 +927,7 @@ where
                         return Ok(Some(Status::Output));
                     }
                     let byte = self.word[self.word_at];
-                    self.put(out, pos, byte)?;
+                    self.put(out, pos, byte, r.bits)?;
                     self.word_at += 1;
                 }
                 self.after_command();
@@ -960,6 +967,9 @@ where
 
     /// The commands of the fast path, with each hot value in a local value. A rare block switch, distance, or
     /// word goes through a helper of plain values, so no value of the loop needs to live in memory.
+    ///
+    /// Each unit starts after a refill, which gives at least 56 valid bits from the next 8 bytes or leaves the
+    /// loop. No unit takes more, and 3 literals take at most 45 bits, so the bit count never passes zero.
     #[inline(never)]
     #[expect(
         clippy::too_many_lines,
@@ -983,11 +993,9 @@ where
             p1,
             p2,
             step,
+            command: command_state,
             insert: insert_state,
             copy: copy_state,
-            insert_code: insert_code_state,
-            copy_code: copy_code_state,
-            implicit: implicit_state,
             distance: distance_state,
             word,
             word_len,
@@ -1001,38 +1009,38 @@ where
         let (postfix, direct, window) = (*postfix, *direct, *window_size as u64);
         let (mut buf, mut n, mut rest) = (r.buf, r.n, r.rest);
         let (rest_start, n_start, bits_start) = (rest.len(), n, r.bits);
-        let mut at = *pos;
-        let (mut last, mut before) = (*p1, *p2);
-        let mut left = *meta_left;
-        let mut written = *total;
+        let start = *pos;
+        let mut at = start;
+        // `at` gives the bytes left in the meta-block, the bytes written since the start of the stream, and the two
+        // bytes before it: from `out` after `start`, and from `p1` and `p2` before it.
+        let meta_end = start + *meta_left as usize;
+        let written_base = *total - start as u64;
+        let (p1_start, p2_start) = (*p1, *p2);
         let mut distances = *last_distances;
         let mut codes = *literal_codes;
         let mut mode = *literal_mode;
-        let mut command_table = offsets[COMMAND][cats[COMMAND].current as usize] as usize;
-        let mut mark;
+        let (mut roots, mut single) = literal_roots(tables, &codes);
+        let [mut literal_left, mut command_left, mut distance_left] = cats.each_ref().map(|cat| cat.left);
+        let mut command_offset = offsets[COMMAND][cats[COMMAND].current as usize];
+        let mut command_root = root(tables, command_offset);
 
-        // Gives `$bits` valid bits from the next 8 bytes, or leaves the loop with `$exit`.
-        macro_rules! ensure {
-            ($label:lifetime, $bits:expr) => {
-                ensure!($label, $bits, ())
-            };
-            ($label:lifetime, $bits:expr, $exit:expr) => {
-                if n < $bits {
-                    let Some(chunk) = rest.first_chunk::<8>() else {
-                        break $label($exit);
-                    };
-                    let take = (64 - n) >> 3;
-                    buf |= (u64::from_le_bytes(*chunk) & (u64::MAX >> (64 - take * 8))) << n;
-                    n += take * 8;
-                    rest = &rest[take as usize..];
-                }
+        // Gives at least 56 valid bits from the next 8 bytes, or leaves `$label` with `$exit`. The bits above
+        // the valid bits are the next bits of `rest`, so a later refill adds the same bits there.
+        macro_rules! refill {
+            ($label:lifetime, $exit:expr) => {
+                let Some(chunk) = rest.first_chunk::<8>() else {
+                    break $label($exit);
+                };
+                buf |= u64::from_le_bytes(*chunk) << (n & 63);
+                rest = &rest[(!n >> 3 & 7) as usize..];
+                n |= 56;
             };
         }
         macro_rules! consume {
             ($bits:expr) => {{
                 let bits = $bits;
-                buf >>= bits;
-                n -= bits;
+                buf = buf.wrapping_shr(bits);
+                n = n.wrapping_sub(bits);
             }};
         }
         macro_rules! position {
@@ -1040,115 +1048,146 @@ where
                 bits_start + ((rest_start - rest.len()) as u64) * 8 + u64::from(n_start) - u64::from(n)
             };
         }
+        // The two bytes before `out[at]`, for a literal context.
+        macro_rules! context_bytes {
+            () => {
+                if at >= start + 2 {
+                    (out[at - 1], out[at - 2])
+                } else if at > start {
+                    (out[at - 1], p1_start)
+                } else {
+                    (p1_start, p2_start)
+                }
+            };
+        }
+        // Decodes `$dst` with `$literal`, 3 literals for each refill, and gives the count that it decoded.
+        macro_rules! literals {
+            ($dst:expr, $literal:expr) => {
+                'literals: {
+                    let (chunks, tail) = $dst.as_chunks_mut::<3>();
+                    let mut done = 0u32;
+                    for chunk in chunks {
+                        refill!('literals, done);
+                        for slot in chunk {
+                            *slot = $literal;
+                        }
+                        done += 3;
+                    }
+                    for slot in tail {
+                        refill!('literals, done);
+                        *slot = $literal;
+                        done += 1;
+                    }
+                    done
+                }
+            };
+        }
+        macro_rules! literal {
+            ($root:expr, $offset:expr) => {{
+                let found = lookup_root($root, tables, $offset, buf);
+                consume!(found & 0xff);
+                #[expect(clippy::cast_possible_truncation, reason = "a literal is below 256")]
+                let byte = (found >> 16) as u8;
+                byte
+            }};
+        }
 
         let result: Result<Step, (ErrorKind, u64)> = 'run: loop {
             // A block switch of 54 bits when the block ends, then a command symbol of 15 bits.
-            if cats[COMMAND].left == 0 {
-                ensure!('run, SWITCH_BITS, Ok(Step::Command));
+            refill!('run, Ok(Step::Command));
+            if command_left == 0 {
                 let used = block_switch(&mut cats[COMMAND], buf, n).unwrap_or(n);
                 consume!(used);
-                command_table = offsets[COMMAND][cats[COMMAND].current as usize] as usize;
+                command_left = cats[COMMAND].left;
+                command_offset = offsets[COMMAND][cats[COMMAND].current as usize];
+                command_root = root(tables, command_offset);
+                refill!('run, Ok(Step::Command));
             }
-            ensure!('run, 15, Ok(Step::Command));
-            let found = lookup(&tables[command_table..], buf);
+            let found = lookup_root(command_root, tables, command_offset, buf);
             consume!(found & 0xff);
-            cats[COMMAND].left -= 1;
+            command_left -= 1;
             let sym = found >> 16;
-            let (insert_cell, copy_cell, implicit) = COMMAND_CELLS[(sym >> 6) as usize];
-            let insert_code = u32::from(insert_cell) + (sym >> 3 & 7);
-            let copy_code = u32::from(copy_cell) + (sym & 7);
-            let (insert_base, insert_bits) = INSERT[insert_code as usize];
-            let (copy_base, copy_bits) = COPY[copy_code as usize];
-            mark = position!();
-            ensure!('run, insert_bits + copy_bits, {
-                *insert_code_state = insert_code;
-                *copy_code_state = copy_code;
-                *implicit_state = implicit;
+            let command = COMMANDS[sym as usize];
+            refill!('run, {
+                *command_state = sym;
                 Ok(Step::Extra)
             });
+            let (insert_bits, copy_bits) = (u32::from(command.insert_bits), u32::from(command.copy_bits));
             #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
-            let insert = insert_base + (buf & mask(insert_bits)) as u32;
+            let insert = command.insert_base + (buf & mask(insert_bits)) as u32;
             #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
-            let copy = copy_base + (buf >> insert_bits & mask(copy_bits)) as u32;
-            if insert > left {
-                break 'run Err((ErrorKind::Length, mark));
+            let copy = u32::from(command.copy_base) + (buf >> insert_bits & mask(copy_bits)) as u32;
+            if insert as usize > meta_end - at {
+                break 'run Err((ErrorKind::Length, position!()));
             }
             consume!(insert_bits + copy_bits);
 
             // The literals, in stretches that stay inside one literal block.
             let mut todo = insert;
             while todo > 0 {
-                if cats[LITERAL].left == 0 {
-                    ensure!('run, SWITCH_BITS, {
-                        *insert_state = todo;
-                        *copy_state = copy;
-                        *implicit_state = implicit;
+                if literal_left == 0 {
+                    refill!('run, {
+                        (*command_state, *insert_state, *copy_state) = (sym, todo, copy);
                         Ok(Step::Literals)
                     });
                     let used = block_switch(&mut cats[LITERAL], buf, n).unwrap_or(n);
                     consume!(used);
+                    literal_left = cats[LITERAL].left;
                     let block = cats[LITERAL].current as usize;
                     mode = usize::from(modes[block]);
                     for (code, &tree) in codes.iter_mut().zip(&map_l[64 * block..64 * block + 64]) {
                         *code = offsets[LITERAL][usize::from(tree)];
                     }
+                    (roots, single) = literal_roots(tables, &codes);
                 }
-                let run = todo
-                    .min(cats[LITERAL].left)
-                    .min(u32::try_from(end - at).unwrap_or(u32::MAX));
-                let context = &CONTEXT[mode];
-                let mut done = 0;
-                'literals: loop {
-                    if done == run {
-                        break 'literals;
-                    }
-                    ensure!('literals, 15);
-                    let id = context[0][usize::from(last)] | context[1][usize::from(before)];
-                    let found = lookup(&tables[codes[usize::from(id & 63)] as usize..], buf);
-                    consume!(found & 0xff);
-                    #[expect(clippy::cast_possible_truncation, reason = "a literal is below 256")]
-                    let byte = (found >> 16) as u8;
-                    out[at] = byte;
-                    at += 1;
-                    before = last;
-                    last = byte;
-                    done += 1;
-                }
-                cats[LITERAL].left -= done;
+                let run = todo.min(literal_left).min(u32::try_from(end - at).unwrap_or(u32::MAX));
+                let done = if single {
+                    let (root, offset) = (roots[0], codes[0]);
+                    let dst = &mut out[at..at + run as usize];
+                    literals!(dst, literal!(root, offset))
+                } else {
+                    let (mut last, mut before) = context_bytes!();
+                    let context = &CONTEXT[mode];
+                    let dst = &mut out[at..at + run as usize];
+                    literals!(dst, {
+                        let id = usize::from(context[0][usize::from(last)] | context[1][usize::from(before)]) & 63;
+                        before = last;
+                        last = literal!(roots[id], codes[id]);
+                        last
+                    })
+                };
+                literal_left -= done;
                 todo -= done;
-                left -= done;
-                written += u64::from(done);
+                at += done as usize;
                 if done < run || at == end {
                     break;
                 }
             }
             if todo > 0 {
-                *insert_state = todo;
-                *copy_state = copy;
-                *implicit_state = implicit;
+                (*command_state, *insert_state, *copy_state) = (sym, todo, copy);
                 break 'run Ok(Step::Literals);
             }
-            if left == 0 {
+            if at == meta_end {
                 break 'run Ok(Step::Header);
             }
 
-            // The distance.
-            mark = position!();
-            let distance = if implicit {
+            // The distance, after its block switch, which is a unit of its own.
+            if sym >= IMPLICIT_END && distance_left == 0 {
+                refill!('run, {
+                    (*command_state, *copy_state) = (sym, copy);
+                    Ok(Step::Distance)
+                });
+                let used = block_switch(&mut cats[DISTANCE], buf, n).unwrap_or(n);
+                consume!(used);
+                distance_left = cats[DISTANCE].left;
+            }
+            let mark = position!();
+            let written = written_base + at as u64;
+            let distance = if sym < IMPLICIT_END {
                 distances[0]
             } else {
-                if cats[DISTANCE].left == 0 {
-                    ensure!('run, SWITCH_BITS, {
-                        *copy_state = copy;
-                        *implicit_state = false;
-                        Ok(Step::Distance)
-                    });
-                    let used = block_switch(&mut cats[DISTANCE], buf, n).unwrap_or(n);
-                    consume!(used);
-                }
-                ensure!('run, 15 + 24, {
-                    *copy_state = copy;
-                    *implicit_state = false;
+                refill!('run, {
+                    (*command_state, *copy_state) = (sym, copy);
                     Ok(Step::Distance)
                 });
                 let context = (copy.min(5) - 2) as usize;
@@ -1163,7 +1202,7 @@ where
                     break 'run Err((ErrorKind::Distance, mark));
                 };
                 consume!(len + extra_bits);
-                cats[DISTANCE].left -= 1;
+                distance_left -= 1;
                 if code != 0 && u64::from(distance) <= written.min(window) {
                     distances = [distance, distances[0], distances[1], distances[2]];
                 }
@@ -1173,14 +1212,14 @@ where
             // The copy, or the word of the dictionary past the farthest distance.
             let max = written.min(window);
             let room = end - at;
+            let left = meta_end - at;
             let len = if u64::from(distance) <= max {
-                if copy > left {
+                if copy as usize > left {
                     break 'run Err((ErrorKind::Length, mark));
                 }
                 let (len, distance) = (copy as usize, distance as usize);
                 if len > room {
-                    *copy_state = copy;
-                    *distance_state = distance;
+                    (*command_state, *copy_state, *distance_state) = (sym, copy, distance);
                     break 'run Ok(Step::Copy);
                 }
                 copy_match(out, at, distance, len, history.as_ref(), *ring);
@@ -1190,7 +1229,7 @@ where
                     Ok(len) => len,
                     Err(kind) => break 'run Err((kind, mark)),
                 };
-                if len > left as usize {
+                if len > left {
                     break 'run Err((ErrorKind::Length, mark));
                 }
                 if len > room {
@@ -1202,30 +1241,24 @@ where
                 len
             };
             at += len;
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "a copy fits its meta-block, at most 2^24 bytes"
-            )]
-            let copied = len as u32;
-            left -= copied;
-            written += len as u64;
-            if len >= 2 {
-                last = out[at - 1];
-                before = out[at - 2];
-            } else if len == 1 {
-                before = last;
-                last = out[at - 1];
-            }
-            if left == 0 {
+            if at == meta_end {
                 break 'run Ok(Step::Header);
             }
         };
         r.bits = position!();
         (r.buf, r.n, r.rest) = (buf, n, rest);
+        (*p1, *p2) = context_bytes!();
         *pos = at;
-        (*p1, *p2) = (last, before);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the bytes left in a meta-block are at most 2^24"
+        )]
+        let left = (meta_end - at) as u32;
         *meta_left = left;
-        *total = written;
+        *total = written_base + at as u64;
+        for (cat, left) in cats.iter_mut().zip([literal_left, command_left, distance_left]) {
+            cat.left = left;
+        }
         *last_distances = distances;
         *literal_codes = codes;
         *literal_mode = mode;
@@ -1407,14 +1440,37 @@ fn copy_match(out: &mut [u8], at: usize, distance: usize, len: usize, window: &[
     }
     // Only a call of `decode` reads behind its output, and its window holds each valid distance.
     let behind = distance - at;
-    assert!(behind <= window.len(), "the window holds each distance behind the call");
+    assert!(
+        behind <= window.len() && ring < window.len(),
+        "the window holds each distance behind the call"
+    );
     let first = behind.min(len);
-    let start = (ring + window.len() - behind) % window.len();
+    let start = if behind <= ring {
+        ring - behind
+    } else {
+        ring + window.len() - behind
+    };
     let part = first.min(window.len() - start);
-    out[at..at + part].copy_from_slice(&window[start..start + part]);
-    out[at + part..at + first].copy_from_slice(&window[..first - part]);
+    copy_apart(&mut out[at..], &window[start..], part);
+    if part < first {
+        out[at + part..at + first].copy_from_slice(&window[..first - part]);
+    }
     if len > first {
         copy_back(out, at + first, distance, len - first);
+    }
+}
+
+/// Copies the first `len` bytes of `src` to `dst`. With 16 bytes of room past the copy in both, it moves 16 bytes at
+/// a time and can write past the copy, where the output is unspecified.
+#[inline(always)]
+fn copy_apart(dst: &mut [u8], src: &[u8], len: usize) {
+    let padded = len.next_multiple_of(16);
+    if let (Some(dst), Some(src)) = (dst.get_mut(..padded), src.get(..padded)) {
+        for (to, from) in dst.as_chunks_mut::<16>().0.iter_mut().zip(src.as_chunks::<16>().0) {
+            *to = *from;
+        }
+    } else {
+        dst[..len].copy_from_slice(&src[..len]);
     }
 }
 
@@ -1473,6 +1529,21 @@ fn block_switch(category: &mut Category, buf: u64, n: u32) -> Option<u32> {
     let value = (buf >> (type_len + count_len) & mask(extra)) as u32;
     category.left = base + value;
     Some(used)
+}
+
+/// The root of the table of each literal context ID of a block, and whether all the IDs share one code.
+fn literal_roots<'t>(tables: &'t [u32], codes: &[u32; 64]) -> ([&'t [u32; ROOT]; 64], bool) {
+    (
+        codes.map(|offset| root(tables, offset)),
+        codes.iter().all(|&code| code == codes[0]),
+    )
+}
+
+/// The root of the code at `offset` in the arena.
+fn root(tables: &[u32], offset: u32) -> &[u32; ROOT] {
+    tables[offset as usize..]
+        .first_chunk()
+        .expect("each code that a block uses has its table in the arena")
 }
 
 /// The extra bits of a distance code.

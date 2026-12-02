@@ -5,7 +5,7 @@ use super::{ErrorKind, Reader, Stop, mask};
 
 /// The bits of the root of each table. A longer code continues in a second-level table.
 pub(super) const ROOT_BITS: u32 = 8;
-const ROOT: usize = 1 << ROOT_BITS;
+pub(super) const ROOT: usize = 1 << ROOT_BITS;
 
 /// The largest tables that a complete code with an 8-bit root needs, from the bounds of Google's decoder: block
 /// types (alphabet 258), block counts (26), context maps (272), literals (256), commands (704), and distances
@@ -50,6 +50,20 @@ pub(super) fn lookup(table: &[u32], bits: u64) -> u32 {
     }
     let low = ((bits >> ROOT_BITS) as usize) & ((1 << (len - ROOT_BITS)) - 1);
     table[(root >> 16) as usize + low]
+}
+
+/// The entry of the code at `offset` in `tables` that `bits` starts, from `root`, the first [`ROOT`] entries
+/// of that code. A root of a fixed size needs no bounds check.
+#[inline(always)]
+pub(super) fn lookup_root(root: &[u32; ROOT], tables: &[u32], offset: u32, bits: u64) -> u32 {
+    #[expect(clippy::cast_possible_truncation, reason = "the mask keeps the low 8 bits")]
+    let entry = root[(bits as usize) & (ROOT - 1)];
+    let len = entry & 0xff;
+    if len <= ROOT_BITS {
+        return entry;
+    }
+    let low = ((bits >> ROOT_BITS) as usize) & ((1 << (len - ROOT_BITS)) - 1);
+    tables[offset as usize + (entry >> 16) as usize + low]
 }
 
 /// The bits of `code`, `len` bits long, in the order in which the stream holds them.

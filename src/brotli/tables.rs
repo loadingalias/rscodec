@@ -26,7 +26,7 @@ pub(super) const DOFFSET: [u32; 25] = {
 pub(super) const WORD_MAX: usize = 24 + 5 + 8;
 
 /// The base and the extra bits of each insert length code, RFC 7932 Section 5.
-pub(super) const INSERT: [(u32, u32); 24] = [
+const INSERT: [(u32, u32); 24] = [
     (0, 0),
     (1, 0),
     (2, 0),
@@ -54,7 +54,7 @@ pub(super) const INSERT: [(u32, u32); 24] = [
 ];
 
 /// The base and the extra bits of each copy length code, RFC 7932 Section 5.
-pub(super) const COPY: [(u32, u32); 24] = [
+const COPY: [(u32, u32); 24] = [
     (2, 0),
     (3, 0),
     (4, 0),
@@ -111,21 +111,62 @@ pub(super) const BLOCK_COUNT: [(u32, u32); 26] = [
     (16625, 24),
 ];
 
-/// The insert code, the copy code, and whether the distance is the implicit last distance, of each 64
-/// insert-and-copy symbols, RFC 7932 Section 5. The low bits of a symbol add to both codes.
-pub(super) const COMMAND_CELLS: [(u8, u8, bool); 11] = [
-    (0, 0, true),
-    (0, 8, true),
-    (0, 0, false),
-    (0, 8, false),
-    (8, 0, false),
-    (8, 8, false),
-    (0, 16, false),
-    (16, 0, false),
-    (8, 16, false),
-    (16, 8, false),
-    (16, 16, false),
+/// The insert code and the copy code of each 64 insert-and-copy symbols, RFC 7932 Section 5. The low bits of a
+/// symbol add to both codes.
+const COMMAND_CELLS: [(u8, u8); 11] = [
+    (0, 0),
+    (0, 8),
+    (0, 0),
+    (0, 8),
+    (8, 0),
+    (8, 8),
+    (0, 16),
+    (16, 0),
+    (8, 16),
+    (16, 8),
+    (16, 16),
 ];
+
+/// The symbols below this use the last distance, with no distance symbol: the first two cells.
+pub(super) const IMPLICIT_END: u32 = 128;
+
+/// The lengths of an insert-and-copy symbol: the base and the extra bits of its insert length and its copy length.
+#[derive(Clone, Copy)]
+pub(super) struct Command {
+    pub(super) insert_base: u32,
+    pub(super) copy_base: u16,
+    pub(super) insert_bits: u8,
+    pub(super) copy_bits: u8,
+}
+
+/// The lengths of each of the 704 insert-and-copy symbols, so one load decodes a symbol.
+pub(super) static COMMANDS: [Command; 704] = {
+    let mut commands = [Command {
+        insert_base: 0,
+        copy_base: 0,
+        insert_bits: 0,
+        copy_bits: 0,
+    }; 704];
+    let mut sym = 0;
+    while sym < 704 {
+        let (insert_cell, copy_cell) = COMMAND_CELLS[sym >> 6];
+        let (insert_base, insert_bits) = INSERT[insert_cell as usize + (sym >> 3 & 7)];
+        let (copy_base, copy_bits) = COPY[copy_cell as usize + (sym & 7)];
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a copy base is below 2^15, and extra bits below 25"
+        )]
+        let command = Command {
+            insert_base,
+            copy_base: copy_base as u16,
+            insert_bits: insert_bits as u8,
+            copy_bits: copy_bits as u8,
+        };
+        commands[sym] = command;
+        sym += 1;
+    }
+    commands
+};
 
 /// The context ID of each context mode, RFC 7932 Section 7.1: `CONTEXT[mode][0][p1] | CONTEXT[mode][1][p2]`
 /// for LSB6, MSB6, UTF8, and Signed.
