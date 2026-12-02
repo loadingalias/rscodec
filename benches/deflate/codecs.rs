@@ -500,7 +500,7 @@ impl RscodecEncoder {
         }
     }
 
-    fn encode(&mut self, input: &[u8], out: &mut [u8], flush: rscodec::deflate::Flush) -> rscodec::deflate::Progress {
+    fn encode(&mut self, input: &[u8], out: &mut [u8], flush: rscodec::deflate::Flush) -> rscodec::stream::Progress {
         match self {
             Self::Raw(encoder) => encoder.encode(input, out, flush),
             Self::Zlib(encoder) => encoder.encode(input, out, flush),
@@ -524,7 +524,7 @@ impl Encode for RscodecEncode {
         let progress = self.1.encode(input, out, rscodec::deflate::Flush::Finish);
         assert_eq!(
             progress.status,
-            rscodec::deflate::Status::Done,
+            rscodec::stream::Status::Done,
             "one call with the bound finishes the stream"
         );
         progress.written
@@ -552,9 +552,9 @@ impl Session for RscodecEncode {
                 drain(&window[..progress.written]);
                 piece = &piece[progress.read..];
                 match progress.status {
-                    rscodec::deflate::Status::Done => return,
-                    rscodec::deflate::Status::Input => break,
-                    rscodec::deflate::Status::Output => {}
+                    rscodec::stream::Status::Done => return,
+                    rscodec::stream::Status::Input => break,
+                    rscodec::stream::Status::Output => {}
                 }
             }
         }
@@ -651,7 +651,7 @@ impl RscodecDecoder {
         }
     }
 
-    fn decode(&mut self, stream: &[u8], out: &mut [u8]) -> rscodec::deflate::Progress {
+    fn decode(&mut self, stream: &[u8], out: &mut [u8]) -> rscodec::stream::Progress {
         match self {
             Self::Raw(decoder) => decoder.decode(stream, out).expect("the reference stream decodes"),
             Self::Zlib(decoder) => decoder.decode(stream, out).expect("the reference stream decodes"),
@@ -674,7 +674,7 @@ impl Decode for RscodecDecode {
         let progress = self.0.decode(stream, out);
         assert_eq!(
             progress.status,
-            rscodec::deflate::Status::Done,
+            rscodec::stream::Status::Done,
             "the output holds the decoded bytes"
         );
         &out[..progress.written]
@@ -698,10 +698,10 @@ impl Session for RscodecSession {
             let progress = self.0.decode(&stream[start..end], window);
             drain(&window[..progress.written]);
             start += progress.read;
-            if progress.status == rscodec::deflate::Status::Done {
+            if progress.status == rscodec::stream::Status::Done {
                 return;
             }
-            if progress.status == rscodec::deflate::Status::Input {
+            if progress.status == rscodec::stream::Status::Input {
                 assert!(end < stream.len(), "the reference stream is complete");
                 end = (end + PIECE_BYTES).min(stream.len());
             }

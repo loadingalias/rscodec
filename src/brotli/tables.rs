@@ -1,0 +1,376 @@
+//! The constant tables of RFC 7932. The context tables, the dictionary, and the transforms come from the text
+//! of the RFC, and each matched the CRC-32 that the RFC gives for it.
+
+/// The static dictionary of RFC 7932 Appendix A: 122,784 bytes with CRC-32 `0x5136cb04`.
+pub(super) static DICTIONARY: &[u8; 122_784] = include_bytes!("dictionary.bin");
+
+/// The bits of the word index for each word length, RFC 7932 Appendix A. Lengths below 4 have no words.
+pub(super) const NDBITS: [u8; 25] = [
+    0, 0, 0, 0, 10, 10, 11, 11, 10, 10, 10, 10, 10, 9, 9, 8, 7, 7, 8, 7, 7, 6, 6, 5, 5,
+];
+
+/// The offset in the dictionary of the words of each length.
+pub(super) const DOFFSET: [u32; 25] = {
+    let mut offsets = [0; 25];
+    let mut len = 4;
+    while len < 24 {
+        #[expect(clippy::cast_possible_truncation, reason = "a length is below 25")]
+        let words = (len as u32) * (1 << NDBITS[len]);
+        offsets[len + 1] = offsets[len] + words;
+        len += 1;
+    }
+    offsets
+};
+
+/// The longest dictionary word after a transform: a word of 24 bytes, a prefix of 5, and a suffix of 8.
+pub(super) const WORD_MAX: usize = 24 + 5 + 8;
+
+/// The base and the extra bits of each insert length code, RFC 7932 Section 5.
+pub(super) const INSERT: [(u32, u32); 24] = [
+    (0, 0),
+    (1, 0),
+    (2, 0),
+    (3, 0),
+    (4, 0),
+    (5, 0),
+    (6, 1),
+    (8, 1),
+    (10, 2),
+    (14, 2),
+    (18, 3),
+    (26, 3),
+    (34, 4),
+    (50, 4),
+    (66, 5),
+    (98, 5),
+    (130, 6),
+    (194, 7),
+    (322, 8),
+    (578, 9),
+    (1090, 10),
+    (2114, 12),
+    (6210, 14),
+    (22594, 24),
+];
+
+/// The base and the extra bits of each copy length code, RFC 7932 Section 5.
+pub(super) const COPY: [(u32, u32); 24] = [
+    (2, 0),
+    (3, 0),
+    (4, 0),
+    (5, 0),
+    (6, 0),
+    (7, 0),
+    (8, 0),
+    (9, 0),
+    (10, 1),
+    (12, 1),
+    (14, 2),
+    (18, 2),
+    (22, 3),
+    (30, 3),
+    (38, 4),
+    (54, 4),
+    (70, 5),
+    (102, 5),
+    (134, 6),
+    (198, 7),
+    (326, 8),
+    (582, 9),
+    (1094, 10),
+    (2118, 24),
+];
+
+/// The base and the extra bits of each block count code, RFC 7932 Section 6.
+pub(super) const BLOCK_COUNT: [(u32, u32); 26] = [
+    (1, 2),
+    (5, 2),
+    (9, 2),
+    (13, 2),
+    (17, 3),
+    (25, 3),
+    (33, 3),
+    (41, 3),
+    (49, 4),
+    (65, 4),
+    (81, 4),
+    (97, 4),
+    (113, 5),
+    (145, 5),
+    (177, 5),
+    (209, 5),
+    (241, 6),
+    (305, 6),
+    (369, 7),
+    (497, 8),
+    (753, 9),
+    (1265, 10),
+    (2289, 11),
+    (4337, 12),
+    (8433, 13),
+    (16625, 24),
+];
+
+/// The insert code, the copy code, and whether the distance is the implicit last distance, of each 64
+/// insert-and-copy symbols, RFC 7932 Section 5. The low bits of a symbol add to both codes.
+pub(super) const COMMAND_CELLS: [(u8, u8, bool); 11] = [
+    (0, 0, true),
+    (0, 8, true),
+    (0, 0, false),
+    (0, 8, false),
+    (8, 0, false),
+    (8, 8, false),
+    (0, 16, false),
+    (16, 0, false),
+    (8, 16, false),
+    (16, 8, false),
+    (16, 16, false),
+];
+
+/// The context ID of each context mode, RFC 7932 Section 7.1: `CONTEXT[mode][0][p1] | CONTEXT[mode][1][p2]`
+/// for LSB6, MSB6, UTF8, and Signed.
+pub(super) static CONTEXT: [[[u8; 256]; 2]; 4] = {
+    let mut table = [[[0; 256]; 2]; 4];
+    let mut byte = 0;
+    while byte < 256 {
+        #[expect(clippy::cast_possible_truncation, reason = "the index is below 256")]
+        let value = byte as u8;
+        table[0][0][byte] = value & 0x3f;
+        table[1][0][byte] = value >> 2;
+        table[2][0][byte] = LUT0[byte];
+        table[2][1][byte] = LUT1[byte];
+        table[3][0][byte] = LUT2[byte] << 3;
+        table[3][1][byte] = LUT2[byte];
+        byte += 1;
+    }
+    table
+};
+
+const LUT0: [u8; 256] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 4, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 12, 16, 12, 12,
+    20, 12, 16, 24, 28, 12, 12, 32, 12, 36, 12, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 32, 32, 24, 40, 28, 12, 12, 48,
+    52, 52, 52, 48, 52, 52, 52, 48, 52, 52, 52, 52, 52, 48, 52, 52, 52, 52, 52, 48, 52, 52, 52, 52, 52, 24, 12, 28, 12,
+    12, 12, 56, 60, 60, 60, 56, 60, 60, 60, 56, 60, 60, 60, 60, 60, 56, 60, 60, 60, 60, 60, 56, 60, 60, 60, 60, 60, 24,
+    12, 28, 12, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0,
+    1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 2, 3, 2, 3, 2, 3, 2,
+    3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2,
+    3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3,
+];
+
+const LUT1: [u8; 256] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+    3, 3, 3, 3, 3, 3, 3, 3, 3, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+];
+
+const LUT2: [u8; 256] = [
+    0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+    3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+    3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
+    4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
+    4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
+    5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 7,
+];
+
+/// The change that a transform makes to a dictionary word, RFC 7932 Section 8.
+#[derive(Clone, Copy)]
+pub(super) enum Kind {
+    Identity,
+    FermentFirst,
+    FermentAll,
+    OmitFirst(u8),
+    OmitLast(u8),
+}
+
+/// A transform: a prefix, a change of the word, and a suffix.
+pub(super) struct Transform {
+    prefix: &'static [u8],
+    kind: Kind,
+    suffix: &'static [u8],
+}
+
+impl Transform {
+    const fn new(prefix: &'static [u8], kind: Kind, suffix: &'static [u8]) -> Self {
+        Self { prefix, kind, suffix }
+    }
+
+    /// Writes the transformed `word` to the start of `out` and gives its length.
+    pub(super) fn apply(&self, word: &[u8], out: &mut [u8; WORD_MAX]) -> usize {
+        let word = match self.kind {
+            Kind::OmitFirst(n) => word.get(usize::from(n)..).unwrap_or_default(),
+            Kind::OmitLast(n) => &word[..word.len().saturating_sub(usize::from(n))],
+            Kind::Identity | Kind::FermentFirst | Kind::FermentAll => word,
+        };
+        let (prefix, rest) = out.split_at_mut(self.prefix.len());
+        prefix.copy_from_slice(self.prefix);
+        let (body, rest) = rest.split_at_mut(word.len());
+        body.copy_from_slice(word);
+        rest[..self.suffix.len()].copy_from_slice(self.suffix);
+        match self.kind {
+            Kind::FermentFirst => {
+                ferment(body, 0);
+            }
+            Kind::FermentAll => {
+                let mut at = 0;
+                while at < body.len() {
+                    at += ferment(body, at);
+                }
+            }
+            Kind::Identity | Kind::OmitFirst(_) | Kind::OmitLast(_) => {}
+        }
+        self.prefix.len() + word.len() + self.suffix.len()
+    }
+}
+
+/// The upper case of the character at `at`, RFC 7932 Section 8. Gives the length of the character.
+fn ferment(word: &mut [u8], at: usize) -> usize {
+    match word[at] {
+        0..192 => {
+            if word[at].is_ascii_lowercase() {
+                word[at] ^= 32;
+            }
+            1
+        }
+        192..224 => {
+            if let Some(next) = word.get_mut(at + 1) {
+                *next ^= 32;
+            }
+            2
+        }
+        224.. => {
+            if let Some(next) = word.get_mut(at + 2) {
+                *next ^= 5;
+            }
+            3
+        }
+    }
+}
+
+pub(super) static TRANSFORMS: [Transform; 121] = [
+    Transform::new(b"", Kind::Identity, b""),
+    Transform::new(b"", Kind::Identity, b" "),
+    Transform::new(b" ", Kind::Identity, b" "),
+    Transform::new(b"", Kind::OmitFirst(1), b""),
+    Transform::new(b"", Kind::FermentFirst, b" "),
+    Transform::new(b"", Kind::Identity, b" the "),
+    Transform::new(b" ", Kind::Identity, b""),
+    Transform::new(b"s ", Kind::Identity, b" "),
+    Transform::new(b"", Kind::Identity, b" of "),
+    Transform::new(b"", Kind::FermentFirst, b""),
+    Transform::new(b"", Kind::Identity, b" and "),
+    Transform::new(b"", Kind::OmitFirst(2), b""),
+    Transform::new(b"", Kind::OmitLast(1), b""),
+    Transform::new(b", ", Kind::Identity, b" "),
+    Transform::new(b"", Kind::Identity, b", "),
+    Transform::new(b" ", Kind::FermentFirst, b" "),
+    Transform::new(b"", Kind::Identity, b" in "),
+    Transform::new(b"", Kind::Identity, b" to "),
+    Transform::new(b"e ", Kind::Identity, b" "),
+    Transform::new(b"", Kind::Identity, b"\x22"),
+    Transform::new(b"", Kind::Identity, b"."),
+    Transform::new(b"", Kind::Identity, b"\x22>"),
+    Transform::new(b"", Kind::Identity, b"\x0a"),
+    Transform::new(b"", Kind::OmitLast(3), b""),
+    Transform::new(b"", Kind::Identity, b"]"),
+    Transform::new(b"", Kind::Identity, b" for "),
+    Transform::new(b"", Kind::OmitFirst(3), b""),
+    Transform::new(b"", Kind::OmitLast(2), b""),
+    Transform::new(b"", Kind::Identity, b" a "),
+    Transform::new(b"", Kind::Identity, b" that "),
+    Transform::new(b" ", Kind::FermentFirst, b""),
+    Transform::new(b"", Kind::Identity, b". "),
+    Transform::new(b".", Kind::Identity, b""),
+    Transform::new(b" ", Kind::Identity, b", "),
+    Transform::new(b"", Kind::OmitFirst(4), b""),
+    Transform::new(b"", Kind::Identity, b" with "),
+    Transform::new(b"", Kind::Identity, b"'"),
+    Transform::new(b"", Kind::Identity, b" from "),
+    Transform::new(b"", Kind::Identity, b" by "),
+    Transform::new(b"", Kind::OmitFirst(5), b""),
+    Transform::new(b"", Kind::OmitFirst(6), b""),
+    Transform::new(b" the ", Kind::Identity, b""),
+    Transform::new(b"", Kind::OmitLast(4), b""),
+    Transform::new(b"", Kind::Identity, b". The "),
+    Transform::new(b"", Kind::FermentAll, b""),
+    Transform::new(b"", Kind::Identity, b" on "),
+    Transform::new(b"", Kind::Identity, b" as "),
+    Transform::new(b"", Kind::Identity, b" is "),
+    Transform::new(b"", Kind::OmitLast(7), b""),
+    Transform::new(b"", Kind::OmitLast(1), b"ing "),
+    Transform::new(b"", Kind::Identity, b"\x0a\x09"),
+    Transform::new(b"", Kind::Identity, b":"),
+    Transform::new(b" ", Kind::Identity, b". "),
+    Transform::new(b"", Kind::Identity, b"ed "),
+    Transform::new(b"", Kind::OmitFirst(9), b""),
+    Transform::new(b"", Kind::OmitFirst(7), b""),
+    Transform::new(b"", Kind::OmitLast(6), b""),
+    Transform::new(b"", Kind::Identity, b"("),
+    Transform::new(b"", Kind::FermentFirst, b", "),
+    Transform::new(b"", Kind::OmitLast(8), b""),
+    Transform::new(b"", Kind::Identity, b" at "),
+    Transform::new(b"", Kind::Identity, b"ly "),
+    Transform::new(b" the ", Kind::Identity, b" of "),
+    Transform::new(b"", Kind::OmitLast(5), b""),
+    Transform::new(b"", Kind::OmitLast(9), b""),
+    Transform::new(b" ", Kind::FermentFirst, b", "),
+    Transform::new(b"", Kind::FermentFirst, b"\x22"),
+    Transform::new(b".", Kind::Identity, b"("),
+    Transform::new(b"", Kind::FermentAll, b" "),
+    Transform::new(b"", Kind::FermentFirst, b"\x22>"),
+    Transform::new(b"", Kind::Identity, b"=\x22"),
+    Transform::new(b" ", Kind::Identity, b"."),
+    Transform::new(b".com/", Kind::Identity, b""),
+    Transform::new(b" the ", Kind::Identity, b" of the "),
+    Transform::new(b"", Kind::FermentFirst, b"'"),
+    Transform::new(b"", Kind::Identity, b". This "),
+    Transform::new(b"", Kind::Identity, b","),
+    Transform::new(b".", Kind::Identity, b" "),
+    Transform::new(b"", Kind::FermentFirst, b"("),
+    Transform::new(b"", Kind::FermentFirst, b"."),
+    Transform::new(b"", Kind::Identity, b" not "),
+    Transform::new(b" ", Kind::Identity, b"=\x22"),
+    Transform::new(b"", Kind::Identity, b"er "),
+    Transform::new(b" ", Kind::FermentAll, b" "),
+    Transform::new(b"", Kind::Identity, b"al "),
+    Transform::new(b" ", Kind::FermentAll, b""),
+    Transform::new(b"", Kind::Identity, b"='"),
+    Transform::new(b"", Kind::FermentAll, b"\x22"),
+    Transform::new(b"", Kind::FermentFirst, b". "),
+    Transform::new(b" ", Kind::Identity, b"("),
+    Transform::new(b"", Kind::Identity, b"ful "),
+    Transform::new(b" ", Kind::FermentFirst, b". "),
+    Transform::new(b"", Kind::Identity, b"ive "),
+    Transform::new(b"", Kind::Identity, b"less "),
+    Transform::new(b"", Kind::FermentAll, b"'"),
+    Transform::new(b"", Kind::Identity, b"est "),
+    Transform::new(b" ", Kind::FermentFirst, b"."),
+    Transform::new(b"", Kind::FermentAll, b"\x22>"),
+    Transform::new(b" ", Kind::Identity, b"='"),
+    Transform::new(b"", Kind::FermentFirst, b","),
+    Transform::new(b"", Kind::Identity, b"ize "),
+    Transform::new(b"", Kind::FermentAll, b"."),
+    Transform::new(b"\xc2\xa0", Kind::Identity, b""),
+    Transform::new(b" ", Kind::Identity, b","),
+    Transform::new(b"", Kind::FermentFirst, b"=\x22"),
+    Transform::new(b"", Kind::FermentAll, b"=\x22"),
+    Transform::new(b"", Kind::Identity, b"ous "),
+    Transform::new(b"", Kind::FermentAll, b", "),
+    Transform::new(b"", Kind::FermentFirst, b"='"),
+    Transform::new(b" ", Kind::FermentFirst, b","),
+    Transform::new(b" ", Kind::FermentAll, b"=\x22"),
+    Transform::new(b" ", Kind::FermentAll, b", "),
+    Transform::new(b"", Kind::FermentAll, b","),
+    Transform::new(b"", Kind::FermentAll, b"("),
+    Transform::new(b"", Kind::FermentAll, b". "),
+    Transform::new(b" ", Kind::FermentAll, b"."),
+    Transform::new(b"", Kind::FermentAll, b"='"),
+    Transform::new(b" ", Kind::FermentAll, b". "),
+    Transform::new(b" ", Kind::FermentFirst, b"=\x22"),
+    Transform::new(b" ", Kind::FermentAll, b"='"),
+    Transform::new(b" ", Kind::FermentFirst, b"='"),
+];

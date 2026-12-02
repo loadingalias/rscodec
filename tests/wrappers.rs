@@ -5,8 +5,10 @@
 use core::num::NonZero;
 
 use rscodec::{
-    deflate::{self, Flush, Level, Progress, Status},
-    gzip, zlib,
+    deflate::{self, Flush, Level},
+    gzip,
+    stream::{Progress, Status},
+    zlib,
 };
 
 /// The most calls of one session. A decoder that makes no progress fails at this limit.

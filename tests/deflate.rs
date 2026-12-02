@@ -2,7 +2,10 @@
 //! from zlib, or from an independent encoder: the input that it encoded. Each stream of the encoder decodes,
 //! in libdeflate and in the decoder, to its input.
 
-use rscodec::deflate::{Decoder, Encoder, Error, ErrorKind, Flush, Level, Status};
+use rscodec::{
+    deflate::{Decoder, Encoder, Error, ErrorKind, Flush, Level},
+    stream::Status,
+};
 
 /// The most calls of one session. A decoder that makes no progress fails at this limit.
 const CALLS_MAX: usize = 1 << 20;
@@ -363,7 +366,10 @@ fn after_done_a_call_reads_and_writes_nothing() {
 #[cfg(not(any(target_env = "msvc", target_family = "wasm")))]
 mod independent {
     use super::{CALLS_MAX, decode_once, decode_session, far, random, words};
-    use rscodec::deflate::{Decoder, Error, Status};
+    use rscodec::{
+        deflate::{Decoder, Error},
+        stream::Status,
+    };
 
     /// Decodes `stream` with `decode_at` in pieces of `piece` bytes into one buffer of `size` bytes, which slides
     /// when it is full.

@@ -12,6 +12,8 @@ mod table;
 use core::fmt;
 
 pub use encode::{Encoder, Flush, Level};
+
+use crate::stream::{Progress, Status};
 use table::{
     Alphabet, DIST_BITS, DIST_ENOUGH, FIXED, LINK, LITERAL, LITLEN_BITS, LITLEN_ENOUGH, MATCH_MAX, SPECIAL, Tables,
     codeword, consume, literal, value,
@@ -45,29 +47,6 @@ const WIDEN_ROOM: usize = 2048;
 
 /// The order of the code-length codewords in a dynamic header, RFC 1951 §3.2.7.
 const ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
-
-/// What the decoder or the encoder needs next.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Status {
-    /// The call read all of its input, and the stream continues. Call again with more input.
-    Input,
-    /// The output is full. Call again with more output and the unread input.
-    Output,
-    /// The stream ended. For the decoder, the bytes read end with the last byte of the stream. For the
-    /// encoder, the output so far holds the whole stream.
-    Done,
-}
-
-/// The result of one call.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Progress {
-    /// The bytes of the input that the call read.
-    pub read: usize,
-    /// The bytes at the start of the output that the call wrote. Bytes after them are unspecified.
-    pub written: usize,
-    /// What the decoder or the encoder needs next.
-    pub status: Status,
-}
 
 /// The cause of a refusal. A later release can add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

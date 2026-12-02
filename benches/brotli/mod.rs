@@ -13,7 +13,8 @@ use std::sync::{LazyLock, OnceLock};
 
 use codecs::{
     BurliDecode, BurliDecodeCold, BurliEncode, BurliEncodeCold, BurliPush, BurliSession, Decode, Encode, GoogleDecode,
-    GoogleEncode, MbrotliDecode, MbrotliDecodeCold, MbrotliEncode, MbrotliEncodeCold, Session,
+    GoogleEncode, MbrotliDecode, MbrotliDecodeCold, MbrotliEncode, MbrotliEncodeCold, RscodecDecode, RscodecSession,
+    Session,
 };
 use common::Group;
 use corpus::{CHUNKS, Chunks, INPUTS};
@@ -182,13 +183,15 @@ const ENCODERS: [Encoder; 6] = [
     session_encoded::<GoogleEncode>,
 ];
 
-const DECODERS: [Decoder; 6] = [
+const DECODERS: [Decoder; 8] = [
     decoded::<MbrotliDecode>,
     decoded::<BurliDecode>,
     decoded::<GoogleDecode>,
+    decoded::<RscodecDecode>,
     session_decoded::<MbrotliDecode>,
     session_decoded::<BurliPush>,
     session_decoded::<GoogleDecode>,
+    session_decoded::<RscodecSession>,
 ];
 
 /// Each decoder decodes the stream of each encoder back to its input, at each quality of a cell and each window,
@@ -351,6 +354,7 @@ fn decode(criterion: &mut Criterion) {
     let mut group = Group::new(criterion, "brotli-decode");
     for case in CASES.iter() {
         group.throughput(throughput(case.input.len()));
+        decode_row::<RscodecDecode>(&mut group, case);
         decode_row::<MbrotliDecode>(&mut group, case);
         decode_row::<BurliDecode>(&mut group, case);
         decode_row::<GoogleDecode>(&mut group, case);
@@ -361,6 +365,7 @@ fn decode_rotation(criterion: &mut Criterion) {
     let mut group = Group::new(criterion, "brotli-decode-rotation");
     for rotation in ROTATIONS.iter() {
         group.throughput(throughput(rotation.chunks.cut));
+        decode_rotation_row::<RscodecDecode>(&mut group, rotation);
         decode_rotation_row::<MbrotliDecode>(&mut group, rotation);
         decode_rotation_row::<MbrotliDecodeCold>(&mut group, rotation);
         decode_rotation_row::<BurliDecode>(&mut group, rotation);
@@ -373,6 +378,7 @@ fn session_decode_rotation(criterion: &mut Criterion) {
     let mut group = Group::new(criterion, "brotli-session-decode-rotation");
     for rotation in ROTATIONS.iter() {
         group.throughput(throughput(rotation.chunks.cut));
+        session_decode_rotation_row::<RscodecSession>(&mut group, rotation);
         session_decode_rotation_row::<MbrotliDecode>(&mut group, rotation);
         session_decode_rotation_row::<BurliPush>(&mut group, rotation);
         session_decode_rotation_row::<GoogleDecode>(&mut group, rotation);

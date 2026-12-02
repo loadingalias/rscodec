@@ -21,6 +21,8 @@ default = ["std"]
 # portable kernels on Linux, and gzip decode took up to 6 times as long (C302).
 std = ["rscrypto?/std"]
 base64 = []
+# The Brotli decoder, with the 122,784-byte dictionary of RFC 7932.
+brotli = []
 hex = []
 json = []
 deflate = []
@@ -35,7 +37,7 @@ workspace = true
 rscrypto = { version = "0.13.0", default-features = false, optional = true }
 
 [dev-dependencies]
-rscodec = { path = ".", default-features = false, features = ["base64", "deflate", "gzip", "hex", "json", "zlib"] }
+rscodec = { path = ".", default-features = false, features = ["base64", "brotli", "deflate", "gzip", "hex", "json", "zlib"] }
 criterion = { version = "=0.8.2", default-features = false }
 base16ct = "=1.0.0"
 # `simd-unsafe`, a default feature, gives the `Simd` engine.
@@ -74,7 +76,7 @@ zenflate = "=0.4.1"
 # 0.6.9 enters on 2026-12-01, after the 7-day publish-age cooldown.
 zlib-rs = "=0.6.8"
 zune-inflate = "=0.2.54"
-# The Brotli rivals of C305 (the user, 2026-12-02). Only `benches/brotli.rs` uses them.
+# The Brotli rivals of C305 (the user, 2026-12-02): rivals in `benches/brotli.rs` and oracles in `tests/brotli.rs`.
 # brotlic binds Google's C library, a reference row that sets no gate.
 brotlic = "=0.8.4"
 burli = "=0.3.8"
@@ -236,4 +238,14 @@ overflow-checks = false
 opt-level = 3
 
 [profile.test.package.data-encoding]
+opt-level = 3
+
+# The Brotli oracles of tests/brotli.rs encode each input at qualities 10 and 11, which take minutes unoptimized.
+[profile.test.package.brotlic-sys]
+opt-level = 3
+
+[profile.test.package.burli-encode]
+opt-level = 3
+
+[profile.test.package.mbrotli]
 opt-level = 3

@@ -1,0 +1,399 @@
+//! Contracts of the Brotli decoder. Each expected result comes from RFC 7932, or from an independent encoder:
+//! the input that Google's library, mbrotli, or burli encoded.
+
+use rscodec::{
+    brotli::{Decoder, Error, ErrorKind, TABLES_MAX, WINDOW_MAX},
+    stream::Status,
+};
+
+/// The most calls of one session. A decoder that makes no progress fails at this limit.
+const CALLS_MAX: usize = 1 << 22;
+
+/// A work limit that no test reaches.
+const WORK: usize = usize::MAX;
+
+/// Decodes `stream` in one call, with an arena and a window for each stream.
+fn decode_once(stream: &[u8], capacity: usize) -> Result<Vec<u8>, Error> {
+    let (mut tables, mut window) = (vec![0; TABLES_MAX], vec![0; WINDOW_MAX]);
+    let mut out = vec![0; capacity];
+    let progress = Decoder::new(&mut tables, &mut window).decode(stream, &mut out, WORK)?;
+    assert_eq!(
+        (progress.status, progress.read),
+        (Status::Done, stream.len()),
+        "one call reads the whole stream"
+    );
+    out.truncate(progress.written);
+    Ok(out)
+}
+
+/// Decodes `stream` in pieces of `piece` bytes into outputs of `output` bytes, with a window of `window`
+/// bytes. Each call gets only the bytes after the last byte read.
+fn decode_session(stream: &[u8], piece: usize, output: usize, window: usize) -> Result<Vec<u8>, Error> {
+    let (mut tables, mut window) = (vec![0; TABLES_MAX], vec![0; window]);
+    let mut decoder = Decoder::new(&mut tables, &mut window);
+    let (mut out, mut start, mut end) = (Vec::new(), 0, 0);
+    let mut buffer = vec![0; output];
+    for calls in 1.. {
+        assert!(calls <= CALLS_MAX, "the session passes {CALLS_MAX} calls");
+        let progress = decoder.decode(&stream[start..end], &mut buffer, WORK)?;
+        out.extend_from_slice(&buffer[..progress.written]);
+        start += progress.read;
+        if progress.status == Status::Done {
+            assert_eq!(start, stream.len(), "the stream ends at the end of its input");
+            break;
+        }
+        if progress.status == Status::Input {
+            assert_eq!(start, end, "a call that needs input reads all of it");
+            assert!(end < stream.len(), "a complete stream never needs more input");
+            end = (end + piece).min(stream.len());
+        }
+    }
+    Ok(out)
+}
+
+/// Decodes `stream` into one buffer with `decode_at`, in pieces of `piece` bytes, and slides when it is full.
+fn decode_at_session(stream: &[u8], piece: usize, capacity: usize) -> Result<Vec<u8>, Error> {
+    let mut tables = vec![0; TABLES_MAX];
+    let mut decoder = Decoder::new(&mut tables, [0u8; 0]);
+    let mut buf = vec![0; capacity];
+    let (mut out, mut at, mut start, mut end) = (Vec::new(), 0, 0, 0);
+    for calls in 1.. {
+        assert!(calls <= CALLS_MAX, "the session passes {CALLS_MAX} calls");
+        let progress = decoder.decode_at(&stream[start..end], &mut buf, at, WORK)?;
+        out.extend_from_slice(&buf[at..at + progress.written]);
+        at += progress.written;
+        start += progress.read;
+        match progress.status {
+            Status::Done => break,
+            Status::Input => end = (end + piece).min(stream.len()),
+            Status::Output => at = decoder.slide(&mut buf),
+        }
+    }
+    Ok(out)
+}
+
+/// English text with the words of the dictionary: the guides of this repository.
+fn text() -> Vec<u8> {
+    [
+        include_str!("../README.md"),
+        include_str!("../docs/content/deflate.md"),
+        include_str!("../docs/content/json.md"),
+        include_str!("../docs/content/base64-and-hex.md"),
+    ]
+    .concat()
+    .into_bytes()
+}
+
+/// Bytes with no structure, from a fixed seed.
+fn random(len: usize, seed: u64) -> Vec<u8> {
+    let mut state = seed;
+    (0..len)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()[0]
+        })
+        .collect()
+}
+
+/// Text with repeats that reach `period` bytes back.
+fn far(len: usize, period: usize) -> Vec<u8> {
+    let block = random(period, 7);
+    block.iter().copied().cycle().take(len).collect()
+}
+
+#[test]
+fn known_streams_of_rfc_7932_decode_to_their_bytes() {
+    // An empty stream: window 16, then a last and empty meta-block.
+    assert_eq!(decode_once(&[0x06], 16), Ok(Vec::new()));
+    // An uncompressed meta-block of "hello", then a last and empty meta-block, from mbrotli's guide.
+    let hello = [0x0b, 0x02, 0x80, b'h', b'e', b'l', b'l', b'o', 0x03];
+    assert_eq!(decode_once(&hello, 16), Ok(b"hello".to_vec()));
+    // The bytes after the stream stay unread.
+    let (mut tables, mut window) = (vec![0; TABLES_MAX], vec![0; WINDOW_MAX]);
+    let mut stream = hello.to_vec();
+    stream.extend_from_slice(b"xyz");
+    let progress = Decoder::new(&mut tables, &mut window).decode(&stream, &mut [0; 16], WORK);
+    assert_eq!(
+        progress.map(|p| (p.read, p.written, p.status)),
+        Ok((hello.len(), 5, Status::Done))
+    );
+}
+
+#[test]
+fn each_malformed_header_gives_its_kind_at_the_offset_of_its_unit() {
+    let refusal = |stream: &[u8]| {
+        let (mut tables, mut window) = (vec![0; TABLES_MAX], vec![0; WINDOW_MAX]);
+        let error = Decoder::new(&mut tables, &mut window)
+            .decode(stream, &mut [0; 64], WORK)
+            .expect_err("the stream breaks RFC 7932");
+        (error.kind(), error.offset())
+    };
+    // 0010001 is the large window of RFC 9841.
+    assert_eq!(refusal(&[0x11, 0x00]), (ErrorKind::Header, 0));
+    // A padding bit after the last and empty meta-block.
+    assert_eq!(refusal(&[0x86]), (ErrorKind::Header, 0));
+    // A meta-block length of 5 nibbles whose last nibble is zero.
+    assert_eq!(refusal(&[0x14, 0x00, 0x00, 0x00]), (ErrorKind::Header, 0));
+    // The reserved bit of a metadata block.
+    assert_eq!(refusal(&[0x1c]), (ErrorKind::Header, 0));
+}
+
+#[test]
+fn a_window_larger_than_the_lent_window_refuses_before_the_tables() {
+    // Window 24: bits 1111, then a last and empty meta-block.
+    let stream = [0x3f];
+    let (mut tables, mut window) = (vec![7; TABLES_MAX], vec![0; 1 << 20]);
+    let error = Decoder::new(&mut tables, &mut window)
+        .decode(&stream, &mut [0; 16], WORK)
+        .expect_err("the stream needs a window of 16 MiB");
+    assert_eq!((error.kind(), error.offset()), (ErrorKind::Window, 0));
+    assert!(tables.iter().all(|&entry| entry == 7), "the refusal writes no table");
+    // decode_at needs no window.
+    let mut tables = vec![0; TABLES_MAX];
+    let progress = Decoder::new(&mut tables, [0u8; 0]).decode_at(&stream, &mut [0; 16], 0, WORK);
+    assert_eq!(progress.map(|p| p.status), Ok(Status::Done));
+}
+
+#[cfg(not(any(target_env = "msvc", target_family = "wasm")))]
+mod rivals {
+    use super::{CALLS_MAX, Decoder, ErrorKind, Status, TABLES_MAX, WINDOW_MAX, WORK, decode_at_session, decode_once};
+    use super::{decode_session, far, random, text};
+
+    /// Google's stream of `input` at `quality` and window `lgwin`.
+    fn google(input: &[u8], quality: u8, lgwin: u8) -> Vec<u8> {
+        let mut out = vec![0; input.len() * 2 + 1024];
+        let len = brotlic::compress(
+            input,
+            &mut out,
+            brotlic::Quality::new(quality).expect("a quality from 0 to 11"),
+            brotlic::WindowSize::new(lgwin).expect("a window from 10 to 24"),
+            brotlic::CompressionMode::Generic,
+        )
+        .expect("the output holds the stream");
+        out.truncate(len);
+        out
+    }
+
+    fn mbrotli(input: &[u8], quality: u8, lgwin: u8) -> Vec<u8> {
+        let config = mbrotli::EncoderConfig::new()
+            .with_quality(mbrotli::Quality::try_from(quality).expect("a quality from 0 to 11"))
+            .with_window(mbrotli::Window::standard(lgwin).expect("a window from 10 to 24"));
+        let mut compressor = mbrotli::Compressor::new(config).expect("the configuration is valid");
+        compressor.compress(input).expect("mbrotli encodes each input")
+    }
+
+    fn burli(input: &[u8], quality: u8, lgwin: u8) -> Vec<u8> {
+        let options = burli::Options::default()
+            .with_quality(quality)
+            .and_then(|options| options.with_window_bits(lgwin))
+            .expect("a quality from 0 to 5 and a window from 10 to 24");
+        burli::compress_with_options(input, &options).expect("burli encodes each input")
+    }
+
+    fn inputs() -> Vec<(&'static str, Vec<u8>)> {
+        let text = text();
+        vec![
+            ("empty", Vec::new()),
+            ("one", b"a".to_vec()),
+            ("short", text[..61].to_vec()),
+            ("text", text.clone()),
+            ("text-twice", [text.as_slice(), text.as_slice()].concat()),
+            ("random", random(70_000, 3)),
+            ("far", far(100_000, 40_000)),
+            ("mixed", [random(5_000, 9), text.clone(), random(300, 5), text].concat()),
+        ]
+    }
+
+    #[test]
+    fn each_stream_of_each_encoder_decodes_to_its_input() {
+        for (name, input) in inputs() {
+            for quality in 0..=11 {
+                for lgwin in [10, 16, 22, 24] {
+                    let mut streams = vec![("google", google(&input, quality, lgwin))];
+                    streams.push(("mbrotli", mbrotli(&input, quality, lgwin)));
+                    if quality <= 5 {
+                        streams.push(("burli", burli(&input, quality, lgwin)));
+                    }
+                    for (encoder, stream) in streams {
+                        let decoded = decode_once(&stream, input.len());
+                        assert!(
+                            decoded.as_deref() == Ok(input.as_slice()),
+                            "the stream of {encoder} at quality {quality}, window {lgwin}, of {name} decodes to \
+                             its input: {:?}",
+                            decoded.map(|out| out.len())
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// A stream of about 4 KiB with copies that wrap the smallest window, 1,008 bytes.
+    fn wrapping_stream() -> (Vec<u8>, Vec<u8>) {
+        let input = [&text()[..9_000], &far(12_000, 900)].concat();
+        let stream = google(&input, 11, 10);
+        assert!(
+            (3_000..6_000).contains(&stream.len()),
+            "the stream has about 4 KiB: {}",
+            stream.len()
+        );
+        (input, stream)
+    }
+
+    #[test]
+    fn each_split_of_the_input_and_the_output_gives_the_bytes_of_one_call() {
+        let (input, stream) = wrapping_stream();
+        let window = (1 << 10) - 16;
+        for piece in 1..=64 {
+            assert_eq!(
+                decode_session(&stream, piece, 4096, window).as_deref(),
+                Ok(input.as_slice()),
+                "pieces of {piece} bytes"
+            );
+        }
+        for output in 1..=64 {
+            assert_eq!(
+                decode_session(&stream, stream.len(), output, window).as_deref(),
+                Ok(input.as_slice()),
+                "outputs of {output} bytes"
+            );
+            assert_eq!(
+                decode_at_session(&stream, 7, 2 * window + output).as_deref(),
+                Ok(input.as_slice()),
+                "a buffer of {} bytes",
+                2 * window + output
+            );
+        }
+    }
+
+    #[test]
+    fn an_output_of_zero_bytes_writes_nothing_and_asks_for_output() {
+        let (_, stream) = wrapping_stream();
+        let (mut tables, mut window) = (vec![0; TABLES_MAX], vec![0; WINDOW_MAX]);
+        let mut decoder = Decoder::new(&mut tables, &mut window);
+        let mut read = 0;
+        for calls in 1.. {
+            assert!(calls <= CALLS_MAX, "the decoder makes progress");
+            let progress = decoder
+                .decode(&stream[read..], &mut [], WORK)
+                .expect("the stream is valid");
+            assert_eq!(progress.written, 0, "an empty output takes no byte");
+            read += progress.read;
+            if progress.status == Status::Output && progress.read == 0 {
+                break;
+            }
+        }
+    }
+
+    #[test]
+    fn each_truncated_prefix_asks_for_input() {
+        let (_, stream) = wrapping_stream();
+        let (mut tables, mut window) = (vec![0; TABLES_MAX], vec![0; WINDOW_MAX]);
+        let mut decoder = Decoder::new(&mut tables, &mut window);
+        let mut out = vec![0; 64 << 10];
+        for len in 0..stream.len() {
+            decoder.reset();
+            let progress = decoder
+                .decode(&stream[..len], &mut out, WORK)
+                .expect("a prefix breaks no rule");
+            assert_eq!(
+                (progress.status, progress.read),
+                (Status::Input, len),
+                "a prefix of {len} bytes never completes"
+            );
+        }
+    }
+
+    #[test]
+    fn an_expansion_bomb_stops_at_the_output_limit_with_exact_counts() {
+        let stream = mbrotli(&vec![0; 8 << 20], 5, 22);
+        assert!(stream.len() < 1024, "8 MiB of zeros encode to a few bytes");
+        let (mut tables, mut window) = (vec![0; TABLES_MAX], vec![0; WINDOW_MAX]);
+        let mut decoder = Decoder::new(&mut tables, &mut window);
+        let mut out = vec![1; 64 << 10];
+        let progress = decoder.decode(&stream, &mut out, WORK).expect("the stream is valid");
+        assert_eq!(
+            (progress.status, progress.written),
+            (Status::Output, 64 << 10),
+            "the call stops at a full output"
+        );
+        assert!(out.iter().all(|&byte| byte == 0), "the output holds the decoded zeros");
+        assert!(progress.read <= stream.len(), "the call reads at most the stream");
+    }
+
+    #[test]
+    fn a_small_arena_refuses_the_codes_that_do_not_fit_it() {
+        let input = text();
+        let stream = google(&input, 11, 22);
+        let mut tables = vec![0; 256];
+        let error = Decoder::new(&mut tables, [0u8; 0])
+            .decode_at(&stream, &mut vec![0; input.len()], 0, WORK)
+            .expect_err("one code of 256 entries leaves no room");
+        assert_eq!(error.kind(), ErrorKind::Workspace);
+        // A typical stream needs a small part of the worst case.
+        let mut tables = vec![0; TABLES_MAX / 64];
+        let mut buf = vec![0; input.len()];
+        let progress = Decoder::new(&mut tables, [0u8; 0]).decode_at(&stream, &mut buf, 0, WORK);
+        assert_eq!(progress.map(|p| (p.status, p.written)), Ok((Status::Done, input.len())));
+        assert_eq!(buf, input);
+    }
+
+    #[test]
+    fn the_work_limit_stops_a_call_that_passes_it() {
+        let input = text();
+        let stream = google(&input, 11, 22);
+        let mut tables = vec![0; TABLES_MAX];
+        let error = Decoder::new(&mut tables, [0u8; 0])
+            .decode_at(&stream, &mut vec![0; input.len()], 0, input.len())
+            .expect_err("the tables and the output pass the length of the output");
+        assert_eq!(error.kind(), ErrorKind::Work);
+        let progress = Decoder::new(&mut tables, [0u8; 0]).decode_at(&stream, &mut vec![0; input.len()], 0, 4 << 20);
+        assert_eq!(progress.map(|p| p.status), Ok(Status::Done));
+    }
+
+    #[test]
+    fn decode_at_refuses_a_buffer_that_does_not_continue_the_stream() {
+        let input = text();
+        let stream = google(&input, 5, 22);
+        let mut tables = vec![0; TABLES_MAX];
+        let mut decoder = Decoder::new(&mut tables, [0u8; 0]);
+        let mut buf = vec![0; input.len()];
+        let first = decoder
+            .decode_at(&stream[..100], &mut buf, 0, WORK)
+            .expect("the prefix is valid");
+        let error = decoder
+            .decode_at(&stream[first.read..], &mut buf, first.written + 1, WORK)
+            .expect_err("the buffer skips a byte");
+        assert_eq!(error.kind(), ErrorKind::Buffer);
+        let rest = decoder
+            .decode_at(&stream[first.read..], &mut buf, first.written, WORK)
+            .expect("the right buffer continues");
+        assert_eq!(rest.status, Status::Done);
+        assert_eq!(buf, input);
+        // A stream that started with decode refuses decode_at.
+        let mut window = vec![0; WINDOW_MAX];
+        let mut decoder = Decoder::new(&mut tables, &mut window);
+        let progress = decoder
+            .decode(&stream[..100], &mut [0; 64], WORK)
+            .expect("the prefix is valid");
+        let error = decoder
+            .decode_at(&stream[progress.read..], &mut buf, 0, WORK)
+            .expect_err("the stream keeps its window");
+        assert_eq!(error.kind(), ErrorKind::Buffer);
+    }
+
+    #[test]
+    fn a_window_of_any_size_from_the_stream_window_decodes_each_session() {
+        let input = far(300_000, 40_000);
+        let stream = google(&input, 5, 16);
+        for window in [(1 << 16) - 16, 1 << 16, 100_000] {
+            assert_eq!(
+                decode_session(&stream, 1000, 777, window).as_deref(),
+                Ok(input.as_slice()),
+                "a window of {window} bytes"
+            );
+        }
+    }
+}

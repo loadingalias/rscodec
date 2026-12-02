@@ -409,3 +409,57 @@ impl Session for GoogleDecode {
         assert_eq!(info, Finished, "the stream ends at its last byte");
     }
 }
+
+/// rscodec in one call: `decode_at`, whose output is the history, with an arena that the adapter keeps.
+pub(super) struct RscodecDecode(rscodec::brotli::Decoder<Box<[u32]>, [u8; 0]>);
+
+impl Decode for RscodecDecode {
+    const NAME: &'static str = "rscodec";
+
+    fn new() -> Self {
+        let tables = vec![0; rscodec::brotli::TABLES_MAX].into_boxed_slice();
+        Self(rscodec::brotli::Decoder::new(tables, []))
+    }
+
+    fn decode(&mut self, stream: &[u8], out: &mut [u8]) -> usize {
+        self.0.reset();
+        let progress = self
+            .0
+            .decode_at(stream, out, 0, usize::MAX)
+            .expect("the stream decodes");
+        assert_eq!(
+            progress.status,
+            rscodec::stream::Status::Done,
+            "the output holds the stream"
+        );
+        progress.written
+    }
+}
+
+/// rscodec in a session: `decode` with a window of the largest size, which the adapter keeps.
+pub(super) struct RscodecSession(rscodec::brotli::Decoder<Box<[u32]>, Box<[u8]>>);
+
+impl Session for RscodecSession {
+    const NAME: &'static str = "rscodec";
+
+    fn new(_: u8, _: u8) -> Option<Self> {
+        let tables = vec![0; rscodec::brotli::TABLES_MAX].into_boxed_slice();
+        let window = vec![0; rscodec::brotli::WINDOW_MAX].into_boxed_slice();
+        Some(Self(rscodec::brotli::Decoder::new(tables, window)))
+    }
+
+    fn run(&mut self, input: &[u8], buffer: &mut [u8], drain: &mut dyn FnMut(&[u8])) {
+        use rscodec::stream::Status;
+        self.0.reset();
+        let mut status = Status::Input;
+        for (mut piece, _) in pieces(input) {
+            while status != Status::Done && !(piece.is_empty() && status == Status::Input) {
+                let progress = self.0.decode(piece, buffer, usize::MAX).expect("the stream decodes");
+                piece = &piece[progress.read..];
+                drain(&buffer[..progress.written]);
+                status = progress.status;
+            }
+        }
+        assert_eq!(status, Status::Done, "the stream ends at its last byte");
+    }
+}

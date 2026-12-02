@@ -11,7 +11,8 @@ use core::{fmt, num::NonZero};
 use rscrypto::checksum::{Checksum, Crc32};
 
 use crate::{
-    deflate::{self, Flush, Level, Progress, Status},
+    deflate::{self, Flush, Level},
+    stream::{Progress, Status},
     wrapper::{self, Body, Check, Frame},
 };
 

@@ -45,8 +45,14 @@ pub use cpu::{Dit, DitUnknown, with_dit};
 #[cfg(any(feature = "gzip", feature = "zlib"))]
 mod wrapper;
 
+#[cfg(any(feature = "brotli", feature = "deflate"))]
+#[cfg_attr(docsrs, doc(cfg(any(feature = "brotli", feature = "deflate"))))]
+pub mod stream;
+
 #[cfg(feature = "base64")]
 pub mod base64;
+#[cfg(feature = "brotli")]
+pub mod brotli;
 #[cfg(feature = "deflate")]
 pub mod deflate;
 #[cfg(feature = "gzip")]

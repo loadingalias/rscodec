@@ -28,7 +28,10 @@ In each of the 58 benchmark inputs, level 9 wrote the fewest bytes.
 Give the whole input, `Flush::Finish`, and an output of `Encoder::bound(input.len())` bytes. One call then returns `Status::Done` and reads the input in place, with no copy.
 
 ```rust
-use rscodec::deflate::{Decoder, Encoder, Flush, Level, Status};
+use rscodec::{
+    deflate::{Decoder, Encoder, Flush, Level},
+    stream::Status,
+};
 
 fn main() -> Result<(), rscodec::deflate::Error> {
     let input = b"hello hello hello hello";
@@ -69,7 +72,10 @@ A flush takes effect when a call reads all of its input. After that, a call with
 A sync flush costs a few bytes and ends a block, so do not flush after each small piece.
 
 ```rust
-use rscodec::deflate::{Decoder, Encoder, Flush, Level, Status};
+use rscodec::{
+    deflate::{Decoder, Encoder, Flush, Level},
+    stream::Status,
+};
 
 fn main() -> Result<(), rscodec::deflate::Error> {
     // The pieces stand in for the chunks of a response.
@@ -109,7 +115,7 @@ Give the whole stream and an output that holds all of the decoded bytes. One cal
 `written` is the decoded length, and `read` ends at the last byte of the stream. Bytes after the stream stay unread.
 
 ```rust
-use rscodec::deflate::{Decoder, Status};
+use rscodec::{deflate::Decoder, stream::Status};
 
 fn main() -> Result<(), rscodec::deflate::Error> {
     // The raw stream of "a" from zlib, then 2 bytes that follow the stream.
@@ -160,7 +166,7 @@ If you keep the decoded bytes in one buffer, call `decode_at` in place of `decod
 Use a buffer of more than 32 KiB, so that `slide` can make room. To use a smaller buffer, grow it when it is full: copy it into a larger buffer, and keep `at`.
 
 ```rust
-use rscodec::deflate::{Decoder, Status};
+use rscodec::{deflate::Decoder, stream::Status};
 
 fn main() -> Result<(), rscodec::deflate::Error> {
     // The raw stream of "a" from zlib, in two pieces.
