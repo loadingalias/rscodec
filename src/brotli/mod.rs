@@ -175,6 +175,14 @@ impl Reader<'_> {
         Ok(value as u32)
     }
 
+    /// Gives back the whole bytes of the buffer that this call read from its input, so they can be read again.
+    fn unread(&mut self) {
+        let back = (self.n / 8).min(u32::try_from(self.pos()).unwrap_or(u32::MAX));
+        self.rest = &self.input[self.pos() - back as usize..];
+        self.n -= back * 8;
+        self.buf &= mask(self.n);
+    }
+
     /// The bytes of the input read so far.
     const fn pos(&self) -> usize {
         self.input.len() - self.rest.len()
@@ -545,9 +553,7 @@ impl State {
         match result {
             Ok(status) => {
                 if status != Status::Input {
-                    let back = (r.n / 8).min(u32::try_from(r.pos()).unwrap_or(u32::MAX));
-                    r.rest = &r.input[r.pos() - back as usize..];
-                    r.n -= back * 8;
+                    r.unread();
                 }
                 // The next call reads its input after the valid bits.
                 self.buf = r.buf & mask(r.n);
@@ -663,6 +669,9 @@ impl State {
                 self.end_meta_block();
             }
             Step::Uncompressed => {
+                // The data starts at a byte boundary, so the whole bytes of the buffer go back to the input. Only the
+                // bytes that an earlier call read stay in the buffer.
+                r.unread();
                 while self.left > 0 {
                     if *pos == end {
                         return Ok(Some(Status::Output));
@@ -1097,6 +1106,13 @@ impl State {
         let [mut literal_left, mut command_left, mut distance_left] = cats.each_ref().map(|cat| cat.left);
         let mut command_offset = offsets[COMMAND][cats[COMMAND].current as usize];
         let mut command_root = root::<N>(tables, command_offset);
+        // The code of each distance context of the current distance block.
+        let distance_codes = |block: u32| {
+            let offsets: [u32; 4] =
+                core::array::from_fn(|context| offsets[DISTANCE][usize::from(map_d[4 * block as usize + context])]);
+            (offsets, offsets.map(|offset| root::<N>(tables, offset)))
+        };
+        let (mut distance_offsets, mut distance_roots) = distance_codes(cats[DISTANCE].current);
 
         // Gives at least 56 valid bits from the next 8 bytes, or leaves `$label` with `$exit`. The bits above
         // the valid bits are the next bits of `rest`, so a later refill adds the same bits there.
@@ -1268,8 +1284,15 @@ impl State {
                 let used = block_switch(&mut cats[DISTANCE], buf, n).unwrap_or(n);
                 consume!(used);
                 distance_left = cats[DISTANCE].left;
+                (distance_offsets, distance_roots) = distance_codes(cats[DISTANCE].current);
             }
-            let mark = position!();
+            // A refusal from here gives the bit where the distance starts: before the bits that it took.
+            let mut taken = 0;
+            macro_rules! mark {
+                () => {
+                    position!().wrapping_sub(u64::from(taken))
+                };
+            }
             let written = written_base.wrapping_add(at as u64);
             let distance = if sym < IMPLICIT_END {
                 distances[0]
@@ -1279,19 +1302,18 @@ impl State {
                     Ok(Step::Distance)
                 });
                 // A copy length is at least 2.
-                let context = copy.min(5).wrapping_sub(2) as usize;
-                let tree = map_d[4 * cats[DISTANCE].current as usize + context];
-                let offset = offsets[DISTANCE][usize::from(tree)] as usize;
-                let found = lookup(&tables[offset..], buf, N.trailing_zeros());
+                let context = copy.min(5).wrapping_sub(2) as usize & 3;
+                let found = lookup_root(distance_roots[context], tables, distance_offsets[context], buf);
                 let len = found & 0xff;
                 let code = found >> 16;
                 let extra_bits = distance_bits(code, postfix, direct);
                 #[expect(clippy::cast_possible_truncation, reason = "the extra bits are at most 24")]
                 let extra = (buf.wrapping_shr(len) & mask(extra_bits)) as u32;
                 let Some(distance) = distance_of(code, extra, postfix, direct, &distances) else {
-                    break 'run Err((ErrorKind::Distance, mark));
+                    break 'run Err((ErrorKind::Distance, mark!()));
                 };
-                consume!(len + extra_bits);
+                taken = len + extra_bits;
+                consume!(taken);
                 distance_left = distance_left.wrapping_sub(1);
                 if code != 0 && u64::from(distance) <= written.min(window) {
                     distances = [distance, distances[0], distances[1], distances[2]];
@@ -1305,7 +1327,7 @@ impl State {
             let left = meta_end.wrapping_sub(at);
             let len = if u64::from(distance) <= max {
                 if copy as usize > left {
-                    break 'run Err((ErrorKind::Length, mark));
+                    break 'run Err((ErrorKind::Length, mark!()));
                 }
                 let (len, distance) = (copy as usize, distance as usize);
                 if len > room {
@@ -1317,10 +1339,10 @@ impl State {
             } else {
                 let len = match dictionary_word(copy as usize, u64::from(distance) - max - 1, word) {
                     Ok(len) => len,
-                    Err(kind) => break 'run Err((kind, mark)),
+                    Err(kind) => break 'run Err((kind, mark!())),
                 };
                 if len > left {
-                    break 'run Err((ErrorKind::Length, mark));
+                    break 'run Err((ErrorKind::Length, mark!()));
                 }
                 if len > room {
                     *word_len = len;
@@ -1545,28 +1567,17 @@ fn copy_ring(out: &mut [u8], at: usize, distance: usize, len: usize) {
     }
 }
 
-/// Copies `len` bytes from `distance` bytes behind `pos`, all inside `out`. With 16 bytes of room past the
-/// copy, it moves 16 or 8 bytes at a time and can write past the copy, where the output is unspecified.
+/// Copies `len` bytes from `distance` bytes behind `pos`, all inside `out`. With 16 bytes of room past the copy, it
+/// moves 16 or 8 bytes at a time and can write past the copy, where the output is unspecified.
 #[inline(always)]
 fn copy_back(out: &mut [u8], pos: usize, distance: usize, len: usize) {
-    // `distance <= pos`, and `pos` and `len` are below the length of `out`, so no index wraps. Each access is
-    // checked.
-    let source = pos.wrapping_sub(distance);
-    let room = pos.wrapping_add(len).wrapping_add(16) <= out.len();
-    if room && distance >= 16 {
-        let mut at = 0;
-        while at < len {
-            let from = source.wrapping_add(at);
-            out.copy_within(from..from.wrapping_add(16), pos.wrapping_add(at));
-            at = at.wrapping_add(16);
-        }
-    } else if room && distance >= 8 {
-        let mut at = 0;
-        while at < len {
-            let from = source.wrapping_add(at);
-            out.copy_within(from..from.wrapping_add(8), pos.wrapping_add(at));
-            at = at.wrapping_add(8);
-        }
+    let source = pos - distance;
+    let room = pos
+        .checked_add(len)
+        .and_then(|end| end.checked_add(16))
+        .is_some_and(|end| end <= out.len());
+    if room && distance >= 8 {
+        chunks::copy(out, source, pos, len, distance >= 16);
     } else if distance == 1 {
         let byte = out[source];
         out[pos..pos + len].fill(byte);
@@ -1575,6 +1586,50 @@ fn copy_back(out: &mut [u8], pos: usize, distance: usize, len: usize) {
     } else {
         for at in pos..pos + len {
             out[at] = out[at - distance];
+        }
+    }
+}
+
+/// The copies in chunks, which check their bounds once for each copy.
+#[expect(
+    unsafe_code,
+    reason = "each chunk stays in `out`: the caller checked `source < pos` and `pos + len + 16 <= out.len()`, and a \
+              chunk starts before `pos + len`"
+)]
+mod chunks {
+    /// Copies `len` bytes from `source` to `pos` in chunks of 16 bytes, or 8 without `wide`. The chunks write up to 15
+    /// bytes past the copy, and each chunk reads only bytes that are before it, so the copy repeats a short source.
+    ///
+    /// # Panics
+    ///
+    /// If `source` is not before `pos`, the distance is below the chunk, or `out` has no room for 16 bytes past the
+    /// copy. The caller checked each, so the checks fold into its own.
+    #[inline(always)]
+    pub(super) fn copy(out: &mut [u8], source: usize, pos: usize, len: usize, wide: bool) {
+        let chunk = if wide { 16 } else { 8 };
+        assert!(
+            source.checked_add(chunk).is_some_and(|end| end <= pos)
+                && pos
+                    .checked_add(len)
+                    .and_then(|end| end.checked_add(16))
+                    .is_some_and(|end| end <= out.len()),
+            "the copy has its room"
+        );
+        let base = out.as_mut_ptr();
+        let mut at = 0;
+        while at < len {
+            // SAFETY: `at < len`, so the chunk at `pos + at` ends before `pos + len + 16`, which is in `out`, and the
+            // chunk at `source + at` ends at most at `pos + at`.
+            unsafe {
+                if wide {
+                    let bytes = base.add(source + at).cast::<[u8; 16]>().read_unaligned();
+                    base.add(pos + at).cast::<[u8; 16]>().write_unaligned(bytes);
+                } else {
+                    let bytes = base.add(source + at).cast::<[u8; 8]>().read_unaligned();
+                    base.add(pos + at).cast::<[u8; 8]>().write_unaligned(bytes);
+                }
+            }
+            at += chunk;
         }
     }
 }
