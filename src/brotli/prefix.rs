@@ -111,12 +111,12 @@ fn reverse(code: u32, len: u32) -> usize {
 /// Writes `value` at `start` and each `step` after it.
 fn replicate(table: &mut [u32], start: usize, step: usize, value: u32) {
     let quarter = table.len() / 4;
-    let mut at = start;
     if step <= quarter {
         // Each quarter has the same indices because the table size and the stride are powers of two.
         let (low, high) = table.split_at_mut(2 * quarter);
         let (a, b) = low.split_at_mut(quarter);
         let (c, d) = high.split_at_mut(quarter);
+        let mut at = start;
         while at < quarter {
             a[at] = value;
             b[at] = value;
@@ -125,9 +125,10 @@ fn replicate(table: &mut [u32], start: usize, step: usize, value: u32) {
             at += step;
         }
     } else {
-        while at < table.len() {
-            table[at] = value;
-            at += step;
+        // The stride is half the table or the whole table. The reversed code is below the stride.
+        table[start] = value;
+        if step < table.len() {
+            table[start + step] = value;
         }
     }
 }
@@ -193,9 +194,12 @@ impl Code {
     /// from longest length to shortest, gives the width of its second-level table.
     pub(super) fn size(&self, root_bits: u32) -> usize {
         let mut size = 1 << root_bits;
+        let Some(longest) = (root_bits + 1..=15).rfind(|&len| self.counts[len as usize] != 0) else {
+            return size;
+        };
         let mut suffix = 0usize;
         let mut prefixes = 0;
-        for len in (root_bits + 1..=15).rev() {
+        for len in (root_bits + 1..=longest).rev() {
             let width = 1 << (len - root_bits);
             suffix += usize::from(self.counts[len as usize]);
             let covered = suffix.div_ceil(width);

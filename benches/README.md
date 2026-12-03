@@ -350,6 +350,29 @@ Four batches rotated the decoder order at one stack position. The table gives th
 On the Xeon at `bca82e9`, the eight-position means were 30.20 ns for rscodec and 28.17 ns for `burli`.
 Xeon timing of the byte-aligned rewind remains open. [Xeon timing rows](results/c306-brotli-command-leaf-timings.csv)
 
+## Brotli Tables With Short Codes
+
+The first 16 consecutive 64 KiB chunks of `citm_catalog` at quality 11 used 89 literal tables. In 87 tables, every code fit in eight bits.
+The builder now skips subtable sizing when every code fits in the root. It also writes one or two entries directly when the stride permits.
+On these chunks, 3,780 of 4,963 symbol fills wrote one or two entries. On the first 128 chunks at 512 B and quality 5, 14,376 of 17,580 fills did so.
+
+On M1 Pro, each decoder made 512 one-call decodes of the 64 KiB rotation at window 22. All four reproduced the original bytes.
+Four batches rotated the decoder order at one stack position. The table gives the mean after workspace setup. The batch times of rscodec and `mbrotli` overlapped.
+
+| Decoder | Time (µs) | Instructions | Cycles |
+| --- | ---: | ---: | ---: |
+| Baseline (`9c01189`) | 11.827 | 118,034 | 36,114 |
+| Short-code table changes | 11.400 | 116,352 | 35,341 |
+| `mbrotli` | 11.673 | 113,572 | 36,973 |
+| `burli` | 13.952 | 137,839 | 43,828 |
+
+On 2,048 consecutive 512 B chunks at quality 5, each decoder made 65,536 calls in the same four-batch comparison.
+The new decoder averaged 1,365.9 ns, against 1,391.1 ns for the baseline, 1,648.2 ns for `burli`, and 1,796.0 ns for `mbrotli`.
+
+On Xeon at `bca82e9`, the 64 KiB input took 6.03% longer than the fastest rival in one call and 6.24% longer in sessions.
+The 512 B input took 12.27% longer in one call.
+The changes above need Xeon timing. [Xeon timing rows](results/c306-brotli-command-leaf-timings.csv)
+
 ## Published Linux Comparison
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
