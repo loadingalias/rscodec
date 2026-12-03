@@ -51,6 +51,14 @@ The C305 screen ran the shipped build at one stack position on Xeon and Graviton
 Its `low_ns` and `high_ns` bound Criterion's confidence interval of one run. Its `stream_bytes` is the sum of the stream sizes of an encode row.
 A repeated input lets the branch predictor learn it. On a Xeon, zenflate decoded a repeated 64 KiB stream 29% faster than 64 distinct ones. So the decode and encode gates use the rotation rows, and the repeated rows stay for comparison.
 
+The C306 development runs compared eight window-22 inputs in one call and in sessions on Linux Xeon, Linux Graviton4, and Windows Xeon.
+Each run used one pinned core and one stack position. Each row used 20 samples, 0.1 s of warm-up, and 0.4 s of measurement.
+The `before` rows use `e056aa0`. The `rscodec` rows use `71b5f0b`, `08d4ec8`, and `62575cc` in rounds 1, 2, and 3. [Timings and heap use](results/c306-brotli-focused.csv)
+
+Round 2 includes three controls. `round1` repeats `71b5f0b`. `eager` uses the same source with an unconditional distance refill.
+`setup` adds the shared literal root and skips the rewind when the bit buffer holds less than one byte.
+Graviton4 also counted instructions, cycles, branches, and branch misses for three inputs at `62575cc`. The counts cover decoding after setup. [Hardware counters](results/c306-brotli-counters.csv)
+
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
 It used 0.1 seconds of warm-up and 0.3 seconds of measurement per row. Published results include every loss.
 The CSV gives each library's mean, minimum, and maximum across the eight medians, in nanoseconds per operation.
