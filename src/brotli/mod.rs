@@ -1668,19 +1668,29 @@ fn copy_ring(out: &mut [u8], at: usize, distance: usize, len: usize) {
     }
 }
 
-/// Copies `len` bytes from `distance` bytes behind `pos`, all inside `out`. With 16 bytes of room past the copy, it
-/// moves 16 bytes at a time and can write past the copy, where the output is unspecified.
+/// Copies a match from earlier bytes in `out`. A short copy can write up to 15 bytes past the match.
 #[inline(always)]
 fn copy_back(out: &mut [u8], pos: usize, distance: usize, len: usize) {
     let source = pos - distance;
+    if distance >= len {
+        // All match bytes already exist. A fixed-size copy reads its source before it writes its destination.
+        let room = out.len() - pos;
+        match len {
+            1..=16 if room >= 16 => out.copy_within(source..source + 16, pos),
+            17..=32 if room >= 32 => out.copy_within(source..source + 32, pos),
+            _ => {
+                let (history, next) = out.split_at_mut(pos);
+                next[..len].copy_from_slice(&history[source..source + len]);
+            }
+        }
+        return;
+    }
     let room = pos
         .checked_add(len)
         .and_then(|end| end.checked_add(16))
         .is_some_and(|end| end <= out.len());
     if room {
         chunks::copy(out, pos, distance, len);
-    } else if distance >= len {
-        out.copy_within(source..source + len, pos);
     } else {
         for at in pos..pos + len {
             out[at] = out[at - distance];
