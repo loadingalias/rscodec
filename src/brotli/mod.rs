@@ -294,9 +294,6 @@ const FAST_INPUT: usize = 16;
 /// Graviton4 reads short fields faster from buffered bits. The Xeon runs faster with an eager refill.
 const CHECK_BUFFERED_BITS: bool = cfg!(target_arch = "aarch64");
 
-/// The most distance codes: 16, 120 direct codes, and 48 codes for each of 8 postfix values.
-const DISTANCE_CODES: usize = 16 + 120 + (48 << 3);
-
 /// The work of a byte written to the arena: one table entry.
 const ENTRY_WORK: usize = 4;
 
@@ -336,10 +333,6 @@ struct State {
     postfix: u32,
     direct: u32,
     distance_alphabet: u32,
-    /// The base distance and the extra bits of each distance code from 16, for the postfix bits and the direct codes
-    /// in `far_for`, so a distance decodes with one load.
-    far: [(u32, u32); DISTANCE_CODES],
-    far_for: Option<(u32, u32)>,
     modes: [u8; 256],
     trees: [u32; 2],
     rle: u32,
@@ -514,8 +507,6 @@ impl State {
         postfix: 0,
         direct: 0,
         distance_alphabet: 0,
-        far: [(0, 0); DISTANCE_CODES],
-        far_for: None,
         modes: [0; 256],
         trees: [1, 1],
         rle: 0,
@@ -720,15 +711,6 @@ impl State {
                 self.postfix = bits & 3;
                 self.direct = (bits >> 2) << self.postfix;
                 self.distance_alphabet = 16 + self.direct + (48 << self.postfix);
-                let params = (self.postfix, self.direct);
-                if self.far_for != Some(params) {
-                    for code in 16..self.distance_alphabet {
-                        // A code from 16 always names a distance.
-                        let base = distance_of(code, 0, params.0, params.1, &[0; 4]).unwrap_or_default();
-                        self.far[code as usize] = (base, distance_bits(code, params.0, params.1));
-                    }
-                    self.far_for = Some(params);
-                }
                 self.step = Step::Modes(0);
             }
             Step::Modes(at) => {
@@ -837,7 +819,15 @@ impl State {
                     return Err(Stop::Refuse(ErrorKind::Workspace));
                 }
                 self.charge(size * ENTRY_WORK)?;
-                self.reader.code.build(&mut tables[self.used..], bits);
+                let table = &mut tables[self.used..];
+                if group == DISTANCE {
+                    let (postfix, direct) = (self.postfix, self.direct);
+                    self.reader.code.build_with(table, bits, |len, symbol| {
+                        DistanceEntry::encode(len, symbol, postfix, direct)
+                    });
+                } else {
+                    self.reader.code.build(table, bits);
+                }
                 #[expect(clippy::cast_possible_truncation, reason = "an arena offset fits u32 on each target")]
                 let offset = self.used as u32;
                 self.offsets[group][at as usize] = offset;
@@ -930,18 +920,18 @@ impl State {
                     let tree = self.map_d[4 * self.cats[DISTANCE].current as usize + context];
                     r.refill();
                     let offset = self.offsets[DISTANCE][usize::from(tree)] as usize;
-                    let found = lookup(&tables[offset..], r.buf, self.root_bits);
-                    let len = found & 0xff;
-                    let code = found >> 16;
-                    let extra_bits = distance_bits(code, self.postfix, self.direct);
+                    let found = DistanceEntry(lookup(&tables[offset..], r.buf, self.root_bits));
+                    let len = found.code_bits();
+                    let extra_bits = found.extra_bits();
                     let bits = r.peek(len + extra_bits)?;
                     #[expect(clippy::cast_possible_truncation, reason = "the extra bits are at most 24")]
                     let extra = (bits >> len) as u32;
-                    let distance = distance_of(code, extra, self.postfix, self.direct, &self.last_distances)
+                    let distance = found
+                        .distance(extra, self.postfix, self.direct, &self.last_distances)
                         .ok_or(Stop::Refuse(ErrorKind::Distance))?;
                     r.consume(len + extra_bits);
                     self.cats[DISTANCE].left -= 1;
-                    if code != 0 && u64::from(distance) <= self.max_distance() {
+                    if found.updates_history() && u64::from(distance) <= self.max_distance() {
                         self.last_distances = [
                             distance,
                             self.last_distances[0],
@@ -1112,7 +1102,6 @@ impl State {
             window_size,
             postfix,
             direct,
-            far,
             ..
         } = self;
         let (postfix, direct, window) = (*postfix, *direct, *window_size as u64);
@@ -1373,26 +1362,23 @@ impl State {
                 } else {
                     first_distance
                 };
-                let found = lookup_root(code_root, tables, offset, buf);
-                let len = found & 0xff;
-                let code = found >> 16;
-                let (distance, extra_bits) = if code < 16 {
-                    let Some(distance) = distance_of(code, 0, postfix, direct, &distances) else {
-                        break 'run Err((ErrorKind::Distance, mark!()));
-                    };
-                    (distance, 0)
-                } else {
-                    let (base, bits) = far[code as usize];
-                    #[expect(clippy::cast_possible_truncation, reason = "the extra bits are at most 24")]
-                    let extra = (buf.wrapping_shr(len) & mask(bits)) as u32;
-                    (base.wrapping_add(extra.wrapping_shl(postfix)), bits)
+                let found = DistanceEntry(lookup_root(code_root, tables, offset, buf));
+                let len = found.code_bits();
+                let extra_bits = found.extra_bits();
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "the extra distance field has at most 24 bits"
+                )]
+                let extra = (buf.wrapping_shr(len) & mask(extra_bits)) as u32;
+                let Some(distance) = found.distance(extra, postfix, direct, &distances) else {
+                    break 'run Err((ErrorKind::Distance, mark!()));
                 };
                 taken = len + extra_bits;
                 consume!(taken);
                 if !SINGLE {
                     distance_left = distance_left.wrapping_sub(1);
                 }
-                if code != 0 && u64::from(distance) <= written.min(window) {
+                if found.updates_history() && u64::from(distance) <= written.min(window) {
                     distances = [distance, distances[0], distances[1], distances[2]];
                 }
                 distance
@@ -1926,6 +1912,53 @@ fn root<const N: usize>(tables: &[u32], offset: u32) -> &[u32; N] {
         .expect("each code that a block uses has its table in the arena")
 }
 
+/// A distance table leaf holds the four-bit prefix length, the five-bit extra width, and a 23-bit payload.
+/// The payload gives the base directly when it fits. Its top bit marks a recent or long distance symbol.
+#[derive(Clone, Copy)]
+struct DistanceEntry(u32);
+
+impl DistanceEntry {
+    const SYMBOL: u32 = 1 << 22;
+
+    fn encode(len: u32, symbol: u32, postfix: u32, direct: u32) -> u32 {
+        let bits = distance_bits(symbol, postfix, direct);
+        let payload = if symbol < 16 {
+            Self::SYMBOL | symbol
+        } else {
+            // Each symbol from 16 gives a positive distance.
+            let base = far_distance(symbol, 0, postfix, direct);
+            if base < Self::SYMBOL {
+                base
+            } else {
+                Self::SYMBOL | symbol
+            }
+        };
+        (payload << 9) | (bits << 4) | len
+    }
+
+    const fn code_bits(self) -> u32 {
+        self.0 & 15
+    }
+
+    const fn extra_bits(self) -> u32 {
+        (self.0 >> 4) & 31
+    }
+
+    const fn updates_history(self) -> bool {
+        self.0 >> 9 != Self::SYMBOL
+    }
+
+    #[inline(always)]
+    fn distance(self, extra: u32, postfix: u32, direct: u32, last: &[u32; 4]) -> Option<u32> {
+        let payload = self.0 >> 9;
+        if payload < Self::SYMBOL {
+            Some(payload.wrapping_add(extra.wrapping_shl(postfix)))
+        } else {
+            distance_of(payload ^ Self::SYMBOL, extra, postfix, direct, last)
+        }
+    }
+}
+
 /// The extra bits of a distance code.
 #[inline(always)]
 const fn distance_bits(code: u32, postfix: u32, direct: u32) -> u32 {
@@ -1950,22 +1983,26 @@ fn distance_of(code: u32, extra: u32, postfix: u32, direct: u32, last: &[u32; 4]
         let distance = i64::from(last[INDEX[code as usize]]).wrapping_add(DELTA[code as usize]);
         return u32::try_from(distance).ok().filter(|&distance| distance > 0);
     }
+    Some(far_distance(code, extra, postfix, direct))
+}
+
+/// The distance of a symbol from 16 upward, including the direct distance codes.
+#[inline(always)]
+const fn far_distance(code: u32, extra: u32, postfix: u32, direct: u32) -> u32 {
     if code < 16u32.wrapping_add(direct) {
-        return Some(code.wrapping_sub(15));
+        return code.wrapping_sub(15);
     }
     let rest = code.wrapping_sub(direct).wrapping_sub(16);
     let bits = rest.wrapping_shr(postfix.wrapping_add(1)).wrapping_add(1);
     let high = rest.wrapping_shr(postfix);
     let low = rest & 1u32.wrapping_shl(postfix).wrapping_sub(1);
     let offset = (2 + (high & 1)).wrapping_shl(bits).wrapping_sub(4);
-    Some(
-        offset
-            .wrapping_add(extra)
-            .wrapping_shl(postfix)
-            .wrapping_add(low)
-            .wrapping_add(direct)
-            .wrapping_add(1),
-    )
+    offset
+        .wrapping_add(extra)
+        .wrapping_shl(postfix)
+        .wrapping_add(low)
+        .wrapping_add(direct)
+        .wrapping_add(1)
 }
 
 /// The dictionary word of a copy of `len` bytes and the word ID `id`, after its transform, in `word`. Gives the
@@ -2012,11 +2049,17 @@ fn inverse_move_to_front(map: &mut [u8]) {
         let value = at as u8;
         value
     });
+    let mut first = 0;
     for value in map {
         let at = usize::from(*value);
-        let found = order[at];
-        order.copy_within(..at, 1);
-        order[0] = found;
-        *value = found;
+        if at != 0 {
+            let next = order[at];
+            if at > 1 {
+                order.copy_within(1..at, 2);
+            }
+            order[1] = first;
+            first = next;
+        }
+        *value = first;
     }
 }

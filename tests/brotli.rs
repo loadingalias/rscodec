@@ -152,6 +152,33 @@ fn the_test_vectors_of_googles_repository_decode_to_their_files() {
 }
 
 #[test]
+fn a_distant_copy_reads_the_start_of_the_output() {
+    // The first meta-block stores 6 MiB minus three bytes in a 24-bit window.
+    const HISTORY: usize = (3 << 21) - 3;
+    let mut stream = vec![0x4f, 0xfe, 0xff, 0xaf, b'a', b'b'];
+    stream.resize(4 + HISTORY, b'x');
+    // The final meta-block copies two bytes. Its only distance symbol is 57, with 21 zero extra bits.
+    stream.extend_from_slice(&[0x11, 0, 0, 0, 0x02, 0x20, 0, 0x89, 0x1c, 0, 0, 0]);
+    let end = stream.len();
+    stream.extend_from_slice(&[0xff; 16]);
+    let mut tables = vec![0; TABLES_MAX];
+    let mut output = vec![0; HISTORY + 2];
+    let mut decoder = Decoder::new(&mut tables, []);
+    for input in [&stream[..end], &stream] {
+        decoder.reset();
+        output[HISTORY..].fill(0);
+        let progress = decoder
+            .decode_at(input, &mut output, 0, WORK)
+            .expect("the long distance fits the window");
+        assert_eq!(
+            (progress.status, progress.read, progress.written),
+            (Status::Done, end, output.len())
+        );
+        assert_eq!(&output[HISTORY..], b"ab");
+    }
+}
+
+#[test]
 fn each_malformed_header_gives_its_kind_at_the_offset_of_its_unit() {
     let refusal = |stream: &[u8]| {
         let (mut tables, mut window) = (vec![0; TABLES_MAX], vec![0; WINDOW_MAX]);

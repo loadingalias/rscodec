@@ -41,7 +41,7 @@ const LENGTH_FIRST: u8 = 8;
 /// The space of a complete code with lengths of at most 15 bits.
 const SPACE: i32 = 1 << 15;
 
-/// A table entry: the symbol, or the offset of a second-level table, above bit 16, and the code length below.
+/// A symbol or a subtable offset starts at bit 16. The prefix length occupies the low four bits.
 /// A link to a second-level table has the length of its root and its own bits.
 pub(super) const fn entry(len: u32, value: u32) -> u32 {
     (value << 16) | len
@@ -53,7 +53,7 @@ pub(super) const fn entry(len: u32, value: u32) -> u32 {
 pub(super) fn lookup(table: &[u32], bits: u64, root_bits: u32) -> u32 {
     #[expect(clippy::cast_possible_truncation, reason = "the mask keeps the bits of the root")]
     let root = table[(bits as usize) & ((1 << root_bits) - 1)];
-    let len = root & 0xff;
+    let len = root & 15;
     if len <= root_bits {
         return root;
     }
@@ -69,7 +69,7 @@ pub(super) fn lookup_root<const N: usize>(root: &[u32; N], tables: &[u32], offse
     let root_bits = N.trailing_zeros();
     #[expect(clippy::cast_possible_truncation, reason = "the mask keeps the bits of the root")]
     let entry = root[(bits as usize) & (N - 1)];
-    let len = entry & 0xff;
+    let len = entry & 15;
     if len <= root_bits {
         return entry;
     }
@@ -177,9 +177,14 @@ impl Code {
     /// Writes the admitted table in descending canonical order. Each second-level table starts
     /// at the first symbol of its longest length, so the builder needs no separate layout pass.
     pub(super) fn build(&self, table: &mut [u32], root_bits: u32) {
+        self.build_with(table, root_bits, entry);
+    }
+
+    /// Builds the table with the representation of a leaf for this alphabet. Links use the same layout for each alphabet.
+    pub(super) fn build_with(&self, table: &mut [u32], root_bits: u32, leaf: impl Fn(u32, u32) -> u32) {
         let root = 1 << root_bits;
         if self.counts[0] != 0 {
-            table[..root].fill(entry(0, u32::from(self.last[0])));
+            table[..root].fill(leaf(0, u32::from(self.last[0])));
             return;
         }
         let longest = (1..=15)
@@ -204,7 +209,7 @@ impl Code {
                     &mut table[start..end],
                     reverse(code, len) >> root_bits,
                     1 << extra,
-                    entry(len, u32::from(sym)),
+                    leaf(len, u32::from(sym)),
                 );
             }
             code >>= 1;
@@ -218,7 +223,7 @@ impl Code {
                     &mut table[..period],
                     reverse(code, len),
                     1 << len,
-                    entry(len, u32::from(sym)),
+                    leaf(len, u32::from(sym)),
                 );
             }
             code >>= 1;
