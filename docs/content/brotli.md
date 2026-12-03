@@ -71,6 +71,8 @@ The work limit applies to one call. It counts output bytes, four bytes per table
 Exceeding it gives the terminal `ErrorKind::Work`. Enforce a separate limit on the total decoded size.
 
 On a terminal error, `kind()` gives the cause and `offset()` gives the byte containing the start of the failed unit.
+A bad prefix length or context-map symbol reports its own byte, including when the unit spans input calls.
+A table that exceeds the arena or work limit reports the byte where its prefix code starts.
 Discard the incomplete result and call `reset` before starting another stream.
 For `ErrorKind::Buffer`, restore the expected offset and history, then continue. That call preserves the decoder state.
 

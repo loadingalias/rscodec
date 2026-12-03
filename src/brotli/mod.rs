@@ -72,6 +72,7 @@ impl Error {
 
     /// The offset in the stream of the byte that holds the first bit of the unit with the cause. A unit is
     /// one header field, one prefix code length, one block switch, or one symbol with its extra bits.
+    /// A table that exceeds the workspace or work limit reports the start of its prefix code.
     #[must_use]
     pub const fn offset(self) -> u64 {
         self.offset
@@ -100,7 +101,7 @@ impl core::error::Error for Error {}
 pub(crate) enum Stop {
     Input,
     Refuse(ErrorKind),
-    /// A refusal of the fast path, with the bit of the stream that starts its unit.
+    /// A refusal at the first bit of its unit.
     At(ErrorKind, u64),
 }
 
@@ -618,6 +619,11 @@ impl State {
         Ok(())
     }
 
+    /// Charges the complete table before its first write.
+    fn charge_table(&mut self, entries: usize, start: u64) -> Result<(), Stop> {
+        self.charge(entries * ENTRY_WORK).map_err(|stop| stop.at(start))
+    }
+
     /// Writes one byte of the meta-block, from the unit that starts at bit `unit`. The caller checked the room in
     /// `out`.
     fn put(&mut self, out: &mut [u8], pos: &mut usize, byte: u8, unit: u64) -> Result<(), Stop> {
@@ -695,17 +701,17 @@ impl State {
                 }
             }
             Step::TypeCode(cat) => {
-                self.reader.read(r)?;
+                let start = self.reader.read(r)?;
                 let size = self.reader.code.size(ROOT_BITS);
-                self.charge(size * ENTRY_WORK)?;
+                self.charge_table(size, start)?;
                 self.reader.code.build(&mut self.cats[cat].type_table, ROOT_BITS);
                 self.reader.start(26);
                 self.step = Step::CountCode(cat);
             }
             Step::CountCode(cat) => {
-                self.reader.read(r)?;
+                let start = self.reader.read(r)?;
                 let size = self.reader.code.size(ROOT_BITS);
-                self.charge(size * ENTRY_WORK)?;
+                self.charge_table(size, start)?;
                 self.reader.code.build(&mut self.cats[cat].count_table, ROOT_BITS);
                 self.step = Step::FirstCount(cat);
             }
@@ -770,9 +776,9 @@ impl State {
                     self.rle = rle;
                     self.reader.start(self.trees[map] + rle);
                 }
-                self.reader.read(r)?;
+                let start = self.reader.read(r)?;
                 let size = self.reader.code.size(ROOT_BITS);
-                self.charge(size * ENTRY_WORK)?;
+                self.charge_table(size, start)?;
                 self.reader.code.build(&mut self.map_table, ROOT_BITS);
                 self.step = Step::Map(map, 0);
             }
@@ -789,8 +795,8 @@ impl State {
                             self.step = Step::Map(map, at);
                             return Err(Stop::Input);
                         }
+                        self.charge(1).map_err(|stop| stop.at(r.position()))?;
                         r.consume(len);
-                        self.charge(1)?;
                         #[expect(clippy::cast_possible_truncation, reason = "a tree index is below 256")]
                         let value = sym.saturating_sub(self.rle) as u8;
                         self.map_mut(map)[at] = value;
@@ -803,10 +809,10 @@ impl State {
                         #[expect(clippy::cast_possible_truncation, reason = "the run has at most 2^17 zeros")]
                         let run = ((1 << sym) + (bits >> len)) as usize;
                         if at + run > size {
-                            return Err(Stop::Refuse(ErrorKind::Header));
+                            return Err(Stop::At(ErrorKind::Header, r.position()));
                         }
+                        self.charge(run).map_err(|stop| stop.at(r.position()))?;
                         r.consume(len + sym);
-                        self.charge(run)?;
                         self.map_mut(map)[at..at + run].fill(0);
                         at += run;
                     }
@@ -822,7 +828,7 @@ impl State {
                 self.after_map(map, tables.len());
             }
             Step::Code(group, at) => {
-                self.reader.read(r)?;
+                let start = self.reader.read(r)?;
                 let bits = if group == COMMAND {
                     if self.command_bits == WIDE_BITS && self.cats[COMMAND].types == 1 {
                         self.command_bits = self.reader.code.command_root_bits(self.left);
@@ -833,9 +839,9 @@ impl State {
                 };
                 let size = self.reader.code.size(bits);
                 if size > tables.len() - self.used {
-                    return Err(Stop::Refuse(ErrorKind::Workspace));
+                    return Err(Stop::At(ErrorKind::Workspace, start));
                 }
-                self.charge(size * ENTRY_WORK)?;
+                self.charge_table(size, start)?;
                 let table = &mut tables[self.used..];
                 if group == DISTANCE {
                     let (postfix, direct) = (self.postfix, self.direct);

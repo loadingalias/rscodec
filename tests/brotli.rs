@@ -206,6 +206,91 @@ fn each_malformed_header_gives_its_kind_at_the_offset_of_its_unit() {
 }
 
 #[test]
+fn a_split_header_reports_the_byte_of_the_failed_prefix_or_map_unit() {
+    // The first literal code starts at bit 41. A singleton length code for length eight fills a 256-entry table.
+    let table = &[0x5b, 0, 0, 1, 0, 0, 0, 0x80, 3, 0, 0][..];
+    let cases = [
+        // All 18 code length code lengths are zero. The last starts at bit 77.
+        (
+            &[0x5b, 0, 0, 1, 0, 0, 0, 0, 0, 0][..],
+            ErrorKind::CodeLengths,
+            9,
+            0,
+            WORK,
+        ),
+        // Three consecutive zero repeats describe 10, 74, then 586 symbols. The third starts at bit 87.
+        (
+            &[0x5b, 0, 0, 1, 0, 0, 0x80, 3, 0, 0, 0xfe, 3],
+            ErrorKind::CodeLengths,
+            10,
+            0,
+            WORK,
+        ),
+        // Lengths 2, 1, 1 exceed the code space. The third starts at bit 50 in the length alphabet.
+        (&[0x5b, 0, 0, 1, 0, 0xd8, 0x1d], ErrorKind::CodeLengths, 6, 0, WORK),
+        // The same lengths exceed the literal code space at bit 53.
+        (&[0x5b, 0, 0, 1, 0, 0xb8, 0x0b], ErrorKind::CodeLengths, 6, 0, WORK),
+        // The simple context-map code starts at bit 48 and gives symbol 2 twice.
+        (
+            &[0x5b, 0, 0, 1, 0x80, 0x28, 0x25, 1],
+            ErrorKind::CodeLengths,
+            6,
+            0,
+            WORK,
+        ),
+        // Four runs of 15 fill 60 entries of the 64-entry map. The next run of eight starts at bit 74.
+        (
+            &[0x5b, 0, 0, 1, 0x80, 0x28, 0x85, 0xfd, 0xff, 7],
+            ErrorKind::Header,
+            9,
+            0,
+            WORK,
+        ),
+        // Each table needs at least 1,024 bytes of work. The map table starts at bit 48.
+        (&[0x5b, 0, 0, 1, 0x80, 0x28, 0x85, 1], ErrorKind::Work, 6, 0, 1023),
+        (table, ErrorKind::Workspace, 5, 0, WORK),
+        (table, ErrorKind::Work, 5, 256, 1023),
+    ];
+    for (stream, kind, offset, entries, work) in cases {
+        for split in 0..=stream.len() {
+            let mut tables = vec![u32::MAX; entries];
+            let mut decoder = Decoder::new(&mut tables, []);
+            let result = match decoder.decode_at(&stream[..split], &mut [], 0, work) {
+                Ok(p) => {
+                    assert_eq!((p.status, p.read, p.written), (Status::Input, split, 0));
+                    decoder.decode_at(&stream[split..], &mut [], 0, work)
+                }
+                err => err,
+            };
+            let error = result.expect_err("the final field exceeds its format or resource limit");
+            assert_eq!(
+                (error.kind(), error.offset()),
+                (kind, offset),
+                "split {split} of {stream:02x?}"
+            );
+            assert!(
+                tables.iter().all(|&entry| entry == u32::MAX),
+                "a refused table writes no entries"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_context_map_work_limit_reports_the_first_byte_of_its_symbol() {
+    // The table takes 1,024 bytes. Four runs of 14 leave eight entries. The last run starts at bit 74.
+    let run = [0x5b, 0, 0, 1, 0x80, 0x28, 0x85, 0x75, 0x77, 7];
+    // Four runs of 15 and three individual entries leave one entry. Its symbol starts at bit 77.
+    let single = [0x5b, 0, 0, 1, 0x80, 0x28, 0x85, 0xfd, 0xff, 3];
+    for (stream, work) in [(run, 1024 + 56), (single, 1024 + 63)] {
+        let error = Decoder::new([], [])
+            .decode_at(&stream, &mut [], 0, work)
+            .expect_err("the final map symbol exceeds the remaining work");
+        assert_eq!((error.kind(), error.offset()), (ErrorKind::Work, 9));
+    }
+}
+
+#[test]
 fn a_window_larger_than_the_lent_window_refuses_before_the_tables() {
     // Window 24: bits 1111, then a last and empty meta-block.
     let stream = [0x3f];

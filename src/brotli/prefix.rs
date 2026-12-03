@@ -286,6 +286,8 @@ enum Unit {
 
 /// The reading of one code, which can stop at the end of the input of a call between any two units.
 pub(super) struct CodeReader {
+    /// The first bit of the prefix code. A table can span input calls.
+    start_bit: u64,
     unit: Unit,
     alphabet: u32,
     pub(super) code: Code,
@@ -303,6 +305,7 @@ pub(super) struct CodeReader {
 
 impl CodeReader {
     pub(super) const EMPTY: Self = Self {
+        start_bit: 0,
         unit: Unit::Start,
         alphabet: 0,
         code: Code::EMPTY,
@@ -323,18 +326,20 @@ impl CodeReader {
         self.code.clear();
     }
 
-    /// Reads units until the code is complete. [`Stop::Input`] keeps the reading at its last whole unit.
-    pub(super) fn read(&mut self, r: &mut Reader<'_>) -> Result<(), Stop> {
+    /// Reads one code and returns its first bit. [`Stop::Input`] preserves each complete unit.
+    pub(super) fn read(&mut self, r: &mut Reader<'_>) -> Result<u64, Stop> {
         if self.unit == Unit::Start {
+            self.start_bit = r.position();
             self.read_start(r)?;
             if self.unit == Unit::Start {
-                return Ok(());
+                return Ok(self.start_bit);
             }
         }
         if self.unit == Unit::CodeLengths {
             self.read_code_lengths(r)?;
         }
-        self.read_lengths(r)
+        self.read_lengths(r)?;
+        Ok(self.start_bit)
     }
 
     fn read_start(&mut self, r: &mut Reader<'_>) -> Result<(), Stop> {
@@ -363,7 +368,7 @@ impl CodeReader {
             #[expect(clippy::cast_possible_truncation, reason = "a symbol has at most 10 bits")]
             let sym = ((all >> shift) & mask(width)) as u32;
             if sym >= self.alphabet || syms[..i].contains(&sym) {
-                return Err(Stop::Refuse(ErrorKind::CodeLengths));
+                return Err(Stop::At(ErrorKind::CodeLengths, self.start_bit));
             }
             syms[i] = sym;
         }
@@ -389,13 +394,14 @@ impl CodeReader {
     }
 
     fn read_code_lengths(&mut self, r: &mut Reader<'_>) -> Result<(), Stop> {
+        let mut len = 0;
         while self.at < 18 {
             if r.n < 4 {
                 r.refill();
             }
             #[expect(clippy::cast_possible_truncation, reason = "the value has 4 bits")]
             let peek = r.peek_some(4) as usize;
-            let len = u32::from(CL_LENGTH[peek]);
+            len = u32::from(CL_LENGTH[peek]);
             r.peek(len)?;
             r.consume(len);
             let value = CL_VALUE[peek];
@@ -410,7 +416,10 @@ impl CodeReader {
             }
         }
         if !(self.nonzero == 1 || self.space == 0) {
-            return Err(Stop::Refuse(ErrorKind::CodeLengths));
+            return Err(Stop::At(
+                ErrorKind::CodeLengths,
+                r.position().wrapping_sub(u64::from(len)),
+            ));
         }
         build_short(&self.cl, self.nonzero, &mut self.cl_table);
         self.at = 0;
@@ -428,6 +437,7 @@ impl CodeReader {
         let alphabet = self.alphabet;
         let (mut at, mut space, mut prev) = (self.at, self.space, self.prev);
         let (mut repeat, mut repeat_len) = (self.repeat, self.repeat_len);
+        let mut unit_bits = 0;
         let result = loop {
             if at >= alphabet || space <= 0 {
                 break Ok(());
@@ -444,6 +454,7 @@ impl CodeReader {
                 if len > r.n {
                     break Err(Stop::Input);
                 }
+                unit_bits = len;
                 r.consume(len);
                 if sym != 0 {
                     self.code.push_run(at, 1, sym);
@@ -460,7 +471,6 @@ impl CodeReader {
             };
             #[expect(clippy::cast_possible_truncation, reason = "the extra bits are at most 3")]
             let extra = (bits >> len) as u32;
-            r.consume(len + extra_bits);
             if repeat_len != new_len {
                 repeat = 0;
                 repeat_len = new_len;
@@ -472,8 +482,10 @@ impl CodeReader {
             repeat += extra + 3;
             let delta = repeat - old;
             if at + delta > alphabet {
-                break Err(Stop::Refuse(ErrorKind::CodeLengths));
+                break Err(Stop::At(ErrorKind::CodeLengths, r.position()));
             }
+            unit_bits = len + extra_bits;
+            r.consume(unit_bits);
             if repeat_len != 0 {
                 self.code.push_run(at, delta, repeat_len);
                 #[expect(clippy::cast_possible_wrap, reason = "a repeat is below the largest alphabet, 704")]
@@ -486,7 +498,10 @@ impl CodeReader {
         (self.repeat, self.repeat_len) = (repeat, repeat_len);
         result?;
         if space != 0 {
-            return Err(Stop::Refuse(ErrorKind::CodeLengths));
+            return Err(Stop::At(
+                ErrorKind::CodeLengths,
+                r.position().wrapping_sub(u64::from(unit_bits)),
+            ));
         }
         self.unit = Unit::Start;
         Ok(())

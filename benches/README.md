@@ -373,6 +373,27 @@ On Xeon at `bca82e9`, the 64 KiB input took 6.03% longer than the fastest rival 
 The 512 B input took 12.27% longer in one call.
 The changes above need Xeon timing. [Xeon timing rows](results/c306-brotli-command-leaf-timings.csv)
 
+## Short Brotli Headers
+
+Each of 2,048 consecutive 512 B chunks of `citm_catalog` at quality 5 used one block type per category and one tree per context map.
+The same held for `dickens`. Every block-type count and tree count already had at least 11 bits in the reader.
+A prototype read these consecutive header fields in one loop. It kept the original input boundaries and work charges.
+
+On M1 Pro, four batches rotated the decoder order at one stack position.
+Each decoder made 65,536 one-call decodes per input at window 22. All four reproduced the source bytes.
+The table gives the means. Each trial used its own baseline at `879d529`. Both rscodec builds allocated zero bytes after setup.
+
+| Trial | Input | Baseline (ns) | Change (ns) | `mbrotli` (ns) | `burli` (ns) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Header loop | `citm_catalog` | 1,367.0 | 1,383.8 | 2,011.2 | 1,670.1 |
+| Header loop | `dickens` | 3,167.6 | 3,177.4 | 4,197.5 | 3,700.8 |
+| Error offsets | `citm_catalog` | 1,371.5 | 1,394.7 | 2,094.7 | 1,671.4 |
+| Error offsets | `dickens` | 3,147.7 | 3,143.2 | 4,196.0 | 3,731.1 |
+
+The header loop saved 453 instructions per call on `citm_catalog` and 444 on `dickens`. Both mean times increased, so the decoder kept its existing loop.
+The error-offset change identifies the failing field in a split header. The two rscodec batch ranges overlapped on both inputs in both trials.
+Xeon performance of these builds remains unverified. [Batch times, counters, and heap use](results/c306-brotli-header-m1.csv)
+
 ## Published Linux Comparison
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
