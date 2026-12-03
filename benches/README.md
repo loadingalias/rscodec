@@ -75,6 +75,17 @@ At 64 KiB and quality 5, each Linux host sampled one-call decoding of the same 1
 The profile groups count samples at matched source lines. Samples in libc have their own column. [Profiles](results/c306-brotli-profile.csv) · [Counters](results/c306-brotli-counters.csv)
 A separate build counted matches and copied bytes without timing them. The `slack16` column records whether 16 bytes followed the match in the buffer. [Match counts](results/c306-brotli-match-counts.csv)
 
+The bit-reader comparison used the same five inputs and both competitors. The baseline is `dd380aa`.
+The four-position screen isolates framing, prefix setup, and distance table selection. The eight-position comparison adds the progress return change in `890462b`.
+The suffix `-frozen` marks a control built with an explicit `rustc` output path. The other decoder rows used Cargo.
+The three hosts recorded 17 wins, one tie, and 12 losses. Seven mean times exceeded the fastest rival by more than 5%.
+All 240 selected decoder rows used zero heap. [Timings and heap use](results/c306-brotli-stages.csv)
+
+On 1 MiB `reymont` at quality 2, all 246,178 hot-loop distance lookups used one table.
+Resolving it once per block helped the decoder beat both rivals on all three hosts.
+On Graviton4, 696 of 3,890 baseline samples fell in distance lookups, 144 in literal lookups, and 31 in command lookups.
+Each 512 B `dickens` chunk at quality 5 still built 12 KiB of root tables. [Operation counts](results/c306-brotli-stage-counts.csv) · [Linux profiles and counters](results/c306-brotli-stage-profile.csv)
+
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
 It used 0.1 seconds of warm-up and 0.3 seconds of measurement per row. Published results include every loss.
 The CSV gives each library's mean, minimum, and maximum across the eight medians, in nanoseconds per operation.
