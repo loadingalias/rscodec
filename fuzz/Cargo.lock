@@ -125,8 +125,7 @@ dependencies = [
 [[package]]
 name = "rscrypto"
 version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e104be3abddebfbeb6b789e869de2cfa8c9129ded62b076f3b9bfc7f0e8314bd"
+source = "git+https://github.com/loadingalias/rscrypto?branch=main#7a483aef2b37721942fa57e8c954834bc7c36dbb"
 
 [[package]]
 name = "serde"

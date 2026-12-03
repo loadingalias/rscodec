@@ -32,7 +32,8 @@ zlib = ["deflate", "dep:rscrypto", "rscrypto/adler32"]
 workspace = true
 
 [dependencies]
-rscrypto = { version = "0.13.0", default-features = false, optional = true }
+# Use the next crates.io release that contains the checksum change at 5874e26d.
+rscrypto = { git = "https://github.com/loadingalias/rscrypto", branch = "main", default-features = false, optional = true }
 
 [dev-dependencies]
 rscodec = { path = ".", default-features = false, features = ["base64", "deflate", "gzip", "hex", "json", "zlib"] }
