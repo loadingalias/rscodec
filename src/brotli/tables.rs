@@ -197,20 +197,18 @@ pub(super) static COMMANDS: [Command; 704] = {
     commands
 };
 
-/// The context ID of each context mode, RFC 7932 Section 7.1: `CONTEXT[mode][0][p1] | CONTEXT[mode][1][p2]`
-/// for LSB6, MSB6, UTF8, and Signed.
-pub(super) static CONTEXT: [[[u8; 256]; 2]; 4] = {
-    let mut table = [[[0; 256]; 2]; 4];
+/// The context contributions of each output byte, RFC 7932 Section 7.1.
+/// The low byte applies to the last output byte. The high byte applies to the byte before it.
+pub(super) static CONTEXT: [[u16; 256]; 4] = {
+    let mut table = [[0; 256]; 4];
     let mut byte = 0;
     while byte < 256 {
         #[expect(clippy::cast_possible_truncation, reason = "the index is below 256")]
         let value = byte as u8;
-        table[0][0][byte] = value & 0x3f;
-        table[1][0][byte] = value >> 2;
-        table[2][0][byte] = LUT0[byte];
-        table[2][1][byte] = LUT1[byte];
-        table[3][0][byte] = LUT2[byte] << 3;
-        table[3][1][byte] = LUT2[byte];
+        table[0][byte] = (value & 0x3f) as u16;
+        table[1][byte] = (value >> 2) as u16;
+        table[2][byte] = u16::from_le_bytes([LUT0[byte], LUT1[byte]]);
+        table[3][byte] = u16::from_le_bytes([LUT2[byte] << 3, LUT2[byte]]);
         byte += 1;
     }
     table

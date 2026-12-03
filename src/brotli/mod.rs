@@ -922,7 +922,7 @@ impl State {
                         self.literal_codes[0]
                     } else {
                         let context = &CONTEXT[self.literal_mode];
-                        let id = context[0][usize::from(self.p1)] | context[1][usize::from(self.p2)];
+                        let id = (context[usize::from(self.p1)] | context[usize::from(self.p2)] >> 8) & 63;
                         self.literal_codes[usize::from(id)]
                     } as usize;
                     let found = lookup(&tables[offset..], r.buf, self.root_bits);
@@ -1378,33 +1378,39 @@ impl State {
                         done
                     }
                 } else if let Some(roots) = &context_roots {
-                    let (mut last, mut before) = context_bytes!();
+                    let (mut last, before) = context_bytes!();
                     let context = &CONTEXT[mode];
-                    let context_id =
-                        |p1: u8, p2: u8| usize::from(context[0][usize::from(p1)] | context[1][usize::from(p2)]) & 63;
+                    let mut older = context[usize::from(before)] >> 8;
                     literals!(
                         out[at..run_end],
                         {
-                            let id = context_id(last, before);
-                            before = last;
+                            let recent = context[usize::from(last)];
+                            let id = usize::from((recent | older) & 63);
+                            older = recent >> 8;
                             last = literal!(roots[id], codes[id]);
                             last
                         },
                         |group| {
                             // Each confirmed byte gives the next context. Check all three before consuming any bits.
                             let [a, b, c, ..] = buf.reverse_bits().swap_bytes().to_le_bytes();
-                            let direct = byte_contexts != 0 && {
-                                let used = (1u64 << context_id(last, before))
-                                    | (1u64 << context_id(a, last))
-                                    | (1u64 << context_id(b, a));
-                                used & byte_contexts == used
-                            };
-                            if direct {
-                                *group = [a, b, c];
-                                (last, before) = (c, b);
-                                consume!(24);
+                            if byte_contexts == 0 {
+                                false
+                            } else {
+                                let first = context[usize::from(last)];
+                                let second = context[usize::from(a)];
+                                let third = context[usize::from(b)];
+                                let used = (1u64 << ((first | older) & 63))
+                                    | (1u64 << ((second | first >> 8) & 63))
+                                    | (1u64 << ((third | second >> 8) & 63));
+                                let direct = used & byte_contexts == used;
+                                if direct {
+                                    *group = [a, b, c];
+                                    last = c;
+                                    older = third >> 8;
+                                    consume!(24);
+                                }
+                                direct
                             }
-                            direct
                         }
                     )
                 } else {

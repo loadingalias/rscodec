@@ -431,6 +431,21 @@ Resolving each root during literal decoding also slowed the `mozilla` control. B
 One four-input comparison overlapped other Rust builds on the Mac. The four `x-ray` batch means for the candidate ranged from 8.65 to 11.38 ms.
 The CSV identifies these rows as `concurrent-builds`. They do not establish the performance of either decoder on a quiet host. [All measurements](results/c306-brotli-literal-blocks-m1.csv)
 
+## Brotli Literal Contexts
+
+Brotli selects a literal table from the two preceding output bytes. Their roles can differ within the same context mode.
+The decoder stores both contributions in one 16-bit entry per byte. After a literal, it retains the contribution needed for the next literal.
+The four context modes occupy 2,048 bytes in total.
+
+At `d035b60`, two 1 MiB `x-ray` chunks used 261,388 runs with different tables for different contexts.
+The fast loop looked up 712,260 literals in these runs, using the UTF8 or Signed mode.
+Reading both contributions separately requires 1,424,520 classifications. Carrying the older contribution requires 973,648 for these runs.
+On two `mozilla` chunks the decoder also handled 464,933 groups of three literals with fixed eight-bit codes. [Counts by input and context mode](results/c306-brotli-context-classes.csv)
+
+At quality 11 and window 22, the candidate matched `d035b60` on 4,414,666 fragmented calls across the five sampled inputs.
+M1 Pro and x86-64 under Rosetta each decoded all 45 Google vectors through both public entry points.
+These counts establish byte and progress agreement. Elapsed time against the two rivals remains open.
+
 ## Published Linux Comparison
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
