@@ -74,6 +74,32 @@ Both encoders returned identical progress and bytes on 219,284 calls across 252 
 The comparison covered one call, 4 KiB input pieces, short output, sync flushes, and finish at both levels.
 The 64 KiB level-6 `x-ray` stream occupied 50,722 bytes. libdeflate level 2 wrote 47,556 bytes.
 
+## DEFLATE Three-Byte Matches
+
+The comparison used the first 64 KiB of each file at level 6 on M1 Pro.
+Each instruction count covers 12 one-call encodes of the same chunk after setup.
+The historical parser uses the three-byte matches of `6ca8b42` with the final-block change from `9dfb200`.
+zlib decoded each prototype's output to the original bytes on six files at levels 6 and 9.
+
+| Parser | `x-ray` bytes | Instructions (millions) | `ooffice` bytes | Instructions (millions) |
+| --- | ---: | ---: | ---: | ---: |
+| Branch (`9dfb200`) | 50,722 | 6.70 | 33,007 | 5.46 |
+| Historical three-byte matches | 47,454 | 10.11 | 32,146 | 7.00 |
+| Take three-byte matches immediately | 47,454 | 9.59 | 32,380 | 6.98 |
+| Compare symbol probabilities by multiplication | 47,413 | 9.26 | 32,147 | 6.76 |
+| Same cost, search only the newest four-byte candidate¹ | 47,448 | 8.92 | 32,975 | 5.89 |
+| libdeflate level 2 | 47,556 | — | 32,731 | — |
+
+¹ The restricted search applied only where the historical parser accepted three-byte matches.
+
+Looking one byte ahead improved 30 of 9,431 three-byte matches on `x-ray` and 585 of 2,746 on `ooffice`.
+With the probability comparison, deeper searches improved 420 of 48,357 four-byte searches on `x-ray` and 1,470 of 31,345 on `ooffice`.
+Restricting the search then exceeded the libdeflate size on `ooffice` by 244 bytes.
+
+A separate build counted instructions around the parser and the block writer on eight encodes.
+On `x-ray`, the probability comparison added 2.21 million parser instructions and 0.28 million block-writer instructions per stream against `9dfb200`.
+On `ooffice`, it added 1.16 million and 0.14 million. All three prototypes also increased the level-6 `dickens` size and instruction count.
+
 ## Measured Losses
 
 | Owner | What the measurements show |
