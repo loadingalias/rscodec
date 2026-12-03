@@ -1,0 +1,8 @@
+host,operation,input,codec,median_ns,low_ns,high_ns,allocations,allocated_bytes,peak_bytes
+m1-pro,deflate-decode-rotation,dickens-512-6,rscodec,1956.52,1953.65,2051.52,0,0,0
+m1-pro,deflate-decode-rotation,dickens-512-6,sirocco,2127.84,2124.21,2142.92,0,0,0
+m1-pro,deflate-decode-rotation,dickens-512-6,libdeflate,2817.79,2808.50,2896.84,0,0,0
+m1-pro,deflate-decode-rotation,dickens-512-6,zenflate,3061.57,3058.64,3169.32,0,0,0
+m1-pro,deflate-decode-rotation,dickens-512-6,zlib-rs,3576.73,3558.73,3645.18,0,0,0
+m1-pro,deflate-decode-rotation,dickens-512-6,zune-inflate,4313.66,4301.32,4374.95,1,37000,37000
+m1-pro,deflate-decode-rotation,dickens-512-6,miniz_oxide,4656.14,4616.86,4772.71,0,0,0

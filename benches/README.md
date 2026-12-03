@@ -65,3 +65,37 @@ The rival had the lowest mean among eligible libraries. [All 308 comparisons](re
 | Hex kernels | On Xeon, the 32-byte decode kernel beat faster-hex in an earlier run. The public call lost. AVX-512 warm-up and power state remain unconfirmed explanations. On Graviton4, 256-byte encode used the same loop instructions in both builds. The cycle difference remains unexplained. |
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
 | Float writer | Removing the second rounding path reduced random float print time in all four builds. On native Xeon, printing random values took 1.054 times as long as zmij. The remaining cause is unknown. |
+
+## Small Dynamic DEFLATE Blocks
+
+All 2,048 chunks of the 512 B `dickens` rotation used a dynamic block at zlib-rs level 6.
+Of 543,845 literal and length code lengths, 348,624 belonged to aligned groups of eight zeros.
+The table builder now skips consecutive zeros and groups symbols by length in one backward scan.
+
+The M1 Pro screen used the one-call rotation adapters at one stack position. Each adapter checked every decoded chunk against its source.
+Each Criterion row used ten samples, 0.05 s of warm-up, 0.2 s of measurement, and 1,000 resamples.
+The bounds give the 95% confidence interval for the median. Heap counts cover one decode after workspace setup. [All seven rows](results/c311-deflate-dickens-m1.csv)
+
+| Decoder | Median (ns) | Lower (ns) | Upper (ns) | Allocations | Peak heap bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| rscodec | 1,957 | 1,954 | 2,052 | 0 | 0 |
+| sirocco | 2,128 | 2,124 | 2,143 | 0 | 0 |
+| libdeflate | 2,818 | 2,809 | 2,897 | 0 | 0 |
+| zenflate | 3,062 | 3,059 | 3,169 | 0 | 0 |
+| zlib-rs | 3,577 | 3,559 | 3,645 | 0 | 0 |
+| zune-inflate | 4,314 | 4,301 | 4,375 | 1 | 37,000 |
+| miniz_oxide | 4,656 | 4,617 | 4,773 | 0 | 0 |
+
+In a separate paired run, the mean fell from 2,241 ns at `00c1f34` to 1,948 ns with the new builder.
+Each decoder made 16,384 calls over the same rotation. Skipping zeros alone took 2,150 ns in the earlier prototype run.
+
+| Level-6 input | Size | Chunks | Change in M1 Pro instructions per call |
+| --- | ---: | ---: | ---: |
+| `dickens` | 512 B | 2,048 | −20.10% |
+| `mozilla` | 512 B | 2,048 | −20.23% |
+| `citm_catalog` | 512 B | 2,048 | −11.81% |
+| `sao` | 512 B | 2,048 | −0.06% |
+| `mr` | 4 KiB | 256 | −7.30% |
+| `mozilla` | 64 KiB | 16 | −1.78% |
+
+The eight-position comparisons on Linux Xeon and Graviton4 remain open.
