@@ -45,6 +45,9 @@ fn decode_session(stream: &[u8], piece: usize, output: usize, window: usize) -> 
         if progress.status == Status::Input {
             assert_eq!(start, end, "a call that needs input reads all of it");
             assert!(end < stream.len(), "a complete stream never needs more input");
+            // A call with no input or output must keep the bits that the previous call read.
+            let pause = decoder.decode(&[], &mut [], WORK)?;
+            assert_eq!((pause.read, pause.written), (0, 0));
             end = (end + piece).min(stream.len());
         }
     }

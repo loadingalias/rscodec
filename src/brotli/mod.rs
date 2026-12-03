@@ -186,11 +186,23 @@ impl Reader<'_> {
         Ok(value as u32)
     }
 
-    /// Gives back the whole bytes of the buffer that this call read from its input, so they can be read again.
-    fn unread(&mut self) {
-        let back = (self.n / 8).min(u32::try_from(self.pos()).unwrap_or(u32::MAX));
-        self.rest = &self.input[self.pos() - back as usize..];
-        self.n -= back * 8;
+    /// Returns whole buffered bytes to this call's input. A stored block starts on a byte boundary.
+    #[inline(always)]
+    fn unread<const ALIGNED: bool>(&mut self) {
+        let read = self.pos();
+        let buffered = (self.n >> 3) as usize;
+        if let Some(at) = read.checked_sub(buffered) {
+            self.rest = &self.input[at..];
+            self.n = if ALIGNED { 0 } else { self.n & 7 };
+        } else {
+            self.rest = self.input;
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "read is below the buffered byte count, at most seven"
+            )]
+            let read = read as u32;
+            self.n -= read << 3;
+        }
         self.buf &= mask(self.n);
     }
 
@@ -577,7 +589,7 @@ impl State {
         match result {
             Ok(status) => {
                 if status != Status::Input && r.n >= 8 {
-                    r.unread();
+                    r.unread::<false>();
                 }
                 // The next call reads its input after the valid bits.
                 self.buf = r.buf & mask(r.n);
@@ -1562,7 +1574,7 @@ impl State {
                 Step::Uncompressed => {
                     // The data starts at a byte boundary, so the whole bytes of the buffer go back to the input. Only the
                     // bytes that an earlier call read stay in the buffer.
-                    r.unread();
+                    r.unread::<true>();
                     while self.left > 0 {
                         if *pos == end {
                             return Ok(Some(Status::Output));

@@ -330,6 +330,26 @@ The x86-64 build ran under Rosetta to count successful eight-byte refills. On th
 On two 1 MiB `dickens` chunks, they fell from 478,907 to 462,171. The native M1 Pro build used the same refill counts as its baseline.
 Xeon timing of the short-literal change remains open.
 
+## Stored Brotli Blocks
+
+The bit reader can read past the start of a stored block. It returns whole payload bytes to the current input for a single copy.
+Stored payloads start on a byte boundary. When all buffered bytes came from this call, the decoder can clear the bit buffer.
+Bytes from an earlier call stay in the buffer until the decoder consumes them.
+
+The M1 Pro comparison used the first 2,048 consecutive 512 B chunks of `sao`. Each chunk used `mbrotli` quality 0 and window 22.
+All four decoders reproduced the source bytes. Each decoder made 65,536 one-call decodes after workspace setup.
+Four batches rotated the decoder order at one stack position. The table gives the mean per call.
+
+| Decoder | Time (ns) | Instructions | Cycles |
+| --- | ---: | ---: | ---: |
+| Baseline (`9e9025a`) | 64.6 | 556.3 | 185.9 |
+| Byte-aligned rewind | 52.3 | 529.3 | 150.3 |
+| `mbrotli` | 84.8 | 1,053.8 | 245.1 |
+| `burli` | 62.6 | 630.6 | 181.6 |
+
+On the Xeon at `bca82e9`, the eight-position means were 30.20 ns for rscodec and 28.17 ns for `burli`.
+Xeon timing of the byte-aligned rewind remains open. [Xeon timing rows](results/c306-brotli-command-leaf-timings.csv)
+
 ## Published Linux Comparison
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
