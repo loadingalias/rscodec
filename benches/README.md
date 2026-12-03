@@ -126,6 +126,41 @@ For `x-ray`, the corresponding shares were 99.3% and 31.9%.
 On the M1 Pro, 4,108 of 4,987 samples on `sao` fell in the command loop with the 256-entry literal root.
 The three starts of the second lookup received 2,663 samples. The fastest rival used a 1,024-entry literal root. [Output and table counts](results/c306-brotli-coverage-counts.csv) · [M1 Pro profiles](results/c306-brotli-literal-profile.csv)
 
+## Brotli Prefix Tables
+
+At `92f4224`, the decoder selects the root width from the output length and the number of extra table entries.
+The earlier decision counted each four-byte entry as four writes. The work limit still charges all four bytes before the decoder writes the entry.
+On x86, the table builder reverses only the bytes that hold the code. A second-level table reverses only the bits after the root.
+
+For one-call 4 KiB `sao` at quality 2, the previous decoder took 50.2% longer than the fastest rival on Linux Xeon in the same run.
+The selected decoder took 5.8% less time. It also took 9.4% less on Graviton4, 6.3% less on Windows Xeon, and 7.4% less on M1 Pro.
+All eight medians beat both rivals on every host. Keeping every literal root wide increased setup cost on short inputs. [Width controls and eight-position timings](results/c306-brotli-prefix-roots.csv)
+
+The one-position screen covers all 290 inputs in both operations on Linux and Windows. The M1 Pro screen covers all 75 inputs at 4 KiB.
+The eight-position comparison covers ten selected inputs per remote host and six on M1 Pro. Each input ran in one call and in a session.
+At one position, the decoder's time interval must fall below both rivals' intervals to win. At eight positions, every decoder median must beat every rival median.
+The last column in each group counts mean times more than 5% above the fastest rival. [All one-position comparisons](results/c306-brotli-prefix-coverage.csv)
+
+| Host | One position, wins / ties / losses | Over 5% | Eight positions, wins / ties / losses | Over 5% |
+| --- | ---: | ---: | ---: | ---: |
+| Linux Xeon | 413 / 50 / 117 | 59 | 14 / 0 / 6 | 3 |
+| Linux Graviton4 | 482 / 51 / 47 | 14 | 17 / 0 / 3 | 2 |
+| Windows Xeon | 371 / 70 / 139 | 70 | 15 / 1 / 4 | 3 |
+| macOS M1 Pro | 148 / 1 / 1 | 0 | 9 / 3 / 0 | 0 |
+
+The Linux one-position win count rose from 333 to 895 out of 1,160. The count over 5% fell from 572 to 73.
+On the M1 Pro, the 4 KiB win count rose from 123 to 148 out of 150. Every selected measurement recorded zero heap allocations.
+The 512 B inputs account for 31 of the 59 cases over 5% on Linux Xeon and 28 of 70 on Windows Xeon.
+
+On 1 MiB `mozilla` at quality 8, the Xeon decoder retired 18.51 million instructions per call. `mbrotli` retired 13.84 million.
+Literal decoding received 5,580 of 9,221 cycle samples. Only 48 of 1,543,050 literal bytes needed a second lookup. [Operation counts](results/c306-brotli-coverage-counts.csv)
+
+On 4 KiB `citm_catalog` at quality 0, table construction received 3,129 of 9,238 samples. Its hottest instructions filled repeated entries at a stride.
+Stored 512 B `sao` used 124 cycles per call against 106 for `burli`. The copy of the returned progress on the stack received 3,253 of 9,192 samples.
+The cause of the extra cycles on this input remains open. [Xeon counters and sampled instructions](results/c306-brotli-residual-profile.csv)
+
+## Published Linux Comparison
+
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
 It used 0.1 seconds of warm-up and 0.3 seconds of measurement per row. Published results include every loss.
 The CSV gives each library's mean, minimum, and maximum across the eight medians, in nanoseconds per operation.
