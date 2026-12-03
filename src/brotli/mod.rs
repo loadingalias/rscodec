@@ -571,7 +571,7 @@ impl State {
     ) -> Result<Progress, Error> {
         match result {
             Ok(status) => {
-                if status != Status::Input {
+                if status != Status::Input && r.n >= 8 {
                     r.unread();
                 }
                 // The next call reads its input after the valid bits.
@@ -1038,8 +1038,8 @@ impl State {
     /// The commands of the fast path, with each hot value in a local value. A rare block switch, distance, or
     /// word goes through a helper of plain values, so no value of the loop needs to live in memory.
     ///
-    /// Each unit starts after a refill, which gives at least 56 valid bits from the next 8 bytes or leaves the
-    /// loop. No unit takes more, and 3 literals take at most 45 bits, so the bit count never passes zero.
+    /// A refill gives at least 56 valid bits from the next 8 bytes or leaves the loop.
+    /// A command symbol needs at most 15 bits. Three literals need at most 45 bits.
     ///
     /// The arithmetic of the loop wraps where an invariant excludes overflow, because a check in the hot path
     /// costs a branch: `start <= at <= end`, `at <= meta_end`, a count goes down only from above zero, and a
@@ -1062,6 +1062,7 @@ impl State {
             map_d,
             map_l,
             modes,
+            trees,
             offsets,
             literal_codes,
             literal_mode,
@@ -1097,7 +1098,7 @@ impl State {
         let mut distances = *last_distances;
         let mut codes = *literal_codes;
         let mut mode = *literal_mode;
-        let (mut roots, mut single) = literal_roots::<N>(tables, &codes);
+        let (mut first_root, mut context_roots) = literal_roots::<N>(tables, &codes, trees[0]);
         let [mut literal_left, mut command_left, mut distance_left] = cats.each_ref().map(|cat| cat.left);
         let mut command_offset = offsets[COMMAND][cats[COMMAND].current as usize];
         let mut command_root = root::<N>(tables, command_offset);
@@ -1161,12 +1162,15 @@ impl State {
                         }
                         done += 3;
                     }
-                    for slot in tail {
+                    #[expect(clippy::cast_possible_truncation, reason = "at most two literals follow the chunks")]
+                    let count = tail.len() as u32;
+                    if n < count * 15 {
                         refill!('literals, done);
-                        *slot = $literal;
-                        done += 1;
                     }
-                    done
+                    for slot in tail {
+                        *slot = $literal;
+                    }
+                    done + count
                 }
             };
         }
@@ -1188,13 +1192,15 @@ impl State {
                 (*command_state, *insert_state, *copy_state)
             } else {
                 // A block switch of 54 bits when the block ends, then a command symbol of 15 bits.
-                refill!('run, Ok(Step::Command));
                 if command_left == 0 {
+                    refill!('run, Ok(Step::Command));
                     let used = block_switch(&mut cats[COMMAND], buf, n).unwrap_or(n);
                     consume!(used);
                     command_left = cats[COMMAND].left;
                     command_offset = offsets[COMMAND][cats[COMMAND].current as usize];
                     command_root = root(tables, command_offset);
+                }
+                if n < 15 {
                     refill!('run, Ok(Step::Command));
                 }
                 let found = lookup_root(command_root, tables, command_offset, buf);
@@ -1203,7 +1209,6 @@ impl State {
                 let sym = found >> 16;
                 let command = COMMANDS[sym as usize];
                 let (insert_bits, copy_bits) = (u32::from(command.insert_bits), u32::from(command.copy_bits));
-                // At least 41 bits are left after the symbol, which most commands do not pass.
                 if insert_bits + copy_bits > n {
                     refill!('run, {
                         *command_state = sym;
@@ -1237,26 +1242,23 @@ impl State {
                     for (code, &tree) in codes.iter_mut().zip(&map_l[64 * block..64 * block + 64]) {
                         *code = offsets[LITERAL][usize::from(tree)];
                     }
-                    (roots, single) = literal_roots(tables, &codes);
+                    (first_root, context_roots) = literal_roots(tables, &codes, trees[0]);
                 }
                 let run = todo
                     .min(literal_left)
                     .min(u32::try_from(end.wrapping_sub(at)).unwrap_or(u32::MAX));
                 let run_end = at.wrapping_add(run as usize);
-                let done = if single {
-                    let (root, offset) = (roots[0], codes[0]);
-                    let dst = &mut out[at..run_end];
-                    literals!(dst, literal!(root, offset))
-                } else {
+                let done = if let Some(roots) = &context_roots {
                     let (mut last, mut before) = context_bytes!();
                     let context = &CONTEXT[mode];
-                    let dst = &mut out[at..run_end];
-                    literals!(dst, {
+                    literals!(out[at..run_end], {
                         let id = usize::from(context[0][usize::from(last)] | context[1][usize::from(before)]) & 63;
                         before = last;
                         last = literal!(roots[id], codes[id]);
                         last
                     })
+                } else {
+                    literals!(out[at..run_end], literal!(first_root, codes[0]))
                 };
                 literal_left = literal_left.wrapping_sub(done);
                 todo = todo.wrapping_sub(done);
@@ -1811,12 +1813,15 @@ fn block_switch(category: &mut Category, buf: u64, n: u32) -> Option<u32> {
     Some(used)
 }
 
-/// The root of the table of each literal context ID of a block, and whether all the IDs share one code.
-fn literal_roots<'t, const N: usize>(tables: &'t [u32], codes: &[u32; 64]) -> ([&'t [u32; N]; 64], bool) {
-    (
-        codes.map(|offset| root(tables, offset)),
-        codes.iter().all(|&code| code == codes[0]),
-    )
+/// Resolves the first literal root once. Only a block with different codes needs a root for each context.
+fn literal_roots<'t, const N: usize>(
+    tables: &'t [u32],
+    codes: &[u32; 64],
+    trees: u32,
+) -> (&'t [u32; N], Option<[&'t [u32; N]; 64]>) {
+    let contexts =
+        (trees > 1 && codes.iter().any(|&code| code != codes[0])).then(|| codes.map(|code| root(tables, code)));
+    (root(tables, codes[0]), contexts)
 }
 
 /// The root of the code at `offset` in the arena.
