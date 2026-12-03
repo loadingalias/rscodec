@@ -141,6 +141,8 @@ pub(super) struct Code {
     /// The last symbol of each length. A link to `u16::MAX` ends a list of runs.
     last: [u16; 16],
     counts: [u16; 16],
+    /// The longest code length after the reader completes this code.
+    longest: u32,
 }
 
 impl Code {
@@ -148,6 +150,7 @@ impl Code {
         runs: [(0, 0); ALPHABET_MAX],
         last: [u16::MAX; 16],
         counts: [0; 16],
+        longest: 0,
     };
 
     fn clear(&mut self) {
@@ -195,16 +198,18 @@ impl Code {
         }
     }
 
+    const fn longest(&self) -> u32 {
+        assert!(self.longest <= 15);
+        self.longest
+    }
+
     /// The longer codes occupy a suffix of canonical code space. The first visit to a root prefix,
     /// from longest length to shortest, gives the width of its second-level table.
     pub(super) fn size(&self, root_bits: u32) -> usize {
         let mut size = 1 << root_bits;
-        let Some(longest) = (root_bits + 1..=15).rfind(|&len| self.counts[len as usize] != 0) else {
-            return size;
-        };
         let mut suffix = 0usize;
         let mut prefixes = 0;
-        for len in (root_bits + 1..=longest).rev() {
+        for len in (root_bits + 1..=self.longest()).rev() {
             let width = 1 << (len - root_bits);
             suffix += usize::from(self.counts[len as usize]);
             let covered = suffix.div_ceil(width);
@@ -225,13 +230,11 @@ impl Code {
     /// Builds the table with the representation of a leaf for this alphabet. Links use the same layout for each alphabet.
     pub(super) fn build_with(&self, table: &mut [u32], root_bits: u32, leaf: impl Fn(u32, u32) -> u32) {
         let root = 1 << root_bits;
-        if self.counts[0] != 0 {
+        let longest = self.longest();
+        if longest == 0 {
             table[..root].fill(leaf(0, u32::from(self.last[0])));
             return;
         }
-        let longest = (1..=15)
-            .rfind(|&len| self.counts[len as usize] != 0)
-            .unwrap_or_default();
         let mut code = 1u32 << longest;
         let (mut prefix, mut start, mut end) = (u32::MAX, root, root);
         for len in (root_bits + 1..=longest).rev() {
@@ -394,6 +397,7 @@ impl CodeReader {
         for &(sym, len) in pairs.iter() {
             self.code.push_run(sym, 1, len);
         }
+        self.code.longest = u32::from(lens[nsym as usize]);
         self.unit = Unit::Start;
         Ok(())
     }
@@ -508,6 +512,9 @@ impl CodeReader {
                 r.position().wrapping_sub(u64::from(unit_bits)),
             ));
         }
+        self.code.longest = (1..=15)
+            .rfind(|&len| self.code.counts[len as usize] != 0)
+            .unwrap_or_default();
         self.unit = Unit::Start;
         Ok(())
     }

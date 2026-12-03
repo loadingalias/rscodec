@@ -373,6 +373,15 @@ On Xeon at `bca82e9`, the 64 KiB input took 6.03% longer than the fastest rival 
 The 512 B input took 12.27% longer in one call.
 The changes above need Xeon timing. [Xeon timing rows](results/c306-brotli-command-leaf-timings.csv)
 
+All 2,048 command tables for 512 B `dickens` at quality 5 fit in their eight-bit roots.
+At `999711f`, sizing each table checked the seven length counts above eight. Building the table checked those counts again.
+The reader now records the longest code length. Both operations use that length. [Command root widths](results/c306-brotli-command-root-counts.csv) · [Entry counts](results/c306-brotli-command-widths.csv)
+
+For this case, the Linux x86-64 assembly path through `Code::size` fell from 58 instructions to 18.
+The Linux AArch64 path fell from 41 to 14. These counts cover one call from function entry through return.
+Both targets used `nightly-2026-11-02`, optimization level 3, 16 codegen units, and overflow checks.
+The decoder with a borrowed arena and window occupied 39,320 bytes in all four builds. End-to-end timing remains open.
+
 ## Short Brotli Headers
 
 Each of 2,048 consecutive 512 B chunks of `citm_catalog` at quality 5 used one block type per category and one tree per context map.
