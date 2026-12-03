@@ -33,8 +33,8 @@ Without `std`, the build target selects that loop. [Decoder guide](brotli.md)
 
 | Target | Decoder evidence |
 | --- | --- |
-| macOS AArch64 | M1 Pro ran all 15 Brotli tests. The short-literal change matched the baseline on 838,210 fragmented calls across 45 Google inputs. |
-| macOS x86-64 under Rosetta | The same 838,210 calls matched in bytes, counts, status, and error offsets. |
+| macOS AArch64 | M1 Pro passed all 17 Brotli tests. All 45 Google vectors matched their expected bytes across 2,238,366 fragmented calls. |
+| macOS x86-64 under Rosetta | The same calls matched in bytes, counts, and status. Both builds reported the expected error kind and byte offset in 190 cases. |
 | Linux x86-64 | Xeon 6975P-C passed all 15 Brotli tests at `bca82e9`. Ten of 40 selected comparisons exceeded the fastest rival's mean by over 5%. |
 | Linux AArch64 | Graviton4 passed the 14 Brotli tests at `92f4224` and decoded the rotating benchmark streams in one call and in sessions. |
 | Windows x64 | Xeon passed the 14 Brotli tests at `92f4224` and decoded the rotating benchmark streams in one call and in sessions. |

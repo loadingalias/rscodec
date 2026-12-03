@@ -374,6 +374,8 @@ struct State {
     /// The arena offset of the literal code of each context ID in the current literal block, and its mode.
     literal_codes: [u32; 64],
     literal_mode: usize,
+    /// At least one literal tree in this meta-block encodes each byte in eight bits.
+    has_byte_code: bool,
 }
 
 impl<T, W> fmt::Debug for Decoder<T, W> {
@@ -545,6 +547,7 @@ impl State {
         p2: 0,
         literal_codes: [0; 64],
         literal_mode: 0,
+        has_byte_code: false,
     };
 
     const fn reset(&mut self) {
@@ -842,6 +845,9 @@ impl State {
                     return Err(Stop::At(ErrorKind::Workspace, start));
                 }
                 self.charge_table(size, start)?;
+                if group == LITERAL {
+                    self.has_byte_code |= self.reader.code.is_byte_code();
+                }
                 let table = &mut tables[self.used..];
                 if group == DISTANCE {
                     let (postfix, direct) = (self.postfix, self.direct);
@@ -1115,6 +1121,7 @@ impl State {
             offsets,
             literal_codes,
             literal_mode,
+            has_byte_code,
             last_distances,
             left: meta_left,
             total,
@@ -1151,7 +1158,14 @@ impl State {
         } else {
             literal_roots::<N>(tables, &codes, trees[0])
         };
-        let mut byte_contexts = byte_context_mask(first_root, context_roots.as_ref());
+        let context_mask = |root, contexts: Option<&[&[u32; N]; 64]>| {
+            if *has_byte_code {
+                byte_context_mask(root, contexts)
+            } else {
+                0
+            }
+        };
+        let mut byte_contexts = context_mask(first_root, context_roots.as_ref());
         let [mut literal_left, mut command_left, mut distance_left] = if SINGLE {
             [u32::MAX; 3]
         } else {
@@ -1334,7 +1348,7 @@ impl State {
                         *code = offsets[LITERAL][usize::from(tree)];
                     }
                     (first_root, context_roots) = literal_roots(tables, &codes, trees[0]);
-                    byte_contexts = byte_context_mask(first_root, context_roots.as_ref());
+                    byte_contexts = context_mask(first_root, context_roots.as_ref());
                 }
                 let run = todo
                     .min(literal_left)
@@ -1689,6 +1703,7 @@ impl State {
             self.step = Step::Uncompressed;
         } else {
             self.used = 0;
+            self.has_byte_code = false;
             self.step = Step::Types(LITERAL);
         }
         Ok(())

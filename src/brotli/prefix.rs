@@ -178,6 +178,11 @@ impl Code {
         .flatten()
     }
 
+    /// Returns true when all 256 literals have eight-bit codes.
+    pub(super) const fn is_byte_code(&self) -> bool {
+        self.counts[8] == 256
+    }
+
     /// Selects the root of a single command code when the arena permits either width.
     pub(super) fn command_root_bits(&self, output_bytes: u32) -> u32 {
         // A nine-bit code occupies two slots in a ten-bit root. A ten-bit code occupies one.

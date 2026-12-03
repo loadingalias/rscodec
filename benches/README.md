@@ -394,6 +394,43 @@ The header loop saved 453 instructions per call on `citm_catalog` and 444 on `di
 The error-offset change identifies the failing field in a split header. The two rscodec batch ranges overlapped on both inputs in both trials.
 Xeon performance of these builds remains unverified. [Batch times, counters, and heap use](results/c306-brotli-header-m1.csv)
 
+## Brotli Code Length Repeats
+
+In the 512 B quality-5 rotations, zeros accounted for 68,441 of 72,915 prefix repeats on `citm_catalog` and 57,104 of 83,844 on `dickens`.
+Three prototypes changed how the decoder reads repeated code lengths. The first used saturating subtraction to calculate the repeat count.
+The second also tracked the previous repeat symbol. The third combined the prefix width and extra-bit width in the lookup table.
+Only the first reduced instructions on all four sampled inputs.
+
+The full comparison used `cfa7187`, the first prototype, and both rivals at one M1 Pro stack position.
+Four batches rotated the decoder order. Each row covers 65,536 one-call decodes at 512 B or 512 decodes at 64 KiB.
+All four decoders reproduced every source chunk. Both rscodec builds used zero heap after setup.
+
+| Input | Size | Quality | Baseline (µs) | Prototype (µs) | Fastest rival (µs) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `citm_catalog` | 512 B | 5 | 1.389 | 1.397 | 1.684 (`burli`) |
+| `dickens` | 512 B | 5 | 3.221 | 3.196 | 3.772 (`burli`) |
+| `citm_catalog` | 64 KiB | 11 | 11.378 | 11.626 | 13.144 (`mbrotli`) |
+| `mr` | 64 KiB | 11 | 179.420 | 180.777 | 196.098 (`mbrotli`) |
+
+Only the `dickens` mean fell. The two rscodec batch ranges overlapped on each input. The decoder kept the existing repeat calculation.
+[Batch times, counters, and heap use](results/c306-brotli-length-repeats-m1.csv)
+
+## Brotli Literal Block Switches
+
+On the first two 1 MiB `x-ray` chunks at quality 11 and window 22, `cfa7187` switched literal blocks 7,943 times.
+The chunks used 41 and 25 literal block types. Each switch resolved 64 context roots and checked for fixed eight-bit literal codes.
+All 712,273 fast-loop literals used variable widths. Only 5,886 literals needed a second lookup.
+
+At `c6c6acf`, one decode retired 46.17 million M1 Pro instructions. At `771deab`, which added the mixed-context check, it retired 49.66 million.
+The decoder can identify a fixed-width literal tree as soon as it reads 256 code lengths of eight.
+It now skips the context scan when the meta-block contains no such tree.
+
+Two other prototypes changed how a switch resolves its context roots. Reading offsets from the context map increased elapsed time on the `reymont` and `dickens` controls.
+Resolving each root during literal decoding also slowed the `mozilla` control. Both prototypes stayed out.
+
+One four-input comparison overlapped other Rust builds on the Mac. The four `x-ray` batch means for the candidate ranged from 8.65 to 11.38 ms.
+The CSV identifies these rows as `concurrent-builds`. They do not establish the performance of either decoder on a quiet host. [All measurements](results/c306-brotli-literal-blocks-m1.csv)
+
 ## Published Linux Comparison
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
