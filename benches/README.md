@@ -184,6 +184,41 @@ The fixed-width decoder won six of eight cells. The baseline won four.
 Quality 11 used mixed literal tables. Both operations changed from wins to losses on that input.
 Every cell stayed within 5% of its fastest rival or beat it. All 64 fixed-width decoder measurements recorded zero heap allocations after setup.
 
+## Mixed Brotli Literal Tables
+
+On two 1 MiB `mozilla` chunks at quality 11, the new decoder read 1,394,799 of 1,516,664 literals directly.
+It reverses the bits of three prospective bytes and checks their three RFC contexts before it consumes any bits.
+If any context uses a variable-length code, the decoder reads all three through the usual tables.
+
+One Xeon 6975P-C core compared three decoder builds with `mbrotli` and `burli`.
+`baseline` is `c6c6acf`. `mixed` adds the context check. The selected build, `quarters`, also fills four quarters of a prefix table together.
+All five ran in one process at each of eight stack positions, 512 bytes apart. Their order reversed at alternate positions.
+Buffers used 64-byte alignment. Sessions used 4 KiB input and output pieces. Each row took 16 samples after 60 ms of warm-up, with 220 ms of measurement.
+
+The table compares the selected build with the baseline and the fastest rival for each operation.
+Percentages compare the means of eight medians. A negative value means less elapsed time. [All 640 timings and heap measurements](results/c306-brotli-mixed-tables.csv)
+
+| Input at window 22 | One call vs. baseline | Session vs. baseline | One call vs. fastest rival | Session vs. fastest rival |
+| --- | ---: | ---: | ---: | ---: |
+| 1 MiB `mozilla`, quality 5 | −3.3% | −3.1% | −68.0% | −65.4% |
+| 1 MiB `mozilla`, quality 8 | −3.0% | −3.1% | −67.9% | −65.4% |
+| 1 MiB `mozilla`, quality 11 | −62.7% | −59.6% | −61.8% | −58.4% |
+| 1 MiB `dickens`, quality 11 | +3.6% | +3.8% | +6.4% | +4.9% |
+| 4 KiB `sao`, quality 2 | +2.4% | +2.4% | −5.2% | −7.5% |
+| 4 KiB `citm_catalog`, quality 0 | −10.0% | −9.3% | +5.5% | +1.3% |
+| 512 B `citm_catalog`, quality 0 | −8.2% | −7.8% | +7.3% | +3.8% |
+| 512 B `sao`, quality 0 | +0.1% | −0.1% | +6.7% | −45.9% |
+
+The selected build won nine of 16 cells, up from seven. Four losses exceeded 5%, down from five.
+Filling the table quarters cut `citm_catalog` time at all eight positions for both sizes and both operations.
+The `dickens` control used no fixed-width literal tables, and its one-call loss crossed 5%.
+The stored `sao` control built no tables. Its one-call time varied from 25.3 to 30.7 ns across the three builds.
+The cause of that variation remains open. All 128 selected measurements recorded zero heap allocations after setup.
+
+On 512 B `citm_catalog`, an eight-bit command root would add a second lookup to 2,521 of 52,823 commands and save 1,531,904 table entries.
+On 4 KiB `sao` at quality 2, it would add a second lookup to 15,344 of 16,590 commands.
+These counts come from decoding each stream to its original bytes. [Command widths and table sizes](results/c306-brotli-command-widths.csv)
+
 ## Published Linux Comparison
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.

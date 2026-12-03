@@ -1122,7 +1122,7 @@ impl State {
         } else {
             literal_roots::<N>(tables, &codes, trees[0])
         };
-        let mut fixed_bytes = byte_literals(first_root, context_roots.as_ref());
+        let mut byte_contexts = byte_context_mask(first_root, context_roots.as_ref());
         let [mut literal_left, mut command_left, mut distance_left] = if SINGLE {
             [u32::MAX; 3]
         } else {
@@ -1186,12 +1186,19 @@ impl State {
         }
         // Decodes `$dst` with `$literal`, 3 literals for each refill, and gives the count that it decoded.
         macro_rules! literals {
-            ($dst:expr, $literal:expr) => {
+            ($dst:expr, $literal:expr $(, |$group:ident| $direct:block)?) => {
                 'literals: {
                     let (chunks, tail) = $dst.as_chunks_mut::<3>();
                     let mut done = 0u32;
                     for chunk in chunks {
                         refill!('literals, done);
+                        $(
+                            let $group = &mut *chunk;
+                            if $direct {
+                                done += 3;
+                                continue;
+                            }
+                        )?
                         for slot in chunk {
                             *slot = $literal;
                         }
@@ -1294,13 +1301,13 @@ impl State {
                         *code = offsets[LITERAL][usize::from(tree)];
                     }
                     (first_root, context_roots) = literal_roots(tables, &codes, trees[0]);
-                    fixed_bytes = byte_literals(first_root, context_roots.as_ref());
+                    byte_contexts = byte_context_mask(first_root, context_roots.as_ref());
                 }
                 let run = todo
                     .min(literal_left)
                     .min(u32::try_from(end.wrapping_sub(at)).unwrap_or(u32::MAX));
                 let run_end = at.wrapping_add(run as usize);
-                let done = if fixed_bytes {
+                let done = if byte_contexts == u64::MAX {
                     'bytes: {
                         let (groups, tail) = out[at..run_end].as_chunks_mut::<7>();
                         let mut done = 0u32;
@@ -1326,12 +1333,33 @@ impl State {
                 } else if let Some(roots) = &context_roots {
                     let (mut last, mut before) = context_bytes!();
                     let context = &CONTEXT[mode];
-                    literals!(out[at..run_end], {
-                        let id = usize::from(context[0][usize::from(last)] | context[1][usize::from(before)]) & 63;
-                        before = last;
-                        last = literal!(roots[id], codes[id]);
-                        last
-                    })
+                    let context_id =
+                        |p1: u8, p2: u8| usize::from(context[0][usize::from(p1)] | context[1][usize::from(p2)]) & 63;
+                    literals!(
+                        out[at..run_end],
+                        {
+                            let id = context_id(last, before);
+                            before = last;
+                            last = literal!(roots[id], codes[id]);
+                            last
+                        },
+                        |group| {
+                            // Each confirmed byte gives the next context. Check all three before consuming any bits.
+                            let [a, b, c, ..] = buf.reverse_bits().swap_bytes().to_le_bytes();
+                            let direct = byte_contexts != 0 && {
+                                let used = (1u64 << context_id(last, before))
+                                    | (1u64 << context_id(a, last))
+                                    | (1u64 << context_id(b, a));
+                                used & byte_contexts == used
+                            };
+                            if direct {
+                                *group = [a, b, c];
+                                (last, before) = (c, b);
+                                consume!(24);
+                            }
+                            direct
+                        }
+                    )
                 } else {
                     literals!(out[at..run_end], literal!(first_root, codes[0]))
                 };
@@ -1930,12 +1958,24 @@ fn literal_roots<'t, const N: usize>(
     (root(tables, codes[0]), contexts)
 }
 
-/// Whether each available literal context uses the full eight-bit alphabet.
-fn byte_literals<const N: usize>(first: &[u32; N], contexts: Option<&[&[u32; N]; 64]>) -> bool {
+/// Bit `i` is set when context `i` uses the full eight-bit alphabet.
+fn byte_context_mask<const N: usize>(first: &[u32; N], contexts: Option<&[&[u32; N]; 64]>) -> u64 {
     // In canonical order, the all-zero and all-one codes have the shortest and longest lengths.
     // If both lengths are eight, all 256 literals have their symbol value as their eight-bit code.
     let byte_code = |root: &[u32; N]| root[0] & 15 == 8 && root[N - 1] & 15 == 8;
-    byte_code(first) && contexts.is_none_or(|roots| roots.iter().all(|root| byte_code(root)))
+    match contexts {
+        None => {
+            if byte_code(first) {
+                u64::MAX
+            } else {
+                0
+            }
+        }
+        Some(roots) => roots
+            .iter()
+            .rev()
+            .fold(0, |mask, root| (mask << 1) | u64::from(byte_code(root))),
+    }
 }
 
 /// The root of the code at `offset` in the arena.

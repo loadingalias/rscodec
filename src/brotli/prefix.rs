@@ -110,10 +110,25 @@ fn reverse(code: u32, len: u32) -> usize {
 
 /// Writes `value` at `start` and each `step` after it.
 fn replicate(table: &mut [u32], start: usize, step: usize, value: u32) {
+    let quarter = table.len() / 4;
     let mut at = start;
-    while at < table.len() {
-        table[at] = value;
-        at += step;
+    if step <= quarter {
+        // Each quarter has the same indices because the table size and the stride are powers of two.
+        let (low, high) = table.split_at_mut(2 * quarter);
+        let (a, b) = low.split_at_mut(quarter);
+        let (c, d) = high.split_at_mut(quarter);
+        while at < quarter {
+            a[at] = value;
+            b[at] = value;
+            c[at] = value;
+            d[at] = value;
+            at += step;
+        }
+    } else {
+        while at < table.len() {
+            table[at] = value;
+            at += step;
+        }
     }
 }
 
