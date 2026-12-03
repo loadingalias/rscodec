@@ -188,6 +188,33 @@ The same check passed for all eight 64 KiB sessions. Python's zlib decoded the o
 Only the source index had fixed storage. The temporary parser still allocated its price and match arrays and planned both block costs.
 The size results leave the production workspace, text speed, and timing against the fastest eligible rival open.
 
+## DEFLATE Matches Within the Encoder Workspace
+
+A prototype used half the existing 65,536-entry match table for four-byte hashes at levels 6 and 9. The other half indexed three-byte hashes.
+The pending-output buffer held candidate positions and distances until the block writer needed it. A backward pass chose between overlapping matches.
+The parser expanded the sequence list in place. It compared the original and proposed block costs before writing.
+The prototype and the production encoder each occupied 670,008 bytes on M1 Pro.
+
+The bounded parser gave the same bytes as the allocating parser with the same match table on all 512 checked streams.
+The checks covered 242 inputs at 64 KiB and 14 inputs at 1 MiB, each in one call and in a session.
+Each session used 4 KiB input pieces and 509-byte output buffers. Python's zlib verified every stream.
+All 32,578 bounded encode calls used zero heap allocations after setup. Every candidate list fit in the pending-output buffer.
+
+| Level 6, rotating 64 KiB inputs | Original bytes | Bounded parser bytes | libdeflate level 2 bytes |
+| --- | ---: | ---: | ---: |
+| `x-ray` | 741,728 | 720,660 | 720,943 |
+| `ooffice` | 604,460 | 596,585 | 600,362 |
+| `sao` | 799,848 | 786,572 | 795,358 |
+| `osdb` | 437,862 | 437,893 | 454,269 |
+| `mr` | 351,035 | 350,983 | 359,937 |
+| `dickens` | 409,668 | 409,748 | 424,436 |
+
+The smaller four-byte index changed some original matches. The level-6 `dickens` rotation grew by 80 bytes. [All 16 size rows](results/c312-deflate-bounded-matches.csv)
+
+At these sizes, raw DEFLATE level-6 timing must include zlib-rs level 9, zenflate level 5, and zenflate effort 11 on both binary rotations.
+Miniz_oxide qualifies at level 3 on `x-ray` and level 4 on `ooffice`. The native libdeflate comparison qualifies at level 5 on both.
+Libdeflate decoded all 1,568 rival streams to their source bytes. Text speed and the lead over the fastest eligible rival remain open.
+
 ## Measured Losses
 
 | Owner | What the measurements show |
