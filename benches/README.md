@@ -55,6 +55,25 @@ It used 0.1 seconds of warm-up and 0.3 seconds of measurement per row. Published
 The CSV gives each library's mean, minimum, and maximum across the eight medians, in nanoseconds per operation.
 The rival had the lowest mean among eligible libraries. [All 308 comparisons](results/e03f296.csv) · [Results and hosts](../README.md#benchmarks)
 
+## DEFLATE Final Block Checks
+
+Levels 6 and 9 keep a block open within 5,000 bytes of a known end unless the sequence buffer fills.
+The parser now resets the symbol counter when a check reaches that region.
+Each count below is a call in that region that kept the block open. Each input is the first 64 KiB of a Silesia file.
+
+| Input | Level 6 at `883d935` | Level 6 with reset | Level 9 at `883d935` | Level 9 with reset |
+| --- | ---: | ---: | ---: | ---: |
+| `ooffice` | 1,823 | 4 | 1,941 | 4 |
+| `sao` | 2,818 | 6 | 2,772 | 6 |
+| `x-ray` | 2,858 | 6 | 2,858 | 6 |
+| `osdb` | 1,082 | 3 | 1,049 | 3 |
+| `mr` | 238 | 1 | 454 | 2 |
+| `dickens` | 788 | 2 | 628 | 2 |
+
+Both encoders returned identical progress and bytes on 219,284 calls across 252 streams. zlib decoded every stream to its source.
+The comparison covered one call, 4 KiB input pieces, short output, sync flushes, and finish at both levels.
+The 64 KiB level-6 `x-ray` stream occupied 50,722 bytes. libdeflate level 2 wrote 47,556 bytes.
+
 ## Measured Losses
 
 | Owner | What the measurements show |

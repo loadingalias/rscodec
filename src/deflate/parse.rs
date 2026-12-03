@@ -432,6 +432,8 @@ impl Matcher {
             return true;
         }
         if end.is_some_and(|end| end - pos < BLOCK_MIN) {
+            // No split on symbol statistics can occur this close to a known end.
+            block.split.new_count = 0;
             return false;
         }
         let len = pos - block.start;
