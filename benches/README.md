@@ -311,6 +311,25 @@ The middle percentage column gives the change with an exclusive end alone. The l
 
 ¹ The counts come from the baseline paired with the end-of-list change. Each percentage uses its own paired baseline.
 
+## Short Brotli Literal Runs
+
+At quality 11, 32,078 of 77,676 fast commands inserted one literal on the first 16 consecutive 64 KiB chunks of `mr`.
+The decoder now takes three output slots while three remain. One refill supplies enough bits for both final literals.
+
+On M1 Pro, each decoder made 512 one-call decodes of this rotation at window 22. All four decoded each chunk to its source bytes.
+Four batches of 128 calls rotated decoder order at one stack position. The table gives the mean per call after workspace setup.
+
+| Decoder | Time (µs) | Instructions | Cycles |
+| --- | ---: | ---: | ---: |
+| Baseline (`1278abc`) | 179.31 | 1,709,975 | 562,422 |
+| Short literal runs | 176.05 | 1,682,343 | 552,058 |
+| `mbrotli` | 190.89 | 1,419,055 | 600,345 |
+| `burli` | 208.31 | 1,705,838 | 654,796 |
+
+The x86-64 build ran under Rosetta to count successful eight-byte refills. On the same `mr` rotation, refills fell from 269,343 to 260,614.
+On two 1 MiB `dickens` chunks, they fell from 478,907 to 462,171. The native M1 Pro build used the same refill counts as its baseline.
+Xeon timing of the short-literal change remains open.
+
 ## Published Linux Comparison
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.

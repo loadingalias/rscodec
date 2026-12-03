@@ -1199,9 +1199,11 @@ impl State {
         macro_rules! literals {
             ($dst:expr, $literal:expr $(, |$group:ident| $direct:block)?) => {
                 'literals: {
-                    let (chunks, tail) = $dst.as_chunks_mut::<3>();
+                    let mut tail = &mut $dst;
                     let mut done = 0u32;
-                    for chunk in chunks {
+                    while tail.len() >= 3 {
+                        let (chunk, next) = tail.split_first_chunk_mut::<3>().expect("three slots remain");
+                        tail = next;
                         refill!('literals, done);
                         $(
                             let $group = &mut *chunk;
@@ -1217,17 +1219,14 @@ impl State {
                     }
                     #[expect(clippy::cast_possible_truncation, reason = "at most two literals follow the chunks")]
                     let count = tail.len() as u32;
-                    if CHECK_BUFFERED_BITS && n < count * 15 {
+                    // One refill supplies at least 56 bits. The last two literals need at most 30.
+                    if count != 0 && (!CHECK_BUFFERED_BITS || n < count * 15) {
                         refill!('literals, done);
                     }
                     for slot in tail {
-                        if !CHECK_BUFFERED_BITS {
-                            refill!('literals, done);
-                        }
                         *slot = $literal;
-                        done += 1;
                     }
-                    done
+                    done.wrapping_add(count)
                 }
             };
         }

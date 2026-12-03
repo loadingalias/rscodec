@@ -24,3 +24,19 @@ Only M1 Pro ran the `gzip` and `zlib` tests. Their checksums come from rscrypto 
 
 The JSON reader selects SWAR (word-at-a-time scalar code), AVX2, AVX-512, Neon, Neon w/ polynomial multiply, or SIMD128.
 The base64 and hex guide lists the kernels and hardware limits for secret data. [Base64 and hex](base64-and-hex.md#timing-evidence)
+
+## Experimental Brotli Decoder
+
+The independent `brotli` feature runs with or without `std` on the local development branch.
+The decoder uses portable Rust. On x86-64, a build with `std` selects the BMI2 command loop when the CPU supports it.
+Without `std`, the build target selects that loop. [Decoder guide](brotli.md)
+
+| Target | Decoder evidence |
+| --- | --- |
+| macOS AArch64 | M1 Pro ran all 15 Brotli tests. The short-literal change matched the baseline on 838,210 fragmented calls across 45 Google inputs. |
+| macOS x86-64 under Rosetta | The same 838,210 calls matched in bytes, counts, status, and error offsets. |
+| Linux x86-64 | Xeon 6975P-C passed all 15 Brotli tests at `bca82e9`. Ten of 40 selected comparisons exceeded the fastest rival's mean by over 5%. |
+| Linux AArch64 | Graviton4 passed the 14 Brotli tests at `92f4224` and decoded the rotating benchmark streams in one call and in sessions. |
+| Windows x64 | Xeon passed the 14 Brotli tests at `92f4224` and decoded the rotating benchmark streams in one call and in sessions. |
+
+The release speed requirement remains open. [Comparison by host](../../benches/README.md#brotli-prefix-tables) · [Short literal runs](../../benches/README.md#short-brotli-literal-runs)
