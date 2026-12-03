@@ -102,6 +102,16 @@ pub(crate) enum Stop {
     At(ErrorKind, u64),
 }
 
+impl Stop {
+    /// Gives a refusal the start of its unit before the reader advances to the next one.
+    const fn at(self, bits: u64) -> Self {
+        match self {
+            Self::Refuse(kind) => Self::At(kind, bits),
+            stop => stop,
+        }
+    }
+}
+
 impl From<ErrorKind> for Stop {
     fn from(kind: ErrorKind) -> Self {
         Self::Refuse(kind)
@@ -639,33 +649,9 @@ impl State {
         end: usize,
     ) -> Result<Option<Status>, Stop> {
         match self.step {
-            Step::Stream => {
-                r.refill();
-                let bits = r.peek_some(7);
-                let (len, wbits) = if bits & 1 == 0 {
-                    (1, 16)
-                } else if bits >> 1 & 7 != 0 {
-                    (4, 17 + (bits >> 1 & 7))
-                } else if bits >> 4 & 7 == 1 {
-                    // 0010001 is the large window of RFC 9841, which this decoder does not take.
-                    r.peek(7)?;
-                    return Err(Stop::Refuse(ErrorKind::Header));
-                } else if bits >> 4 & 7 != 0 {
-                    (7, 8 + (bits >> 4 & 7))
-                } else {
-                    (7, 17)
-                };
-                r.peek(len)?;
-                // The window of `decode` is the ring `out`, with 16 bytes past the window of the stream, so a copy
-                // that writes past its end never overwrites a byte that a later copy reads.
-                if self.filled.is_none() && 1 << wbits > out.len() {
-                    return Err(Stop::Refuse(ErrorKind::Window));
-                }
-                r.consume(len);
-                self.window_size = (1 << wbits) - 16;
-                self.step = Step::Header;
+            Step::Stream | Step::Header | Step::Uncompressed | Step::End | Step::Done => {
+                return self.frame(r, out, pos, end);
             }
-            Step::Header => self.header(r)?,
             Step::Metadata(left) => {
                 let mut left = left;
                 while left > 0 {
@@ -674,41 +660,6 @@ impl State {
                         return Err(Stop::Input);
                     }
                     left -= 1;
-                }
-                self.end_meta_block();
-            }
-            Step::Uncompressed => {
-                // The data starts at a byte boundary, so the whole bytes of the buffer go back to the input. Only the
-                // bytes that an earlier call read stay in the buffer.
-                r.unread();
-                while self.left > 0 {
-                    if *pos == end {
-                        return Ok(Some(Status::Output));
-                    }
-                    // After the bytes of the bit buffer, a stretch of the input moves at once. A byte past the work
-                    // limit or the input goes through `put` and `byte`, which give its refusal or `Input`.
-                    let len = (self.left as usize).min(end - *pos).min(r.rest.len()).min(self.work);
-                    if r.n == 0 && len > 0 {
-                        out[*pos..*pos + len].copy_from_slice(&r.rest[..len]);
-                        r.rest = &r.rest[len..];
-                        r.bits += len as u64 * 8;
-                        // The bits above the valid bits were of the bytes that the copy took.
-                        r.buf = 0;
-                        self.work -= len;
-                        self.total += len as u64;
-                        #[expect(clippy::cast_possible_truncation, reason = "a meta-block has at most 2^24 bytes")]
-                        let copied = len as u32;
-                        self.left -= copied;
-                        *pos += len;
-                        self.p2 = if len >= 2 { out[*pos - 2] } else { self.p1 };
-                        self.p1 = out[*pos - 1];
-                        continue;
-                    }
-                    let unit = r.bits;
-                    let Some(byte) = r.byte() else {
-                        return Err(Stop::Input);
-                    };
-                    self.put(out, pos, byte, unit)?;
                 }
                 self.end_meta_block();
             }
@@ -728,7 +679,7 @@ impl State {
             }
             Step::TypeCode(cat) => {
                 self.reader.read(r)?;
-                let size = self.reader.code.prepare(ROOT_BITS);
+                let size = self.reader.code.size(ROOT_BITS);
                 self.charge(size * ENTRY_WORK)?;
                 self.reader.code.build(&mut self.cats[cat].type_table, ROOT_BITS);
                 self.reader.start(26);
@@ -736,7 +687,7 @@ impl State {
             }
             Step::CountCode(cat) => {
                 self.reader.read(r)?;
-                let size = self.reader.code.prepare(ROOT_BITS);
+                let size = self.reader.code.size(ROOT_BITS);
                 self.charge(size * ENTRY_WORK)?;
                 self.reader.code.build(&mut self.cats[cat].count_table, ROOT_BITS);
                 self.step = Step::FirstCount(cat);
@@ -812,7 +763,7 @@ impl State {
                     self.reader.start(self.trees[map] + rle);
                 }
                 self.reader.read(r)?;
-                let size = self.reader.code.prepare(ROOT_BITS);
+                let size = self.reader.code.size(ROOT_BITS);
                 self.charge(size * ENTRY_WORK)?;
                 self.reader.code.build(&mut self.map_table, ROOT_BITS);
                 self.step = Step::Map(map, 0);
@@ -864,7 +815,7 @@ impl State {
             }
             Step::Code(group, at) => {
                 self.reader.read(r)?;
-                let size = self.reader.code.prepare(self.root_bits);
+                let size = self.reader.code.size(self.root_bits);
                 if size > tables.len() - self.used {
                     return Err(Stop::Refuse(ErrorKind::Workspace));
                 }
@@ -1015,12 +966,6 @@ impl State {
                 }
                 self.after_command();
             }
-            Step::End => {
-                r.refill();
-                r.align()?;
-                self.step = Step::Done;
-            }
-            Step::Done => return Ok(Some(Status::Done)),
         }
         Ok(None)
     }
@@ -1350,10 +1295,13 @@ impl State {
             let distance = if sym < IMPLICIT_END {
                 distances[0]
             } else {
-                refill!('run, {
-                    (*command_state, *copy_state) = (sym, copy);
-                    Ok(Step::Distance)
-                });
+                // A distance takes at most 15 code bits and 24 extra bits.
+                if n < 39 {
+                    refill!('run, {
+                        (*command_state, *copy_state) = (sym, copy);
+                        Ok(Step::Distance)
+                    });
+                }
                 // A copy length is at least 2.
                 let context = copy.min(5).wrapping_sub(2) as usize & 3;
                 let found = lookup_root(distance_roots[context], tables, distance_offsets[context], buf);
@@ -1445,15 +1393,104 @@ impl State {
         }
     }
 
+    /// Reads consecutive headers and stored blocks without returning to the command decoder between them.
+    fn frame(
+        &mut self,
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+        end: usize,
+    ) -> Result<Option<Status>, Stop> {
+        if self.step == Step::Stream {
+            r.refill();
+            let bits = r.peek_some(7);
+            let (len, wbits) = if bits & 1 == 0 {
+                (1, 16)
+            } else if bits >> 1 & 7 != 0 {
+                (4, 17 + (bits >> 1 & 7))
+            } else if bits >> 4 & 7 == 1 {
+                // 0010001 is the large window of RFC 9841, which this decoder does not take.
+                r.peek(7)?;
+                return Err(Stop::Refuse(ErrorKind::Header));
+            } else if bits >> 4 & 7 != 0 {
+                (7, 8 + (bits >> 4 & 7))
+            } else {
+                (7, 17)
+            };
+            r.peek(len)?;
+            // The window of `decode` is the ring `out`, with 16 bytes past the window of the stream, so a copy
+            // that writes past its end never overwrites a byte that a later copy reads.
+            if self.filled.is_none() && 1 << wbits > out.len() {
+                return Err(Stop::Refuse(ErrorKind::Window));
+            }
+            r.consume(len);
+            self.window_size = (1 << wbits) - 16;
+            self.step = Step::Header;
+        }
+        loop {
+            if self.step == Step::Header {
+                let start = r.bits;
+                self.header(r).map_err(|stop| stop.at(start))?;
+            }
+            match self.step {
+                Step::Uncompressed => {
+                    // The data starts at a byte boundary, so the whole bytes of the buffer go back to the input. Only the
+                    // bytes that an earlier call read stay in the buffer.
+                    r.unread();
+                    while self.left > 0 {
+                        if *pos == end {
+                            return Ok(Some(Status::Output));
+                        }
+                        // After the bytes of the bit buffer, a stretch of the input moves at once. A byte past the work
+                        // limit or the input goes through `put` and `byte`, which give its refusal or `Input`.
+                        let len = (self.left as usize).min(end - *pos).min(r.rest.len()).min(self.work);
+                        if r.n == 0 && len > 0 {
+                            out[*pos..*pos + len].copy_from_slice(&r.rest[..len]);
+                            r.rest = &r.rest[len..];
+                            r.bits += len as u64 * 8;
+                            // The bits above the valid bits were of the bytes that the copy took.
+                            r.buf = 0;
+                            self.work -= len;
+                            self.total += len as u64;
+                            #[expect(clippy::cast_possible_truncation, reason = "a meta-block has at most 2^24 bytes")]
+                            let copied = len as u32;
+                            self.left -= copied;
+                            *pos += len;
+                            self.p2 = if len >= 2 { out[*pos - 2] } else { self.p1 };
+                            self.p1 = out[*pos - 1];
+                            continue;
+                        }
+                        let unit = r.bits;
+                        let Some(byte) = r.byte() else {
+                            return Err(Stop::Input);
+                        };
+                        self.put(out, pos, byte, unit)?;
+                    }
+                    self.end_meta_block();
+                }
+                Step::End => {
+                    // The final byte already holds the padding after the last field.
+                    r.align().map_err(|stop| stop.at(r.bits))?;
+                    self.step = Step::Done;
+                    return Ok(Some(Status::Done));
+                }
+                Step::Done => return Ok(Some(Status::Done)),
+                _ => return Ok(None),
+            }
+        }
+    }
+
     /// The meta-block header up to its data or its first code: one unit of at most 31 bits.
     fn header(&mut self, r: &mut Reader<'_>) -> Result<(), Stop> {
-        r.refill();
+        if r.n < 31 {
+            r.refill();
+        }
         let mut at = 0;
         let mut field = |bits: u32| -> Result<u32, Stop> {
             if at + bits > r.n {
                 return Err(Stop::Input);
             }
-            #[expect(clippy::cast_possible_truncation, reason = "a field has at most 8 bits")]
+            #[expect(clippy::cast_possible_truncation, reason = "a header field has at most 24 bits")]
             let value = ((r.buf >> at) & mask(bits)) as u32;
             at += bits;
             Ok(value)
@@ -1486,13 +1523,10 @@ impl State {
             return Ok(());
         }
         let nibbles = nibbles + 4;
-        let mut len = 0;
-        for i in 0..nibbles {
-            let nibble = field(4)?;
-            if nibbles > 4 && i + 1 == nibbles && nibble == 0 {
-                return Err(Stop::Refuse(ErrorKind::Header));
-            }
-            len |= nibble << (4 * i);
+        let width = nibbles * 4;
+        let len = field(width)?;
+        if nibbles > 4 && len >> (width - 4) == 0 {
+            return Err(Stop::Refuse(ErrorKind::Header));
         }
         let uncompressed = !last && field(1)? == 1;
         r.consume(at);

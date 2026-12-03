@@ -168,6 +168,11 @@ fn each_malformed_header_gives_its_kind_at_the_offset_of_its_unit() {
     assert_eq!(refusal(&[0x14, 0x00, 0x00, 0x00]), (ErrorKind::Header, 0));
     // The reserved bit of a metadata block.
     assert_eq!(refusal(&[0x1c]), (ErrorKind::Header, 0));
+    // The padding of the final header is invalid after the stored "hello" block.
+    let stored = [0x0b, 0x02, 0x80, b'h', b'e', b'l', b'l', b'o', 0x83];
+    assert_eq!(refusal(&stored), (ErrorKind::Header, 8));
+    let error = decode_session(&stored, 1, 2, WINDOW_MAX).expect_err("the last header has a nonzero padding bit");
+    assert_eq!((error.kind(), error.offset()), (ErrorKind::Header, 8));
 }
 
 #[test]
@@ -186,7 +191,7 @@ fn a_window_larger_than_the_lent_window_refuses_before_the_tables() {
     assert_eq!(progress.map(|p| p.status), Ok(Status::Done));
 }
 
-#[cfg(not(any(target_env = "msvc", target_family = "wasm")))]
+#[cfg(not(target_family = "wasm"))]
 mod rivals {
     use super::{CALLS_MAX, Decoder, ErrorKind, Status, TABLES_MAX, WINDOW_MAX, WORK, decode_at_session, decode_once};
     use super::{decode_session, far, random, text};

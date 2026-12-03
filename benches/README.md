@@ -41,6 +41,7 @@ The scales are sirocco and zlib-rs 0 to 9, miniz_oxide 0 to 10, and libdeflate 0
 zenflate has two scales: the levels of libdeflate, whose bytes it writes, and `zenflate-effort` 0 to 30. Efforts above 30 run its Zopfli parser.
 A gate session cell compares sessions only. libdeflate has no session. zenflate's incremental encoder takes the whole input so far in one buffer on each call.
 A sirocco session copies each piece into one 256 KiB buffer, the size that sirocco names as fastest.
+The Brotli benchmark uses the same command on Linux, Windows, and macOS. Fetch the JSON and Silesia corpora first. [Inputs](data/README.md)
 The Brotli rows compare `mbrotli` and `burli`, with Google's C library through `brotlic` as a reference row. [Rivals](../docs/competitors/brotli.md)
 Before timing, each Brotli decoder decodes the stream of each encoder at each quality of a cell and each window. Google's decoder decodes the output of each encode row.
 A row named `-cold` sets up a new context in each call. Google's one-call API always does, and each Google or `burli` session starts a new state.

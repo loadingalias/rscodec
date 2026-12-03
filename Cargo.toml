@@ -76,6 +76,8 @@ zenflate = "=0.4.1"
 # 0.6.9 enters on 2026-12-01, after the 7-day publish-age cooldown.
 zlib-rs = "=0.6.8"
 zune-inflate = "=0.2.54"
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
 # The Brotli rivals of C305 (the user, 2026-12-02): rivals in `benches/brotli.rs` and oracles in `tests/brotli.rs`.
 # brotlic binds Google's C library, a reference row that sets no gate.
 brotlic = "=0.8.4"
