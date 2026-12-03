@@ -154,6 +154,40 @@ That change saved 10,951 bytes across the rotation. Against the baseline, the pe
 The experiments used an exact temporary index and allocated scratch storage. The production encoder still needs a bounded index and timing against size-eligible rivals.
 [All sizes and match counts at levels 6 and 9](results/c312-deflate-literal-spans.csv)
 
+## Bounded DEFLATE Match Index
+
+A direct index used 64 KiB throughout each 64 KiB rotation. Each entry named the most recent position with its hash.
+The parser checked all three source bytes and required a distance below 32 KiB.
+With 16,384 four-byte positions, it found 194,704 matching starts on level-6 `x-ray`. It wrote 723,032 bytes.
+Packing 32,768 two-byte positions into the same space recovered 14,495 starts. It wrote 720,659 bytes. Libdeflate level 2 wrote 720,943.
+
+The parser also compared the original and proposed block costs. It counted the dynamic header, symbol bits, extra bits, and stored-block alignment.
+It kept the original parse on a tie. Across both levels, none of the 242 streams grew against `9dfb200`.
+On level-6 `mr`, this reduced the rotation from 354,121 proposed bytes to 350,973. The original wrote 351,035.
+On `dickens`, 15 of 16 chunks kept their original bytes at each level. Python's zlib verified all 242 streams for each of the three trials.
+[All rotation sizes and match counts](results/c312-deflate-literal-spans.csv)
+
+The 1 MiB trial verified each source triple after wrapping the 16-bit position. It compared one call with 4 KiB input pieces and 509-byte outputs.
+The production session can drop history that a second pass over an open block needs. Seven of eight 1 MiB sessions then differed from one call.
+Keeping the 32 KiB before the open block in the existing window restored identical output in all eight cases.
+The same check passed for all eight 64 KiB sessions. Python's zlib decoded the one-call and fragmented streams from both window policies.
+
+| 1 MiB input | Level | One-call bytes | Old session bytes | First differing byte¹ | Bytes moved by old slides | Bytes moved retaining block history |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `x-ray` | 6 | 715,927 | 715,936 | 146,411 | 462,716 | 580,171 |
+| `x-ray` | 9 | 715,927 | 715,936 | 146,411 | 462,716 | 580,171 |
+| `sao` | 6 | 778,809 | 778,969 | 50,352 | 917,482 | 1,015,786 |
+| `sao` | 9 | 776,003 | 776,162 | 50,222 | 917,482 | 1,015,786 |
+| `mr` | 6 | 344,497 | 344,497 | Equal | 598,342 | 910,192 |
+| `mr` | 9 | 340,245 | 340,245 | 321,860 | 731,974 | 895,814 |
+| `dickens` | 6 | 394,173 | 394,181 | 80,584 | 879,558 | 912,326 |
+| `dickens` | 9 | 389,321 | 389,322 | 103,822 | 757,980 | 1,043,415 |
+
+¹ Output offsets start at zero. The level-9 `mr` streams had equal lengths and different bytes.
+
+Only the source index had fixed storage. The temporary parser still allocated its price and match arrays and planned both block costs.
+The size results leave the production workspace, text speed, and timing against the fastest eligible rival open.
+
 ## Measured Losses
 
 | Owner | What the measurements show |
