@@ -1638,9 +1638,9 @@ impl State {
                 + self.cats[COMMAND].types as usize * WIDE_COMMAND
                 + self.trees[1] as usize * WIDE_DISTANCE;
             self.command_bits = if wide <= arena { WIDE_BITS } else { ROOT_BITS };
-            // Wider literal and distance roots must recover their extra writes from this meta-block.
-            let extra = (self.trees[0] + self.trees[1]) as usize * (WIDE - ROOT) * ENTRY_WORK;
-            self.root_bits = if self.left as usize >= extra {
+            // Each extra entry costs one table write. A symbol that fits the wider root saves a second lookup.
+            let extra_entries = (self.trees[0] + self.trees[1]) as usize * (WIDE - ROOT);
+            self.root_bits = if self.left as usize >= extra_entries {
                 self.command_bits
             } else {
                 ROOT_BITS

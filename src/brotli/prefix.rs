@@ -82,7 +82,7 @@ pub(super) fn lookup_root<const N: usize>(root: &[u32; N], tables: &[u32], offse
 /// The bits of `code`, `len` bits long, in the order in which the stream holds them.
 fn reverse(code: u32, len: u32) -> usize {
     #[cfg(target_arch = "x86_64")]
-    if len <= 8 {
+    {
         const REVERSED: [u8; 256] = {
             let mut bytes = [0u8; 256];
             let mut i = 0u8;
@@ -94,9 +94,18 @@ fn reverse(code: u32, len: u32) -> usize {
                 i += 1;
             }
         };
-        return (u32::from(REVERSED[(code & 255) as usize]) >> (8 - len)) as usize;
+        let low = u32::from(REVERSED[(code & 255) as usize]);
+        if len <= 8 {
+            (low >> (8 - len)) as usize
+        } else {
+            let high = u32::from(REVERSED[((code >> 8) & 255) as usize]);
+            (((low << 8) | high) >> (16 - len)) as usize
+        }
     }
-    (code.reverse_bits() >> (32 - len)) as usize
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        (code.reverse_bits() >> (32 - len)) as usize
+    }
 }
 
 /// Writes `value` at `start` and each `step` after it.
@@ -207,7 +216,7 @@ impl Code {
                 }
                 replicate(
                     &mut table[start..end],
-                    reverse(code, len) >> root_bits,
+                    reverse(code, extra),
                     1 << extra,
                     leaf(len, u32::from(sym)),
                 );
