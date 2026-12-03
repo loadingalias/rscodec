@@ -108,6 +108,9 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 [[package]]
 name = "rscodec"
 version = "0.1.0"
+dependencies = [
+ "rscrypto",
+]
 
 [[package]]
 name = "rscodec-fuzz"
@@ -118,6 +121,12 @@ dependencies = [
  "rscodec",
  "serde_json",
 ]
+
+[[package]]
+name = "rscrypto"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e104be3abddebfbeb6b789e869de2cfa8c9129ded62b076f3b9bfc7f0e8314bd"
 
 [[package]]
 name = "serde"

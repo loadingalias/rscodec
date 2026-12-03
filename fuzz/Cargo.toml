@@ -8,18 +8,29 @@ license = "Apache-2.0"
 [package.metadata]
 cargo-fuzz = true
 
+[features]
+default = ["json"]
+json = ["rscodec/json", "dep:serde_json", "dep:cc"]
+
 [dependencies]
 libfuzzer-sys = "=0.4.13"
-rscodec = { path = "..", features = ["json"] }
+rscodec = { path = "..", features = ["deflate"] }
 # Compare correctly rounded floats and check overflow syntax before converting the number.
-serde_json = { version = "=1.0.154", features = ["float_roundtrip", "raw_value"] }
+serde_json = { optional = true, version = "=1.0.154", features = ["float_roundtrip", "raw_value"] }
 
 [build-dependencies]
-cc = "=1.11.1"
+cc = { optional = true, version = "=1.11.1" }
 
 [[bin]]
 name = "read"
 path = "fuzz_targets/read.rs"
+required-features = ["json"]
+doc = false
+bench = false
+
+[[bin]]
+name = "deflate"
+path = "fuzz_targets/deflate.rs"
 doc = false
 bench = false
 

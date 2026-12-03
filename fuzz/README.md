@@ -1,4 +1,6 @@
-# Fuzz the JSON Reader
+# Fuzz the Decoders
+
+## JSON Reader
 
 The `read` target runs both JSON profiles. It compares token visits, typed reads, alternating skips,
 whole-value skips, and reads that leave validation to the reader.
@@ -65,3 +67,32 @@ mkdir minimized
 ```
 
 Review the result before replacing `tests/data/fuzz/`. Keep both permanent inputs in `tests/data/fuzz-seeds/`.
+
+## Raw DEFLATE
+
+The `deflate` target compares one call with the checked loops on the same raw stream.
+The checked decoder takes seven input bytes and up to 13 output bytes per call.
+Both decoders must give the same output and status, or the same error kind and byte offset.
+They must also agree on the input position when the stream ends or needs more input. The input and output limits are each 64 KiB.
+
+From the repository root, create one seed for each DEFLATE block type. Each stream decodes to 46,425 bytes.
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+import zlib
+
+corpus = Path("fuzz/corpus/deflate")
+corpus.mkdir(parents=True, exist_ok=True)
+data = (bytes(range(256)) + b"The decoder retains its history.\n" * 11) * 75
+for name, level, strategy in [("stored", 0, 0), ("fixed", 6, zlib.Z_FIXED), ("dynamic", 6, 0)]:
+    encoder = zlib.compressobj(level, zlib.DEFLATED, -15, 8, strategy)
+    (corpus / name).write_bytes(encoder.compress(data) + encoder.flush())
+PY
+```
+
+Run one approved five-minute campaign from the repository root. The default sanitizer is AddressSanitizer.
+
+```sh
+cargo fuzz run --no-default-features deflate -- -max_total_time=300 -max_len=65536
+```

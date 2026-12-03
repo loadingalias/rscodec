@@ -14,8 +14,8 @@ use std::sync::LazyLock;
 
 use codecs::{
     Decode, Encode, LibdeflateDecode, LibdeflateEncode, MinizDecode, MinizEncode, MinizSession, RscodecDecode,
-    RscodecEncode, RscodecSession, Session, SiroccoEncode, SiroccoSession, ZenflateDecode, ZenflateEffort,
-    ZenflateEncode, ZenflateSession, ZlibRsDecode, ZlibRsEncode, ZuneDecode,
+    RscodecEncode, RscodecSession, Session, SiroccoDecode, SiroccoDecodeSession, SiroccoEncode, SiroccoSession,
+    ZenflateDecode, ZenflateEffort, ZenflateEncode, ZenflateSession, ZlibRsDecode, ZlibRsEncode, ZuneDecode,
 };
 use common::Group;
 use corpus::{CHUNKS, INPUTS, Input};
@@ -196,9 +196,11 @@ const ENCODERS: [Encoder; 11] = [
     session_encoded::<MinizEncode>,
 ];
 
-const DECODERS: [Decoder; 10] = [
+const DECODERS: [Decoder; 12] = [
     decoded::<RscodecDecode>,
+    decoded::<SiroccoDecode>,
     session_decoded::<RscodecSession>,
+    session_decoded::<SiroccoDecodeSession>,
     decoded::<ZenflateDecode>,
     decoded::<ZuneDecode>,
     decoded::<ZlibRsDecode>,
@@ -533,6 +535,7 @@ fn decode(criterion: &mut Criterion) {
         for case in CASES.iter().filter(|case| case.format == format) {
             group.throughput(throughput(case.input.len()));
             decode_row::<RscodecDecode>(&mut group, case);
+            decode_row::<SiroccoDecode>(&mut group, case);
             decode_row::<ZenflateDecode>(&mut group, case);
             decode_row::<ZuneDecode>(&mut group, case);
             decode_row::<ZlibRsDecode>(&mut group, case);
@@ -548,6 +551,7 @@ fn decode_rotation(criterion: &mut Criterion) {
         for rotation in ROTATIONS.iter().filter(|rotation| rotation.format == format) {
             group.throughput(throughput(rotation.cut));
             decode_rotation_row::<RscodecDecode>(&mut group, rotation);
+            decode_rotation_row::<SiroccoDecode>(&mut group, rotation);
             decode_rotation_row::<ZenflateDecode>(&mut group, rotation);
             decode_rotation_row::<ZuneDecode>(&mut group, rotation);
             decode_rotation_row::<ZlibRsDecode>(&mut group, rotation);
@@ -563,6 +567,7 @@ fn session_decode(criterion: &mut Criterion) {
         for case in CASES.iter().filter(|case| case.format == format) {
             group.throughput(throughput(case.input.len()));
             session_decode_row::<RscodecSession>(&mut group, case);
+            session_decode_row::<SiroccoDecodeSession>(&mut group, case);
             session_decode_row::<ZenflateSession>(&mut group, case);
             session_decode_row::<ZlibRsDecode>(&mut group, case);
             session_decode_row::<MinizSession>(&mut group, case);
@@ -576,6 +581,7 @@ fn session_decode_rotation(criterion: &mut Criterion) {
         for rotation in ROTATIONS.iter().filter(|rotation| rotation.format == format) {
             group.throughput(throughput(rotation.cut));
             session_decode_rotation_row::<RscodecSession>(&mut group, rotation);
+            session_decode_rotation_row::<SiroccoDecodeSession>(&mut group, rotation);
             session_decode_rotation_row::<ZenflateSession>(&mut group, rotation);
             session_decode_rotation_row::<ZlibRsDecode>(&mut group, rotation);
             session_decode_rotation_row::<MinizSession>(&mut group, rotation);

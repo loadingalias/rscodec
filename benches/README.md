@@ -40,7 +40,9 @@ A rival with no such level is timed at its smallest total. The scan of a rival s
 The scales are sirocco and zlib-rs 0 to 9, miniz_oxide 0 to 10, and libdeflate 0 to 12.
 zenflate has two scales: the levels of libdeflate, whose bytes it writes, and `zenflate-effort` 0 to 30. Efforts above 30 run its Zopfli parser.
 A gate session cell compares sessions only. libdeflate has no session. zenflate's incremental encoder takes the whole input so far in one buffer on each call.
-A sirocco session copies each piece into one 256 KiB buffer, the size that sirocco names as fastest.
+A sirocco encoder session copies each piece into one 256 KiB buffer, the size that sirocco specifies for its fastest compression.
+The rscodec and sirocco decoders use the caller's output as history for raw DEFLATE, zlib, and gzip.
+Their sessions accept 4 KiB of input per piece and return up to 4 KiB of output per call. Both reuse a 256 KiB history buffer.
 The Brotli rows compare `mbrotli` and `burli`, with Google's C library through `brotlic` as a reference row. [Rivals](../docs/competitors/brotli.md)
 Before timing, each Brotli decoder decodes the stream of each encoder at each quality of a cell and each window. Google's decoder decodes the output of each encode row.
 A row named `-cold` sets up a new context in each call. Google's one-call API always does, and each Google or `burli` session starts a new state.

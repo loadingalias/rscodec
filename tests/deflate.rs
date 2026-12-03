@@ -361,6 +361,10 @@ fn after_done_a_call_reads_and_writes_nothing() {
 }
 
 #[cfg(not(any(target_env = "msvc", target_family = "wasm")))]
+#[path = "common/deflate.rs"]
+mod compare;
+
+#[cfg(not(any(target_env = "msvc", target_family = "wasm")))]
 mod independent {
     use super::{CALLS_MAX, decode_once, decode_session, far, random, words};
     use rscodec::deflate::{Decoder, Error, Status};
@@ -574,27 +578,6 @@ mod independent {
         }
     }
 
-    /// Decodes `stream` in pieces of `piece` bytes into windows of at most 13 bytes, up to `cap` bytes of output.
-    /// Gives the output and the status of the last call: `Input` at the end of the stream, `Output` at `cap`.
-    fn decode_capped(stream: &[u8], piece: usize, cap: usize) -> Result<(Vec<u8>, Status), Error> {
-        let mut decoder = Decoder::new();
-        let (mut out, mut start, mut end) = (Vec::new(), 0, 0);
-        let mut window = [0; 13];
-        loop {
-            let room = window.len().min(cap - out.len());
-            let progress = decoder.decode(&stream[start..end], &mut window[..room])?;
-            out.extend_from_slice(&window[..progress.written]);
-            start += progress.read;
-            match progress.status {
-                Status::Done => return Ok((out, Status::Done)),
-                _ if out.len() == cap => return Ok((out, Status::Output)),
-                Status::Input if end == stream.len() => return Ok((out, Status::Input)),
-                Status::Input => end = (end + piece).min(stream.len()),
-                Status::Output => {}
-            }
-        }
-    }
-
     #[test]
     fn each_corrupt_stream_gives_the_result_of_the_checked_loops() {
         // One call into a large output runs the main loop, which checks only the distance of each match. Pieces
@@ -608,13 +591,10 @@ mod independent {
                 for flip in [0x01, 0x80, 0xff] {
                     let mut corrupt = stream.clone();
                     corrupt[at] ^= flip;
-                    let mut out = vec![0; cap];
-                    let main = Decoder::new()
-                        .decode(&corrupt, &mut out)
-                        .map(|p| (out[..p.written].to_vec(), p.status))
-                        .map_err(|e| (e.kind(), e.offset()));
-                    let checked = decode_capped(&corrupt, 7, cap).map_err(|e| (e.kind(), e.offset()));
-                    assert!(main == checked, "{encoder}, byte {at} flipped by {flip:#x}");
+                    assert!(
+                        super::compare::agrees_with_checked(&corrupt, cap),
+                        "{encoder}, byte {at} flipped by {flip:#x}"
+                    );
                 }
             }
         }
