@@ -80,7 +80,22 @@ pub(super) fn lookup_root<const N: usize>(root: &[u32; N], tables: &[u32], offse
 }
 
 /// The bits of `code`, `len` bits long, in the order in which the stream holds them.
-const fn reverse(code: u32, len: u32) -> usize {
+fn reverse(code: u32, len: u32) -> usize {
+    #[cfg(target_arch = "x86_64")]
+    if len <= 8 {
+        const REVERSED: [u8; 256] = {
+            let mut bytes = [0u8; 256];
+            let mut i = 0u8;
+            loop {
+                bytes[i as usize] = i.reverse_bits();
+                if i == u8::MAX {
+                    break bytes;
+                }
+                i += 1;
+            }
+        };
+        return (u32::from(REVERSED[(code & 255) as usize]) >> (8 - len)) as usize;
+    }
     (code.reverse_bits() >> (32 - len)) as usize
 }
 
@@ -333,7 +348,9 @@ impl CodeReader {
 
     fn read_code_lengths(&mut self, r: &mut Reader<'_>) -> Result<(), Stop> {
         while self.at < 18 {
-            r.refill();
+            if r.n < 4 {
+                r.refill();
+            }
             #[expect(clippy::cast_possible_truncation, reason = "the value has 4 bits")]
             let peek = r.peek_some(4) as usize;
             let len = u32::from(CL_LENGTH[peek]);
@@ -353,7 +370,7 @@ impl CodeReader {
         if !(self.nonzero == 1 || self.space == 0) {
             return Err(Stop::Refuse(ErrorKind::CodeLengths));
         }
-        build_short(&self.cl, &mut self.cl_table);
+        build_short(&self.cl, self.nonzero, &mut self.cl_table);
         self.at = 0;
         self.space = SPACE;
         self.prev = LENGTH_FIRST;
@@ -435,18 +452,18 @@ impl CodeReader {
 }
 
 /// The table of the code length code: 32 entries, as each code has at most 5 bits.
-fn build_short(lengths: &[u8; 18], table: &mut [u32; 32]) {
-    let mut counts = [0u32; 6];
-    for &len in lengths {
-        counts[usize::from(len)] += 1;
-    }
-    counts[0] = 0;
-    if counts.iter().sum::<u32>() == 1 {
+fn build_short(lengths: &[u8; 18], nonzero: u32, table: &mut [u32; 32]) {
+    if nonzero == 1 {
         let sym = lengths.iter().position(|&len| len != 0).unwrap_or_default();
         #[expect(clippy::cast_possible_truncation, reason = "a code length symbol is below 18")]
         table.fill(entry(0, sym as u32));
         return;
     }
+    let mut counts = [0u32; 6];
+    for &len in lengths {
+        counts[usize::from(len)] += 1;
+    }
+    counts[0] = 0;
     let mut next = [0u32; 6];
     let mut code = 0;
     for len in 1..6 {

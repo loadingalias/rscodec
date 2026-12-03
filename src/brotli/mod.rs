@@ -129,8 +129,8 @@ pub(crate) struct Reader<'i> {
     buf: u64,
     /// The valid bits of `buf`, at most 63.
     n: u32,
-    /// The bits read since the start of the stream.
-    bits: u64,
+    /// The bits consumed or buffered before this call.
+    input_bits: u64,
 }
 
 const fn mask(bits: u32) -> u64 {
@@ -173,7 +173,6 @@ impl Reader<'_> {
     const fn consume(&mut self, bits: u32) {
         self.buf = self.buf.wrapping_shr(bits);
         self.n = self.n.wrapping_sub(bits);
-        self.bits = self.bits.wrapping_add(bits as u64);
     }
 
     /// One field of `bits` bits as one unit.
@@ -198,10 +197,17 @@ impl Reader<'_> {
         self.input.len() - self.rest.len()
     }
 
+    /// The cursor counts whole input bytes. The buffered bits have yet to be consumed.
+    fn position(&self) -> u64 {
+        self.input_bits
+            .wrapping_add((self.pos() as u64).wrapping_mul(8))
+            .wrapping_sub(u64::from(self.n))
+    }
+
     /// Skips the bits up to the next byte boundary of the stream, which must be zero. The bits of the
     /// current byte are in the buffer.
     fn align(&mut self) -> Result<(), Stop> {
-        let pad = ((8 - self.bits % 8) % 8) as u32;
+        let pad = self.n & 7;
         if self.peek(pad)? != 0 {
             return Err(Stop::Refuse(ErrorKind::Header));
         }
@@ -220,7 +226,6 @@ impl Reader<'_> {
         self.rest = rest;
         // The buffer held no valid bit, and its other bits are of the byte that this takes.
         self.buf = 0;
-        self.bits += 8;
         Some(byte)
     }
 }
@@ -433,7 +438,7 @@ where
                 break result;
             }
         };
-        state.settle(r, result, written)
+        state.settle(&mut r, result, written)
     }
 
     /// Decodes the stream from `input` into `buf` from `at`, and reads each copy from `buf`, so the stream
@@ -468,9 +473,10 @@ where
         let mut pos = at;
         state.work = work;
         let result = state.run(tables.as_mut(), &mut r, buf, &mut pos, buf.len());
-        let progress = state.settle(r, result, pos - at)?;
-        state.filled = Some(pos);
-        Ok(progress)
+        if result.is_ok() {
+            state.filled = Some(pos);
+        }
+        state.settle(&mut r, result, pos - at)
     }
 
     /// Makes room in the full buffer of [`decode_at`](Self::decode_at): moves the last window of the output to
@@ -554,7 +560,7 @@ impl State {
             rest: input,
             buf: self.buf,
             n: self.n,
-            bits: self.bits,
+            input_bits: self.bits.wrapping_add(self.n as u64),
         }
     }
 
@@ -566,9 +572,10 @@ impl State {
     }
 
     /// Ends a call: gives back the whole bytes past the bits in use, and counts the bytes read and written.
+    #[inline]
     fn settle(
         &mut self,
-        mut r: Reader<'_>,
+        r: &mut Reader<'_>,
         result: Result<Status, Refusal>,
         written: usize,
     ) -> Result<Progress, Error> {
@@ -580,7 +587,7 @@ impl State {
                 // The next call reads its input after the valid bits.
                 self.buf = r.buf & mask(r.n);
                 self.n = r.n;
-                self.bits = r.bits;
+                self.bits = r.position();
                 Ok(Progress {
                     read: r.pos(),
                     written,
@@ -627,7 +634,7 @@ impl State {
         end: usize,
     ) -> Result<Status, Refusal> {
         loop {
-            let start = r.bits;
+            let start = r.position();
             match self.step(tables, r, out, pos, end) {
                 Ok(Some(status)) => return Ok(status),
                 Ok(None) => {}
@@ -879,7 +886,7 @@ impl State {
                         self.switch(r, LITERAL)?;
                         self.literal_block();
                     }
-                    let unit = r.bits;
+                    let unit = r.position();
                     let context = &CONTEXT[self.literal_mode];
                     let id = context[0][usize::from(self.p1)] | context[1][usize::from(self.p2)];
                     r.refill();
@@ -964,7 +971,7 @@ impl State {
                         return Ok(Some(Status::Output));
                     }
                     let byte = self.word[self.word_at];
-                    self.put(out, pos, byte, r.bits)?;
+                    self.put(out, pos, byte, r.position())?;
                     self.word_at += 1;
                 }
                 self.after_command();
@@ -1090,7 +1097,7 @@ impl State {
         } = self;
         let (postfix, direct, window) = (*postfix, *direct, *window_size as u64);
         let (mut buf, mut n, mut rest) = (r.buf, r.n, r.rest);
-        let (rest_start, n_start, bits_start) = (rest.len(), n, r.bits);
+        let (rest_start, n_start, bits_start) = (rest.len(), n, r.position());
         let start = *pos;
         let mut at = start;
         // `at` gives the bytes left in the meta-block, the bytes written since the start of the stream, and the two
@@ -1106,12 +1113,16 @@ impl State {
         let mut command_offset = offsets[COMMAND][cats[COMMAND].current as usize];
         let mut command_root = root::<N>(tables, command_offset);
         // The code of each distance context of the current distance block.
+        let first_distance = offsets[DISTANCE][0];
+        let first_distance_root = root::<N>(tables, first_distance);
         let distance_codes = |block: u32| {
-            let offsets: [u32; 4] =
-                core::array::from_fn(|context| offsets[DISTANCE][usize::from(map_d[4 * block as usize + context])]);
-            (offsets, offsets.map(|offset| root::<N>(tables, offset)))
+            (trees[1] > 1).then(|| {
+                let offsets: [u32; 4] =
+                    core::array::from_fn(|context| offsets[DISTANCE][usize::from(map_d[4 * block as usize + context])]);
+                (offsets, offsets.map(|offset| root::<N>(tables, offset)))
+            })
         };
-        let (mut distance_offsets, mut distance_roots) = distance_codes(cats[DISTANCE].current);
+        let mut distance_contexts = distance_codes(cats[DISTANCE].current);
 
         // Gives at least 56 valid bits from the next 8 bytes, or leaves `$label` with `$exit`. The bits above
         // the valid bits are the next bits of `rest`, so a later refill adds the same bits there.
@@ -1291,7 +1302,7 @@ impl State {
                 let used = block_switch(&mut cats[DISTANCE], buf, n).unwrap_or(n);
                 consume!(used);
                 distance_left = cats[DISTANCE].left;
-                (distance_offsets, distance_roots) = distance_codes(cats[DISTANCE].current);
+                distance_contexts = distance_codes(cats[DISTANCE].current);
             }
             // A refusal from here gives the bit where the distance starts: before the bits that it took.
             let mut taken = 0;
@@ -1311,9 +1322,13 @@ impl State {
                         Ok(Step::Distance)
                     });
                 }
-                // A copy length is at least 2.
-                let context = copy.min(5).wrapping_sub(2) as usize & 3;
-                let found = lookup_root(distance_roots[context], tables, distance_offsets[context], buf);
+                let (offset, code_root) = if let Some((offsets, roots)) = &distance_contexts {
+                    let context = copy.min(5).wrapping_sub(2) as usize & 3;
+                    (offsets[context], roots[context])
+                } else {
+                    (first_distance, first_distance_root)
+                };
+                let found = lookup_root(code_root, tables, offset, buf);
                 let len = found & 0xff;
                 let code = found >> 16;
                 let (distance, extra_bits) = if code < 16 {
@@ -1372,7 +1387,6 @@ impl State {
                 break 'run Ok(Step::Header);
             }
         };
-        r.bits = position!();
         (r.buf, r.n, r.rest) = (buf, n, rest);
         (*p1, *p2) = context_bytes!();
         *pos = at;
@@ -1438,7 +1452,7 @@ impl State {
         }
         loop {
             if self.step == Step::Header {
-                let start = r.bits;
+                let start = r.position();
                 self.header(r).map_err(|stop| stop.at(start))?;
             }
             match self.step {
@@ -1456,7 +1470,6 @@ impl State {
                         if r.n == 0 && len > 0 {
                             out[*pos..*pos + len].copy_from_slice(&r.rest[..len]);
                             r.rest = &r.rest[len..];
-                            r.bits += len as u64 * 8;
                             // The bits above the valid bits were of the bytes that the copy took.
                             r.buf = 0;
                             self.work -= len;
@@ -1469,17 +1482,25 @@ impl State {
                             self.p1 = out[*pos - 1];
                             continue;
                         }
-                        let unit = r.bits;
+                        let unit = r.position();
                         let Some(byte) = r.byte() else {
                             return Err(Stop::Input);
                         };
                         self.put(out, pos, byte, unit)?;
                     }
+                    // A byte-aligned empty final meta-block and its padding occupy one byte.
+                    if r.n == 0
+                        && let Some((&3, rest)) = r.rest.split_first()
+                    {
+                        r.rest = rest;
+                        self.step = Step::Done;
+                        return Ok(Some(Status::Done));
+                    }
                     self.end_meta_block();
                 }
                 Step::End => {
                     // The final byte already holds the padding after the last field.
-                    r.align().map_err(|stop| stop.at(r.bits))?;
+                    r.align().map_err(|stop| stop.at(r.position()))?;
                     self.step = Step::Done;
                     return Ok(Some(Status::Done));
                 }
