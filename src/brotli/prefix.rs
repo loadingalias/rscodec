@@ -137,6 +137,7 @@ fn replicate(table: &mut [u32], start: usize, step: usize, value: u32) {
 pub(super) struct Code {
     /// At the last symbol of a run, its first symbol and the end of the preceding run.
     runs: [(u16, u16); ALPHABET_MAX],
+    /// The last symbol of each length. A link to `u16::MAX` ends a list of runs.
     last: [u16; 16],
     counts: [u16; 16],
 }
@@ -144,11 +145,12 @@ pub(super) struct Code {
 impl Code {
     pub(super) const EMPTY: Self = Self {
         runs: [(0, 0); ALPHABET_MAX],
-        last: [0; 16],
+        last: [u16::MAX; 16],
         counts: [0; 16],
     };
 
     fn clear(&mut self) {
+        self.last = [u16::MAX; 16];
         self.counts = [0; 16];
     }
 
@@ -165,17 +167,12 @@ impl Code {
     }
 
     fn symbols(&self, len: u32) -> impl Iterator<Item = u16> + '_ {
-        let mut remaining = self.counts[len as usize];
         let mut last = self.last[len as usize];
         core::iter::from_fn(move || {
-            if remaining == 0 {
-                return None;
-            }
-            let end = last;
-            let (first, previous) = self.runs[usize::from(end)];
+            let &(first, previous) = self.runs.get(usize::from(last))?;
+            let end = last + 1;
             last = previous;
-            remaining -= end - first + 1;
-            Some((first..=end).rev())
+            Some((first..end).rev())
         })
         .flatten()
     }

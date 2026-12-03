@@ -290,6 +290,27 @@ On 1 MiB `dickens`, cycles per decode fell from 7.95 million to 7.31 million. `m
 The selected decoder retired 24.57 million instructions, against 24.45 million for the baseline. Branches fell from 4.13 million to 4.03 million.
 On stored 512 B `sao`, both rscodec builds retired 548 instructions per decode. They used about 115 cycles. `burli` used 107. [Counters and sampled instructions](results/c306-brotli-command-leaf-profile.csv)
 
+## Brotli Prefix Table Construction
+
+The table builder visits the symbols of each code length in descending order. Each symbol run has an exclusive end.
+A link outside the 704-symbol alphabet marks the end of a list. The builder can follow each link without counting the remaining symbols.
+
+The M1 Pro comparison used `bca82e9` as its baseline. Each row used consecutive chunks from the start of the input and `mbrotli` streams at window 22.
+Both builds decoded each chunk to the original bytes. The process instruction counter covered four one-call decodes per chunk after setup.
+The middle percentage column gives the change with an exclusive end alone. The last column also includes the end-of-list link.
+
+| Input | Size | Quality | Chunks | Baseline instructions per call¹ | Exclusive end | Exclusive end and link |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `citm_catalog` | 512 B | 5 | 256 | 23,580 | −4.31% | −7.01% |
+| `dickens` | 512 B | 5 | 256 | 34,763 | −3.85% | −6.42% |
+| `dickens` | 512 B | 8 | 128 | 34,706 | −4.04% | −6.47% |
+| `mozilla` | 512 B | 0 | 128 | 34,333 | −4.92% | −8.57% |
+| `citm_catalog` | 4 KiB | 0 | 64 | 49,003 | −3.77% | −6.87% |
+| `mr` | 64 KiB | 11 | 4 | 1,589,571 | −0.58% | −1.02% |
+| `dickens` | 1 MiB | 11 | 2 | 19,725,914 | −0.15% | −0.24% |
+
+¹ The counts come from the baseline paired with the end-of-list change. Each percentage uses its own paired baseline.
+
 ## Published Linux Comparison
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
