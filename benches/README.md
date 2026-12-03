@@ -86,6 +86,15 @@ Resolving it once per block helped the decoder beat both rivals on all three hos
 On Graviton4, 696 of 3,890 baseline samples fell in distance lookups, 144 in literal lookups, and 31 in command lookups.
 Each 512 B `dickens` chunk at quality 5 still built 12 KiB of root tables. [Operation counts](results/c306-brotli-stage-counts.csv) · [Linux profiles and counters](results/c306-brotli-stage-profile.csv)
 
+The next comparison isolated table widths, block switches, distance contexts, and commands with no extra length bits on ten inputs.
+In `e451762`, a meta-block with one block type per category and one tree per map uses a command loop without block-switch checks.
+Short meta-blocks can use 8-bit literal and distance roots with a 10-bit command root. Each table still charges its actual size before construction.
+A further control wrote dictionary words directly into output. It increased mean time for 1 MiB `dickens` at quality 11 on both Linux hosts.
+
+The eight-position comparison of nine inputs recorded 35 wins, eight ties, and 11 losses across 54 cells. Eleven mean times exceeded the 5% limit.
+For 64 KiB `citm_catalog` at quality 5, one-call decoding beat both rivals on the two Linux hosts.
+All 432 selected decoder rows recorded zero allocations. [Timings and heap use](results/c306-brotli-layout.csv) · [Linux profiles and counters](results/c306-brotli-layout-counters.csv)
+
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
 It used 0.1 seconds of warm-up and 0.3 seconds of measurement per row. Published results include every loss.
 The CSV gives each library's mean, minimum, and maximum across the eight medians, in nanoseconds per operation.
