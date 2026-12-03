@@ -97,6 +97,17 @@ fn each_malformed_stream_gives_its_kind_at_the_offset_of_its_unit() {
         refusal(&[0x05, 0x00, 0x00, 0x00, 0x00, 0x00]),
         (ErrorKind::CodeLengths, 3)
     );
+    // Two runs of 138 zeros exceed the 258 lengths. The second repeat starts at bit 37 and ends in the next input.
+    let stream = [0x05, 0x00, 0x80, 0xe4, 0xff, 0x1f];
+    let mut decoder = Decoder::new();
+    let prefix = decoder
+        .decode(&stream[..5], &mut [])
+        .expect("the repeat needs its last bits");
+    assert_eq!((prefix.status, prefix.read, prefix.written), (Status::Input, 5, 0));
+    let error = decoder
+        .decode(&stream[5..], &mut [])
+        .expect_err("the repeat exceeds the alphabet");
+    assert_eq!((error.kind(), error.offset()), (ErrorKind::CodeLengths, 4));
     // A refusal stays until reset.
     let mut decoder = Decoder::new();
     let first = decoder.decode(&[0x07], &mut [0; 8]);

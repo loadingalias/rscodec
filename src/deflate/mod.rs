@@ -40,6 +40,9 @@ const DIST_MAIN_CONSUME_MAX: u32 = DIST_BITS + 13;
 /// The longest repeat of a codeword length in a dynamic header: code 18 with all of its extra bits.
 const REPEAT_MAX: usize = 138;
 
+/// A dynamic header length takes at most seven code bits and seven extra bits.
+const LENGTH_UNIT_BITS_MAX: u32 = 7 + 7;
+
 /// The output past the margin of the main loop that pays for widening a narrow table.
 const WIDEN_ROOM: usize = 2048;
 
@@ -687,20 +690,12 @@ impl Decoder {
                     self.codes_bits = built.ok_or_else(|| (ErrorKind::CodeLengths, r.bits()))?;
                     self.state = State::Lengths(0);
                 }
-                State::Lengths(mut i) => {
-                    while i < self.counts.0 + self.counts.1 {
-                        let Some((len, repeat)) = r.unit(|r| self.length(r, i))? else {
-                            self.state = State::Lengths(i);
-                            return Ok(Status::Input);
-                        };
-                        // A repeat writes its longest run, a constant size, so the fill needs no call, as in
-                        // libdeflate. The next lengths write over the bytes past it.
-                        match repeat {
-                            1 => self.lens[i] = len,
-                            2..=10 => self.lens[i..i + 10].fill(len),
-                            _ => self.lens[i..i + REPEAT_MAX].fill(len),
-                        }
-                        i += repeat;
+                State::Lengths(i) => {
+                    let total = self.counts.0 + self.counts.1;
+                    let i = self.read_lengths(r, i, total)?;
+                    if i < total {
+                        self.state = State::Lengths(i);
+                        return Ok(Status::Input);
                     }
                     self.tables().map_err(|kind| (kind, r.bits()))?;
                     self.state = State::Dynamic;
@@ -735,27 +730,46 @@ impl Decoder {
         if self.last { State::Done } else { State::Header }
     }
 
-    /// Reads the codeword length at `i` of a dynamic header: one length, or a repeat of one.
-    fn length(&self, r: &mut Reader<'_>, i: usize) -> Result<(u8, usize), Stop> {
-        r.refill();
-        let entry = self.codes[r.peek(self.codes_bits)];
-        r.need(consume(entry))?;
-        if entry & SPECIAL != 0 {
-            return Err(ErrorKind::CodeLengths.into());
+    /// Reads complete codeword lengths. Returns the next index and keeps the bits of an incomplete entry.
+    fn read_lengths(&mut self, r: &mut Reader<'_>, mut i: usize, total: usize) -> Result<usize, Refusal> {
+        while i < total {
+            if r.n < LENGTH_UNIT_BITS_MAX {
+                r.refill();
+            }
+            let entry = self.codes[r.peek(self.codes_bits)];
+            let bits = consume(entry);
+            if r.n < bits {
+                break;
+            }
+            if entry & SPECIAL != 0 {
+                return Err((ErrorKind::CodeLengths, r.bits()));
+            }
+            let symbol = value(entry);
+            if symbol < 16 {
+                self.lens[i] = symbol.to_le_bytes()[0];
+                i += 1;
+            } else {
+                let extra = r.extra(entry);
+                let (len, repeat) = match symbol {
+                    16 if i > 0 => (self.lens[i - 1], 3 + extra),
+                    16 => return Err((ErrorKind::CodeLengths, r.bits())),
+                    17 => (0, 3 + extra),
+                    _ => (0, 11 + extra),
+                };
+                if repeat > total - i {
+                    return Err((ErrorKind::CodeLengths, r.bits()));
+                }
+                // Each repeat has room for its longest run. The following lengths overwrite the excess.
+                if repeat <= 10 {
+                    self.lens[i..i + 10].fill(len);
+                } else {
+                    self.lens[i..i + REPEAT_MAX].fill(len);
+                }
+                i += repeat;
+            }
+            r.consume(bits);
         }
-        let extra = r.extra(entry);
-        r.consume(consume(entry));
-        let (len, repeat) = match value(entry) {
-            symbol @ 0..16 => (symbol.to_le_bytes()[0], 1),
-            16 if i > 0 => (self.lens[i - 1], 3 + extra),
-            16 => return Err(ErrorKind::CodeLengths.into()),
-            17 => (0, 3 + extra),
-            _ => (0, 11 + extra),
-        };
-        if i + repeat > self.counts.0 + self.counts.1 {
-            return Err(ErrorKind::CodeLengths.into());
-        }
-        Ok((len, repeat))
+        Ok(i)
     }
 
     /// Builds the tables of a dynamic block from its codeword lengths.

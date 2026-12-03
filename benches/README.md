@@ -99,3 +99,28 @@ Each decoder made 16,384 calls over the same rotation. Skipping zeros alone took
 | `mozilla` | 64 KiB | 16 | −1.78% |
 
 The eight-position comparisons on Linux Xeon and Graviton4 remain open.
+
+## Reading Dynamic DEFLATE Headers
+
+All 256 chunks of the 4 KiB `mr` rotation used dynamic headers at zlib-rs level 6.
+Of 41,646 entries in those headers, 39,044 gave one code length.
+The decoder now reads each complete entry from the buffered bits. It refills only when fewer than 14 bits remain.
+
+Compared with `a98a214`, the change cut M1 Pro instructions per one-call decode by 5.97% on 4 KiB `mr`.
+It also cut instructions by 8.41% on 512 B `dickens`, 6.34% on 512 B `citm_catalog`, and 1.11% on 64 KiB `mozilla`.
+On 512 B `sao`, only three of 2,048 streams used dynamic headers. Instructions fell by 0.53%.
+
+The one-call screen on 4 KiB `mr` rotated the decoder order over four batches of 2,048 calls each.
+The output buffer had 64 spare bytes. Each decoder checked all 256 chunks against the original bytes before timing.
+
+| One-Call Decoder | Mean (ns) | Fastest Batch (ns) | Slowest Batch (ns) |
+| --- | ---: | ---: | ---: |
+| rscodec at `a98a214` | 6,661.2 | 6,279 | 7,702 |
+| rscodec with buffered header reads | 6,363.8 | 6,202 | 6,776 |
+| sirocco | 6,348.7 | 6,293 | 6,458 |
+| libdeflate | 6,936.2 | 6,914 | 6,973 |
+
+The session screen used the same 256 chunks and gave each call up to 4 KiB of new output.
+At one M1 Pro stack position, rscodec had the lowest median of five decoders at 6,270.60 ns. The next decoder, sirocco, took 6,344.54 ns.
+The session screen used the Criterion settings from the 512 B screen above.
+Both rscodec operations allocated zero bytes after setup. [Session medians, confidence intervals, and allocations](results/c311-deflate-mr-session-m1.csv)
