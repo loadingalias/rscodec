@@ -1122,6 +1122,7 @@ impl State {
         } else {
             literal_roots::<N>(tables, &codes, trees[0])
         };
+        let mut fixed_bytes = byte_literals(first_root, context_roots.as_ref());
         let [mut literal_left, mut command_left, mut distance_left] = if SINGLE {
             [u32::MAX; 3]
         } else {
@@ -1293,12 +1294,36 @@ impl State {
                         *code = offsets[LITERAL][usize::from(tree)];
                     }
                     (first_root, context_roots) = literal_roots(tables, &codes, trees[0]);
+                    fixed_bytes = byte_literals(first_root, context_roots.as_ref());
                 }
                 let run = todo
                     .min(literal_left)
                     .min(u32::try_from(end.wrapping_sub(at)).unwrap_or(u32::MAX));
                 let run_end = at.wrapping_add(run as usize);
-                let done = if let Some(roots) = &context_roots {
+                let done = if fixed_bytes {
+                    'bytes: {
+                        let (groups, tail) = out[at..run_end].as_chunks_mut::<7>();
+                        let mut done = 0u32;
+                        for group in groups {
+                            if n < 56 {
+                                refill!('bytes, done);
+                            }
+                            // A refill supplies at least 56 bits. Reverse each byte without changing their order.
+                            group.copy_from_slice(&buf.reverse_bits().swap_bytes().to_le_bytes()[..7]);
+                            consume!(56);
+                            done = done.wrapping_add(7);
+                        }
+                        for byte in tail {
+                            if n < 8 {
+                                refill!('bytes, done);
+                            }
+                            *byte = buf.to_le_bytes()[0].reverse_bits();
+                            consume!(8);
+                            done = done.wrapping_add(1);
+                        }
+                        done
+                    }
+                } else if let Some(roots) = &context_roots {
                     let (mut last, mut before) = context_bytes!();
                     let context = &CONTEXT[mode];
                     literals!(out[at..run_end], {
@@ -1903,6 +1928,14 @@ fn literal_roots<'t, const N: usize>(
     let contexts =
         (trees > 1 && codes.iter().any(|&code| code != codes[0])).then(|| codes.map(|code| root(tables, code)));
     (root(tables, codes[0]), contexts)
+}
+
+/// Whether each available literal context uses the full eight-bit alphabet.
+fn byte_literals<const N: usize>(first: &[u32; N], contexts: Option<&[&[u32; N]; 64]>) -> bool {
+    // In canonical order, the all-zero and all-one codes have the shortest and longest lengths.
+    // If both lengths are eight, all 256 literals have their symbol value as their eight-bit code.
+    let byte_code = |root: &[u32; N]| root[0] & 15 == 8 && root[N - 1] & 15 == 8;
+    byte_code(first) && contexts.is_none_or(|roots| roots.iter().all(|root| byte_code(root)))
 }
 
 /// The root of the code at `offset` in the arena.

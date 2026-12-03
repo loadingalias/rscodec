@@ -159,6 +159,31 @@ On 4 KiB `citm_catalog` at quality 0, table construction received 3,129 of 9,238
 Stored 512 B `sao` used 124 cycles per call against 106 for `burli`. The copy of the returned progress on the stack received 3,253 of 9,192 samples.
 The cause of the extra cycles on this input remains open. [Xeon counters and sampled instructions](results/c306-brotli-residual-profile.csv)
 
+## Fixed-Width Brotli Literals
+
+On 1 MiB `mozilla` at quality 8, two tables encoded 96.5% of the literals with eight bits per symbol.
+When every context in a block uses this code, the decoder can reverse the bits of each byte directly.
+The `fixed8` decoder reads up to seven such literals per refill. The baseline uses decoder `92f4224`.
+
+One Linux Xeon 6975P-C core timed both decoders and both rivals in the same process.
+Each of eight processes used one fixed stack position, 512 bytes apart. The decoder order reversed at alternate positions.
+Compressed inputs and caller output buffers used 64-byte alignment. Sessions used 4 KiB input and output pieces.
+Each row took 16 samples with 60 ms of warm-up and 220 ms of measurement.
+
+The table gives the percentage change in elapsed time from the mean of each decoder's eight medians.
+Negative values mean a shorter decode time. [All timings and heap measurements](results/c306-brotli-fixed-literals.csv)
+
+| Input at window 22 | One call vs. baseline | Session vs. baseline | Fastest rival | One call vs. rival | Session vs. rival |
+| --- | ---: | ---: | --- | ---: | ---: |
+| 1 MiB `mozilla`, quality 5 | −71.1% | −68.1% | `mbrotli` | −66.8% | −64.2% |
+| 1 MiB `mozilla`, quality 8 | −71.2% | −68.1% | `mbrotli` | −67.0% | −64.2% |
+| 1 MiB `mozilla`, quality 11 | +3.9% | +3.7% | `mbrotli` | +2.2% | +3.1% |
+| 4 KiB `sao`, quality 2 | +0.2% | +0.2% | `burli` | −6.1% | −9.1% |
+
+The fixed-width decoder won six of eight cells. The baseline won four.
+Quality 11 used mixed literal tables. Both operations changed from wins to losses on that input.
+Every cell stayed within 5% of its fastest rival or beat it. All 64 fixed-width decoder measurements recorded zero heap allocations after setup.
+
 ## Published Linux Comparison
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
