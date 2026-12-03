@@ -258,6 +258,38 @@ On 1 MiB `dickens`, the new decoder used 7.92 million cycles and 24.45 million i
 In both builds, the most sampled address was the store of a 16-byte history copy. Samples there do not isolate the cause of the gap.
 Across two chunks, 181,350 disjoint matches were 16 bytes or shorter. [Hardware counters and sampled instructions](results/c306-brotli-command-root-profile.csv) · [History copies by length](results/c306-brotli-short-copy-counts.csv)
 
+## Brotli Command Lengths
+
+Each command prefix entry carries the RFC symbol, its prefix length, the copy length base, and the number of extra copy bits.
+For insert lengths zero through five, the decoder can read the command and its copy bits together.
+On two 1 MiB `dickens` chunks at quality 11, this applied to 201,644 of 203,846 fast commands. Only three of these needed more buffered bits. [Counts by input](results/c306-brotli-command-leaf-counts.csv)
+
+The Linux Xeon run measured 20 inputs in one call and in sessions. It used the eight stack positions, sample settings, and ranking rules of the command-width comparison.
+The baseline was `19c8ef8`. The prototype added a separate table. The selected decoder, `compact`, keeps the prefix payload in the existing 704-entry command table.
+
+| Xeon results | Wins | Ties | Losses | Over 5% slower |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 18 | 2 | 20 | 15 |
+| Prototype | 21 | 3 | 16 | 10 |
+| Selected decoder | 23 | 3 | 14 | 10 |
+
+| Input at window 22 | Baseline one call vs. rival | Selected one call vs. rival | Baseline session vs. rival | Selected session vs. rival |
+| --- | ---: | ---: | ---: | ---: |
+| 1 MiB `dickens`, quality 11 | +7.29% | −2.20% | +5.50% | −2.61% |
+| 64 KiB `dickens`, quality 11 | +5.68% | −0.23% (tie) | +3.07% | −2.68% |
+| 64 KiB `webster`, quality 11 | +5.49% | +0.62% | +2.72% | −1.86% |
+| 64 KiB `mr`, quality 11 | +12.42% | +10.85% | +11.12% | +9.61% |
+| 512 B `dickens`, quality 5 | +4.89% | +6.05% | −7.35% | −6.30% |
+| 512 B `citm_catalog`, quality 5 | +12.20% | +12.27% | −6.58% | −6.71% |
+
+The other means over 5% were both 64 KiB `citm_catalog` operations at quality 11 and four one-call decodes.
+These four were 1 MiB `mr` at quality 11, 512 B `dickens` at quality 8, and 512 B `mozilla` and `sao` at quality 0.
+Stored `sao` had overlapping timing ranges. All 320 selected decoder rows used zero heap after setup. [All 1,600 timing and heap rows](results/c306-brotli-command-leaf-timings.csv)
+
+On 1 MiB `dickens`, cycles per decode fell from 7.95 million to 7.31 million. `mbrotli` used 7.48 million.
+The selected decoder retired 24.57 million instructions, against 24.45 million for the baseline. Branches fell from 4.13 million to 4.03 million.
+On stored 512 B `sao`, both rscodec builds retired 548 instructions per decode. They used about 115 cycles. `burli` used 107. [Counters and sampled instructions](results/c306-brotli-command-leaf-profile.csv)
+
 ## Published Linux Comparison
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.

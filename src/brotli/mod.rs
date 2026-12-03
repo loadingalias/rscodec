@@ -12,7 +12,9 @@ use prefix::{
     CodeReader, ROOT, ROOT_BITS, TABLE_COMMAND, TABLE_COUNTS, TABLE_DISTANCE, TABLE_LITERAL, TABLE_MAP, TABLE_TYPES,
     WIDE, WIDE_BITS, WIDE_COMMAND, WIDE_DISTANCE, WIDE_LITERAL, lookup, lookup_root,
 };
-use tables::{BLOCK_COUNT, COMMANDS, CONTEXT, DICTIONARY, DOFFSET, IMPLICIT_END, NDBITS, TRANSFORMS, WORD_BUFFER};
+use tables::{
+    BLOCK_COUNT, COMMANDS, CONTEXT, CommandEntry, DICTIONARY, DOFFSET, IMPLICIT_END, NDBITS, TRANSFORMS, WORD_BUFFER,
+};
 
 use crate::stream::{Progress, Status};
 
@@ -828,6 +830,10 @@ impl State {
                     self.reader.code.build_with(table, bits, |len, symbol| {
                         DistanceEntry::encode(len, symbol, postfix, direct)
                     });
+                } else if group == COMMAND {
+                    self.reader
+                        .code
+                        .build_with(table, bits, |len, sym| COMMANDS[sym as usize].entry.0 | len);
                 } else {
                     self.reader.code.build(table, bits);
                 }
@@ -849,28 +855,28 @@ impl State {
                 }
                 r.refill();
                 let table = &tables[self.offsets[COMMAND][self.cats[COMMAND].current as usize] as usize..];
-                let found = lookup(table, r.buf, self.command_bits);
-                let len = found & 0xff;
+                let found = CommandEntry(lookup(table, r.buf, self.command_bits));
+                let len = found.code_bits();
                 r.peek(len)?;
                 r.consume(len);
                 self.cats[COMMAND].left -= 1;
-                self.command = found >> 16;
+                self.command = found.symbol();
                 self.step = Step::Extra;
             }
             Step::Extra => {
                 let command = COMMANDS[self.command as usize];
-                let (insert_bits, copy_bits) = (u32::from(command.insert_bits), u32::from(command.copy_bits));
+                let (insert_bits, copy_bits) = (u32::from(command.insert_bits), command.entry.copy_bits());
                 r.refill();
                 let bits = r.peek(insert_bits + copy_bits)?;
                 #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
                 let (insert_extra, copy_extra) = ((bits & mask(insert_bits)) as u32, (bits >> insert_bits) as u32);
-                let insert = command.insert_base + insert_extra;
+                let insert = u32::from(command.insert_base) + insert_extra;
                 if insert > self.left {
                     return Err(Stop::Refuse(ErrorKind::Length));
                 }
                 r.consume(insert_bits + copy_bits);
                 self.insert = insert;
-                self.copy = u32::from(command.copy_base) + copy_extra;
+                self.copy = command.entry.copy_base() + copy_extra;
                 self.step = Step::Literals;
             }
             Step::Literals => {
@@ -1254,21 +1260,24 @@ impl State {
                 if !CHECK_BUFFERED_BITS || n < 15 {
                     refill!('run, Ok(Step::Command));
                 }
-                let found = lookup_root(command_root, tables, command_offset, buf);
-                consume!(found & 0xff);
+                let found = CommandEntry(lookup_root(command_root, tables, command_offset, buf));
                 if !SINGLE {
                     command_left = command_left.wrapping_sub(1);
                 }
-                let sym = found >> 16;
-                // In cells 0 and 2 of the RFC command table, the first six insert lengths
-                // and eight copy lengths have no extra bits. Bit 7 selects the distance form.
-                let (insert, copy, extra) = if (SINGLE || cfg!(target_arch = "aarch64"))
-                    && (sym & !IMPLICIT_END) < 6 * 8
-                {
-                    (sym >> 3 & 7, (sym & 7) + 2, 0)
+                let sym = found.symbol();
+                let prefix = found.code_bits();
+                let copy_bits = found.copy_bits();
+                let take = prefix + copy_bits;
+                // The first six insert lengths need no extra bits. Read the command and its copy length together.
+                let (insert, copy, extra) = if found.has_direct_insert() && (!CHECK_BUFFERED_BITS || take <= n) {
+                    #[expect(clippy::cast_possible_truncation, reason = "a copy length has at most 24 extra bits")]
+                    let copy = found.copy_base().wrapping_add((buf >> prefix & mask(copy_bits)) as u32);
+                    consume!(take);
+                    (sym >> 3 & 7, copy, copy_bits)
                 } else {
+                    consume!(prefix);
                     let command = COMMANDS[sym as usize];
-                    let (insert_bits, copy_bits) = (u32::from(command.insert_bits), u32::from(command.copy_bits));
+                    let insert_bits = u32::from(command.insert_bits);
                     if insert_bits + copy_bits > n {
                         refill!('run, {
                             *command_state = sym;
@@ -1276,9 +1285,11 @@ impl State {
                         });
                     }
                     #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
-                    let insert = command.insert_base.wrapping_add((buf & mask(insert_bits)) as u32);
+                    let insert = u32::from(command.insert_base).wrapping_add((buf & mask(insert_bits)) as u32);
                     #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
-                    let copy = u32::from(command.copy_base).wrapping_add((buf >> insert_bits & mask(copy_bits)) as u32);
+                    let copy = found
+                        .copy_base()
+                        .wrapping_add((buf >> insert_bits & mask(copy_bits)) as u32);
                     let extra = insert_bits + copy_bits;
                     consume!(extra);
                     (insert, copy, extra)

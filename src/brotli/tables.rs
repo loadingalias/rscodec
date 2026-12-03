@@ -134,22 +134,46 @@ const COMMAND_CELLS: [(u8, u8); 11] = [
 /// The symbols below this use the last distance, with no distance symbol: the first two cells.
 pub(super) const IMPLICIT_END: u32 = 128;
 
-/// The lengths of an insert-and-copy symbol: the base and the extra bits of its insert length and its copy length.
+/// A command prefix leaf. The low four bits hold the prefix length. The other fields also fit the single-symbol code.
+#[derive(Clone, Copy)]
+pub(super) struct CommandEntry(pub(super) u32);
+
+impl CommandEntry {
+    pub(super) const fn code_bits(self) -> u32 {
+        self.0 & 15
+    }
+
+    pub(super) const fn copy_base(self) -> u32 {
+        self.0 >> 4 & 0xfff
+    }
+
+    pub(super) const fn symbol(self) -> u32 {
+        self.0 >> 16 & 0x3ff
+    }
+
+    pub(super) const fn copy_bits(self) -> u32 {
+        self.0 >> 26 & 31
+    }
+
+    pub(super) const fn has_direct_insert(self) -> bool {
+        self.0 >> 31 != 0
+    }
+}
+
+/// A command leaf and the insert length fields for the general case.
 #[derive(Clone, Copy)]
 pub(super) struct Command {
-    pub(super) insert_base: u32,
-    pub(super) copy_base: u16,
+    pub(super) entry: CommandEntry,
+    pub(super) insert_base: u16,
     pub(super) insert_bits: u8,
-    pub(super) copy_bits: u8,
 }
 
 /// The lengths of each of the 704 insert-and-copy symbols, so one load decodes a symbol.
 pub(super) static COMMANDS: [Command; 704] = {
     let mut commands = [Command {
+        entry: CommandEntry(0),
         insert_base: 0,
-        copy_base: 0,
         insert_bits: 0,
-        copy_bits: 0,
     }; 704];
     let mut sym = 0;
     while sym < 704 {
@@ -158,13 +182,14 @@ pub(super) static COMMANDS: [Command; 704] = {
         let (copy_base, copy_bits) = COPY[copy_cell as usize + (sym & 7)];
         #[expect(
             clippy::cast_possible_truncation,
-            reason = "a copy base is below 2^15, and extra bits below 25"
+            reason = "RFC 7932 has 704 commands, insert bases up to 22,594, and at most 24 extra bits per length"
         )]
         let command = Command {
-            insert_base,
-            copy_base: copy_base as u16,
+            entry: CommandEntry(
+                ((insert_bits == 0) as u32) << 31 | copy_bits << 26 | (sym as u32) << 16 | copy_base << 4,
+            ),
+            insert_base: insert_base as u16,
             insert_bits: insert_bits as u8,
-            copy_bits: copy_bits as u8,
         };
         commands[sym] = command;
         sym += 1;
