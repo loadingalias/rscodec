@@ -59,6 +59,22 @@ Round 2 includes three controls. `round1` repeats `71b5f0b`. `eager` uses the sa
 `setup` adds the shared literal root and skips the rewind when the bit buffer holds less than one byte.
 Graviton4 also counted instructions, cycles, branches, and branch misses for three inputs at `62575cc`. The counts cover decoding after setup. [Hardware counters](results/c306-brotli-counters.csv)
 
+The match-copy comparison used five rotating inputs at window 22. Each process used one of eight stack positions, 512 bytes apart.
+All decoders ran on one pinned core with 64-byte-aligned caller buffers. Each row requested 20 samples, 0.1 s of warm-up, and 0.35 s of measurement.
+Each decoder checked every chunk against the corpus. The order of the decoders reversed at alternate positions. [Timings and heap use](results/c306-brotli-match-copy.csv)
+
+The baseline is `62575cc`. The `copy` rows use `dd380aa`. The `copy-frozen` rows use the same decoder built with an explicit `rustc` output path.
+The `linear` rows select a command loop at the public entry point. The loop uses the output position to bound history in `decode_at`.
+The `linear-copy` rows combine these changes. Ratios compare the means of the eight medians. Overlapping ranges of medians tie.
+
+For one-call `citm_catalog` at 64 KiB and quality 5, the new decoder took 4.31% longer than `mbrotli` on Linux Xeon.
+The gap was 2.59% on Graviton4 and 5.15% on Windows Xeon. Sessions on this input beat both rivals on all three hosts.
+Across the five inputs and both operations, 13 of 30 cells averaged more than 5% above their fastest rival.
+
+At 64 KiB and quality 5, each Linux host sampled one-call decoding of the same 16 `citm_catalog` chunks.
+The profile groups count samples at matched source lines. Samples in libc have their own column. [Profiles](results/c306-brotli-profile.csv) · [Counters](results/c306-brotli-counters.csv)
+A separate build counted matches and copied bytes without timing them. The `slack16` column records whether 16 bytes followed the match in the buffer. [Match counts](results/c306-brotli-match-counts.csv)
+
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
 It used 0.1 seconds of warm-up and 0.3 seconds of measurement per row. Published results include every loss.
 The CSV gives each library's mean, minimum, and maximum across the eight medians, in nanoseconds per operation.
