@@ -1,0 +1,5 @@
+host,input,codec,calls,event,samples,cycles_per_call,instructions_per_call,branches_per_call,branch_misses_per_call,prefix_table_build_samples,bit_reverse_in_build_samples,header_or_stored_samples,libc_copy_samples,rscodec_adapter_return_line_samples
+xeon,citm_catalog-512-q2-w22,burli,1572864,cycles,10399,13224.1758842,57880.938247,9751.3617586,30.8175538,5952,740,59,263,0
+xeon,citm_catalog-512-q2-w22,rscodec,1310720,cycles,9796,14948.5802689,74992.1533012,11403.7782021,36.5038574,6595,2634,14,99,16
+xeon,sao-512-q0-w22,burli,177995776,cycles,9211,103.5007511,582.0041244,96.0006702,0.0013485,0,0,4034,2877,0
+xeon,sao-512-q0-w22,rscodec,153354240,cycles,9133,119.1104331,539.0041358,77.0006826,0.0009479,0,0,1981,336,3668

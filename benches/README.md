@@ -95,6 +95,37 @@ The eight-position comparison of nine inputs recorded 35 wins, eight ties, and 1
 For 64 KiB `citm_catalog` at quality 5, one-call decoding beat both rivals on the two Linux hosts.
 All 432 selected decoder rows recorded zero allocations. [Timings and heap use](results/c306-brotli-layout.csv) · [Linux profiles and counters](results/c306-brotli-layout-counters.csv)
 
+At `8d8572d`, each distance prefix entry holds the extra bit count and either a distance base or an RFC symbol.
+This removed a dependent load and the decoder's separate 4,160-byte table. Recent distances and distances with large bases still use their full RFC values.
+The eight-position comparison covered ten inputs in one call and in sessions. The control used `e451762`. [Timings and heap use](results/c306-brotli-distance.csv)
+
+| Host | Wins | Ties | Losses | More than 5% slower |
+| --- | ---: | ---: | ---: | ---: |
+| Linux Graviton4 | 19 | 0 | 1 | 0 |
+| Linux Xeon | 11 | 1 | 8 | 2 |
+| Windows Xeon | 13 | 0 | 7 | 2 |
+| macOS M1 Pro | 17 | 3 | 0 | 0 |
+
+All 640 selected measurements recorded zero heap allocations. macOS used the pinned Rust compiler, cached rival libraries, and the operating system's CPU scheduler.
+
+The wider screen covered 290 inputs per host at window 22. Each cell used one fixed stack position and compared the same rotating chunks across all three decoders.
+The 280 additional inputs used ten samples, 0.03 s of warm-up, and 0.12 s of measurement per row.
+The other ten inputs reused position zero from the eight-position comparison. A win in this screen requires nonoverlapping confidence intervals against both rivals.
+Ratios compare the mean times. The Linux baseline covered the same workloads with different sampling durations. [Earlier screen](results/c306-brotli-gate.csv) · [Current screen](results/c306-brotli-coverage.csv)
+
+At one position, the two Linux hosts went from 333 to 827 wins out of 1,160. Cases over 5% slower fell from 572 to 114.
+Windows recorded 319 wins, 69 ties, and 192 losses in 580 cells. The M1 Pro recorded 503 wins, 42 ties, and 35 losses.
+
+For 512 B `citm_catalog` at quality 2, 6,595 of 9,796 Xeon cycle samples fell in prefix table construction.
+Of these, 2,634 fell in bit reversal. `burli` spent 740 of 10,399 samples in bit reversal.
+On stored 512 B `sao`, rscodec used 539 instructions and 119 cycles per call. `burli` used 582 instructions and 104 cycles.
+Branch misses were below 0.002 per call for both. The samples at the return from `decode_at` do not identify the instruction that stalled. [Xeon profiles and counters](results/c306-brotli-coverage-profile.csv)
+
+For 4 KiB `sao` at quality 2, literals produced 91.6% of the output. The 8-bit root needed a second lookup for 25.9% of the literals.
+For `x-ray`, the corresponding shares were 99.3% and 31.9%.
+On the M1 Pro, 4,108 of 4,987 samples on `sao` fell in the command loop with the 256-entry literal root.
+The three starts of the second lookup received 2,663 samples. The fastest rival used a 1,024-entry literal root. [Output and table counts](results/c306-brotli-coverage-counts.csv) · [M1 Pro profiles](results/c306-brotli-literal-profile.csv)
+
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
 It used 0.1 seconds of warm-up and 0.3 seconds of measurement per row. Published results include every loss.
 The CSV gives each library's mean, minimum, and maximum across the eight medians, in nanoseconds per operation.
