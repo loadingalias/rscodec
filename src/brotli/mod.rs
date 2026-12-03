@@ -286,6 +286,9 @@ enum Step {
 /// The input that the fast path takes before it leaves: one refill of 8 bytes, twice.
 const FAST_INPUT: usize = 16;
 
+/// Graviton4 reads short fields faster from buffered bits. The Xeon runs faster with an eager refill.
+const CHECK_BUFFERED_BITS: bool = cfg!(target_arch = "aarch64");
+
 /// The most distance codes: 16, 120 direct codes, and 48 codes for each of 8 postfix values.
 const DISTANCE_CODES: usize = 16 + 120 + (48 << 3);
 
@@ -1164,13 +1167,17 @@ impl State {
                     }
                     #[expect(clippy::cast_possible_truncation, reason = "at most two literals follow the chunks")]
                     let count = tail.len() as u32;
-                    if n < count * 15 {
+                    if CHECK_BUFFERED_BITS && n < count * 15 {
                         refill!('literals, done);
                     }
                     for slot in tail {
+                        if !CHECK_BUFFERED_BITS {
+                            refill!('literals, done);
+                        }
                         *slot = $literal;
+                        done += 1;
                     }
-                    done + count
+                    done
                 }
             };
         }
@@ -1200,7 +1207,7 @@ impl State {
                     command_offset = offsets[COMMAND][cats[COMMAND].current as usize];
                     command_root = root(tables, command_offset);
                 }
-                if n < 15 {
+                if !CHECK_BUFFERED_BITS || n < 15 {
                     refill!('run, Ok(Step::Command));
                 }
                 let found = lookup_root(command_root, tables, command_offset, buf);
@@ -1298,7 +1305,7 @@ impl State {
                 distances[0]
             } else {
                 // A distance takes at most 15 code bits and 24 extra bits.
-                if n < 39 {
+                if !CHECK_BUFFERED_BITS || n < 39 {
                     refill!('run, {
                         (*command_state, *copy_state) = (sym, copy);
                         Ok(Step::Distance)
