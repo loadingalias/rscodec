@@ -810,6 +810,9 @@ impl State {
             Step::Code(group, at) => {
                 self.reader.read(r)?;
                 let bits = if group == COMMAND {
+                    if self.command_bits == WIDE_BITS && self.cats[COMMAND].types == 1 {
+                        self.command_bits = self.reader.code.command_root_bits(self.left);
+                    }
                     self.command_bits
                 } else {
                     self.root_bits
@@ -1013,8 +1016,10 @@ impl State {
         // A meta-block with one code and one block type per category never switches tables.
         let single = self.trees == [1, 1] && self.cats.iter().all(|cat| cat.types == 1);
         let result = match (self.root_bits, self.command_bits, single) {
-            (WIDE_BITS, _, true) => self.commands::<WIDE, WIDE, true>(tables, r, out, pos, end),
-            (WIDE_BITS, _, false) => self.commands::<WIDE, WIDE, false>(tables, r, out, pos, end),
+            (WIDE_BITS, WIDE_BITS, true) => self.commands::<WIDE, WIDE, true>(tables, r, out, pos, end),
+            (WIDE_BITS, WIDE_BITS, false) => self.commands::<WIDE, WIDE, false>(tables, r, out, pos, end),
+            (WIDE_BITS, _, true) => self.commands::<WIDE, ROOT, true>(tables, r, out, pos, end),
+            (WIDE_BITS, _, false) => self.commands::<WIDE, ROOT, false>(tables, r, out, pos, end),
             (_, WIDE_BITS, true) => self.commands::<ROOT, WIDE, true>(tables, r, out, pos, end),
             (_, WIDE_BITS, false) => self.commands::<ROOT, WIDE, false>(tables, r, out, pos, end),
             (_, _, true) => self.commands::<ROOT, ROOT, true>(tables, r, out, pos, end),

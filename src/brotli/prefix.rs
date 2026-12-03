@@ -180,6 +180,18 @@ impl Code {
         .flatten()
     }
 
+    /// Selects the root of a single command code when the arena permits either width.
+    pub(super) fn command_root_bits(&self, output_bytes: u32) -> u32 {
+        // A nine-bit code occupies two slots in a ten-bit root. A ten-bit code occupies one.
+        // Their share of the root estimates how often a wider table saves a second lookup.
+        let slots = 2 * u64::from(self.counts[9]) + u64::from(self.counts[10]);
+        if u64::from(output_bytes) * slots >= ((WIDE - ROOT) * WIDE) as u64 {
+            WIDE_BITS
+        } else {
+            ROOT_BITS
+        }
+    }
+
     /// The longer codes occupy a suffix of canonical code space. The first visit to a root prefix,
     /// from longest length to shortest, gives the width of its second-level table.
     pub(super) fn size(&self, root_bits: u32) -> usize {

@@ -219,6 +219,45 @@ On 512 B `citm_catalog`, an eight-bit command root would add a second lookup to 
 On 4 KiB `sao` at quality 2, it would add a second lookup to 15,344 of 16,590 commands.
 These counts come from decoding each stream to its original bytes. [Command widths and table sizes](results/c306-brotli-command-widths.csv)
 
+## Brotli Command Table Width
+
+For a single command code, the decoder estimates how often a wider root saves a second lookup.
+It counts two wide-root slots for each nine-bit code and one for each ten-bit code.
+It weights that share by the meta-block output size and compares it with the cost of 768 more root entries.
+
+On Linux Xeon, the previous build was `c6c6acf` and the baseline was `771deab`.
+The two builds, the new decoder, `mbrotli`, and `burli` ran in the same process at each of eight stack positions.
+The run used the mixed-table comparison's buffer alignment, decoder order, and sample settings. Each decoder had line tables for instruction sampling.
+A win requires all eight medians to beat every rival median. Overlapping ranges tie. The 5% check compares the means of the eight medians.
+
+| Xeon results for 12 inputs and two operations | Wins | Ties | Losses | Over 5% slower |
+| --- | ---: | ---: | ---: | ---: |
+| Previous | 9 | 2 | 13 | 9 |
+| Baseline | 11 | 2 | 11 | 7 |
+| New command width | 12 | 3 | 9 | 3 |
+
+| One call, window 22 | Fastest rival | Baseline vs. rival | New width vs. rival |
+| --- | --- | ---: | ---: |
+| 512 B `citm_catalog`, quality 0 | `burli` | +7.35% | +2.94% |
+| 4 KiB `citm_catalog`, quality 0 | `mbrotli` | +5.40% | +3.28% |
+| 512 B `dickens`, quality 5 | `burli` | +5.28% | +4.73% |
+| 512 B `dickens`, quality 8 | `burli` | +5.37% | +4.75% |
+| 512 B `mozilla`, quality 0 | `burli` | +9.35% | +5.69% |
+| 64 KiB `dickens`, quality 11 | `mbrotli` | +5.89% | +6.16% |
+| 1 MiB `dickens`, quality 11 | `mbrotli` | +6.73% | +5.89% |
+
+The 4 KiB `citm_catalog` session changed from a loss to a win. The 512 B session changed from a loss to a tie.
+All six 1 MiB `mozilla` cells still won. Qualities 5 and 8 took 1.1% to 1.3% longer than the baseline.
+All 192 new-decoder measurements recorded zero heap allocations after setup. [All 960 timing and heap rows](results/c306-brotli-command-root-timings.csv)
+
+At quality 0, all 2,048 of the 512 B `sao` streams used stored blocks. On `mozilla`, 1,249 were stored and 799 used prefix tables.
+On `citm_catalog`, all 2,048 used prefix tables. The narrower command roots saved 1,531,904 entries. [Counts by input](results/c306-brotli-command-root-counts.csv)
+
+On 512 B `citm_catalog`, prefix setup received 6,359 of 9,534 new-decoder cycle samples. Cycles per decode fell from 9,492 to 9,093.
+On 1 MiB `dickens`, the new decoder used 7.92 million cycles and 24.45 million instructions. `mbrotli` used 7.46 million cycles and 18.91 million instructions.
+In both builds, the most sampled address was the store of a 16-byte history copy. Samples there do not isolate the cause of the gap.
+Across two chunks, 181,350 disjoint matches were 16 bytes or shorter. [Hardware counters and sampled instructions](results/c306-brotli-command-root-profile.csv) · [History copies by length](results/c306-brotli-short-copy-counts.csv)
+
 ## Published Linux Comparison
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.

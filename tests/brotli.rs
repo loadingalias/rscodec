@@ -416,13 +416,25 @@ mod rivals {
             decode(served - 1).map_err(rscodec::brotli::Error::kind),
             Err(ErrorKind::Workspace)
         );
-        // One short code of each kind needs one root of 256 entries each, so wider roots must not take the room.
-        let short = b"ab".repeat(64);
-        let mut tables = vec![0; 3 * 256];
-        let mut buf = vec![0; short.len()];
-        let progress = Decoder::new(&mut tables, [0u8; 0]).decode_at(&google(&short, 11, 22), &mut buf, 0, WORK);
-        assert_eq!(progress.map(|p| (p.status, p.written)), Ok((Status::Done, short.len())));
-        assert_eq!(buf, short);
+    }
+
+    #[test]
+    fn three_short_codes_fit_the_work_budget_also_in_a_large_arena() {
+        let input = b"ab".repeat(64);
+        let stream = google(&input, 11, 22);
+        // Three eight-bit roots hold all codes. The literal and distance maps have 64 and four entries.
+        let entries = 3 * 256;
+        let work = entries * size_of::<u32>() + 64 + 4 + input.len();
+        for capacity in [entries, TABLES_MAX] {
+            let mut tables = vec![0; capacity];
+            let mut out = vec![0; input.len()];
+            let progress = Decoder::new(&mut tables, []).decode_at(&stream, &mut out, 0, work);
+            assert_eq!(
+                progress.map(|p| (p.status, p.read, p.written)),
+                Ok((Status::Done, stream.len(), input.len()))
+            );
+            assert_eq!(out, input);
+        }
     }
 
     #[test]
