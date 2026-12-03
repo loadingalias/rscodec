@@ -351,6 +351,7 @@ struct State {
     offsets: [[u32; 256]; 3],
     used: usize,
     root_bits: u32,
+    command_bits: u32,
     /// The command: its insert-and-copy symbol, and its insert length and copy length after its extra bits.
     command: u32,
     insert: u32,
@@ -525,6 +526,7 @@ impl State {
         offsets: [[0; 256]; 3],
         used: 0,
         root_bits: ROOT_BITS,
+        command_bits: ROOT_BITS,
         command: 0,
         insert: 0,
         copy: 0,
@@ -825,12 +827,17 @@ impl State {
             }
             Step::Code(group, at) => {
                 self.reader.read(r)?;
-                let size = self.reader.code.size(self.root_bits);
+                let bits = if group == COMMAND {
+                    self.command_bits
+                } else {
+                    self.root_bits
+                };
+                let size = self.reader.code.size(bits);
                 if size > tables.len() - self.used {
                     return Err(Stop::Refuse(ErrorKind::Workspace));
                 }
                 self.charge(size * ENTRY_WORK)?;
-                self.reader.code.build(&mut tables[self.used..], self.root_bits);
+                self.reader.code.build(&mut tables[self.used..], bits);
                 #[expect(clippy::cast_possible_truncation, reason = "an arena offset fits u32 on each target")]
                 let offset = self.used as u32;
                 self.offsets[group][at as usize] = offset;
@@ -849,7 +856,7 @@ impl State {
                 }
                 r.refill();
                 let table = &tables[self.offsets[COMMAND][self.cats[COMMAND].current as usize] as usize..];
-                let found = lookup(table, r.buf, self.root_bits);
+                let found = lookup(table, r.buf, self.command_bits);
                 let len = found & 0xff;
                 r.peek(len)?;
                 r.consume(len);
@@ -887,10 +894,14 @@ impl State {
                         self.literal_block();
                     }
                     let unit = r.position();
-                    let context = &CONTEXT[self.literal_mode];
-                    let id = context[0][usize::from(self.p1)] | context[1][usize::from(self.p2)];
                     r.refill();
-                    let offset = self.literal_codes[usize::from(id)] as usize;
+                    let offset = if self.trees[0] == 1 {
+                        self.literal_codes[0]
+                    } else {
+                        let context = &CONTEXT[self.literal_mode];
+                        let id = context[0][usize::from(self.p1)] | context[1][usize::from(self.p2)];
+                        self.literal_codes[usize::from(id)]
+                    } as usize;
                     let found = lookup(&tables[offset..], r.buf, self.root_bits);
                     let len = found & 0xff;
                     r.peek(len)?;
@@ -982,6 +993,10 @@ impl State {
 
     /// The arena offsets of the literal codes of the current literal block, for each context ID.
     fn literal_block(&mut self) {
+        if self.trees[0] == 1 {
+            self.literal_codes[0] = self.offsets[LITERAL][0];
+            return;
+        }
         let block = self.cats[LITERAL].current as usize;
         self.literal_mode = usize::from(self.modes[block]);
         for (code, &tree) in self
@@ -1005,10 +1020,15 @@ impl State {
     ) -> Result<(), Stop> {
         let end = end.min(pos.saturating_add(self.work));
         let start = *pos;
-        let result = if self.root_bits == WIDE_BITS {
-            self.commands::<WIDE>(tables, r, out, pos, end)
-        } else {
-            self.commands::<ROOT>(tables, r, out, pos, end)
+        // A meta-block with one code and one block type per category never switches tables.
+        let single = self.trees == [1, 1] && self.cats.iter().all(|cat| cat.types == 1);
+        let result = match (self.root_bits, self.command_bits, single) {
+            (WIDE_BITS, _, true) => self.commands::<WIDE, WIDE, true>(tables, r, out, pos, end),
+            (WIDE_BITS, _, false) => self.commands::<WIDE, WIDE, false>(tables, r, out, pos, end),
+            (_, WIDE_BITS, true) => self.commands::<ROOT, WIDE, true>(tables, r, out, pos, end),
+            (_, WIDE_BITS, false) => self.commands::<ROOT, WIDE, false>(tables, r, out, pos, end),
+            (_, _, true) => self.commands::<ROOT, ROOT, true>(tables, r, out, pos, end),
+            (_, _, false) => self.commands::<ROOT, ROOT, false>(tables, r, out, pos, end),
         };
         self.work -= *pos - start;
         result
@@ -1017,7 +1037,7 @@ impl State {
     /// The loop of the fast path for the CPU: with BMI2 on x86-64, where a shift or a mask by a bit count of the
     /// stream is then one instruction, as in libdeflate.
     #[inline(always)]
-    fn commands<const N: usize>(
+    fn commands<const N: usize, const C: usize, const SINGLE: bool>(
         &mut self,
         tables: &[u32],
         r: &mut Reader<'_>,
@@ -1026,15 +1046,15 @@ impl State {
         end: usize,
     ) -> Result<(), Stop> {
         #[cfg(target_arch = "x86_64")]
-        if let Some(result) = bmi2::commands::<N>(self, tables, r, out, pos, end) {
+        if let Some(result) = bmi2::commands::<N, C, SINGLE>(self, tables, r, out, pos, end) {
             return result;
         }
-        self.portable_commands::<N>(tables, r, out, pos, end)
+        self.portable_commands::<N, C, SINGLE>(tables, r, out, pos, end)
     }
 
     /// The loop of the fast path compiled for any CPU.
     #[inline(never)]
-    fn portable_commands<const N: usize>(
+    fn portable_commands<const N: usize, const C: usize, const SINGLE: bool>(
         &mut self,
         tables: &[u32],
         r: &mut Reader<'_>,
@@ -1042,7 +1062,7 @@ impl State {
         pos: &mut usize,
         end: usize,
     ) -> Result<(), Stop> {
-        self.fast_commands::<N>(tables, r, out, pos, end)
+        self.fast_commands::<N, C, SINGLE>(tables, r, out, pos, end)
     }
 
     /// The commands of the fast path, with each hot value in a local value. A rare block switch, distance, or
@@ -1059,7 +1079,7 @@ impl State {
         clippy::too_many_lines,
         reason = "one loop keeps the hot values of a command in registers"
     )]
-    fn fast_commands<const N: usize>(
+    fn fast_commands<const N: usize, const C: usize, const SINGLE: bool>(
         &mut self,
         tables: &[u32],
         r: &mut Reader<'_>,
@@ -1108,21 +1128,32 @@ impl State {
         let mut distances = *last_distances;
         let mut codes = *literal_codes;
         let mut mode = *literal_mode;
-        let (mut first_root, mut context_roots) = literal_roots::<N>(tables, &codes, trees[0]);
-        let [mut literal_left, mut command_left, mut distance_left] = cats.each_ref().map(|cat| cat.left);
-        let mut command_offset = offsets[COMMAND][cats[COMMAND].current as usize];
-        let mut command_root = root::<N>(tables, command_offset);
-        // The code of each distance context of the current distance block.
-        let first_distance = offsets[DISTANCE][0];
-        let first_distance_root = root::<N>(tables, first_distance);
-        let distance_codes = |block: u32| {
-            (trees[1] > 1).then(|| {
-                let offsets: [u32; 4] =
-                    core::array::from_fn(|context| offsets[DISTANCE][usize::from(map_d[4 * block as usize + context])]);
-                (offsets, offsets.map(|offset| root::<N>(tables, offset)))
-            })
+        let (mut first_root, mut context_roots) = if SINGLE {
+            (root::<N>(tables, codes[0]), None)
+        } else {
+            literal_roots::<N>(tables, &codes, trees[0])
         };
-        let mut distance_contexts = distance_codes(cats[DISTANCE].current);
+        let [mut literal_left, mut command_left, mut distance_left] = if SINGLE {
+            [u32::MAX; 3]
+        } else {
+            cats.each_ref().map(|cat| cat.left)
+        };
+        let mut command_offset = offsets[COMMAND][cats[COMMAND].current as usize];
+        let mut command_root = root::<C>(tables, command_offset);
+        // The code of each distance context of the current distance block.
+        let distance_codes = |block: u32| {
+            let start = 4 * block as usize;
+            let ids = map_d[start..]
+                .first_chunk::<4>()
+                .expect("a distance block has four contexts");
+            let first = offsets[DISTANCE][usize::from(ids[0])];
+            let others = (!SINGLE && trees[1] > 1 && ids[1..].iter().any(|&id| id != ids[0])).then(|| {
+                let offsets = ids.map(|id| offsets[DISTANCE][usize::from(id)]);
+                (offsets, offsets.map(|offset| root::<N>(tables, offset)))
+            });
+            ((first, root::<N>(tables, first)), others)
+        };
+        let (mut first_distance, mut distance_contexts) = distance_codes(cats[DISTANCE].current);
 
         // Gives at least 56 valid bits from the next 8 bytes, or leaves `$label` with `$exit`. The bits above
         // the valid bits are the next bits of `rest`, so a later refill adds the same bits there.
@@ -1210,7 +1241,7 @@ impl State {
                 (*command_state, *insert_state, *copy_state)
             } else {
                 // A block switch of 54 bits when the block ends, then a command symbol of 15 bits.
-                if command_left == 0 {
+                if !SINGLE && command_left == 0 {
                     refill!('run, Ok(Step::Command));
                     let used = block_switch(&mut cats[COMMAND], buf, n).unwrap_or(n);
                     consume!(used);
@@ -1223,31 +1254,43 @@ impl State {
                 }
                 let found = lookup_root(command_root, tables, command_offset, buf);
                 consume!(found & 0xff);
-                command_left = command_left.wrapping_sub(1);
+                if !SINGLE {
+                    command_left = command_left.wrapping_sub(1);
+                }
                 let sym = found >> 16;
-                let command = COMMANDS[sym as usize];
-                let (insert_bits, copy_bits) = (u32::from(command.insert_bits), u32::from(command.copy_bits));
-                if insert_bits + copy_bits > n {
-                    refill!('run, {
-                        *command_state = sym;
-                        Ok(Step::Extra)
-                    });
-                }
-                #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
-                let insert = command.insert_base.wrapping_add((buf & mask(insert_bits)) as u32);
-                #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
-                let copy = u32::from(command.copy_base).wrapping_add((buf >> insert_bits & mask(copy_bits)) as u32);
+                // In cells 0 and 2 of the RFC command table, the first six insert lengths
+                // and eight copy lengths have no extra bits. Bit 7 selects the distance form.
+                let (insert, copy, extra) = if (SINGLE || cfg!(target_arch = "aarch64"))
+                    && (sym & !IMPLICIT_END) < 6 * 8
+                {
+                    (sym >> 3 & 7, (sym & 7) + 2, 0)
+                } else {
+                    let command = COMMANDS[sym as usize];
+                    let (insert_bits, copy_bits) = (u32::from(command.insert_bits), u32::from(command.copy_bits));
+                    if insert_bits + copy_bits > n {
+                        refill!('run, {
+                            *command_state = sym;
+                            Ok(Step::Extra)
+                        });
+                    }
+                    #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
+                    let insert = command.insert_base.wrapping_add((buf & mask(insert_bits)) as u32);
+                    #[expect(clippy::cast_possible_truncation, reason = "each part has at most 24 bits")]
+                    let copy = u32::from(command.copy_base).wrapping_add((buf >> insert_bits & mask(copy_bits)) as u32);
+                    let extra = insert_bits + copy_bits;
+                    consume!(extra);
+                    (insert, copy, extra)
+                };
                 if insert as usize > meta_end.wrapping_sub(at) {
-                    break 'run Err((ErrorKind::Length, position!()));
+                    break 'run Err((ErrorKind::Length, position!().wrapping_sub(u64::from(extra))));
                 }
-                consume!(insert_bits + copy_bits);
                 (sym, insert, copy)
             };
 
             // The literals, in stretches that stay inside one literal block.
             let mut todo = insert;
             while todo > 0 {
-                if literal_left == 0 {
+                if !SINGLE && literal_left == 0 {
                     refill!('run, {
                         (*command_state, *insert_state, *copy_state) = (sym, todo, copy);
                         Ok(Step::Literals)
@@ -1278,7 +1321,9 @@ impl State {
                 } else {
                     literals!(out[at..run_end], literal!(first_root, codes[0]))
                 };
-                literal_left = literal_left.wrapping_sub(done);
+                if !SINGLE {
+                    literal_left = literal_left.wrapping_sub(done);
+                }
                 todo = todo.wrapping_sub(done);
                 at = at.wrapping_add(done as usize);
                 if done < run || at == end {
@@ -1294,7 +1339,7 @@ impl State {
             }
 
             // The distance, after its block switch, which is a unit of its own.
-            if sym >= IMPLICIT_END && distance_left == 0 {
+            if !SINGLE && sym >= IMPLICIT_END && distance_left == 0 {
                 refill!('run, {
                     (*command_state, *copy_state) = (sym, copy);
                     Ok(Step::Distance)
@@ -1302,7 +1347,7 @@ impl State {
                 let used = block_switch(&mut cats[DISTANCE], buf, n).unwrap_or(n);
                 consume!(used);
                 distance_left = cats[DISTANCE].left;
-                distance_contexts = distance_codes(cats[DISTANCE].current);
+                (first_distance, distance_contexts) = distance_codes(cats[DISTANCE].current);
             }
             // A refusal from here gives the bit where the distance starts: before the bits that it took.
             let mut taken = 0;
@@ -1326,7 +1371,7 @@ impl State {
                     let context = copy.min(5).wrapping_sub(2) as usize & 3;
                     (offsets[context], roots[context])
                 } else {
-                    (first_distance, first_distance_root)
+                    first_distance
                 };
                 let found = lookup_root(code_root, tables, offset, buf);
                 let len = found & 0xff;
@@ -1344,7 +1389,9 @@ impl State {
                 };
                 taken = len + extra_bits;
                 consume!(taken);
-                distance_left = distance_left.wrapping_sub(1);
+                if !SINGLE {
+                    distance_left = distance_left.wrapping_sub(1);
+                }
                 if code != 0 && u64::from(distance) <= written.min(window) {
                     distances = [distance, distances[0], distances[1], distances[2]];
                 }
@@ -1397,12 +1444,14 @@ impl State {
         let left = (meta_end - at) as u32;
         *meta_left = left;
         *total = written_base + at as u64;
-        for (cat, left) in cats.iter_mut().zip([literal_left, command_left, distance_left]) {
-            cat.left = left;
+        if !SINGLE {
+            for (cat, left) in cats.iter_mut().zip([literal_left, command_left, distance_left]) {
+                cat.left = left;
+            }
+            *literal_codes = codes;
+            *literal_mode = mode;
         }
         *last_distances = distances;
-        *literal_codes = codes;
-        *literal_mode = mode;
         match result {
             Ok(Step::Header) => {
                 self.end_meta_block();
@@ -1478,6 +1527,15 @@ impl State {
                             let copied = len as u32;
                             self.left -= copied;
                             *pos += len;
+                            // The final empty meta-block and its padding occupy one byte after stored data.
+                            // No later literal needs the last two output bytes.
+                            if self.left == 0
+                                && let Some((&3, rest)) = r.rest.split_first()
+                            {
+                                r.rest = rest;
+                                self.step = Step::Done;
+                                return Ok(Some(Status::Done));
+                            }
                             self.p2 = if len >= 2 { out[*pos - 2] } else { self.p1 };
                             self.p1 = out[*pos - 1];
                             continue;
@@ -1487,14 +1545,6 @@ impl State {
                             return Err(Stop::Input);
                         };
                         self.put(out, pos, byte, unit)?;
-                    }
-                    // A byte-aligned empty final meta-block and its padding occupy one byte.
-                    if r.n == 0
-                        && let Some((&3, rest)) = r.rest.split_first()
-                    {
-                        r.rest = rest;
-                        self.step = Step::Done;
-                        return Ok(Some(Status::Done));
                     }
                     self.end_meta_block();
                 }
@@ -1601,7 +1651,14 @@ impl State {
             let wide = self.trees[0] as usize * WIDE_LITERAL
                 + self.cats[COMMAND].types as usize * WIDE_COMMAND
                 + self.trees[1] as usize * WIDE_DISTANCE;
-            self.root_bits = if wide <= arena { WIDE_BITS } else { ROOT_BITS };
+            self.command_bits = if wide <= arena { WIDE_BITS } else { ROOT_BITS };
+            // Wider literal and distance roots must recover their extra writes from this meta-block.
+            let extra = (self.trees[0] + self.trees[1]) as usize * (WIDE - ROOT) * ENTRY_WORK;
+            self.root_bits = if self.left as usize >= extra {
+                self.command_bits
+            } else {
+                ROOT_BITS
+            };
             self.next_code(LITERAL, 0);
         }
     }
@@ -1740,7 +1797,7 @@ mod bmi2 {
 
     /// Runs the loop of the fast path, or gives `None` if the CPU does not have BMI2.
     #[inline(always)]
-    pub(super) fn commands<const N: usize>(
+    pub(super) fn commands<const N: usize, const C: usize, const SINGLE: bool>(
         state: &mut State,
         tables: &[u32],
         r: &mut Reader<'_>,
@@ -1754,7 +1811,7 @@ mod bmi2 {
             _ => cfg!(target_feature = "bmi2"),
         };
         // SAFETY: the CPU has BMI2.
-        bmi2.then(|| unsafe { run::<N>(state, tables, r, out, pos, end) })
+        bmi2.then(|| unsafe { run::<N, C, SINGLE>(state, tables, r, out, pos, end) })
     }
 
     /// # Safety
@@ -1762,7 +1819,7 @@ mod bmi2 {
     /// The CPU must support BMI2.
     #[target_feature(enable = "bmi2")]
     #[inline(never)]
-    fn run<const N: usize>(
+    fn run<const N: usize, const C: usize, const SINGLE: bool>(
         state: &mut State,
         tables: &[u32],
         r: &mut Reader<'_>,
@@ -1770,7 +1827,7 @@ mod bmi2 {
         pos: &mut usize,
         end: usize,
     ) -> Result<(), Stop> {
-        state.fast_commands::<N>(tables, r, out, pos, end)
+        state.fast_commands::<N, C, SINGLE>(tables, r, out, pos, end)
     }
 }
 
