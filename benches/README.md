@@ -130,6 +130,30 @@ The size check covered 50 input and level combinations. Libdeflate decoded all 1
 Both levels reduced the total bytes of the `x-ray`, `ooffice`, and `sao` rotations at 4 KiB, 64 KiB, and 1 MiB.
 Both levels grew on each `mr` rotation and on 1 MiB `osdb`. [All size totals and byte-identical stream counts](results/c312-deflate-price-sizes-m1.csv)
 
+## Three-Byte Matches Within DEFLATE Literal Runs
+
+Three diagnostic parsers kept every block boundary and every match of four or more bytes from `9dfb200`.
+Only a run of three or more consecutive literals could supply a new match. Every source stayed in the 32 KiB DEFLATE window.
+The first parser searched the nearest occurrence at any earlier byte position.
+The other two indexed only triples wholly inside literal runs. One cleared its index at each block. The other kept it until the stream ended.
+
+A first pass chose the earliest available triple in each literal run to estimate the code lengths for that block.
+A backward pass chose the lower estimated bit count at each byte, including the distance extra bits.
+The production block writer then counted and emitted each block with its actual codes. Python's zlib decoded all 242 streams from each prototype to the source bytes.
+
+| Level 6, 64 KiB rotations | Baseline bytes | Any source position | Literal index per block | Literal index per stream | libdeflate level 2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `x-ray` | 741,728 | 710,639 | 730,173 | 719,222 | 720,943 |
+| `ooffice` | 604,460 | 588,090 | 596,672 | 596,251 | 600,362 |
+| `sao` | 799,848 | 784,877 | 786,314 | 786,314 | 795,358 |
+| `mr` | 351,035 | 352,226 | 354,089 | 354,106 | 359,937 |
+| `dickens` | 409,668 | 409,508 | 409,987 | 410,084 | 424,436 |
+
+The 16 `x-ray` chunks contained 109 blocks and 569,555 eligible triple starts. Keeping the index across blocks raised matching starts from 134,292 to 218,141.
+That change saved 10,951 bytes across the rotation. Against the baseline, the per-stream index grew 15 of 16 `mr` chunks and all 16 `dickens` chunks.
+The experiments used an exact temporary index and allocated scratch storage. The production encoder still needs a bounded index and timing against size-eligible rivals.
+[All sizes and match counts at levels 6 and 9](results/c312-deflate-literal-spans.csv)
+
 ## Measured Losses
 
 | Owner | What the measurements show |
