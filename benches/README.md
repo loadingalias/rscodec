@@ -100,6 +100,36 @@ A separate build counted instructions around the parser and the block writer on 
 On `x-ray`, the probability comparison added 2.21 million parser instructions and 0.28 million block-writer instructions per stream against `9dfb200`.
 On `ooffice`, it added 1.16 million and 0.14 million. All three prototypes also increased the level-6 `dickens` size and instruction count.
 
+## DEFLATE Match Costs Across Rotations
+
+The size rule compares the total bytes across all chunks of a rotation. The 64 KiB `x-ray` and `ooffice` rotations each have 16 chunks.
+The historical three-byte parser used the block-split counter to estimate the cost of a match.
+With the final-block change from `9dfb200`, that counter omitted earlier symbols after each reset within 5,000 bytes of a known end.
+On level-6 `x-ray`, 8,166 of 147,058 price checks received a wrong total. The actual symbol counts changed 470 decisions at those positions.
+Preserving the total removed every count mismatch. The 16 streams then used 717,091 bytes, down from 717,214.
+
+The first `dickens` chunk contained 81 distinct bytes in its first 4 KiB. Only 58 occurred more than four times.
+A prototype used the parser's existing frequency cutoff at block start to decide whether to search for three-byte matches.
+It kept all 16 `dickens` streams byte-identical to `9dfb200` at both levels.
+With a price calculation for each match, level 6 took 20.6% longer than size-eligible zenflate on `x-ray` and 12.9% less time on `ooffice`.
+
+A second prototype started each block with fixed DEFLATE prices. When it checked block statistics, it estimated prices from the literal, length, and distance counts.
+The table gives one-call means for level 6 at one M1 Pro stack position. Each encoder ran four batches of two rotations.
+The benchmark adapters selected the first level on each rival scale whose output fit the size rule. The CSV also includes the smallest output of each remaining rival.
+
+| Input | Prototype Bytes | Prototype Mean (µs) | Fastest Eligible Pure Rust Rival | Rival Bytes | Rival Mean (µs) |
+| --- | ---: | ---: | --- | ---: | ---: |
+| `x-ray` | 714,946 | 875.1 | zenflate effort 18 | 713,819 | 861.6 |
+| `ooffice` | 589,370 | 934.8 | zenflate effort 13 | 589,248 | 1,033.7 |
+
+Separate paired runs compared that prototype with `9dfb200`. On 64 KiB `twitter`, mean time rose from 281.5 to 321.0 µs and instructions rose by 19.3%.
+On 64 KiB `mr`, mean time rose from 679.3 to 806.4 µs. The extra 882 bytes also made libdeflate level 6 eligible in place of level 7.
+The timing ranges overlapped in both controls. The increase in text instructions and mean time kept the prototype out of the encoder. [All timing batches, sizes, and instruction counts](results/c312-deflate-price-times-m1.csv)
+
+The size check covered 50 input and level combinations. Libdeflate decoded all 16,446 prototype streams and all 16,446 baseline streams to the source bytes.
+Both levels reduced the total bytes of the `x-ray`, `ooffice`, and `sao` rotations at 4 KiB, 64 KiB, and 1 MiB.
+Both levels grew on each `mr` rotation and on 1 MiB `osdb`. [All size totals and byte-identical stream counts](results/c312-deflate-price-sizes-m1.csv)
+
 ## Measured Losses
 
 | Owner | What the measurements show |
