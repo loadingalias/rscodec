@@ -139,6 +139,28 @@ In eight-position session timing on 512 B `ooffice`, the production raw adapter 
 The two trials trailed by 9.32% and 8.93%. All three used the same raw adapter and allocated zero bytes after setup.
 The format-aware production adapter trailed by 8.55%. [All 416 timing and heap rows](results/c311-deflate-header-times-xeon.csv)
 
+## Nonzero DEFLATE Code Lengths
+
+On Xeon, 60,328 of 64,595 eight-byte groups in the 512 B `ooffice` literal and length alphabets held both zero and nonzero lengths.
+A trial found the nonzero lengths with a bit mask and visited only their symbols.
+It also filled four table entries together and used the smaller literal table directly on short streams.
+
+| 512 B `ooffice` on Xeon | Table construction per stream | Session time against sirocco |
+| --- | ---: | ---: |
+| Production raw adapter | 1,059 ns | +9.62% |
+| Four entries and the smaller table | 1,009 ns | +6.12% |
+| Both changes with the code-length mask | 702 ns | −5.24% |
+
+Each builder reproduced every table entry on four rotations. Each also matched 1,164 valid and 2,314 refused generated alphabets.
+The mask won seven of eight raw cases across all eight stack positions.
+One-call 64 KiB `mr` took 1.70% longer than libdeflate. The production decoder and both trials allocated zero bytes after setup.
+[Table construction](results/c311-deflate-code-length-build-xeon.csv) · [All 416 timing and heap rows](results/c311-deflate-code-length-times-xeon.csv)
+
+An earlier run isolated the cost of putting each code in bit-reversed order.
+A byte lookup reduced the 512 B `ooffice` session gap from 9.35% to 7.48%. Placing four codes together reduced it to 6.94%.
+The production raw adapter and both trials used the same streams and eight positions.
+[Earlier table construction](results/c311-deflate-code-order-build-xeon.csv) · [Earlier 416 timing and heap rows](results/c311-deflate-code-order-times-xeon.csv)
+
 ## Small Dynamic DEFLATE Blocks
 
 All 2,048 chunks of the 512 B `dickens` rotation used a dynamic block at zlib-rs level 6.

@@ -1,0 +1,13 @@
+input,chunk_bytes,builder,streams,dynamic_blocks,alphabets,decoder_ns_per_stream,builder_ns_per_stream
+dickens,512,parent,2048,2048,6144,2127.91,536.81
+dickens,512,byte-reversal,2048,2048,6144,2127.91,521.91
+dickens,512,four-symbols,2048,2048,6144,2127.91,518.92
+ooffice,512,parent,2048,1961,5883,3018.11,1057.15
+ooffice,512,byte-reversal,2048,1961,5883,3018.11,1024.23
+ooffice,512,four-symbols,2048,1961,5883,3018.11,994.99
+mr,4096,parent,256,256,768,6644.44,798.45
+mr,4096,byte-reversal,256,256,768,6644.44,737.54
+mr,4096,four-symbols,256,256,768,6644.44,744.41
+mr,65536,parent,16,23,69,61511.24,1360.67
+mr,65536,byte-reversal,16,23,69,61511.24,1283.10
+mr,65536,four-symbols,16,23,69,61511.24,1234.28
