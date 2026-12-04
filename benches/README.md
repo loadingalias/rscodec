@@ -331,3 +331,17 @@ On the first 64 KiB of `x-ray`, an independent replay matched all 36,099 token d
 | Hex kernels | On Xeon, the 32-byte decode kernel beat faster-hex in an earlier run. The public call lost. AVX-512 warm-up and power state remain unconfirmed explanations. On Graviton4, 256-byte encode used the same loop instructions in both builds. The cycle difference remains unexplained. |
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
 | Float writer | Removing the second rounding path reduced random float print time in all four builds. On native Xeon, printing random values took 1.054 times as long as zmij. The remaining cause is unknown. |
+
+## Compact DEFLATE Match Positions
+
+The prototype stores binary match positions in 16 bits. Each 32 KiB of input updates the active positions.
+This gave the four-byte prefix table 65,536 entries in the same 670,008-byte encoder. Every timing row allocated zero bytes after setup.
+
+On Graviton4, 27 of 30 binary size totals met libdeflate level 2. The three larger totals were level-6 `ooffice` at 1 MiB and `sao` at 4 KiB and 64 KiB.
+They exceeded level 2 by 78, 98, and 1,242 bytes, respectively.
+At 64 KiB, level-6 `x-ray` took 0.92% less time than the previous greedy parser and 15.15% more than production.
+The level-6 and level-9 `dickens` controls took 0.59% and 0.42% more time than production. Both ranges exceeded production across all eight positions.
+
+All 4,158 streams matched a separate encoder with full-width positions and decoded to their input with libdeflate.
+All 1,418 text streams matched production bytes. Another 126 boundary checks covered 32 KiB crossings, encoder reuse, and fragmented calls.
+[Size totals](results/c312-deflate-compact-sizes-graviton4.csv) · [Timing and heap](results/c312-deflate-compact-times-graviton4.csv) · [Parser selection](results/c312-deflate-compact-selection-graviton4.csv)
