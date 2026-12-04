@@ -665,3 +665,8 @@ The table compares mean time with the fastest of `burli` and `mbrotli`. A negati
 The combined changes won 13 of the 16 focused cases. Three ranges overlapped. The largest mean gap was 1.83%.
 All rscodec rows used zero heap after setup. Each trial matched 37,914 calls across 45 published vectors and 6,570 calls on stored-stream boundaries.
 [All 640 timing rows](results/c306-brotli-direct-xeon.csv)
+
+The same combined decoder won all 16 focused Graviton4 cases. The two stored one-call inputs took 45.24% and 45.29% less time than `burli`.
+The closest case was one-call 1 MiB `x-ray` at quality 11, 0.73% faster than `mbrotli`. All rscodec rows used zero heap after setup.
+The 18 Brotli tests passed with and without `std`. The decoder matched the 37,914 fragmented calls and all 6,570 stored-stream boundary checks.
+[All 512 Graviton4 timing rows](results/c306-brotli-direct-graviton4.csv)
