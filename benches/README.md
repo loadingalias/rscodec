@@ -443,8 +443,8 @@ The CSV identifies these rows as `concurrent-builds`. They do not establish the 
 ## Brotli Literal Contexts
 
 Brotli selects a literal table from the two preceding output bytes. Their roles can differ within the same context mode.
-The decoder stores both contributions in one 16-bit entry per byte. After a literal, it retains the contribution needed for the next literal.
-The four context modes occupy 2,048 bytes in total.
+At `999711f`, the decoder stored both contributions in one 16-bit entry per byte. It kept the older contribution for the next literal.
+The four context modes occupied 2,048 bytes. The next change put these contributions in the [literal prefix entries](#brotli-literal-contexts-in-prefix-entries).
 
 At `d035b60`, two 1 MiB `x-ray` chunks used 261,388 runs with different tables for different contexts.
 The fast loop looked up 712,260 literals in these runs, using the UTF8 or Signed mode.
@@ -524,6 +524,42 @@ The two new wins were one-call `dickens` and `mozilla`. Three quality-11 `mr` ca
 
 On M1 Pro, both public entry points matched the parent's bytes, status, and input and output counts across 259,872 calls on 45 Google vectors.
 The decoder with a borrowed window and table arena occupied 39,320 bytes in both builds.
+
+## Brotli Literal Contexts in Prefix Entries
+
+Brotli uses the previous two output bytes to choose a literal tree.
+Each leaf of a context-dependent tree now holds the literal and its contributions to the next context.
+The decoder can choose the next tree without another table lookup. The four context modes share a 1,024-byte table for starting or resuming a run.
+
+One Linux core per host decoded eight rotating inputs at window 22. Each input ran in one call and in sessions at eight stack positions.
+Both rivals and both rscodec builds reproduced the original bytes. Both rscodec builds allocated zero bytes after setup.
+Each host produced 512 timing rows. Xeon took 270.39 seconds. Graviton4 took 286.85 seconds. [All timing and heap measurements](results/c306-brotli-literal-classes.csv)
+
+| Host | Decoder | Wins | Ties | Losses | Over 5% slower |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C | Parent (`c0fd06d`) | 9 | 0 | 7 | 3 |
+| Xeon 6975P-C | Context in leaf | 15 | 0 | 1 | 0 |
+| Graviton4 | Parent | 14 | 0 | 2 | 0 |
+| Graviton4 | Context in leaf | 15 | 1 | 0 | 0 |
+
+On quality-11 `mr`, `mbrotli` was the fastest rival. The percentages compare the mean of eight rscodec medians with its mean in the same run.
+A negative value means less decode time.
+
+| Input size | Operation | Xeon parent | Xeon context in leaf | Graviton4 parent | Graviton4 context in leaf |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 64 KiB | One call | +9.02% | −2.97% | +0.43% | −3.45% |
+| 64 KiB | Session | +8.09% | −3.28% | −3.04% | −6.44% |
+| 1 MiB | One call | +5.37% | −1.60% | −2.87% | −2.52% |
+| 1 MiB | Session | +4.50% | −1.86% | −8.37% | −7.77% |
+
+The remaining Xeon loss was one-call 512 B `citm_catalog` at quality 5, 2.14% slower than `burli`.
+On Graviton4, one-call 1 MiB `x-ray` at quality 11 tied `mbrotli`.
+
+On 1 MiB `mozilla` at quality 11, one-call and session times rose 2.91% and 2.67% against the parent on Xeon.
+They rose 14.53% and 13.57% on Graviton4. The decoder still took at least 56% less time than the fastest rival in all four cases.
+
+On M1 Pro, both public entry points matched the parent across 37,914 calls on 45 Google vectors.
+The final output matched each expected file. All 262,144 combinations of context mode and previous bytes matched the independent context table.
 
 ## Published Linux Comparison
 

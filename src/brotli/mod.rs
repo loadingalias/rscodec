@@ -13,7 +13,8 @@ use prefix::{
     WIDE, WIDE_BITS, WIDE_COMMAND, WIDE_DISTANCE, WIDE_LITERAL, lookup, lookup_root,
 };
 use tables::{
-    BLOCK_COUNT, COMMANDS, CONTEXT, CommandEntry, DICTIONARY, DOFFSET, IMPLICIT_END, NDBITS, TRANSFORMS, WORD_BUFFER,
+    BLOCK_COUNT, COMMANDS, CommandEntry, DICTIONARY, DOFFSET, IMPLICIT_END, LITERAL_CLASSES, LiteralContext, NDBITS,
+    TRANSFORMS, WORD_BUFFER,
 };
 
 use crate::stream::{Progress, Status};
@@ -858,6 +859,10 @@ impl State {
                     self.reader
                         .code
                         .build_with(table, bits, |len, sym| COMMANDS[sym as usize].entry.0 | len);
+                } else if self.trees[0] > 1 {
+                    self.reader
+                        .code
+                        .build_with(table, bits, |len, sym| LITERAL_CLASSES[sym as usize] | len);
                 } else {
                     self.reader.code.build(table, bits);
                 }
@@ -921,17 +926,17 @@ impl State {
                     let offset = if self.trees[0] == 1 {
                         self.literal_codes[0]
                     } else {
-                        let context = &CONTEXT[self.literal_mode];
-                        let id = (context[usize::from(self.p1)] | context[usize::from(self.p2)] >> 8) & 63;
-                        self.literal_codes[usize::from(id)]
+                        let context = LiteralContext::new(self.literal_mode);
+                        let recent = context.classes(LITERAL_CLASSES[usize::from(self.p1)]);
+                        let before = context.classes(LITERAL_CLASSES[usize::from(self.p2)]);
+                        self.literal_codes[((recent | context.older(before)) & 63) as usize]
                     } as usize;
                     let found = lookup(&tables[offset..], r.buf, self.root_bits);
-                    let len = found & 0xff;
+                    let len = found & 15;
                     r.peek(len)?;
                     r.consume(len);
                     self.cats[LITERAL].left -= 1;
-                    #[expect(clippy::cast_possible_truncation, reason = "a literal is below 256")]
-                    let byte = (found >> 16) as u8;
+                    let byte = found.to_le_bytes()[2];
                     self.put(out, pos, byte, unit)?;
                     self.insert -= 1;
                 }
@@ -1265,10 +1270,8 @@ impl State {
         macro_rules! literal {
             ($root:expr, $offset:expr) => {{
                 let found = lookup_root($root, tables, $offset, buf);
-                consume!(found & 0xff);
-                #[expect(clippy::cast_possible_truncation, reason = "a literal is below 256")]
-                let byte = (found >> 16) as u8;
-                byte
+                consume!(found & 15);
+                found
             }};
         }
 
@@ -1378,17 +1381,19 @@ impl State {
                         done
                     }
                 } else if let Some(roots) = &context_roots {
-                    let (mut last, before) = context_bytes!();
-                    let context = &CONTEXT[mode];
-                    let mut older = context[usize::from(before)] >> 8;
+                    let (last, before) = context_bytes!();
+                    let context = LiteralContext::new(mode);
+                    let classes = |byte: u8| context.classes(LITERAL_CLASSES[usize::from(byte)]);
+                    let mut recent = classes(last);
+                    let mut older = context.older(classes(before));
                     literals!(
                         out[at..run_end],
                         {
-                            let recent = context[usize::from(last)];
-                            let id = usize::from((recent | older) & 63);
-                            older = recent >> 8;
-                            last = literal!(roots[id], codes[id]);
-                            last
+                            let id = ((recent | older) & 63) as usize;
+                            older = context.older(recent);
+                            let found = literal!(roots[id], codes[id]);
+                            recent = context.classes(found);
+                            found.to_le_bytes()[2]
                         },
                         |group| {
                             // Each confirmed byte gives the next context. Check all three before consuming any bits.
@@ -1396,17 +1401,16 @@ impl State {
                             if byte_contexts == 0 {
                                 false
                             } else {
-                                let first = context[usize::from(last)];
-                                let second = context[usize::from(a)];
-                                let third = context[usize::from(b)];
-                                let used = (1u64 << ((first | older) & 63))
-                                    | (1u64 << ((second | first >> 8) & 63))
-                                    | (1u64 << ((third | second >> 8) & 63));
+                                let second = classes(a);
+                                let third = classes(b);
+                                let used = (1u64 << ((recent | older) & 63))
+                                    | (1u64 << ((second | context.older(recent)) & 63))
+                                    | (1u64 << ((third | context.older(second)) & 63));
                                 let direct = used & byte_contexts == used;
                                 if direct {
                                     *group = [a, b, c];
-                                    last = c;
-                                    older = third >> 8;
+                                    recent = classes(c);
+                                    older = context.older(third);
                                     consume!(24);
                                 }
                                 direct
@@ -1414,7 +1418,7 @@ impl State {
                         }
                     )
                 } else {
-                    literals!(out[at..run_end], literal!(first_root, codes[0]))
+                    literals!(out[at..run_end], literal!(first_root, codes[0]).to_le_bytes()[2])
                 };
                 if !SINGLE {
                     literal_left = literal_left.wrapping_sub(done);

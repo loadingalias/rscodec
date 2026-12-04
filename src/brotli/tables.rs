@@ -197,18 +197,41 @@ pub(super) static COMMANDS: [Command; 704] = {
     commands
 };
 
-/// The context contributions of each output byte, RFC 7932 Section 7.1.
-/// The low byte applies to the last output byte. The high byte applies to the byte before it.
-pub(super) static CONTEXT: [[u16; 256]; 4] = {
-    let mut table = [[0; 256]; 4];
+/// The bit positions of the two literal context contributions, RFC 7932 Section 7.1.
+/// In each mode, the low six bits select the recent byte's contribution.
+#[derive(Clone, Copy)]
+pub(super) struct LiteralContext {
+    shift: u32,
+    older_mask: u32,
+}
+
+impl LiteralContext {
+    pub(super) fn new(mode: usize) -> Self {
+        Self {
+            shift: [16, 18, 24, 4][mode],
+            older_mask: if mode < 2 { 0 } else { 7 },
+        }
+    }
+
+    pub(super) const fn classes(self, entry: u32) -> u32 {
+        entry >> self.shift
+    }
+
+    pub(super) const fn older(self, classes: u32) -> u32 {
+        (classes >> 6) & self.older_mask
+    }
+}
+
+/// Each leaf holds the literal in bits 16 through 23. Its unused fields hold the UTF-8 and signed context classes.
+pub(super) static LITERAL_CLASSES: [u32; 256] = {
+    let mut table = [0; 256];
     let mut byte = 0;
     while byte < 256 {
-        #[expect(clippy::cast_possible_truncation, reason = "the index is below 256")]
-        let value = byte as u8;
-        table[0][byte] = (value & 0x3f) as u16;
-        table[1][byte] = (value >> 2) as u16;
-        table[2][byte] = u16::from_le_bytes([LUT0[byte], LUT1[byte]]);
-        table[3][byte] = u16::from_le_bytes([LUT2[byte] << 3, LUT2[byte]]);
+        let signed = LUT2[byte] as u32;
+        let utf8 = (LUT0[byte] as u32) | ((LUT1[byte] as u32) << 6);
+        #[expect(clippy::cast_possible_truncation, reason = "the literal is below 256")]
+        let entry = (utf8 << 24) | ((byte as u32) << 16) | (signed << 10) | (signed << 7);
+        table[byte] = entry;
         byte += 1;
     }
     table
