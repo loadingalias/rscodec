@@ -28,5 +28,7 @@ With `std`, rscrypto selects the kernel for the CPU at run time. Without `std`, 
 
 On Linux x86-64, the experimental DEFLATE decoder matched its checked loops on 630,219 fuzz inputs under AddressSanitizer. [Fuzz run and seed recipe](../../fuzz/README.md#raw-deflate)
 
+On the small raw, gzip, and zlib inputs, seven of 18 Xeon cases exceeded 5%. All 18 Graviton4 cases stayed within 5%. [Eight-position comparison](../../benches/README.md#small-deflate-streams-on-linux)
+
 The JSON reader selects SWAR (word-at-a-time scalar code), AVX2, AVX-512, Neon, Neon w/ polynomial multiply, or SIMD128.
 The base64 and hex guide lists the kernels and hardware limits for secret data. [Base64 and hex](base64-and-hex.md#timing-evidence)

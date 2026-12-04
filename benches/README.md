@@ -74,6 +74,32 @@ The four chunk sizes are multiples of 64, so every rotating chunk starts at the 
 The harness also aligns the compressed inputs and the buffers for each session before timing.
 A codec that allocates its own output retains control of that allocation.
 
+## Small DEFLATE Streams on Linux
+
+The shipped build at `8365be2` decoded three level-6 rotations with 64-byte-aligned caller buffers.
+One call and sessions ran at eight stack positions for raw DEFLATE, gzip, and zlib.
+The 102 decoder rows per host verified each output. Each rscodec row allocated zero bytes after setup.
+
+Xeon took 231.42 seconds and Graviton4 took 226.60 seconds for 816 timing rows each.
+A win requires all eight rscodec medians to beat all eight medians of the fastest rival. Percentages compare their means. [All 1,632 timing and heap rows](results/c311-deflate-small-linux.csv)
+
+| Host | Cases | Wins | Ties | Losses | More than 5% slower |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C | 18 | 2 | 1 | 15 | 7 |
+| Graviton4 | 18 | 6 | 0 | 12 | 0 |
+
+The table gives raw DEFLATE. A positive value means that rscodec took longer than the fastest rival.
+
+| Rotating input | Xeon one call | Xeon session | Graviton4 one call | Graviton4 session |
+| --- | ---: | ---: | ---: | ---: |
+| 512 B `dickens` | −2.27% | +5.95% | −6.26% | +3.15% |
+| 512 B `ooffice` | +4.72% | +9.25% | −1.33% | +1.63% |
+| 4 KiB `mr` | +2.29% | +2.04% | +2.70% | +2.53% |
+
+All nine sessions lost on each host. The largest gap was the Xeon zlib session on 512 B `ooffice`, 10.39% behind sirocco.
+On Graviton4, each one-call 512 B case won in all three formats.
+The largest gap there was the zlib session on `dickens`, 3.99% behind sirocco.
+
 ## Small Dynamic DEFLATE Blocks
 
 All 2,048 chunks of the 512 B `dickens` rotation used a dynamic block at zlib-rs level 6.
