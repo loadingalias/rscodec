@@ -239,6 +239,24 @@ It trailed the size-eligible zenflate effort 11 by 80.20% and 67.02%, respective
 Across `dickens`, `twitter`, and `citm_catalog`, encode time rose by 8.61–33.73% on Xeon and 8.99–28.72% on Graviton4.
 Even the fastest stack position for the prototype took longer than the slowest production position in every text comparison. [Original size results](results/c312-deflate-bounded-matches.csv)
 
+## DEFLATE Match Search Instructions
+
+The level-6 and level-9 match search checks a four-byte prefix and four bytes near the longest known match.
+Three trials changed these checks without changing the parse.
+Each trial reproduced the production encoder's bytes on 4,160 streams at 4 KiB, 64 KiB, and 1 MiB. Python's zlib decoded each stream to its input.
+
+On M1 Pro, each process encoded eight rotations of 64 KiB chunks from one file. The count includes process setup.
+Each trial had its own production comparison. The percentages give the change in retired instructions across 16 file and level combinations. [All 48 comparisons](results/c312-deflate-match-search.csv)
+
+| Search change | Cases with more instructions | Range |
+| --- | ---: | ---: |
+| Compare an eight-byte prefix | 15 of 16 | −0.05% to +23.62% |
+| Skip the second check when the addresses match | 5 of 16 | −1.42% to +1.74% |
+| Combine the two comparisons in one branch | 14 of 16 | −1.02% to +6.25% |
+
+Skipping the duplicate check saved 1.42% on level-9 `x-ray`. It added 1.74% on level-9 `twitter` and 1.72% on level-6 `citm_catalog`.
+Combining the comparisons added 4.13% on level-6 `mr` and 6.25% on level 9. These trials gave no basis for a new timing run.
+
 ## Measured Losses
 
 | Owner | What the measurements show |
