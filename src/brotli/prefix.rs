@@ -170,15 +170,14 @@ impl Code {
         self.counts[len] += count as u16;
     }
 
-    fn symbols(&self, len: u32) -> impl Iterator<Item = u16> + '_ {
+    fn symbol_runs(&self, len: u32) -> impl Iterator<Item = core::ops::Range<u16>> + '_ {
         let mut last = self.last[len as usize];
         core::iter::from_fn(move || {
             let &(first, previous) = self.runs.get(usize::from(last))?;
             let end = last + 1;
             last = previous;
-            Some((first..end).rev())
+            Some(first..end)
         })
-        .flatten()
     }
 
     /// Returns true when all 256 literals have eight-bit codes.
@@ -229,6 +228,17 @@ impl Code {
 
     /// Builds the table with the representation of a leaf for this alphabet. Links use the same layout for each alphabet.
     pub(super) fn build_with(&self, table: &mut [u32], root_bits: u32, leaf: impl Fn(u32, u32) -> u32) {
+        self.build_table::<false>(table, root_bits, leaf);
+    }
+
+    /// Writes complete command subtables directly when all their symbols belong to one run.
+    pub(super) fn build_commands(&self, table: &mut [u32], root_bits: u32) {
+        self.build_table::<true>(table, root_bits, |len, sym| {
+            super::tables::COMMANDS[sym as usize].entry.0 | len
+        });
+    }
+
+    fn build_table<const GROUP_RUNS: bool>(&self, table: &mut [u32], root_bits: u32, leaf: impl Fn(u32, u32) -> u32) {
         let root = 1 << root_bits;
         let longest = self.longest();
         if longest == 0 {
@@ -239,30 +249,46 @@ impl Code {
         let (mut prefix, mut start, mut end) = (u32::MAX, root, root);
         for len in (root_bits + 1..=longest).rev() {
             let extra = len - root_bits;
-            for sym in self.symbols(len) {
-                code -= 1;
-                let key = code >> extra;
-                if key != prefix {
-                    prefix = key;
-                    start = end;
-                    end += 1 << extra;
-                    #[expect(clippy::cast_possible_truncation, reason = "a code table has at most 1,752 entries")]
-                    let link = entry(len, start as u32);
-                    table[reverse(key, root_bits)] = link;
+            let width = 1u32 << extra;
+            for run in self.symbol_runs(len) {
+                let first = u32::from(run.start);
+                let mut symbol = u32::from(run.end);
+                while symbol > first {
+                    let key = (code - 1) >> extra;
+                    if key != prefix {
+                        prefix = key;
+                        start = end;
+                        end += width as usize;
+                        #[expect(clippy::cast_possible_truncation, reason = "a code table has at most 1,752 entries")]
+                        let link = entry(len, start as u32);
+                        table[reverse(key, root_bits)] = link;
+                    }
+                    let sub = &mut table[start..end];
+                    if GROUP_RUNS && code.is_multiple_of(width) && symbol - first >= width {
+                        // The run fills this prefix. Its entries need no replication.
+                        code -= width;
+                        symbol -= width;
+                        if let [a, b] = sub {
+                            *a = leaf(len, symbol);
+                            *b = leaf(len, symbol + 1);
+                        } else {
+                            for offset in 0..width {
+                                sub[reverse(offset, extra)] = leaf(len, symbol + offset);
+                            }
+                        }
+                    } else {
+                        code -= 1;
+                        symbol -= 1;
+                        replicate(sub, reverse(code, extra), width as usize, leaf(len, symbol));
+                    }
                 }
-                replicate(
-                    &mut table[start..end],
-                    reverse(code, extra),
-                    1 << extra,
-                    leaf(len, u32::from(sym)),
-                );
             }
             code >>= 1;
         }
         let short = longest.min(root_bits);
         let period = 1 << short;
         for len in (1..=short).rev() {
-            for sym in self.symbols(len) {
+            for sym in self.symbol_runs(len).flat_map(Iterator::rev) {
                 code -= 1;
                 replicate(
                     &mut table[..period],

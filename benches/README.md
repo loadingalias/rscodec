@@ -686,7 +686,7 @@ A compile-time width reduced instructions by 2.16% and increased cycles by 5.88%
 Both trials reproduced 37,914 progress reports and all output bytes on 45 Google vectors. Those vectors exercised 28 eight-bit and 32 ten-bit command tables.
 A third trial checked the bounds once per subtable. It retired 1.56% more instructions and used 6.02% more cycles.
 It reproduced 440 complete tables, including the untouched arena entries. All 153,560 symbol lookups matched the expected canonical codes.
-The decoder keeps the existing builder. [Hardware counters for each decoder and trial](results/c306-brotli-citm-native-counters-xeon.csv)
+These three trials stopped. [Hardware counters for each decoder and trial](results/c306-brotli-citm-native-counters-xeon.csv)
 
 All 2,048 chunks used one command table with an eight-bit root. The first 448 symbols used nine bits. The next 256 used eleven.
 This gives 224 subtables with two entries and 32 with eight. The decoder writes 960 entries per command table, including its root.
@@ -699,7 +699,31 @@ The production decoder and the build that counted each path both reproduced all 
 On M1 Pro, the decoder and a build that counted symbol runs reproduced the same 8,192 inputs with equal progress.
 The reader recorded eleven runs of consecutive symbols for each of the 4,902 command tables.
 In each table, 251 of 256 subtables fit entirely within one recorded run. These subtables held 676 of the 704 command symbols.
-The other five subtables crossed a run boundary. A builder that writes complete subtables from a run still needs a Xeon measurement.
+The other five subtables crossed a run boundary.
+
+## Brotli Command Subtables on Xeon
+
+The decoder writes a complete command subtable directly when one run of consecutive symbols covers it. The remaining entries use the existing replication step.
+The native Xeon 6975P-C compared the builder with its parent at `47e8e21`, `mbrotli`, and `burli` at eight stack positions.
+Both rscodec libraries used `-C target-cpu=native`, optimization level 3, overflow checks, and 16 code generation units.
+Times below are the means of eight medians for one-call decode at quality 2 and window 22.
+
+| Rotating 512 B input | Parent (ns) | New builder (ns) | Fastest rival, `burli` (ns) | Time saved against parent |
+| --- | ---: | ---: | ---: | ---: |
+| `citm_catalog` | 3,274.78 | 2,235.32 | 3,052.67 | 31.74% |
+| `mr` | 4,396.57 | 3,334.49 | 4,326.29 | 24.16% |
+| `mozilla` | 1,467.71 | 1,059.99 | 1,427.24 | 27.78% |
+
+Across 12 rotating cases, the parent won six, tied one, and lost five. The new builder won eleven and tied one.
+The tie was the 1 MiB quality-2 `mozilla` session. Its mean took 0.42% longer than `mbrotli`.
+The 512 B `dickens` controls took 0.43–0.56% longer than the parent. The stored `sao` controls took 0.01–0.33% longer.
+Each rscodec row recorded zero heap allocations after setup. Criterion took ten samples per row with a 50 ms warm-up and a 200 ms measurement target. [All 424 timing and heap rows](results/c306-brotli-command-runs-xeon.csv)
+
+Over 2,097,152 one-call `citm_catalog` decodes per version, cycles per chunk fell from 12,631 to 8,631. Instructions fell from 66,428 to 42,637.
+The Xeon spent 133.91 seconds on timing and counters. [Hardware counters](results/c306-brotli-command-runs-counters-xeon.csv)
+
+On M1 Pro and Xeon, 2,200 command-table builds matched the parent across two root widths and five ways to split symbol runs.
+All 767,800 canonical symbol lookups matched their expected symbols and lengths. Both public entry points matched the expected bytes and progress on 37,914 calls across 45 Google vectors.
 
 ## Brotli Release Comparison At `487550e`
 
@@ -747,4 +771,8 @@ The repeated 4 KiB `ooffice` case decodes the first chunk at quality 8 and windo
 
 At `13d4870`, the 16-byte copy loop needed 16 spare bytes after the match. An exact-size output sent the entire match through the byte loop. Only four of the 256 rotating chunks reached that loop. Together they copied 3,426 bytes there. The decoder and the build that counted copies reproduced every chunk with identical input and output counts.
 
-The decoder now fills the destination from the preceding byte when a distance-one match has fewer than 16 spare bytes. On M1 Pro, both decoders matched the expected output and progress on 37,914 fragmented calls across 45 Google vectors. Another 286 calls checked output limits, split input, work limits, and trailing bytes on the repeated chunk. The Linux speed of this change still needs measurement. [Earlier Linux comparison](#brotli-release-comparison-at-487550e)
+The decoder now fills the destination from the preceding byte when a distance-one match has fewer than 16 spare bytes. On M1 Pro, both decoders matched the expected output and progress on 37,914 fragmented calls across 45 Google vectors. Another 286 calls checked output limits, split input, work limits, and trailing bytes on the repeated chunk. [Earlier Linux comparison](#brotli-release-comparison-at-487550e)
+
+On the native Xeon, the decoder before the fill at `5c57af1` took 6,964.80 ns on the repeated chunk. The fill at `47e8e21` took 2,564.41 ns, a 63.18% reduction.
+The new command builder took 2,617.89 ns. This was 2.09% longer than the fill alone and 0.52% longer than `burli`. Their eight-position ranges overlapped.
+The Graviton4 result for the fill remains open. [Same-run timings](results/c306-brotli-command-runs-xeon.csv)

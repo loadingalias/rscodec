@@ -930,9 +930,7 @@ impl State {
                         DistanceEntry::encode(len, symbol, postfix, direct)
                     });
                 } else if group == COMMAND {
-                    self.reader
-                        .code
-                        .build_with(table, bits, |len, sym| COMMANDS[sym as usize].entry.0 | len);
+                    self.reader.code.build_commands(table, bits);
                 } else if self.trees[0] > 1 {
                     self.reader
                         .code
