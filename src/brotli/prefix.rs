@@ -299,8 +299,8 @@ pub(super) struct CodeReader {
     unit: Unit,
     alphabet: u32,
     pub(super) code: Code,
-    /// The code length code: its lengths and its table, all codes of at most 5 bits.
-    cl: [u8; 18],
+    /// Each bit identifies a code length symbol. The five masks hold symbols with lengths 1 through 5.
+    cl_symbols: [u32; 5],
     cl_table: [u32; 32],
     /// The next index of [`ORDER`], or the next symbol.
     at: u32,
@@ -317,7 +317,7 @@ impl CodeReader {
         unit: Unit::Start,
         alphabet: 0,
         code: Code::EMPTY,
-        cl: [0; 18],
+        cl_symbols: [0; 5],
         cl_table: [0; 32],
         at: 0,
         space: 0,
@@ -356,7 +356,7 @@ impl CodeReader {
         let hskip = r.peek(2)? as u32;
         if hskip != 1 {
             r.consume(2);
-            self.cl = [0; 18];
+            self.cl_symbols = [0; 5];
             self.at = hskip;
             self.space = 32;
             self.nonzero = 0;
@@ -414,9 +414,10 @@ impl CodeReader {
             r.peek(len)?;
             r.consume(len);
             let value = CL_VALUE[peek];
-            self.cl[ORDER[self.at as usize]] = value;
+            let symbol = ORDER[self.at as usize];
             self.at += 1;
             if value != 0 {
+                self.cl_symbols[usize::from(value - 1)] |= 1 << symbol;
                 self.space -= 32 >> value;
                 self.nonzero += 1;
                 if self.space <= 0 {
@@ -430,7 +431,7 @@ impl CodeReader {
                 r.position().wrapping_sub(u64::from(len)),
             ));
         }
-        build_short(&self.cl, self.nonzero, &mut self.cl_table);
+        build_short(&self.cl_symbols, self.nonzero, &mut self.cl_table);
         self.at = 0;
         self.space = SPACE;
         self.prev = LENGTH_FIRST;
@@ -521,31 +522,21 @@ impl CodeReader {
 }
 
 /// The table of the code length code: 32 entries, as each code has at most 5 bits.
-fn build_short(lengths: &[u8; 18], nonzero: u32, table: &mut [u32; 32]) {
+fn build_short(symbols: &[u32; 5], nonzero: u32, table: &mut [u32; 32]) {
     if nonzero == 1 {
-        let sym = lengths.iter().position(|&len| len != 0).unwrap_or_default();
-        #[expect(clippy::cast_possible_truncation, reason = "a code length symbol is below 18")]
-        table.fill(entry(0, sym as u32));
+        let mask = symbols.iter().fold(0, |all, mask| all | mask);
+        table.fill(entry(0, mask.trailing_zeros()));
         return;
     }
-    let mut counts = [0u32; 6];
-    for &len in lengths {
-        counts[usize::from(len)] += 1;
-    }
-    counts[0] = 0;
-    let mut next = [0u32; 6];
     let mut code = 0;
-    for len in 1..6 {
-        code = (code + counts[len - 1]) << 1;
-        next[len] = code;
-    }
-    for (sym, &len) in lengths.iter().enumerate() {
-        if len != 0 {
-            let code = next[usize::from(len)];
-            next[usize::from(len)] += 1;
-            #[expect(clippy::cast_possible_truncation, reason = "a code length symbol is below 18")]
-            let value = entry(u32::from(len), sym as u32);
-            replicate(table, reverse(code, u32::from(len)), 1 << len, value);
+    for (len, &mask) in (1..=5).zip(symbols) {
+        code <<= 1;
+        let mut remaining = mask;
+        while remaining != 0 {
+            let sym = remaining.trailing_zeros();
+            remaining &= remaining - 1;
+            replicate(table, reverse(code, len), 1 << len, entry(len, sym));
+            code += 1;
         }
     }
 }

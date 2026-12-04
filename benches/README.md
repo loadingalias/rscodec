@@ -328,7 +328,7 @@ Four batches of 128 calls rotated decoder order at one stack position. The table
 
 The x86-64 build ran under Rosetta to count successful eight-byte refills. On the same `mr` rotation, refills fell from 269,343 to 260,614.
 On two 1 MiB `dickens` chunks, they fell from 478,907 to 462,171. The native M1 Pro build used the same refill counts as its baseline.
-Xeon timing of the short-literal change remains open.
+The Xeon comparison includes the short-literal change in the six decoder changes through `d035b60`. [Xeon timings](#brotli-decoder-timings-on-xeon)
 
 ## Stored Brotli Blocks
 
@@ -348,7 +348,7 @@ Four batches rotated the decoder order at one stack position. The table gives th
 | `burli` | 62.6 | 630.6 | 181.6 |
 
 On the Xeon at `bca82e9`, the eight-position means were 30.20 ns for rscodec and 28.17 ns for `burli`.
-Xeon timing of the byte-aligned rewind remains open. [Xeon timing rows](results/c306-brotli-command-leaf-timings.csv)
+The later Xeon comparison includes the byte-aligned rewind. [Earlier timings](results/c306-brotli-command-leaf-timings.csv) · [Later timings](#brotli-decoder-timings-on-xeon)
 
 ## Brotli Tables With Short Codes
 
@@ -371,7 +371,7 @@ The new decoder averaged 1,365.9 ns, against 1,391.1 ns for the baseline, 1,648.
 
 On Xeon at `bca82e9`, the 64 KiB input took 6.03% longer than the fastest rival in one call and 6.24% longer in sessions.
 The 512 B input took 12.27% longer in one call.
-The changes above need Xeon timing. [Xeon timing rows](results/c306-brotli-command-leaf-timings.csv)
+The later Xeon comparison includes both table changes. [Earlier timings](results/c306-brotli-command-leaf-timings.csv) · [Later timings](#brotli-decoder-timings-on-xeon)
 
 All 2,048 command tables for 512 B `dickens` at quality 5 fit in their eight-bit roots.
 At `999711f`, sizing each table checked the seven length counts above eight. Building the table checked those counts again.
@@ -380,7 +380,7 @@ The reader now records the longest code length. Both operations use that length.
 For this case, the Linux x86-64 assembly path through `Code::size` fell from 58 instructions to 18.
 The Linux AArch64 path fell from 41 to 14. These counts cover one call from function entry through return.
 Both targets used `nightly-2026-11-02`, optimization level 3, 16 codegen units, and overflow checks.
-The decoder with a borrowed arena and window occupied 39,320 bytes in all four builds. End-to-end timing remains open.
+The decoder with a borrowed arena and window occupied 39,320 bytes in all four builds. [Complete decode timings on Xeon](#brotli-decoder-timings-on-xeon)
 
 ## Short Brotli Headers
 
@@ -453,7 +453,77 @@ On two `mozilla` chunks the decoder also handled 464,933 groups of three literal
 
 At quality 11 and window 22, the candidate matched `d035b60` on 4,414,666 fragmented calls across the five sampled inputs.
 M1 Pro and x86-64 under Rosetta each decoded all 45 Google vectors through both public entry points.
-These counts establish byte and progress agreement. Elapsed time against the two rivals remains open.
+The Xeon comparison measures elapsed time for this decoder and its predecessor. [Xeon timings](#brotli-decoder-timings-on-xeon)
+
+## Brotli Decoder Timings on Xeon
+
+On 30 selected cases, five moved within 5% of the fastest rival between `bca82e9` and `1e7fcbc`. Four remained over the limit.
+All four decoder revisions reproduced the original bytes and allocated zero bytes after setup. The Xeon passed all 17 Brotli tests at `1e7fcbc`.
+
+One Linux Xeon 6975P-C core decoded 15 inputs at window 22, in one call and in sessions.
+Each process timed four decoder revisions, `mbrotli`, and `burli` on the same rotating chunks. Eight processes used distinct stack positions.
+A win requires all eight decoder medians to beat every rival median. The 5% limit compares the means of the eight medians.
+The 1,440 timing rows took 593.91 seconds. [Timings and heap measurements](results/c306-brotli-prefix-lengths.csv)
+
+| Decoder revision | Wins | Ties | Losses | Over 5% slower |
+| --- | ---: | ---: | ---: | ---: |
+| Earlier decoder (`bca82e9`) | 15 | 2 | 13 | 9 |
+| Six decoder changes through `d035b60` | 16 | 3 | 11 | 3 |
+| Reuse the previous literal context contribution (`999711f`) | 15 | 4 | 11 | 4 |
+| Keep the longest code length (`1e7fcbc`) | 16 | 4 | 10 | 4 |
+
+These nine cases exceeded the 5% limit in at least one revision. Each percentage gives the extra decode time against the fastest rival in the same run.
+
+| Input | Size | Quality | Operation | `bca82e9` | `d035b60` | `999711f` | `1e7fcbc` |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| `mr` | 64 KiB | 11 | One call | 10.70% | 8.32% | 9.59% | 9.28% |
+| `mr` | 64 KiB | 11 | Session | 10.20% | 7.62% | 8.88% | 8.37% |
+| `citm_catalog` | 512 B | 5 | One call | 12.01% | 8.28% | 9.11% | 8.21% |
+| `mr` | 1 MiB | 11 | One call | 5.45% | 4.87% | 5.60% | 5.21% |
+| `mr` | 1 MiB | 11 | Session | 5.12% | 3.95% | 4.70% | 4.83% |
+| `x-ray` | 1 MiB | 11 | One call | 7.06% | 3.63% | 4.76% | 4.67% |
+| `x-ray` | 1 MiB | 11 | Session | 6.64% | 3.05% | 4.23% | 4.24% |
+| `citm_catalog` | 64 KiB | 11 | Session | 6.55% | 1.48% | 0.70% | 1.07% |
+| `dickens` | 512 B | 8 | One call | 5.09% | 1.70% | 1.68% | 1.26% |
+
+The earlier 40-case comparison recorded ten cases over 5%. The new run included all ten.
+Six met the limit at `1e7fcbc`. Four of those six also met it at `bca82e9` in the new run. [Earlier comparison](#brotli-command-lengths)
+
+A second Xeon run sampled one-call decoding. On 64 KiB `mr`, `1e7fcbc` retired 2,086,887 instructions per call. `mbrotli` retired 1,550,529.
+The prefix table root lookup and the line that reads its code length received 1,854 of 6,413 rscodec cycle samples.
+On 512 B `citm_catalog`, counting the 18 code length symbols before building the short table received 302 of 6,973 samples. [Hardware counters and source line counts](results/c306-brotli-prefix-lengths-profile.csv)
+
+## Brotli Code Length Symbols
+
+The decoder now groups the 18 code length symbols by length as it reads them. It builds the short prefix table directly from those groups.
+On 512 B `citm_catalog` at quality 5, one-call time fell from 1,705.10 ns to 1,620.83 ns. The gap to `burli` fell below 5%.
+
+One Xeon 6975P-C core timed six inputs at window 22, in one call and in sessions.
+The run compared the parent (`1e7fcbc`), the changed decoder, `mbrotli`, and `burli` at eight stack positions.
+All four decoders reproduced the original uncompressed bytes. Both rscodec builds allocated zero bytes after setup. The 384 timing rows took 153.63 seconds. [All timing and heap measurements](results/c306-brotli-short-alphabet.csv)
+
+| Decoder | Wins | Ties | Losses | Over 5% slower |
+| --- | ---: | ---: | ---: | ---: |
+| Parent | 4 | 2 | 6 | 4 |
+| Grouped symbols | 6 | 0 | 6 | 3 |
+
+The percentages compare each decoder's mean of eight medians with the fastest rival in the same run. A negative value means less decode time.
+
+| Input | Size | Quality | Operation | Fastest rival | Parent | Grouped symbols |
+| --- | ---: | ---: | --- | --- | ---: | ---: |
+| `citm_catalog` | 512 B | 5 | One call | `burli` | +7.08% | +1.79% |
+| `citm_catalog` | 512 B | 5 | Session | `burli` | −9.62% | −13.95% |
+| `dickens` | 512 B | 5 | One call | `burli` | −0.31% | −3.88% |
+| `mozilla` | 512 B | 0 | One call | `burli` | +1.40% | −3.20% |
+| `mr` | 64 KiB | 11 | One call | `mbrotli` | +9.92% | +9.29% |
+| `mr` | 64 KiB | 11 | Session | `mbrotli` | +8.04% | +7.32% |
+| `mr` | 1 MiB | 11 | One call | `mbrotli` | +5.93% | +5.97% |
+
+Nine cases ran faster than the parent at all eight stack positions. The other three had overlapping ranges.
+The two new wins were one-call `dickens` and `mozilla`. Three quality-11 `mr` cases still exceeded the 5% limit.
+
+On M1 Pro, both public entry points matched the parent's bytes, status, and input and output counts across 259,872 calls on 45 Google vectors.
+The decoder with a borrowed window and table arena occupied 39,320 bytes in both builds.
 
 ## Published Linux Comparison
 

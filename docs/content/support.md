@@ -33,10 +33,10 @@ Without `std`, the build target selects that loop. [Decoder guide](brotli.md)
 
 | Target | Decoder evidence |
 | --- | --- |
-| macOS AArch64 | M1 Pro passed all 17 Brotli tests. The packed-context decoder matched the expected bytes of all 45 Google vectors in 135 decodes. |
-| macOS x86-64 under Rosetta | All 135 decodes matched the expected bytes. Both Mac builds matched `d035b60` in read count, write count, and status across 163,695 calls each. |
-| Linux x86-64 | Xeon 6975P-C passed all 15 Brotli tests at `bca82e9`. Ten of 40 selected comparisons exceeded the fastest rival's mean by over 5%. |
+| macOS AArch64 | M1 Pro passed all 17 Brotli tests. Both public entry points matched the parent decoder across 259,872 calls on 45 Google vectors. |
+| macOS x86-64 under Rosetta | At `999711f`, all 135 decodes of the 45 Google vectors matched the expected bytes. Progress matched `d035b60` across 163,695 calls. |
+| Linux x86-64 | Xeon 6975P-C passed all 17 Brotli tests with the short prefix table change. It won six of 12 selected cases. Three exceeded the 5% limit. |
 | Linux AArch64 | Graviton4 passed the 14 Brotli tests at `92f4224` and decoded the rotating benchmark streams in one call and in sessions. |
 | Windows x64 | Xeon passed the 14 Brotli tests at `92f4224` and decoded the rotating benchmark streams in one call and in sessions. |
 
-The release speed requirement remains open. [Comparison by host](../../benches/README.md#brotli-prefix-tables) · [Short literal runs](../../benches/README.md#short-brotli-literal-runs)
+The release speed requirement remains open. [Comparison by host](../../benches/README.md#brotli-prefix-tables) · [30 selected Xeon cases](../../benches/README.md#brotli-decoder-timings-on-xeon) · [Short prefix table measurements](../../benches/README.md#brotli-code-length-symbols)

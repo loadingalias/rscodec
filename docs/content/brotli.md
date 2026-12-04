@@ -1,7 +1,7 @@
 # Decode Brotli Streams
 
 The experimental `brotli` feature decodes RFC 7932 streams with window bits from 10 to 24. It uses caller-owned storage and allocates nothing.
-The decoder is on the local `blocked/C306` branch. Its release depends on the speed comparison. [Measurements](../../benches/README.md#brotli-command-lengths)
+The decoder is on the local `blocked/C306` branch. Its release depends on the speed comparison. [30 selected Xeon cases](../../benches/README.md#brotli-decoder-timings-on-xeon) · [Short prefix table measurements](../../benches/README.md#brotli-code-length-symbols)
 
 Use Rust 1.101 or later in the sibling Cargo project. Add the local decoder as a path dependency.
 
