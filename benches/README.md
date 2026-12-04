@@ -297,6 +297,32 @@ The second selected all 16 on `x-ray` and 15 on `ooffice`.
 The first `x-ray` stream with the separate index contained 3,216 three-byte matches. It used six blocks against nine in production.
 [Two-position selections](results/c312-deflate-two-positions-selection.csv) · [Separate-index selections](results/c312-deflate-separate-index-selection.csv)
 
+## Greedy DEFLATE Parsing on Binary Input
+
+Three parsers chose matches immediately on streams with a large sampled alphabet. The text controls used the production lazy parse.
+Each parser used 670,008 bytes of workspace. Libdeflate verified all 4,158 streams per encoder. Each of 176 fragmented encodes matched one call. [Selected chunks](results/c312-deflate-separate-index-selection.csv)
+
+| Parser | Binary totals within libdeflate level 2 | Level-6 `x-ray` bytes at 64 KiB | Level-6 `x-ray` time against production |
+| --- | ---: | ---: | ---: |
+| One three-byte chain | 15 of 30 | 723,375 | −1.43% |
+| Separate three-byte and four-byte indexes | 24 of 30 | 718,419 | +23.73% |
+| Read both indexes one position ahead | 27 of 30 | 718,419 | +14.44% |
+
+The last trial also gave each index twice as many slots on short streams. The three remaining size losses were all at level 6.
+At 4 KiB and 64 KiB, `sao` exceeded libdeflate level 2 by 98 and 1,364 bytes. At 1 MiB, `ooffice` exceeded it by 254 bytes.
+All 1,418 text streams matched production byte for byte in every trial. On Graviton4, both `dickens` controls took longer at every position.
+Each trial kept the production encoder on the same host and measured eight stack positions. Every timed encoder used zero heap after setup.
+
+The single chain led production in nine of ten timed binary cases. Reading ahead beat the separate-index parser in all ten.
+On the first 64 KiB of `x-ray`, an independent replay matched all 36,099 token decisions. Older chain entries supplied 734 matches the newest entry missed.
+[Chain search counts](results/c312-deflate-greedy-chain-census.csv)
+
+| Trial | Bytes and independently checked streams | Eight-position timings |
+| --- | --- | --- |
+| One chain | [Size totals](results/c312-deflate-greedy-sizes-graviton4.csv) | [256 rows](results/c312-deflate-greedy-times-graviton4.csv) |
+| Separate indexes | [Size totals](results/c312-deflate-twoindex-sizes-graviton4.csv) | [256 rows](results/c312-deflate-twoindex-times-graviton4.csv) |
+| Read ahead | [Size totals](results/c312-deflate-ahead-sizes-graviton4.csv) | [384 rows](results/c312-deflate-ahead-times-graviton4.csv) |
+
 ## Measured Losses
 
 | Owner | What the measurements show |
