@@ -341,6 +341,9 @@ On Graviton4, 27 of 30 binary size totals met libdeflate level 2. The three larg
 They exceeded level 2 by 78, 98, and 1,242 bytes, respectively.
 At 64 KiB, level-6 `x-ray` took 0.92% less time than the previous greedy parser and 15.15% more than production.
 The level-6 and level-9 `dickens` controls took 0.59% and 0.42% more time than production. Both ranges exceeded production across all eight positions.
+On Graviton4, the wide index and the compact index produced the same five instructions to exchange a full-width position.
+Both used one 32-bit load and one 32-bit store. The compiler also used full-width accesses at the compact helper’s source lines in the library.
+The cause of the text timing gap remains open.
 
 The public round-trip test uses binary records with a shared three-byte prefix. The 4 KiB input selects the compact parser.
 At levels 6 and 9, its first match starts at output byte four, has length three, and reaches four bytes back.
