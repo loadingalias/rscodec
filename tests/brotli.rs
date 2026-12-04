@@ -125,6 +125,30 @@ fn known_streams_of_rfc_7932_decode_to_their_bytes() {
 }
 
 #[test]
+fn a_complete_stored_stream_respects_the_work_limit_and_leaves_the_following_bytes() {
+    // RFC 7932 stores five bytes with a 22-bit window, then an empty final meta-block.
+    let mut stream = [0x0b, 0x02, 0x80, b'h', b'e', b'l', b'l', b'o', 0x03, 0xd1];
+    let mut decoder = Decoder::new([], []);
+    let mut out = [0; 5];
+    let progress = decoder
+        .decode_at(&stream, &mut out, 0, 5)
+        .expect("five bytes of work cover the stored block");
+    assert_eq!((progress.read, progress.written, progress.status), (9, 5, Status::Done));
+    assert_eq!(&out, b"hello");
+    decoder.reset();
+    let error = decoder
+        .decode_at(&stream, &mut out, 0, 4)
+        .expect_err("the fifth byte exceeds the work limit");
+    assert_eq!(error.kind(), ErrorKind::Work);
+    decoder.reset();
+    stream[8] |= 0x80;
+    let error = decoder
+        .decode_at(&stream, &mut out, 0, 5)
+        .expect_err("the final header has nonzero padding");
+    assert_eq!((error.kind(), error.offset()), (ErrorKind::Header, 8));
+}
+
+#[test]
 fn the_test_vectors_of_googles_repository_decode_to_their_files() {
     // The checksum list names each fetched file: `X.compressed` and `X.compressed.NN` decode to `X`.
     let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");

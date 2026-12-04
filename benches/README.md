@@ -647,3 +647,21 @@ The rival had the lowest mean among eligible libraries. [All 308 comparisons](re
 | Hex kernels | On Xeon, the 32-byte decode kernel beat faster-hex in an earlier run. The public call lost. AVX-512 warm-up and power state remain unconfirmed explanations. On Graviton4, 256-byte encode used the same loop instructions in both builds. The cycle difference remains unexplained. |
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
 | Float writer | Removing the second rounding path reduced random float print time in all four builds. On native Xeon, printing random values took 1.054 times as long as zmij. The remaining cause is unknown. |
+
+## Direct Copy Of Stored Brotli Streams
+
+A single `decode_at` call can validate a complete stored meta-block, copy the payload, and consume the empty final header.
+For a compressed block with one literal tree, the table entry supplies the shift count directly.
+
+The shipped build ran eight input cases in one call and in sessions at eight stack positions on Xeon.
+The table compares mean time with the fastest of `burli` and `mbrotli`. A negative value means less time.
+
+| One-call input | Previous decoder | Direct copy alone | Direct copy and literal shift |
+| --- | ---: | ---: | ---: |
+| 512 B `sao`, quality 0 | +8.21% | −39.30% | −39.24% |
+| 512 B `sao`, quality 2 | +6.72% | −40.14% | −40.09% |
+| 1 MiB `mozilla`, quality 2 | +4.07% | +3.96% | +0.30% |
+
+The combined changes won 13 of the 16 focused cases. Three ranges overlapped. The largest mean gap was 1.83%.
+All rscodec rows used zero heap after setup. Each trial matched 37,914 calls across 45 published vectors and 6,570 calls on stored-stream boundaries.
+[All 640 timing rows](results/c306-brotli-direct-xeon.csv)

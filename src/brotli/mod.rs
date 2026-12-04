@@ -141,6 +141,59 @@ const fn mask(bits: u32) -> u64 {
     (1 << bits) - 1
 }
 
+/// The width and value of WBITS in RFC 7932 Section 9.1. The reserved large-window encoding has value zero.
+const fn window_header(bits: u64) -> (u32, u32) {
+    let group = ((bits >> 1) & 7) as u32;
+    let tail = ((bits >> 4) & 7) as u32;
+    if bits & 1 == 0 {
+        (1, 16)
+    } else if group != 0 {
+        (4, 17 + group)
+    } else {
+        (
+            7,
+            match tail {
+                0 => 17,
+                1 => 0,
+                _ => 8 + tail,
+            },
+        )
+    }
+}
+
+/// Decodes this length field when its highest nibble is canonical, as required by RFC 7932 Section 9.2.
+const fn meta_length(width: u32, raw: u32) -> Option<u32> {
+    if width > 16 && raw >> (width - 4) == 0 {
+        None
+    } else {
+        Some(raw + 1)
+    }
+}
+
+/// A complete uncompressed meta-block followed by an empty final meta-block.
+/// Checks the two headers and their zero padding before lending the payload.
+fn stored_stream(input: &[u8]) -> Option<(&[u8], usize, usize)> {
+    let bits = u64::from_le_bytes(*input.first_chunk::<8>()?);
+    let (window_bits, window) = window_header(bits);
+    let block = bits >> window_bits;
+    let nibbles = ((block >> 1) & 3) as u32;
+    if window == 0 || block & 1 != 0 || nibbles == 3 {
+        return None;
+    }
+    let width = 16 + 4 * nibbles;
+    #[expect(clippy::cast_possible_truncation, reason = "the length field has at most 24 bits")]
+    let raw = ((block >> 3) & mask(width)) as u32;
+    let len = meta_length(width, raw)? as usize;
+    let header_bits = window_bits + width + 4;
+    let header = header_bits.div_ceil(8);
+    // The stored flag is the last header bit. Each following bit up to the next byte must be zero.
+    if (bits >> (header_bits - 1)) & mask(1 + 8 * header - header_bits) != 1 {
+        return None;
+    }
+    let end = header as usize + len;
+    (*input.get(end)? == 3).then(|| (&input[header as usize..end], end + 1, (1usize << window) - 16))
+}
+
 impl Reader<'_> {
     /// Gives at least 56 valid bits while the input lasts. No unit holds more.
     fn refill(&mut self) {
@@ -479,6 +532,27 @@ where
         };
         if expected != Some(at) || at > buf.len() {
             return Err(state.buffer_error());
+        }
+        if at == 0
+            && state.step == Step::Stream
+            && state.bits == 0
+            && state.n == 0
+            && let Some((bytes, read, window)) = stored_stream(input)
+            && bytes.len() <= work
+            && bytes.len() <= buf.len()
+        {
+            let written = bytes.len();
+            buf[..written].copy_from_slice(bytes);
+            state.step = Step::Done;
+            state.window_size = window;
+            state.filled = Some(written);
+            state.total = written as u64;
+            state.bits = (read as u64) * 8;
+            return Ok(Progress {
+                read,
+                written,
+                status: Status::Done,
+            });
         }
         state.filled = Some(at);
         let mut r = state.reader(input);
@@ -1270,7 +1344,10 @@ impl State {
         macro_rules! literal {
             ($root:expr, $offset:expr) => {{
                 let found = lookup_root($root, tables, $offset, buf);
-                consume!(found & 15);
+                let bits = found & 15;
+                // A single literal tree stores its symbol at bit 16. Its low six bits give the shift count.
+                buf = buf.wrapping_shr(if SINGLE { found } else { bits });
+                n = n.wrapping_sub(bits);
                 found
             }};
         }
@@ -1572,20 +1649,11 @@ impl State {
         if self.step == Step::Stream {
             r.refill();
             let bits = r.peek_some(7);
-            let (len, wbits) = if bits & 1 == 0 {
-                (1, 16)
-            } else if bits >> 1 & 7 != 0 {
-                (4, 17 + (bits >> 1 & 7))
-            } else if bits >> 4 & 7 == 1 {
-                // 0010001 is the large window of RFC 9841, which this decoder does not take.
-                r.peek(7)?;
-                return Err(Stop::Refuse(ErrorKind::Header));
-            } else if bits >> 4 & 7 != 0 {
-                (7, 8 + (bits >> 4 & 7))
-            } else {
-                (7, 17)
-            };
+            let (len, wbits) = window_header(bits);
             r.peek(len)?;
+            if wbits == 0 {
+                return Err(Stop::Refuse(ErrorKind::Header));
+            }
             // The window of `decode` is the ring `out`, with 16 bytes past the window of the stream, so a copy
             // that writes past its end never overwrites a byte that a later copy reads.
             if self.filled.is_none() && 1 << wbits > out.len() {
@@ -1700,14 +1768,11 @@ impl State {
         }
         let nibbles = nibbles + 4;
         let width = nibbles * 4;
-        let len = field(width)?;
-        if nibbles > 4 && len >> (width - 4) == 0 {
-            return Err(Stop::Refuse(ErrorKind::Header));
-        }
+        let len = meta_length(width, field(width)?).ok_or(Stop::Refuse(ErrorKind::Header))?;
         let uncompressed = !last && field(1)? == 1;
         r.consume(at);
         self.last = last;
-        self.left = len + 1;
+        self.left = len;
         if uncompressed {
             r.align()?;
             self.step = Step::Uncompressed;

@@ -68,6 +68,7 @@ Both entry points take an arena of `u32` prefix-table entries. Choose its length
 `brotli::TABLES_MAX` is 667,136 entries and serves every supported stream. A smaller arena can give `ErrorKind::Workspace`.
 
 The work limit applies to one call. It counts output bytes, four bytes per table entry written, and context-map bytes.
+A stream with one uncompressed meta-block and an empty final header needs one work unit per output byte. It needs no table entries.
 Exceeding it gives the terminal `ErrorKind::Work`. Enforce a separate limit on the total decoded size.
 
 On a terminal error, `kind()` gives the cause and `offset()` gives the byte containing the start of the failed unit.
