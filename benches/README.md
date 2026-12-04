@@ -342,6 +342,18 @@ They exceeded level 2 by 78, 98, and 1,242 bytes, respectively.
 At 64 KiB, level-6 `x-ray` took 0.92% less time than the previous greedy parser and 15.15% more than production.
 The level-6 and level-9 `dickens` controls took 0.59% and 0.42% more time than production. Both ranges exceeded production across all eight positions.
 
+The public round-trip test uses binary records with a shared three-byte prefix. The 4 KiB input selects the compact parser.
+At levels 6 and 9, its first match starts at output byte four, has length three, and reaches four bytes back.
+Both levels produced 415 bytes. In one scratch build, adding one to the distance made libdeflate return `BadData`.
+
 All 4,158 streams matched a separate encoder with full-width positions and decoded to their input with libdeflate.
 All 1,418 text streams matched production bytes. Another 126 boundary checks covered 32 KiB crossings, encoder reuse, and fragmented calls.
 [Size totals](results/c312-deflate-compact-sizes-graviton4.csv) · [Timing and heap](results/c312-deflate-compact-times-graviton4.csv) · [Parser selection](results/c312-deflate-compact-selection-graviton4.csv)
+
+Changing the greedy loop to update its position table once per 32 KiB interval kept all 4,158 streams byte-identical.
+All 176 fragmented encodes and 126 boundary comparisons also matched. Python zlib decoded every stream, including the 63 distinct boundary streams.
+Both encoders occupied 670,008 bytes.
+
+On Graviton4, 4,096 level-6 encodes of rotating 64 KiB `x-ray` chunks retired 0.086% fewer instructions with the interval update.
+Cycles fell 0.73% in the same count. Both encoders wrote 718,420 bytes per rotation of 16 chunks.
+[Instruction and cycle counts](results/c312-deflate-compact-interval-graviton4.csv)

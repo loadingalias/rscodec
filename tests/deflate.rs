@@ -652,8 +652,16 @@ mod independent {
     #[test]
     fn libdeflate_and_the_decoder_decode_each_stream_of_the_encoder_to_its_input() {
         let mut inputs = inputs();
-        // The records share a three-byte prefix. Its first repeat can copy only from byte zero.
-        inputs.insert(0, (0..128).flat_map(|payload| [0xdf, 0xe3, 0xf7, payload]).collect());
+        // The first repeated three-byte prefix can copy only from byte zero.
+        // The larger record stream includes every byte value.
+        for records in [128, 1024] {
+            let input = (0..=u8::MAX)
+                .cycle()
+                .take(records)
+                .flat_map(|payload| [0xdf, 0xe3, 0xf7, payload])
+                .collect();
+            inputs.insert(0, input);
+        }
         // Repeats just past the window, and far past it: a match finder that keeps a position older than 32 KiB
         // emits a distance that no stream can hold.
         inputs.push(far(150_000, (1 << 15) + 1));
