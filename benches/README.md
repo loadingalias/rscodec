@@ -601,6 +601,14 @@ The shift change also won the `mozilla` session by 3.01%. Its one-call `dickens`
 Both trials matched all 37,914 fragmented progress reports and the expected bytes of 45 Google vectors. Each rscodec row used zero heap after setup.
 [All 480 timing and heap rows](results/c306-brotli-stored-literal-times-xeon.csv)
 
+A second Xeon run combined the literal shift with two changes to the call path.
+The normal Cargo build entered the framing loop before the command dispatcher. It trailed `burli` by 22.46% on stored quality-0 `sao` and 20.35% at quality 2.
+The parent trailed by 9.77% and 7.95%. Returning counts separately with the shift also missed both limits, at 10.92% and 9.14%.
+All three modified decoders stayed within 1.26% of `mbrotli` on one-call quality-2 1 MiB `mozilla`. The parent trailed by 5.55%.
+
+The CSV labels the normal build `rscodec`, the parent `before`, the separate counts with the shift `returns`, and all three changes `combined`.
+All three modified decoders reproduced 37,914 progress reports on the 45 Google vectors. [All 768 timing and heap rows](results/c306-brotli-framing-xeon.csv)
+
 ## Brotli Cases Closest to the Fastest Rival
 
 A second eight-position run tested the closest rotating inputs from the full-corpus screen.
