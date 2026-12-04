@@ -26,7 +26,7 @@ All nine wrapper tests and the benchmark input checks passed on M1 Pro with this
 The first crates.io release that includes `5874e26d` can replace this Git dependency before publication.
 With `std`, rscrypto selects the kernel for the CPU at run time. Without `std`, it uses the target features of the build.
 
-On Linux x86-64, the experimental DEFLATE decoder matched its checked loops on 630,219 fuzz inputs under AddressSanitizer. [Fuzz run and seed recipe](../../fuzz/README.md#raw-deflate)
+On Linux x86-64, the experimental DEFLATE decoder matched its checked loops on 630,219 fuzz inputs under AddressSanitizer. Miri also passed the Rust checks of all 18 DEFLATE integration tests on decoder `d339b62`. [Run scope and fuzz seeds](../../fuzz/README.md#raw-deflate)
 
 On the small raw, gzip, and zlib inputs, seven of 18 Xeon cases exceeded 5%. All 18 Graviton4 cases stayed within 5%. [Eight-position comparison](../../benches/README.md#small-deflate-streams-on-linux)
 

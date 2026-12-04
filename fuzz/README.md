@@ -100,3 +100,8 @@ cargo fuzz run --no-default-features deflate -- -max_total_time=300 -max_len=655
 On Linux x86-64, the `d339b62` decoder completed 630,219 runs in 301 seconds with AddressSanitizer.
 The stored, fixed, and dynamic seeds produced a final corpus of 562 entries. The seed was 4155319030.
 Both decode paths agreed throughout the campaign.
+
+On the same decoder, ten DEFLATE integration tests passed directly under Miri.
+Seven longer tests passed their original assertions in 363 disjoint batches. Native libdeflate checked all 704 streams before Miri ran the Rust calls.
+For the remaining test, Miri ran the Rust encoder and decoder against 33 streams checked by native libdeflate.
+These results cover the 18 DEFLATE integration tests on Linux x86-64 with the pinned nightly. Miri reported no error.
