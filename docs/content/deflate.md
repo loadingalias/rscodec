@@ -54,6 +54,7 @@ To encode the next stream, call `reset` with its level. A reset clears no table,
 ## Encode a Body in Pieces
 
 A session gives the input in pieces, for example the chunks of a streamed response. Each call can also get a short output.
+With the same level and flush points, changing the input piece size preserves the compressed bytes, including across the 32-bit position limit.
 The encoder copies each piece into its window, so the pieces can be in different buffers. The last argument tells what the input of the call ends with:
 
 | `Flush`  | Use                                                                                                                              |
