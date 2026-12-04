@@ -271,6 +271,32 @@ The prototype took 45.13% longer than the production encoder. Level-9 `mr` took 
 On `citm_catalog`, level 6 took 32.53% longer and level 9 took 9.86% longer. Both text comparisons lost at all eight stack positions.
 The run took 73.61 seconds for 256 timings. Both encoders used zero heap after setup. [Graviton4 timings](results/c312-deflate-four-positions-times.csv)
 
+## Three-Byte Match Searches
+
+Two Graviton4 trials used the first input bytes to select a match finder at levels 6 and 9.
+The first searched two recent positions per three-byte prefix. The second kept the longer search and consulted a separate index after a miss.
+Libdeflate checked 4,158 streams per encoder in each trial. All 176 fragmented encodes in each trial matched one call.
+
+| Finder | Binary totals within libdeflate level 2 | Level-6 `x-ray` bytes at 64 KiB | Time change from production |
+| --- | ---: | ---: | ---: |
+| Production | 13 of 30 | 741,728 | Reference |
+| Two recent positions | 13 of 30 | 742,635 | +27.07% |
+| Separate three-byte index | 20 of 30 | 734,683 | +53.46% |
+| libdeflate level 2 | 30 of 30 | 720,943 | — |
+
+At level 6, the separate index wrote 598,510 bytes on `ooffice` and 788,300 bytes on `sao` at 64 KiB.
+Both fit within the libdeflate level-2 totals. Encoding took 29.83% and 38.78% longer than production.
+[Two-position sizes](results/c312-deflate-two-positions-sizes.csv) · [Separate-index sizes](results/c312-deflate-separate-index-sizes.csv)
+
+Both trials reproduced all 1,418 production text streams. The `dickens` timings still rose at both levels over eight stack positions.
+The increases were 0.59–0.83% with two positions and 1.00–1.20% with the separate index.
+Each encoder allocated zero bytes after setup. [Two-position timings](results/c312-deflate-two-positions-times.csv) · [Separate-index timings](results/c312-deflate-separate-index-times.csv)
+
+At 64 KiB, the first rule selected all 16 `x-ray` chunks and none of the 16 `ooffice` chunks.
+The second selected all 16 on `x-ray` and 15 on `ooffice`.
+The first `x-ray` stream with the separate index contained 3,216 three-byte matches. It used six blocks against nine in production.
+[Two-position selections](results/c312-deflate-two-positions-selection.csv) · [Separate-index selections](results/c312-deflate-separate-index-selection.csv)
+
 ## Measured Losses
 
 | Owner | What the measurements show |
