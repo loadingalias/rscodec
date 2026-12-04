@@ -1,6 +1,9 @@
 //! The compression measurement profile: the 12 files of the Silesia corpus and the three fetched JSON files, cut
 //! at four sizes. The DEFLATE and Brotli benches read it.
 
+#[path = "aligned.rs"]
+mod aligned;
+pub(crate) use aligned::Aligned;
 use std::{fs, path::Path, sync::LazyLock};
 
 /// Each input is the first bytes of one corpus file. A file shorter than a cut gives no input of that cut.
@@ -17,11 +20,11 @@ const JSON: [&str; 3] = ["twitter", "citm_catalog", "canada"];
 
 pub(crate) struct Input {
     pub(crate) label: String,
-    pub(crate) bytes: Vec<u8>,
+    pub(crate) bytes: &'static [u8],
 }
 
 /// Each corpus file and its name.
-static FILES: LazyLock<Vec<(&str, Vec<u8>)>> = LazyLock::new(|| {
+static FILES: LazyLock<Vec<(&str, Aligned)>> = LazyLock::new(|| {
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("benches/data/fetched");
     let silesia = SILESIA.map(|name| (name, data.join("silesia").join(name)));
     let json = JSON.map(|name| (name, data.join(format!("{name}.json"))));
@@ -31,7 +34,7 @@ static FILES: LazyLock<Vec<(&str, Vec<u8>)>> = LazyLock::new(|| {
         .map(|(name, path)| {
             (
                 name,
-                fs::read(path).expect("fetch the corpora of benches/data/README.md first"),
+                Aligned::new(&fs::read(path).expect("fetch the corpora of benches/data/README.md first")),
             )
         })
         .collect()
@@ -45,7 +48,7 @@ pub(crate) static INPUTS: LazyLock<Vec<Input>> = LazyLock::new(|| {
                 .filter(|&cut| cut <= bytes.len())
                 .map(move |cut| Input {
                     label: format!("{name}-{cut}"),
-                    bytes: bytes[..cut].to_vec(),
+                    bytes: &bytes[..cut],
                 })
         })
         .collect()

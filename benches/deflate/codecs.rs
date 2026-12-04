@@ -14,6 +14,7 @@ use zlib_rs::{DeflateConfig, DeflateFlush, InflateFlush, Status};
 
 use core::num::NonZero;
 
+use super::corpus::Aligned;
 use super::{Format, PIECE_BYTES};
 
 /// Writes the stream of a whole input in one call.
@@ -589,13 +590,16 @@ impl Encode for SiroccoEncode {
 
 /// The input of a sirocco session stays in one buffer, which keeps the history. The size is the one that
 /// sirocco names as fastest.
-pub(super) struct SiroccoSession(SiroccoEncode, Vec<u8>);
+pub(super) struct SiroccoSession(SiroccoEncode, Aligned);
 
 impl Session for SiroccoSession {
     const NAME: &'static str = "sirocco";
 
     fn new(format: Format, level: u8) -> Option<Self> {
-        Some(Self(<SiroccoEncode as Encode>::new(format, level)?, vec![0; 256 << 10]))
+        Some(Self(
+            <SiroccoEncode as Encode>::new(format, level)?,
+            Aligned::zeroed(256 << 10),
+        ))
     }
 
     fn run(&mut self, input: &[u8], window: &mut [u8], drain: &mut dyn FnMut(&[u8])) {
@@ -752,14 +756,14 @@ impl<D: RetainedDecoder> Decode for WholeDecode<D> {
     }
 }
 
-pub(super) struct WindowDecode<D>(D, Vec<u8>);
+pub(super) struct WindowDecode<D>(D, Aligned);
 
 impl<D: RetainedDecoder> Session for WindowDecode<D> {
     const NAME: &'static str = D::NAME;
 
     fn new(format: Format, _level: u8) -> Option<Self> {
         // sirocco specifies 256 KiB for its fastest fixed buffer. Each call can still write only one output piece.
-        Some(Self(D::new(format), vec![0; 256 << 10]))
+        Some(Self(D::new(format), Aligned::zeroed(256 << 10)))
     }
 
     fn run(&mut self, stream: &[u8], window: &mut [u8], drain: &mut dyn FnMut(&[u8])) {

@@ -8,14 +8,15 @@ pub(crate) struct Aligned {
 
 impl Aligned {
     pub(crate) fn new(bytes: &[u8]) -> Self {
-        let mut buffer = vec![0; bytes.len() + 63];
+        let mut buffer = Self::zeroed(bytes.len());
+        buffer.copy_from_slice(bytes);
+        buffer
+    }
+
+    pub(crate) fn zeroed(len: usize) -> Self {
+        let buffer = vec![0; len + 63];
         let start = buffer.as_ptr().align_offset(64);
-        buffer[start..start + bytes.len()].copy_from_slice(bytes);
-        Self {
-            buffer,
-            start,
-            len: bytes.len(),
-        }
+        Self { buffer, start, len }
     }
 }
 

@@ -66,6 +66,14 @@ The rival had the lowest mean among eligible libraries. [All 308 comparisons](re
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
 | Float writer | Removing the second rounding path reduced random float print time in all four builds. On native Xeon, printing random values took 1.054 times as long as zmij. The remaining cause is unknown. |
 
+## DEFLATE Buffer Alignment
+
+The DEFLATE benchmarks align caller inputs, outputs, and retained history to 64 bytes.
+Each file has one aligned copy. The repeated and rotating inputs borrow slices of that copy.
+The four chunk sizes are multiples of 64, so every rotating chunk starts at the same alignment.
+The harness also aligns the compressed inputs and the buffers for each session before timing.
+A codec that allocates its own output retains control of that allocation.
+
 ## Small Dynamic DEFLATE Blocks
 
 All 2,048 chunks of the 512 B `dickens` rotation used a dynamic block at zlib-rs level 6.

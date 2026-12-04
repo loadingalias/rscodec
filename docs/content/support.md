@@ -26,5 +26,7 @@ All nine wrapper tests and the benchmark input checks passed on M1 Pro with this
 The first crates.io release that includes `5874e26d` can replace this Git dependency before publication.
 With `std`, rscrypto selects the kernel for the CPU at run time. Without `std`, it uses the target features of the build.
 
+On Linux x86-64, the experimental DEFLATE decoder matched its checked loops on 630,219 fuzz inputs under AddressSanitizer. [Fuzz run and seed recipe](../../fuzz/README.md#raw-deflate)
+
 The JSON reader selects SWAR (word-at-a-time scalar code), AVX2, AVX-512, Neon, Neon w/ polynomial multiply, or SIMD128.
 The base64 and hex guide lists the kernels and hardware limits for secret data. [Base64 and hex](base64-and-hex.md#timing-evidence)

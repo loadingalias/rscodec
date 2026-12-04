@@ -72,7 +72,7 @@ static CASES: LazyLock<Vec<Case>> = LazyLock::new(|| {
             for window in WINDOWS {
                 cases.push(Case {
                     label: format!("{}-q{quality}-w{window}", input.label),
-                    input: &input.bytes,
+                    input: input.bytes,
                     quality,
                     window,
                     stream: OnceLock::new(),
@@ -201,7 +201,7 @@ fn cross_check() {
         for &quality in &qualities {
             for window in WINDOWS {
                 for encoder in ENCODERS {
-                    let Some((encoder, stream)) = encoder(&input.bytes, quality, window) else {
+                    let Some((encoder, stream)) = encoder(input.bytes, quality, window) else {
                         continue;
                     };
                     for decoder in DECODERS {

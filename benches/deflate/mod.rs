@@ -18,7 +18,7 @@ use codecs::{
     ZenflateDecode, ZenflateEffort, ZenflateEncode, ZenflateSession, ZlibRsDecode, ZlibRsEncode, ZuneDecode,
 };
 use common::Group;
-use corpus::{CHUNKS, INPUTS, Input};
+use corpus::{Aligned, CHUNKS, INPUTS, Input};
 use criterion::{Criterion, Throughput};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,7 +80,7 @@ struct Rotation {
     format: Format,
     label: String,
     cut: usize,
-    chunks: Vec<(&'static [u8], Vec<u8>)>,
+    chunks: Vec<(&'static [u8], Aligned)>,
 }
 
 static ROTATIONS: LazyLock<Vec<Rotation>> = LazyLock::new(|| {
@@ -97,7 +97,7 @@ static ROTATIONS: LazyLock<Vec<Rotation>> = LazyLock::new(|| {
                     .map(|&chunk| {
                         let (_, stream) =
                             encoded::<ZlibRsEncode>(cell.format, level, chunk).expect("zlib-rs writes each format");
-                        (chunk, stream)
+                        (chunk, Aligned::new(&stream))
                     })
                     .collect(),
             })
@@ -110,7 +110,7 @@ struct Case {
     format: Format,
     label: String,
     input: &'static [u8],
-    stream: Vec<u8>,
+    stream: Aligned,
 }
 
 static CASES: LazyLock<Vec<Case>> = LazyLock::new(|| {
@@ -119,13 +119,13 @@ static CASES: LazyLock<Vec<Case>> = LazyLock::new(|| {
         for input in INPUTS.iter() {
             for level in LEVELS {
                 let (_, stream) =
-                    encoded::<ZlibRsEncode>(format, level, &input.bytes).expect("zlib-rs writes each format");
+                    encoded::<ZlibRsEncode>(format, level, input.bytes).expect("zlib-rs writes each format");
                 let label = format!("{}-{level}", input.label);
                 cases.push(Case {
                     format,
                     label,
-                    input: &input.bytes,
-                    stream,
+                    input: input.bytes,
+                    stream: Aligned::new(&stream),
                 });
             }
         }
@@ -216,7 +216,7 @@ fn cross_check() {
     for input in INPUTS.iter() {
         for format in Format::ALL {
             for encoder in ENCODERS {
-                let Some((encoder, stream)) = encoder(format, CHECK_LEVEL, &input.bytes) else {
+                let Some((encoder, stream)) = encoder(format, CHECK_LEVEL, input.bytes) else {
                     continue;
                 };
                 for decoder in DECODERS {
@@ -257,10 +257,10 @@ fn encode_row<E: Encode>(group: &mut Group<'_>, name: &str, format: Format, leve
     group.row(
         E::NAME,
         &label,
-        (encoder, vec![0; bound(input.bytes.len())]),
-        |(encoder, out)| encoder.encode(&input.bytes, out),
+        (encoder, Aligned::zeroed(bound(input.bytes.len()))),
+        |(encoder, out)| encoder.encode(input.bytes, out),
         move |len, (_, out)| {
-            check_stream(format, &out[..len], &input.bytes);
+            check_stream(format, &out[..len], input.bytes);
             report_size(&group_name, E::NAME, &check_label, len);
         },
     );
@@ -271,7 +271,7 @@ fn decode_row<D: Decode>(group: &mut Group<'_>, case: &'static Case) {
     group.row(
         D::NAME,
         &case.label,
-        (decoder, vec![0; case.input.len() + MARGIN]),
+        (decoder, Aligned::zeroed(case.input.len() + MARGIN)),
         |(decoder, out)| decoder.decode(&case.stream, out).len(),
         |len, (decoder, out)| {
             assert_eq!(len, case.input.len(), "the decoded length is the input length");
@@ -287,7 +287,11 @@ fn session_decode_row<S: Session>(group: &mut Group<'_>, case: &'static Case) {
     let Some(session) = S::new(case.format, CHECK_LEVEL) else {
         return;
     };
-    let state = (session, [0; WINDOW_BYTES], vec![0; case.input.len()]);
+    let state = (
+        session,
+        Aligned::zeroed(WINDOW_BYTES),
+        Aligned::zeroed(case.input.len()),
+    );
     group.row(
         S::NAME,
         &case.label,
@@ -302,14 +306,18 @@ fn session_encode_row<S: Session>(group: &mut Group<'_>, name: &str, format: For
     let label = format!("{}-{level}", input.label);
     let check_label = label.clone();
     let group_name = name.to_owned();
-    let state = (session, [0; WINDOW_BYTES], vec![0; bound(input.bytes.len())]);
+    let state = (
+        session,
+        Aligned::zeroed(WINDOW_BYTES),
+        Aligned::zeroed(bound(input.bytes.len())),
+    );
     group.row(
         S::NAME,
         &label,
         state,
-        |(session, window, out)| drive(session, &input.bytes, window, out),
+        |(session, window, out)| drive(session, input.bytes, window, out),
         move |len, (_, _, out)| {
-            check_stream(format, &out[..len], &input.bytes);
+            check_stream(format, &out[..len], input.bytes);
             report_size(&group_name, S::NAME, &check_label, len);
         },
     );
@@ -343,7 +351,7 @@ fn decode_rotation_row<D: Decode>(group: &mut Group<'_>, rotation: &'static Rota
     group.row(
         D::NAME,
         &rotation.label,
-        (decoder, vec![0; rotation.cut + MARGIN], 0),
+        (decoder, Aligned::zeroed(rotation.cut + MARGIN), 0),
         |(decoder, out, next)| {
             let (_, stream) = &rotation.chunks[*next];
             *next += 1;
@@ -436,7 +444,7 @@ fn encode_rotation_row<E: Encode>(group: &mut Group<'_>, cell: &'static Cell, le
     group.row(
         E::NAME,
         &format!("{}-{level}", cell.label),
-        (encoder, vec![0; bound(cell.cut)], 0),
+        (encoder, Aligned::zeroed(bound(cell.cut)), 0),
         |(encoder, out, next)| {
             let chunk = cell.chunks[*next];
             *next += 1;
@@ -454,7 +462,12 @@ fn encode_rotation_row<E: Encode>(group: &mut Group<'_>, cell: &'static Cell, le
 
 fn session_encode_rotation_row<S: Session>(group: &mut Group<'_>, cell: &'static Cell, level: u8, total: usize) {
     let session = S::new(cell.format, level).expect("the scan built this session");
-    let state = (session, [0; WINDOW_BYTES], vec![0; bound(cell.cut)], 0);
+    let state = (
+        session,
+        Aligned::zeroed(WINDOW_BYTES),
+        Aligned::zeroed(bound(cell.cut)),
+        0,
+    );
     group.row(
         S::NAME,
         &format!("{}-{level}", cell.label),
@@ -504,7 +517,7 @@ fn session_decode_rotation_row<S: Session>(group: &mut Group<'_>, rotation: &'st
     let Some(session) = S::new(rotation.format, CHECK_LEVEL) else {
         return;
     };
-    let state = (session, [0; WINDOW_BYTES], vec![0; rotation.cut], 0);
+    let state = (session, Aligned::zeroed(WINDOW_BYTES), Aligned::zeroed(rotation.cut), 0);
     group.row(
         S::NAME,
         &rotation.label,
