@@ -696,6 +696,11 @@ Of 2,048 `mozilla` chunks, 1,242 used the direct stored copy and 806 built that 
 The production decoder and the build that counted each path both reproduced all 8,192 inputs.
 [Decoder paths for four short rotations](results/c306-brotli-short-structure-xeon.csv)
 
+On M1 Pro, the decoder and a build that counted symbol runs reproduced the same 8,192 inputs with equal progress.
+The reader recorded eleven runs of consecutive symbols for each of the 4,902 command tables.
+In each table, 251 of 256 subtables fit entirely within one recorded run. These subtables held 676 of the 704 command symbols.
+The other five subtables crossed a run boundary. A builder that writes complete subtables from a run still needs a Xeon measurement.
+
 ## Brotli Release Comparison At `487550e`
 
 Each build measured 290 rotating inputs in one call and in sessions. It also measured 295 repeated inputs.
@@ -735,3 +740,11 @@ Across the four comparisons, 10 of 2,320 rotating cases exceeded the 5% limit.
 | Xeon 6975P-C | native | one-call | `mozilla-1048576-q2-w22` | `mbrotli` | +5.82% |
 | Xeon 6975P-C | native | one-call | `mr-512-q2-w22` | `burli` | +5.37% |
 | Xeon 6975P-C | native | one-call | `mozilla-512-q2-w22` | `burli` | +5.21% |
+
+## Brotli Copies at the End of the Output
+
+The repeated 4 KiB `ooffice` case decodes the first chunk at quality 8 and window 22. Its 391-byte stream ends with a match at output offset 741. That match repeats the preceding byte 3,355 times.
+
+At `13d4870`, the 16-byte copy loop needed 16 spare bytes after the match. An exact-size output sent the entire match through the byte loop. Only four of the 256 rotating chunks reached that loop. Together they copied 3,426 bytes there. The decoder and the build that counted copies reproduced every chunk with identical input and output counts.
+
+The decoder now fills the destination from the preceding byte when a distance-one match has fewer than 16 spare bytes. On M1 Pro, both decoders matched the expected output and progress on 37,914 fragmented calls across 45 Google vectors. Another 286 calls checked output limits, split input, work limits, and trailing bytes on the repeated chunk. The Linux speed of this change still needs measurement. [Earlier Linux comparison](#brotli-release-comparison-at-487550e)

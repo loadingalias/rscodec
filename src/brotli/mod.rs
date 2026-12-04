@@ -1931,6 +1931,9 @@ fn copy_back(out: &mut [u8], pos: usize, distance: usize, len: usize) {
         .is_some_and(|end| end <= out.len());
     if room {
         chunks::copy(out, pos, distance, len);
+    } else if distance == 1 {
+        let byte = out[source];
+        out[pos..pos + len].fill(byte);
     } else {
         for at in pos..pos + len {
             out[at] = out[at - distance];
