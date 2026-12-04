@@ -385,7 +385,8 @@ impl Matcher {
         if now < u32::MAX - (1 << 20) {
             return;
         }
-        let delta = now - ORIGIN_MIN;
+        // Each older link stays in its slot in the 32 KiB ring.
+        let delta = (now - ORIGIN_MIN) & (u32::MAX << WINDOW.ilog2());
         for value in &mut self.head {
             *value = value.saturating_sub(delta);
         }
@@ -1014,5 +1015,28 @@ mod hot {
             node = node.wrapping_sub(u32::from(prev[node as usize & (WINDOW - 1)]));
         }
         (best, value.wrapping_sub(best_node))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Matcher;
+
+    #[test]
+    fn renumbering_positions_preserves_an_older_longer_match() {
+        let mut data = [0; 68];
+        data[..12].copy_from_slice(b"abcdefghijkl");
+        data[24..28].copy_from_slice(b"abcd");
+        data[56..].copy_from_slice(b"abcdefghijkl");
+
+        let mut matcher = Matcher::NEW;
+        matcher.origin = u32::MAX - (1 << 20) - 48;
+        matcher.insert(&data, 0, 1);
+        matcher.insert(&data, 24, 25);
+        matcher.pos = 56;
+        matcher.rebase();
+
+        let mut ahead = (usize::MAX, 0, 0);
+        assert_eq!(matcher.search(&data, 56, 12, 3, 12, 16, &mut ahead), (12, 56));
     }
 }
