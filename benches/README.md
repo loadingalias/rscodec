@@ -191,6 +191,21 @@ On Graviton4, 27 one-call cases at 64 KiB and 1 MiB also exceeded 5%. All sessio
 Every rscodec row used zero heap after setup. Each host recorded 2,108 rows, including ten pairs that isolated the code-length mask.
 The release comparison requires eight stack positions for each build. [Xeon timings](results/c311-deflate-corpus-xeon.csv) · [Graviton4 timings](results/c311-deflate-corpus-graviton4.csv)
 
+## Fixed DEFLATE Codes Across Eight Positions
+
+All 2,048 level-1 `citm_catalog` streams at 512 B started with fixed Huffman codes. The two decoder trials kept the literal table at its original width.
+One also selected a separate fixed-code loop at the start of each block. Both matched the earlier decoder on 131,502 calls per host.
+
+| Host | Largest mean gap, previous decoder | Smaller tables | Separate fixed-code loop |
+| --- | ---: | ---: | ---: |
+| Xeon 6975P-C | +16.08% | +15.38% | +14.58% |
+| Graviton4 | +25.75% | +26.55% | +29.79% |
+
+Each largest gap was the one-call decode of 512 B `citm_catalog` against libdeflate.
+Across 16 focused cases, the fixed-code loop exceeded 5% on three Xeon cases and eight Graviton4 cases. The previous decoder had the same counts.
+All three rscodec variants allocated zero bytes after setup.
+[576 Xeon timing rows](results/c311-deflate-fixed-xeon.csv) · [576 Graviton4 timing rows](results/c311-deflate-fixed-graviton4.csv) · [Separate hardware-counter measurements](results/c311-deflate-fixed-counters.csv)
+
 ## Small Dynamic DEFLATE Blocks
 
 All 2,048 chunks of the 512 B `dickens` rotation used a dynamic block at zlib-rs level 6.
