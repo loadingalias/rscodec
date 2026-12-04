@@ -206,6 +206,20 @@ Across 16 focused cases, the fixed-code loop exceeded 5% on three Xeon cases and
 All three rscodec variants allocated zero bytes after setup.
 [576 Xeon timing rows](results/c311-deflate-fixed-xeon.csv) · [576 Graviton4 timing rows](results/c311-deflate-fixed-graviton4.csv) · [Separate hardware-counter measurements](results/c311-deflate-fixed-counters.csv)
 
+## Short DEFLATE Streams After The Main Loop
+
+Input and output space decrease within a decode call. Once the two fast loops exhaust their room, the checked loop can finish the call.
+The `once` trial made this change. A second trial, `rscodec` in the CSV, also used a separate copy for distance one.
+
+| Host | One-call 512 B `citm_catalog` against libdeflate | `once` | With distance-one copy |
+| --- | ---: | ---: | ---: |
+| Xeon 6975P-C | +14.56% | +6.11% | +7.45% |
+| Graviton4 | +26.46% | +15.44% | +18.79% |
+
+Each value compares the means of eight stack-position medians. For `once`, two of 16 Xeon cases and five of 16 Graviton4 cases exceeded 5%.
+The previous decoder had two and nine. Both trials matched 131,502 reference calls per host, including 1,080 truncated traces. All rscodec rows used zero heap.
+[576 Xeon timing rows](results/c311-deflate-tail-xeon.csv) · [576 Graviton4 timing rows](results/c311-deflate-tail-graviton4.csv)
+
 ## Small Dynamic DEFLATE Blocks
 
 All 2,048 chunks of the 512 B `dickens` rotation used a dynamic block at zlib-rs level 6.
