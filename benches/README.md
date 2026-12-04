@@ -176,6 +176,21 @@ A win requires all eight rscodec medians to beat every rival at every position. 
 Each rscodec row used zero heap after setup. On each host, all 7,056 traces reproduced the production status, counts, error offsets, and output.
 They included 1,080 truncated traces and 131,502 calls in total. [Xeon measurements](results/c311-deflate-combined-xeon.csv) · [Graviton4 measurements](results/c311-deflate-combined-graviton4.csv)
 
+## Raw DEFLATE Across The Full Corpus
+
+Each host measured all 58 input and chunk-size pairs at levels 1, 6, and 9. Each pair ran in one call and in sessions.
+This development screen used the shipped build at one stack position. A win here requires the full 95% interval of the mean to beat every rival's interval.
+
+| Host | Cases | Wins | Ties | Losses | More than 5% slower | Largest gap |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Xeon 6975P-C | 348 | 219 | 19 | 110 | 1 | +15.30% |
+| Graviton4 | 348 | 128 | 37 | 183 | 52 | +29.04% |
+
+Both largest gaps were against libdeflate on one-call 512 B `citm_catalog` at level 1.
+On Graviton4, 27 one-call cases at 64 KiB and 1 MiB also exceeded 5%. All sessions at those sizes stayed within 5%.
+Every rscodec row used zero heap after setup. Each host recorded 2,108 rows, including ten pairs that isolated the code-length mask.
+The release comparison requires eight stack positions for each build. [Xeon timings](results/c311-deflate-corpus-xeon.csv) · [Graviton4 timings](results/c311-deflate-corpus-graviton4.csv)
+
 ## Small Dynamic DEFLATE Blocks
 
 All 2,048 chunks of the 512 B `dickens` rotation used a dynamic block at zlib-rs level 6.
