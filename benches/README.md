@@ -561,6 +561,25 @@ They rose 14.53% and 13.57% on Graviton4. The decoder still took at least 56% le
 On M1 Pro, both public entry points matched the parent across 37,914 calls on 45 Google vectors.
 The final output matched each expected file. All 262,144 combinations of context mode and previous bytes matched the independent context table.
 
+## Brotli Decoder Across the Full Corpus
+
+The decoder at `6eb227e` ran the shipped build on 290 rotating window-22 inputs.
+Each host timed one-call and session decoding at one stack position. All three decoders reproduced each original chunk.
+Every rscodec row used zero heap after setup. The 1,740 timing rows took 389.76 seconds on Xeon and 387.15 seconds on Graviton4. [Timing and heap measurements](results/c306-brotli-literal-context-breadth.csv)
+
+The fastest rival had the lower mean of `mbrotli` and `burli` in that case.
+At one position, disjoint Criterion confidence intervals gave a win or loss. Overlapping intervals gave a tie.
+The release comparison uses the full range of eight position medians.
+
+| Host | Cases | Wins | Ties | Losses | Mean more than 5% slower |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C | 580 | 546 | 25 | 9 | 0 |
+| Graviton4 | 580 | 576 | 4 | 0 | 0 |
+
+On Xeon, one-call 1 MiB `mozilla` at quality 2 took 4.72% longer than `mbrotli`. The same stream in a session took 2.69% longer.
+On Graviton4, the closest case was one-call 1 MiB `x-ray` at quality 11. Its mean was 1.40% below the fastest rival.
+At the earlier revision, 59 Xeon cases and 14 Graviton4 cases exceeded 5% at one position. [Previous full comparison](results/c306-brotli-prefix-coverage.csv)
+
 ## Published Linux Comparison
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
