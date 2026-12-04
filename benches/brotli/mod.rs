@@ -17,7 +17,7 @@ use codecs::{
     Session,
 };
 use common::Group;
-use corpus::{CHUNKS, Chunks, INPUTS};
+use corpus::{Aligned, CHUNKS, Chunks, INPUTS};
 use criterion::{Criterion, Throughput};
 
 /// The qualities of the decode cells.
@@ -44,9 +44,9 @@ const fn bound(len: usize) -> usize {
 }
 
 /// The stream of `mbrotli`, which writes Google's bytes, as an HTTP server that uses Google's library does.
-fn stream(input: &[u8], quality: u8, window: u8) -> Vec<u8> {
+fn stream(input: &[u8], quality: u8, window: u8) -> Aligned {
     encoded::<MbrotliEncode>(input, quality, window)
-        .map(|(_, stream)| stream)
+        .map(|(_, stream)| Aligned::new(&stream))
         .expect("mbrotli encodes each quality")
 }
 
@@ -56,7 +56,7 @@ struct Case {
     input: &'static [u8],
     quality: u8,
     window: u8,
-    stream: OnceLock<Vec<u8>>,
+    stream: OnceLock<Aligned>,
 }
 
 impl Case {
@@ -73,7 +73,7 @@ static CASES: LazyLock<Vec<Case>> = LazyLock::new(|| {
             for window in WINDOWS {
                 cases.push(Case {
                     label: format!("{}-q{quality}-w{window}", input.label),
-                    input: &input.bytes,
+                    input: input.bytes,
                     quality,
                     window,
                     stream: OnceLock::new(),
@@ -90,12 +90,12 @@ struct Rotation {
     chunks: &'static Chunks,
     quality: u8,
     window: u8,
-    streams: OnceLock<Vec<Vec<u8>>>,
+    streams: OnceLock<Vec<Aligned>>,
 }
 
 impl Rotation {
     /// The stream of each chunk.
-    fn streams(&self) -> &[Vec<u8>] {
+    fn streams(&self) -> &[Aligned] {
         self.streams.get_or_init(|| {
             self.chunks
                 .chunks
@@ -110,7 +110,7 @@ impl Rotation {
             .chunks
             .iter()
             .copied()
-            .zip(self.streams().iter().map(Vec::as_slice))
+            .zip(self.streams().iter().map(AsRef::as_ref))
     }
 }
 
@@ -204,7 +204,7 @@ fn cross_check() {
         for &quality in &qualities {
             for window in WINDOWS {
                 for encoder in ENCODERS {
-                    let Some((encoder, stream)) = encoder(&input.bytes, quality, window) else {
+                    let Some((encoder, stream)) = encoder(input.bytes, quality, window) else {
                         continue;
                     };
                     for decoder in DECODERS {
@@ -250,7 +250,7 @@ fn decode_row<D: Decode>(group: &mut Group<'_>, case: &'static Case) {
     group.row(
         D::NAME,
         &case.label,
-        (D::new(), vec![0; case.input.len()]),
+        (D::new(), Aligned::zeroed(case.input.len())),
         |(decoder, out)| decoder.decode(case.stream(), out),
         |len, (_, out)| assert!(out[..len] == *case.input, "the stream decodes to its input"),
     );
@@ -261,7 +261,7 @@ fn decode_rotation_row<D: Decode>(group: &mut Group<'_>, rotation: &'static Rota
     group.row(
         D::NAME,
         &rotation.label,
-        (D::new(), vec![0; rotation.chunks.cut], 0),
+        (D::new(), Aligned::zeroed(rotation.chunks.cut), 0),
         |(decoder, out, next)| {
             let index = advance(next, rotation.chunks.chunks.len());
             decoder.decode(&rotation.streams()[index], out)
@@ -277,7 +277,12 @@ fn decode_rotation_row<D: Decode>(group: &mut Group<'_>, rotation: &'static Rota
 
 fn session_decode_rotation_row<S: Session>(group: &mut Group<'_>, rotation: &'static Rotation) {
     let session = S::new(0, 0).expect("each decoder session starts");
-    let state = (session, [0; BUFFER_BYTES], vec![0; rotation.chunks.cut], 0);
+    let state = (
+        session,
+        Aligned::zeroed(BUFFER_BYTES),
+        Aligned::zeroed(rotation.chunks.cut),
+        0,
+    );
     group.row(
         S::NAME,
         &rotation.label,
@@ -306,7 +311,7 @@ fn encode_rotation_row<E: Encode>(group: &mut Group<'_>, name: &'static str, chu
     group.row(
         E::NAME,
         &label,
-        (encoder, vec![0; bound(chunks.cut)], 0),
+        (encoder, Aligned::zeroed(bound(chunks.cut)), 0),
         |(encoder, out, next)| encoder.encode(chunks.chunks[advance(next, chunks.chunks.len())], out),
         move |_, (encoder, out, _)| {
             let mut total = 0;
@@ -331,7 +336,12 @@ fn session_encode_rotation_row<S: Session>(
     };
     let label = format!("{}-q{quality}", chunks.label);
     let check_label = label.clone();
-    let state = (session, [0; BUFFER_BYTES], vec![0; bound(chunks.cut)], 0);
+    let state = (
+        session,
+        Aligned::zeroed(BUFFER_BYTES),
+        Aligned::zeroed(bound(chunks.cut)),
+        0,
+    );
     group.row(
         S::NAME,
         &label,

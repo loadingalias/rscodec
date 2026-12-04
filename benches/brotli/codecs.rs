@@ -10,7 +10,7 @@ use mbrotli::{
     Quality, Window, WindowLimit,
 };
 
-use super::PIECE_BYTES;
+use super::{Aligned, PIECE_BYTES};
 
 /// Writes the stream of a whole input in one call.
 pub(super) trait Encode: Sized {
@@ -411,13 +411,13 @@ impl Session for GoogleDecode {
 }
 
 /// rscodec in one call: `decode_at`, whose output is the history, with an arena that the adapter keeps.
-pub(super) struct RscodecDecode(rscodec::brotli::Decoder<Box<[u32]>, [u8; 0]>);
+pub(super) struct RscodecDecode(rscodec::brotli::Decoder<Aligned<u32>, [u8; 0]>);
 
 impl Decode for RscodecDecode {
     const NAME: &'static str = "rscodec";
 
     fn new() -> Self {
-        let tables = vec![0; rscodec::brotli::TABLES_MAX].into_boxed_slice();
+        let tables = Aligned::zeroed(rscodec::brotli::TABLES_MAX);
         Self(rscodec::brotli::Decoder::new(tables, []))
     }
 
@@ -437,14 +437,14 @@ impl Decode for RscodecDecode {
 }
 
 /// rscodec in a session: `decode` with a window of the largest size, which the adapter keeps.
-pub(super) struct RscodecSession(rscodec::brotli::Decoder<Box<[u32]>, Box<[u8]>>);
+pub(super) struct RscodecSession(rscodec::brotli::Decoder<Aligned<u32>, Aligned>);
 
 impl Session for RscodecSession {
     const NAME: &'static str = "rscodec";
 
     fn new(_: u8, _: u8) -> Option<Self> {
-        let tables = vec![0; rscodec::brotli::TABLES_MAX].into_boxed_slice();
-        let window = vec![0; rscodec::brotli::WINDOW_MAX].into_boxed_slice();
+        let tables = Aligned::zeroed(rscodec::brotli::TABLES_MAX);
+        let window = Aligned::zeroed(rscodec::brotli::WINDOW_MAX);
         Some(Self(rscodec::brotli::Decoder::new(tables, window)))
     }
 

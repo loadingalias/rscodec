@@ -27,6 +27,8 @@ Base64 and hex benchmarks require a host that can run `with_dit`. Fetch the thre
 | `brotli-encode-rotation`, `brotli-session-encode-rotation` | Encode the chunks in turn at quality 4, 5, or 6 and window 22. Each row prints the sum of its stream sizes. |
 
 Base64 and hex rows share 64-byte-aligned buffers. Base64 and hex output must match the reference bytes.
+Brotli timings align compressed inputs, output buffers, and the rscodec history and prefix table buffers to 64 bytes.
+Each rotating input chunk starts on the same boundary. Both codec benchmarks borrow their plain inputs from one aligned copy of each corpus file.
 `rscodec-secret` measures calls within one DIT scope. `rscodec-secret-cold` opens a scope per call.
 JSON rows check values against serde_json. The harness records allocations and peak heap growth outside the timed loop.
 The DEFLATE rows need the [Silesia corpus](data/README.md#silesia-corpus) and run only on Linux and macOS. Before timing, each decoder decodes the stream of each encoder.
@@ -565,10 +567,11 @@ The final output matched each expected file. All 262,144 combinations of context
 
 The decoder at `6eb227e` ran the shipped build on 290 rotating window-22 inputs.
 Each host timed one-call and session decoding at one stack position. All three decoders reproduced each original chunk.
-Every rscodec row used zero heap after setup. The 1,740 timing rows took 389.76 seconds on Xeon and 387.15 seconds on Graviton4. [Timing and heap measurements](results/c306-brotli-literal-context-breadth.csv)
+Every rscodec row used zero heap after setup. These runs aligned the compressed inputs and output buffers. The allocator chose the addresses of the decoder tables and history.
+The 1,740 timing rows took 389.76 seconds on Xeon and 387.15 seconds on Graviton4. [Timing and heap measurements](results/c306-brotli-literal-context-breadth.csv)
 
 The fastest rival had the lower mean of `mbrotli` and `burli` in that case.
-At one position, disjoint Criterion confidence intervals gave a win or loss. Overlapping intervals gave a tie.
+A win placed the rscodec confidence interval below both rivals. A loss placed it above either rival. Other intervals gave a tie.
 The release comparison uses the full range of eight position medians.
 
 | Host | Cases | Wins | Ties | Losses | Mean more than 5% slower |

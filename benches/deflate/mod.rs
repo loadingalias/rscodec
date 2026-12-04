@@ -119,12 +119,12 @@ static CASES: LazyLock<Vec<Case>> = LazyLock::new(|| {
         for input in INPUTS.iter() {
             for level in LEVELS {
                 let (_, stream) =
-                    encoded::<ZlibRsEncode>(format, level, &input.bytes).expect("zlib-rs writes each format");
+                    encoded::<ZlibRsEncode>(format, level, input.bytes).expect("zlib-rs writes each format");
                 let label = format!("{}-{level}", input.label);
                 cases.push(Case {
                     format,
                     label,
-                    input: &input.bytes,
+                    input: input.bytes,
                     stream,
                 });
             }
@@ -214,7 +214,7 @@ fn cross_check() {
     for input in INPUTS.iter() {
         for format in Format::ALL {
             for encoder in ENCODERS {
-                let Some((encoder, stream)) = encoder(format, CHECK_LEVEL, &input.bytes) else {
+                let Some((encoder, stream)) = encoder(format, CHECK_LEVEL, input.bytes) else {
                     continue;
                 };
                 for decoder in DECODERS {
@@ -256,9 +256,9 @@ fn encode_row<E: Encode>(group: &mut Group<'_>, name: &str, format: Format, leve
         E::NAME,
         &label,
         (encoder, vec![0; bound(input.bytes.len())]),
-        |(encoder, out)| encoder.encode(&input.bytes, out),
+        |(encoder, out)| encoder.encode(input.bytes, out),
         move |len, (_, out)| {
-            check_stream(format, &out[..len], &input.bytes);
+            check_stream(format, &out[..len], input.bytes);
             report_size(&group_name, E::NAME, &check_label, len);
         },
     );
@@ -305,9 +305,9 @@ fn session_encode_row<S: Session>(group: &mut Group<'_>, name: &str, format: For
         S::NAME,
         &label,
         state,
-        |(session, window, out)| drive(session, &input.bytes, window, out),
+        |(session, window, out)| drive(session, input.bytes, window, out),
         move |len, (_, _, out)| {
-            check_stream(format, &out[..len], &input.bytes);
+            check_stream(format, &out[..len], input.bytes);
             report_size(&group_name, S::NAME, &check_label, len);
         },
     );
