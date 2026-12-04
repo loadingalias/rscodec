@@ -125,6 +125,20 @@ On Xeon, delaying expansion cut the 512 B `dickens` session gap from 5.98% to 3.
 With the smaller table in the main loop, the two gaps were 4.39% and 8.40%.
 On Graviton4, that loop turned both 512 B session losses into wins. The 64 KiB `mr` session changed from a win to a tie.
 
+## Building DEFLATE Tables on Xeon
+
+For 2,048 level-6 `ooffice` streams of 512 bytes, 1,961 dynamic blocks supplied 5,883 prefix alphabets.
+Building those tables in isolation took 1,054 ns per stream. The full decoder took 3,000 ns per stream in a separate run.
+On `dickens`, the corresponding times were 533 ns and 2,111 ns. The 64 KiB `mr` rotation used 1,399 ns and 61,659 ns.
+[Table timings and block counts](results/c311-deflate-header-build-xeon.csv)
+
+One trial counted the occupied prefix space in a single sum. A second also sized its symbol list separately for each alphabet.
+Both reproduced every table entry on the four rotations. They also matched 1,164 valid and 2,314 refused generated alphabets.
+
+In eight-position session timing on 512 B `ooffice`, the production raw adapter trailed sirocco by 9.18%.
+The two trials trailed by 9.32% and 8.93%. All three used the same raw adapter and allocated zero bytes after setup.
+The format-aware production adapter trailed by 8.55%. [All 416 timing and heap rows](results/c311-deflate-header-times-xeon.csv)
+
 ## Small Dynamic DEFLATE Blocks
 
 All 2,048 chunks of the 512 B `dickens` rotation used a dynamic block at zlib-rs level 6.
