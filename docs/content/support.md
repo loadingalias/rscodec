@@ -33,10 +33,10 @@ Without `std`, the build target selects that loop. [Decoder guide](brotli.md)
 
 | Target | Decoder evidence |
 | --- | --- |
-| macOS AArch64 | M1 Pro passed all 17 Brotli tests. Both public entry points matched the parent decoder across 37,914 fragmented calls on 45 Google vectors. |
+| macOS AArch64 | M1 Pro passed all 18 Brotli tests with and without `std`, including the work limit on a stored stream. |
 | macOS x86-64 under Rosetta | At `999711f`, all 135 decodes of the 45 Google vectors matched the expected bytes. Progress matched `d035b60` across 163,695 calls. |
-| Linux x86-64 | Xeon 6975P-C passed all 17 Brotli tests. Of 16 selected cases at eight stack positions, 15 won. One lost by 2.14%. |
-| Linux AArch64 | Graviton4 passed all 17 Brotli tests. Of the same 16 cases, 15 won and one tied. |
+| Linux x86-64 | Xeon 6975P-C matched 37,914 fragmented calls on 45 Google vectors and 6,570 stored-stream boundary checks. The corrected decoder won 13 of 16 focused cases. Three tied. |
+| Linux AArch64 | Graviton4 passed all 18 Brotli tests with and without `std`. It won all 16 focused cases at eight stack positions. |
 | Windows x64 | Xeon passed the 14 Brotli tests at `92f4224` and decoded the rotating benchmark streams in one call and in sessions. |
 
-The release speed requirement remains open. [Comparison by host](../../benches/README.md#brotli-prefix-tables) · [30 selected Xeon cases](../../benches/README.md#brotli-decoder-timings-on-xeon) · [Literal context measurements on Xeon and Graviton4](../../benches/README.md#brotli-literal-contexts-in-prefix-entries) · [All 1,160 Linux cases at one stack position](../../benches/README.md#brotli-decoder-across-the-full-corpus) · [Closest cases at eight positions](../../benches/README.md#brotli-cases-closest-to-the-fastest-rival)
+The release speed requirement remains open. [Direct copy measurements on both hosts](../../benches/README.md#direct-copy-of-stored-brotli-streams) · [Comparison by host](../../benches/README.md#brotli-prefix-tables) · [30 selected Xeon cases](../../benches/README.md#brotli-decoder-timings-on-xeon) · [Literal context measurements on Xeon and Graviton4](../../benches/README.md#brotli-literal-contexts-in-prefix-entries) · [All 1,160 Linux cases at one stack position](../../benches/README.md#brotli-decoder-across-the-full-corpus) · [Closest cases at eight positions](../../benches/README.md#brotli-cases-closest-to-the-fastest-rival)
