@@ -357,3 +357,25 @@ Both encoders occupied 670,008 bytes.
 On Graviton4, 4,096 level-6 encodes of rotating 64 KiB `x-ray` chunks retired 0.086% fewer instructions with the interval update.
 Cycles fell 0.73% in the same count. Both encoders wrote 718,420 bytes per rotation of 16 chunks.
 [Instruction and cycle counts](results/c312-deflate-compact-interval-graviton4.csv)
+
+## Bit Costs Of The Remaining DEFLATE Size Losses
+
+Three level-6 compact rotations exceeded libdeflate level-2 size. Libdeflate and Python zlib decoded all 548 streams to their source chunks.
+An independent reader reconstructed the output and accounted for every encoded bit. All six byte totals matched the earlier size screen.
+
+| Rotation | Extra bytes | Header, end, and padding bits | Literal bits | Match length bits | Match distance bits |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4 KiB `sao` | +98 | +235 | +5,864 | −358 | −4,957 |
+| 64 KiB `sao` | +1,242 | +146 | −37,365 | +5,554 | +41,601 |
+| 1 MiB `ooffice` | +78 | +11,441 | +472,665 | −105,286 | −378,196 |
+
+Each signed bit count subtracts libdeflate from the compact encoder. Each stream used dynamic blocks. Length and distance costs include their extra bits.
+At 4 KiB, compact `sao` used 543 fewer three-byte matches. At 64 KiB it used 3,859 more, and each of the 16 chunks grew.
+Compact `ooffice` used 41 blocks against 29 for libdeflate. Its payload saved 10,817 bits. The first chunk grew by 1,637 bytes and the second shrank by 1,559.
+[Bit counts and stream hashes for all 548 outputs](results/c312-deflate-compact-bit-costs-graviton4.csv)
+
+Using the actual Huffman lengths, replacing a costly three-byte match with its three literals would save only 13, 2, and 6 bytes across the three rotations.
+Adding profitable reference matches where compact emitted three adjacent literals would give projected sizes of 850,823, 796,469, and 1,170,228 bytes, respectively.
+The 64 KiB `sao` projection still exceeds libdeflate level 2 by 1,111 bytes. Compact used 1,154 fewer matches of four or more bytes on that rotation.
+The calculation keeps each original block and code table. It includes padding separately for each stream. It uses libdeflate matches only where the compact table has both codes.
+[Per-chunk price calculations](results/c312-deflate-three-byte-prices-graviton4.csv)
