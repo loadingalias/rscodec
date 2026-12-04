@@ -257,6 +257,20 @@ Each trial had its own production comparison. The percentages give the change in
 Skipping the duplicate check saved 1.42% on level-9 `x-ray`. It added 1.74% on level-9 `twitter` and 1.72% on level-6 `citm_catalog`.
 Combining the comparisons added 4.13% on level-6 `mr` and 6.25% on level 9. These trials gave no basis for a new timing run.
 
+## Four Recent DEFLATE Match Positions
+
+A prototype stored the four newest positions of each four-byte hash together. At levels 6 and 9 it searched those positions in order.
+The encoder workspace fell from 670,008 to 604,472 bytes. The prototype wrote larger streams in all 44 file, size, and level comparisons.
+
+On Graviton4, libdeflate decoded 4,158 streams from each encoder to the original bytes. All 176 fragmented encodes matched the prototype's one-call output.
+For ten of 30 binary comparisons its output fit within the libdeflate level-2 size. All 14 text comparisons met that size.
+[All size totals](results/c312-deflate-four-positions-sizes.csv)
+
+At 64 KiB, the level-6 `x-ray` rotation grew from 741,728 to 742,902 bytes. Libdeflate level 2 wrote 720,943 bytes.
+The prototype took 45.13% longer than the production encoder. Level-9 `mr` took 48.25% less time, but grew from 348,123 to 358,842 bytes.
+On `citm_catalog`, level 6 took 32.53% longer and level 9 took 9.86% longer. Both text comparisons lost at all eight stack positions.
+The run took 73.61 seconds for 256 timings. Both encoders used zero heap after setup. [Graviton4 timings](results/c312-deflate-four-positions-times.csv)
+
 ## Measured Losses
 
 | Owner | What the measurements show |
