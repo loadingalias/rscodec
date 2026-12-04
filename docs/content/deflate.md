@@ -204,10 +204,10 @@ A unit is one header field, one codeword length, or one symbol with its distance
 | `CodeLengths`  | A dynamic header whose counts or codeword lengths give no valid code.           |
 | `Code`         | A codeword for literal and length 286 or 287, or for distance 30 or 31.         |
 | `Distance`     | A distance behind the start of the stream.                                      |
-| `Buffer`       | `at` is not where the last call of `decode_at` left the stream, or the stream started with `decode`. |
+| `Buffer`       | `at` is not where the last call of `decode_at` left the stream, or `decode` already read input for this stream. |
 
-After a refusal, each call returns the same error until `reset`. The output of the stream is then incomplete.
-`Buffer` is the exception: the call changes nothing, so a call with the right `at` continues the stream.
+A `Buffer` refusal preserves the stream. Continue with its original entry point and the expected offset if it uses `decode_at`.
+After any other refusal, each call returns the same error until `reset`. The output of the stream is then incomplete.
 A truncated stream returns `Status::Input` and never `Done`. If the body ends before `Done`, the body is truncated.
 
 Bytes of the output after `written` are unspecified. A call can change them.

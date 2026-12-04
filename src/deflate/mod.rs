@@ -510,7 +510,7 @@ impl Decoder {
         }
         let expected = match self.filled {
             Some(filled) => Some(filled),
-            None if self.total == 0 => Some(0),
+            None if self.offset == 0 => Some(0),
             None => None,
         };
         if expected != Some(at) || at > buf.len() {
