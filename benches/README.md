@@ -195,6 +195,19 @@ On Graviton4, 27 one-call cases at 64 KiB and 1 MiB also exceeded 5%. All sessio
 Every rscodec row used zero heap after setup. Each host recorded 2,108 rows, including ten pairs that isolated the code-length mask.
 The release comparison requires eight stack positions for each build. [Xeon timings](results/c311-deflate-corpus-xeon.csv) · [Graviton4 timings](results/c311-deflate-corpus-graviton4.csv)
 
+## Large DEFLATE Matches On Graviton4
+
+For level-6 `reymont`, two 1 MiB chunks rotated through 1,024 decodes. Each decoder finished each stream in one public call.
+In sirocco 0.4.1, changing the end-of-input flag from true to false changed retired instructions by +0.007% and cycles by −0.056%.
+Decoder `2cd9175` retired 10.80% fewer instructions than sirocco with the flag set and used 5.62% more cycles.
+[Instruction and cycle counts](results/c311-deflate-complete-input-graviton4.csv)
+
+Of 224,770 matches in the two streams, 208,943 had a distance of at least 48 bytes.
+One trial copied 48 bytes at once for those matches. The existing loop uses three 16-byte copies.
+The trial retired 1.29% fewer instructions and used 1.55% more cycles. The decoder keeps the existing loop.
+Both versions agreed on 2,340 output checks from 156 streams near copy boundaries. They also agreed on all 131,502 calls in 7,056 streaming traces.
+[Matched copy measurements](results/c311-deflate-disjoint-copy-graviton4.csv)
+
 ## Fixed DEFLATE Codes Across Eight Positions
 
 All 2,048 level-1 `citm_catalog` streams at 512 B started with fixed Huffman codes. The two decoder trials kept the literal table at its original width.
