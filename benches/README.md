@@ -154,6 +154,10 @@ It also filled four table entries together and used the smaller literal table di
 Each builder reproduced every table entry on four rotations. Each also matched 1,164 valid and 2,314 refused generated alphabets.
 The mask won seven of eight raw cases across all eight stack positions.
 One-call 64 KiB `mr` took 1.70% longer than libdeflate. The production decoder and both trials allocated zero bytes after setup.
+
+The branch now visits nonzero lengths with the mask. On Linux x86-64, all 1,164 valid and 2,314 malformed alphabets matched the previous builder.
+All 256 eight-byte masks at each of eight prefix lengths produced identical tables.
+Both decoders matched across 131,502 calls. Independent zlib verified the 4,896 source streams and their exact boundaries.
 [Table construction](results/c311-deflate-code-length-build-xeon.csv) · [All 416 timing and heap rows](results/c311-deflate-code-length-times-xeon.csv)
 
 An earlier run isolated the cost of putting each code in bit-reversed order.

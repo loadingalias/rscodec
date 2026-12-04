@@ -118,22 +118,29 @@ pub(super) const fn build(table: &mut [u32], lens: &[u8], alphabet: Alphabet, bi
     let mut next_symbol = [0u16; 288];
     let mut count = [0u32; 16];
     let mut end = lens.len();
-    while end > 0 {
-        let symbol = end - 1;
-        let len = lens[symbol] as usize;
-        if len == 0 {
-            // The last byte is zero. Count whole zero bytes from that end of the word.
-            let (before, _) = lens.split_at(end);
-            if let Some(word) = before.last_chunk::<8>() {
-                end -= (u64::from_le_bytes(*word).leading_zeros() >> 3) as usize;
-            } else {
-                end = symbol;
-            }
-        } else {
+    while end >= 8 {
+        let (prefix, _) = lens.split_at(end);
+        let bytes = prefix.last_chunk::<8>().expect("the prefix has eight lengths");
+        // After adding 127, each nonzero byte has its high bit set. Lengths up to 15 prevent carries between bytes.
+        let word = u64::from_be_bytes(*bytes);
+        let mut present = (word + 0x7f7f_7f7f_7f7f_7f7f) & 0x8080_8080_8080_8080;
+        while present != 0 {
+            let symbol = end - 1 - (present.trailing_zeros() >> 3) as usize;
+            let len = lens[symbol] as usize;
             next_symbol[symbol] = first[len];
             first[len] = symbol as u16;
             count[len] += 1;
-            end = symbol;
+            present &= present - 1;
+        }
+        end -= 8;
+    }
+    while end > 0 {
+        end -= 1;
+        let len = lens[end] as usize;
+        if len != 0 {
+            next_symbol[end] = first[len];
+            first[len] = end as u16;
+            count[len] += 1;
         }
     }
     let mut left: i64 = 1;
