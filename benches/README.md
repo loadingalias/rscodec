@@ -213,7 +213,31 @@ The smaller four-byte index changed some original matches. The level-6 `dickens`
 
 At these sizes, raw DEFLATE level-6 timing must include zlib-rs level 9, zenflate level 5, and zenflate effort 11 on both binary rotations.
 Miniz_oxide qualifies at level 3 on `x-ray` and level 4 on `ooffice`. The native libdeflate comparison qualifies at level 5 on both.
-Libdeflate decoded all 1,568 rival streams to their source bytes. Text speed and the lead over the fastest eligible rival remain open.
+Libdeflate decoded all 1,568 rival streams to their source bytes. The [Linux timing comparison](#deflate-bounded-parser-timings) records text speed and the result against the eligible rivals.
+
+## DEFLATE Bounded Parser Timings
+
+The production encoder kept its single parse. A second pass found shorter streams on some binary inputs. It slowed every text control at both levels on both hosts.
+
+Each Linux host timed eight 64 KiB rotations at levels 6 and 9, in one call at eight stack positions.
+The size scan used the production benchmark's level selection for each parser. The comparison used the fastest measured pure-Rust configuration that wrote no more bytes.
+The harness also timed libdeflate as a reference. The caller buffers used the allocation policy of the benchmark at `28a2e72`.
+
+Each host timed 137 encoder, input, and level combinations at each position. Libdeflate decoded every stream back to its input.
+Both rscodec encoders allocated zero bytes after setup. The 1,096 timing rows took 341.09 seconds on Xeon and 341.86 seconds on Graviton4. [All timing, size, and heap rows](results/c312-deflate-bounded-timings.csv)
+
+| Host | Encoder | Wins | Ties | Losses | Over 5% slower |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C | Production | 10 | 0 | 6 | 6 |
+| Xeon 6975P-C | Two passes | 3 | 1 | 12 | 10 |
+| Graviton4 | Production | 12 | 2 | 2 | 2 |
+| Graviton4 | Two passes | 4 | 0 | 12 | 10 |
+
+At level 6, the second pass reduced `x-ray` from 741,728 to 720,660 bytes.
+It took 93.94% longer on Xeon and 107.89% longer on Graviton4 than production.
+It trailed the size-eligible zenflate effort 11 by 80.20% and 67.02%, respectively.
+Across `dickens`, `twitter`, and `citm_catalog`, encode time rose by 8.61–33.73% on Xeon and 8.99–28.72% on Graviton4.
+Even the fastest stack position for the prototype took longer than the slowest production position in every text comparison. [Original size results](results/c312-deflate-bounded-matches.csv)
 
 ## Measured Losses
 
