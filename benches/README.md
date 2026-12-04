@@ -690,3 +690,48 @@ The decoder keeps the existing builder. [Hardware counters for each decoder and 
 
 All 2,048 chunks used one command table with an eight-bit root. The first 448 symbols used nine bits. The next 256 used eleven.
 This gives 224 subtables with two entries and 32 with eight. The decoder writes 960 entries per command table, including its root.
+
+At `13d4870`, all 2,048 quality-2 `mr` chunks at 512 B built the same command table as `citm_catalog`.
+Of 2,048 `mozilla` chunks, 1,242 used the direct stored copy and 806 built that table. All 2,048 `sao` chunks used the direct copy.
+The production decoder and the build that counted each path both reproduced all 8,192 inputs.
+[Decoder paths for four short rotations](results/c306-brotli-short-structure-xeon.csv)
+
+## Brotli Release Comparison At `487550e`
+
+Each build measured 290 rotating inputs in one call and in sessions. It also measured 295 repeated inputs.
+The shipped build used the repository’s bench profile. The native build added `-C target-cpu=native`.
+The runner moved the stack by 512 bytes and reversed decoder order at each successive position.
+Criterion took ten samples per row, with a 100 ms warm-up and a 300 ms measurement target.
+Each raw file contains 21,000 timing and heap rows from eight stack positions. Each decoder reproduced the expected output.
+Every rscodec row recorded zero heap allocations after setup.
+
+| Host | Build | Rotating wins / ties / losses | Rotating gaps over 5% | Repeated wins / ties / losses |
+| --- | --- | ---: | ---: | ---: |
+| Xeon 6975P-C | [shipped](results/c306-brotli-release-parent-xeon-shipped.csv) | 559 / 15 / 6 | 3 | 238 / 13 / 44 |
+| Xeon 6975P-C | [native](results/c306-brotli-release-parent-xeon-native.csv) | 553 / 14 / 13 | 7 | 238 / 13 / 44 |
+| Graviton4 | [shipped](results/c306-brotli-release-parent-graviton4-shipped.csv) | 579 / 1 / 0 | 0 | 279 / 2 / 14 |
+| Graviton4 | [native](results/c306-brotli-release-parent-graviton4-native.csv) | 580 / 0 / 0 | 0 | 279 / 1 / 15 |
+
+The release target requires wins on at least 90% of rotating cases. Each rotating mean must stay within 5% of the fastest rival.
+A win requires all eight rscodec medians to beat all eight medians of each rival. Time gaps compare the means of those medians.
+[All 3,500 case scores](results/c306-brotli-release-parent-scores.csv)
+
+On repeated inputs, 26 shipped and 27 native Xeon cases exceeded 5%. Each Graviton4 build had 13.
+The largest repeated-input gap on every build was 4 KiB `ooffice` at quality 8.
+Against `burli`, the shipped and native gaps were 180.31% and 169.13% on Xeon. They were 193.71% and 192.18% on Graviton4.
+The one-call rotation for this input beat `burli` by 9.90–16.19% across the four comparisons.
+
+Across the four comparisons, 10 of 2,320 rotating cases exceeded the 5% limit.
+
+| Host | Build | Operation | Input | Fastest rival | Time gap |
+| --- | --- | --- | --- | --- | ---: |
+| Xeon 6975P-C | shipped | one-call | `sao-512-q2-w22` | `burli` | +7.91% |
+| Xeon 6975P-C | shipped | one-call | `sao-512-q0-w22` | `burli` | +6.36% |
+| Xeon 6975P-C | shipped | one-call | `mozilla-1048576-q2-w22` | `mbrotli` | +5.94% |
+| Xeon 6975P-C | native | one-call | `sao-512-q2-w22` | `burli` | +9.81% |
+| Xeon 6975P-C | native | one-call | `sao-512-q0-w22` | `burli` | +9.00% |
+| Xeon 6975P-C | native | one-call | `citm_catalog-512-q2-w22` | `burli` | +7.09% |
+| Xeon 6975P-C | native | session | `mozilla-1048576-q2-w22` | `mbrotli` | +6.28% |
+| Xeon 6975P-C | native | one-call | `mozilla-1048576-q2-w22` | `mbrotli` | +5.82% |
+| Xeon 6975P-C | native | one-call | `mr-512-q2-w22` | `burli` | +5.37% |
+| Xeon 6975P-C | native | one-call | `mozilla-512-q2-w22` | `burli` | +5.21% |

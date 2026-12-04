@@ -1,0 +1,5 @@
+input,streams,direct_stored,complex_command_tables,ordered_two_length_tables,streams_with_ordered_two_length_table,other_streams_without_complex_command_table
+sao-512-q2-w22,2048,2048,0,0,0,0
+citm_catalog-512-q2-w22,2048,0,2048,2048,2048,0
+mr-512-q2-w22,2048,0,2048,2048,2048,0
+mozilla-512-q2-w22,2048,1242,806,806,806,0
