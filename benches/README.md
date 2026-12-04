@@ -670,3 +670,23 @@ The same combined decoder won all 16 focused Graviton4 cases. The two stored one
 The closest case was one-call 1 MiB `x-ray` at quality 11, 0.73% faster than `mbrotli`. All rscodec rows used zero heap after setup.
 The 18 Brotli tests passed with and without `std`. The decoder matched the 37,914 fragmented calls and all 6,570 stored-stream boundary checks.
 [All 512 Graviton4 timing rows](results/c306-brotli-direct-graviton4.csv)
+
+## Native Xeon Brotli Decode Of Short JSON Chunks
+
+On one native Xeon stack position, the corrected decoder took 3,155.88 ns per 512 B `citm_catalog` chunk at quality 2.
+The fastest rival, `burli`, took 3,006.86 ns. The difference between medians was 4.96%.
+Each decoder reproduced all 2,048 chunks. The rscodec row allocated zero bytes. The release result requires eight stack positions.
+[All three timing and heap rows](results/c306-brotli-citm-native-xeon.csv)
+
+In a separate native profile, the command-table builder accounted for 4,253 samples and 57.30% of sampled cycles.
+The decoder retired 62,707 instructions per call against 52,807 for `burli`. Each trace rotated the same inputs through 2,097,152 calls.
+
+Selecting the root width at the call site increased instructions by 6.13% and cycles by 5.31% against the existing builder.
+A compile-time width reduced instructions by 2.16% and increased cycles by 5.88%. The measured prefix builder functions grew from 11,132 to 23,246 bytes.
+Both trials reproduced 37,914 progress reports and all output bytes on 45 Google vectors. Those vectors exercised 28 eight-bit and 32 ten-bit command tables.
+A third trial checked the bounds once per subtable. It retired 1.56% more instructions and used 6.02% more cycles.
+It reproduced 440 complete tables, including the untouched arena entries. All 153,560 symbol lookups matched the expected canonical codes.
+The decoder keeps the existing builder. [Hardware counters for each decoder and trial](results/c306-brotli-citm-native-counters-xeon.csv)
+
+All 2,048 chunks used one command table with an eight-bit root. The first 448 symbols used nine bits. The next 256 used eleven.
+This gives 224 subtables with two entries and 32 with eight. The decoder writes 960 entries per command table, including its root.
