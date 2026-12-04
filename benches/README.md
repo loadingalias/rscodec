@@ -161,6 +161,21 @@ A byte lookup reduced the 512 B `ooffice` session gap from 9.35% to 7.48%. Placi
 The production raw adapter and both trials used the same streams and eight positions.
 [Earlier table construction](results/c311-deflate-code-order-build-xeon.csv) · [Earlier 416 timing and heap rows](results/c311-deflate-code-order-times-xeon.csv)
 
+## Raw DEFLATE, Gzip, And Zlib With The Smaller Table
+
+The decoder used the code-length mask and the smaller prefix table through all three public format adapters.
+Each host tested five level-6 inputs in one call and in sessions at eight stack positions.
+The 512 B inputs were `dickens` and `ooffice`. The 4 KiB input was `mr`. The 64 KiB controls were `dickens` and `mr`.
+
+| Host | Wins | Ties | Losses | Largest gap to the fastest rival |
+| --- | ---: | ---: | ---: | --- |
+| Xeon | 17 | 7 | 6 | +1.88%, one-call gzip on 64 KiB `mr`, against libdeflate |
+| Graviton4 | 18 | 0 | 12 | +3.82%, one-call raw DEFLATE on 64 KiB `dickens`, against sirocco |
+
+A win requires all eight rscodec medians to beat every rival at every position. The gap compares the means of the eight medians.
+Each rscodec row used zero heap after setup. On each host, all 7,056 traces reproduced the production status, counts, error offsets, and output.
+They included 1,080 truncated traces and 131,502 calls in total. [Xeon measurements](results/c311-deflate-combined-xeon.csv) · [Graviton4 measurements](results/c311-deflate-combined-graviton4.csv)
+
 ## Small Dynamic DEFLATE Blocks
 
 All 2,048 chunks of the 512 B `dickens` rotation used a dynamic block at zlib-rs level 6.
