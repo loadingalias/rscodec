@@ -583,6 +583,29 @@ On Xeon, one-call 1 MiB `mozilla` at quality 2 took 4.72% longer than `mbrotli`.
 On Graviton4, the closest case was one-call 1 MiB `x-ray` at quality 11. Its mean was 1.40% below the fastest rival.
 At the earlier revision, 59 Xeon cases and 14 Graviton4 cases exceeded 5% at one position. [Previous full comparison](results/c306-brotli-prefix-coverage.csv)
 
+## Brotli Cases Closest to the Fastest Rival
+
+A second eight-position run tested the closest rotating inputs from the full-corpus screen.
+It included a Xeon input when either operation took at least 99% of the fastest rival's mean time.
+The Graviton4 cutoff was 90%. Inputs with existing eight-position results kept their earlier measurements.
+
+Each new input ran in one call and in sessions. The order of the three decoders reversed at alternate stack positions.
+Each rscodec output matched the source, and every rscodec row allocated zero bytes after setup.
+Xeon took 302.37 seconds for 960 timing rows. Graviton4 took 301.55 seconds for 864. [All 1,824 timing and heap rows](results/c306-brotli-close-cases.csv)
+
+| Host | New cases | Wins | Ties | Losses | Mean more than 5% slower |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C | 40 | 23 | 10 | 7 | 0 |
+| Graviton4 | 36 | 36 | 0 | 0 | 0 |
+
+On Xeon, quality-2 `mozilla` at 1 MiB took 4.82% longer than `mbrotli` in one call and 2.95% longer in a session.
+On Graviton4, the new case with the smallest lead was one-call 512 B `mozilla` at quality 5. It took 3.99% less time than `burli`.
+Together with the previous 16 cases per host, Xeon won 38 of 56 and Graviton4 won 51 of 52. [Earlier eight-position measurements](#brotli-literal-contexts-in-prefix-entries)
+
+These timings used the same caller-buffer layout as the one-position screen.
+The benchmark at `487550e` also aligns the decoder tables and history. Its M1 Pro cross-checks passed.
+The repeated, rotating, and session rows for quality-2 `mozilla` at 1 MiB matched their expected output and used zero heap.
+
 ## Published Linux Comparison
 
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
