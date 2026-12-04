@@ -220,6 +220,17 @@ Each value compares the means of eight stack-position medians. For `once`, two o
 The previous decoder had two and nine. Both trials matched 131,502 reference calls per host, including 1,080 truncated traces. All rscodec rows used zero heap.
 [576 Xeon timing rows](results/c311-deflate-tail-xeon.csv) · [576 Graviton4 timing rows](results/c311-deflate-tail-graviton4.csv)
 
+In 32 level-1 `citm_catalog` chunks, 602 of 794 matches at distances of at least 16 bytes needed at most 16 bytes.
+A one-position comparison tested smaller copies in the two fast loops. The table gives mean time against libdeflate for the 512 B input.
+
+| Host | Previous 48-byte copy | One 16-byte copy for short matches | Separate 8-byte and 16-byte copies |
+| --- | ---: | ---: | ---: |
+| Xeon 6975P-C | +4.92% | +6.79% | +7.85% |
+| Graviton4 | +15.10% | +13.09% | +13.71% |
+
+Both variants reproduced the same 131,502 reference calls on each host. Each rscodec row used zero heap after setup.
+[Five Xeon rows](results/c311-deflate-copy-xeon.csv) · [Five Graviton4 rows](results/c311-deflate-copy-graviton4.csv)
+
 ## Small Dynamic DEFLATE Blocks
 
 All 2,048 chunks of the 512 B `dickens` rotation used a dynamic block at zlib-rs level 6.

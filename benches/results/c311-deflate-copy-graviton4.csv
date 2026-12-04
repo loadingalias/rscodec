@@ -1,0 +1,6 @@
+host,operation,codec,input,stack_offset,stack_residue,median_ns,low_ns,mean_ns,high_ns,allocations,allocated_bytes,peak_bytes
+graviton4,deflate-decode-rotation,before,citm_catalog-512-1,0,3744,410.0688061827856,409.5222070331707,410.34039055309705,411.3575757624468,0,0,0
+graviton4,deflate-decode-rotation,libdeflate,citm_catalog-512-1,0,3744,356.5288427387529,356.0955169819424,356.49421556513954,356.88742556744154,0,0,0
+graviton4,deflate-decode-rotation,rscodec,citm_catalog-512-1,0,3744,404.68591630227604,404.43700223139206,405.3844528935019,406.8251597969691,0,0,0
+graviton4,deflate-decode-rotation,short,citm_catalog-512-1,0,3744,402.4245642397889,402.27398594608053,403.16539254699165,404.4934595462855,0,0,0
+graviton4,deflate-decode-rotation,sirocco,citm_catalog-512-1,0,3744,402.32285321605275,401.91512233064554,402.262508276831,402.5971345656954,0,0,0

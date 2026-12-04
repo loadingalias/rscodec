@@ -818,13 +818,14 @@ impl Decoder {
                 litlen_bits: self.litlen_bits,
             }
         };
+        if let Some(stop) = main(r, out, pos, codes) {
+            return stop;
+        }
+        if let Some(stop) = self.fast(r, out, pos, codes) {
+            return stop;
+        }
+        // The input and output can only get shorter within this call.
         loop {
-            if let Some(stop) = main(r, out, pos, codes) {
-                return stop;
-            }
-            if let Some(stop) = self.fast(r, out, pos, codes) {
-                return stop;
-            }
             let mark = *r;
             r.refill();
             match codes.symbol(r) {
