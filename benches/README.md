@@ -583,6 +583,24 @@ On Xeon, one-call 1 MiB `mozilla` at quality 2 took 4.72% longer than `mbrotli`.
 On Graviton4, the closest case was one-call 1 MiB `x-ray` at quality 11. Its mean was 1.40% below the fastest rival.
 At the earlier revision, 59 Xeon cases and 14 Graviton4 cases exceeded 5% at one position. [Previous full comparison](results/c306-brotli-prefix-coverage.csv)
 
+## Stored Blocks and Single-Tree Brotli Literals
+
+On Xeon, qualities 0 and 2 produced identical streams for all 2,048 stored 512 B `sao` chunks.
+The isolated trace used 112.30 cycles per rscodec decode and 111.59 cycles per `burli` decode.
+The instruction that copied returned progress received 32.66% of rscodec's cycle samples.
+On 1 MiB quality-2 `mozilla`, two literal lookup lines in the main single-tree loop received 56.64% of its samples. [Hardware counters](results/c306-brotli-stored-literal-counters-xeon.csv)
+
+| One-call Xeon case | Parent | Return counts separately | Use the literal entry as the shift count |
+| --- | ---: | ---: | ---: |
+| 512 B `sao`, quality 0, against `burli` | +5.84% | +3.40% | +5.81% |
+| 512 B `sao`, quality 2, against `burli` | +7.68% | +4.74% | +7.61% |
+| 1 MiB `mozilla`, quality 2, against `mbrotli` | +4.03% | +3.71% | −1.64% |
+
+The percentages compare the mean of eight position medians with the fastest rival. A lower time is better.
+The shift change also won the `mozilla` session by 3.01%. Its one-call `dickens` control took 2.08% longer than the parent and still beat both rivals.
+Both trials matched all 37,914 fragmented progress reports and the expected bytes of 45 Google vectors. Each rscodec row used zero heap after setup.
+[All 480 timing and heap rows](results/c306-brotli-stored-literal-times-xeon.csv)
+
 ## Brotli Cases Closest to the Fastest Rival
 
 A second eight-position run tested the closest rotating inputs from the full-corpus screen.
