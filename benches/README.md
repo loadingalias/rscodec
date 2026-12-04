@@ -100,6 +100,31 @@ All nine sessions lost on each host. The largest gap was the Xeon zlib session o
 On Graviton4, each one-call 512 B case won in all three formats.
 The largest gap there was the zlib session on `dickens`, 3.99% behind sirocco.
 
+## DEFLATE Prefix Table Width on Short Streams
+
+A 512-byte stream gets more output space in a session than in one call. The decoder uses spare output space to decide when to expand a prefix table.
+On 2,048 level-6 `dickens` streams, all sessions expanded a table. On `ooffice`, 1,961 did. Neither file needed an expansion with an exact output buffer.
+
+Two trials required 512 remaining compressed bytes before expanding the table. The second also let the main loop use the smaller table directly.
+Both matched every byte, status, and byte count across 131,502 calls on M1 Pro. These included 5,976 completed streams and 1,080 truncated streams.
+
+Both hosts timed six level-6 rotations in one call and in sessions, at eight stack positions. All decoder rows verified their output.
+The production benchmark used its format-aware adapter. The trials used raw DEFLATE adapters with the same caller buffers.
+Every rscodec variant used zero heap after setup. Xeon took 217.07 seconds and Graviton4 took 214.39 seconds. [All 1,536 timing and heap rows](results/c311-deflate-table-width-linux.csv)
+
+| Host | Table rule | Wins | Ties | Losses | More than 5% slower |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C | Production | 5 | 0 | 7 | 2 |
+| Xeon 6975P-C | Delay expansion | 5 | 0 | 7 | 1 |
+| Xeon 6975P-C | Delay expansion and use the smaller table in the main loop | 5 | 0 | 7 | 1 |
+| Graviton4 | Production | 4 | 0 | 8 | 0 |
+| Graviton4 | Delay expansion | 3 | 2 | 7 | 0 |
+| Graviton4 | Delay expansion and use the smaller table in the main loop | 5 | 1 | 6 | 0 |
+
+On Xeon, delaying expansion cut the 512 B `dickens` session gap from 5.98% to 3.67%. The `ooffice` gap fell from 9.15% to 8.07%.
+With the smaller table in the main loop, the two gaps were 4.39% and 8.40%.
+On Graviton4, that loop turned both 512 B session losses into wins. The 64 KiB `mr` session changed from a win to a tie.
+
 ## Small Dynamic DEFLATE Blocks
 
 All 2,048 chunks of the 512 B `dickens` rotation used a dynamic block at zlib-rs level 6.
