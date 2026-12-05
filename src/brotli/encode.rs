@@ -680,7 +680,7 @@ impl State {
                                 } else {
                                     window_end - pos
                                 };
-                                self.builder.decide(areas, later);
+                                self.builder.decide(areas, data, base, later);
                             }
                         }
                     }

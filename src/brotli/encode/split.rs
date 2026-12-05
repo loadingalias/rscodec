@@ -128,6 +128,36 @@ impl Sums {
     }
 }
 
+/// The estimated bits of the code of `counts`, whose sum is `total`, as Google's encoder estimates them.
+fn code_bits(counts: &[u32], total: u64) -> i64 {
+    // The count of each code length, and of the repeat code of zeros at 17.
+    let mut lengths = [0_u32; 18];
+    let (mut deepest, mut extra, mut next) = (0, 0_i64, 0);
+    let all = log2_wide(total);
+    each_counted(counts, |symbol, count| {
+        let depth = (((all - log2(count) + (1 << (FRACTION - 1))) >> FRACTION) as usize).min(15);
+        lengths[depth] += 1;
+        deepest = deepest.max(depth);
+        let zeros = symbol - next;
+        if zeros < 3 {
+            #[expect(clippy::cast_possible_truncation, reason = "fewer than 3 symbols")]
+            let zeros = zeros as u32;
+            lengths[0] += zeros;
+        } else {
+            let mut reps = zeros - 2;
+            while reps > 0 {
+                lengths[17] += 1;
+                extra += 3;
+                reps >>= 3;
+            }
+        }
+        next = symbol + 1;
+    });
+    #[expect(clippy::cast_possible_wrap, reason = "a length is at most 15")]
+    let deepest = deepest as i64;
+    bits(18 + 2 * deepest + extra) + entropy(&lengths)
+}
+
 /// The most block types of a category, RFC 7932 Section 6.
 pub(super) const TYPES_MAX: usize = 256;
 
@@ -335,41 +365,54 @@ impl Splitter {
         self.size = 0;
     }
 
-    /// Adds the histograms of the current run to those of the type at `to`, and clears them.
+    /// Adds the histograms of the current run to those of the type at `to`, and clears them. Only a group of 16
+    /// symbols with a count takes a write, so a run of few symbols leaves most of its histograms alone.
     fn merge_into(&mut self, area: &mut Area<'_>, to: usize) {
         let stride = area.stride;
         for c in 0..self.contexts {
             let (low, high) = area.histograms.split_at_mut((self.current + c) * stride);
-            // A count stays below the 2^24 symbols of a meta-block, so the sum wraps without a check.
-            for (t, &x) in low[(to + c) * stride..][..stride].iter_mut().zip(&high[..stride]) {
-                *t = t.wrapping_add(x);
+            let target = &mut low[(to + c) * stride..][..stride];
+            for (t, x) in target.chunks_mut(16).zip(high[..stride].chunks_mut(16)) {
+                if x.iter().fold(0, |any, &count| any | count) != 0 {
+                    // A count stays below the 2^24 symbols of a meta-block, so the sum wraps without a check.
+                    for (t, x) in t.iter_mut().zip(x.iter_mut()) {
+                        *t = t.wrapping_add(*x);
+                        *x = 0;
+                    }
+                }
             }
         }
-        self.clear_current(area);
     }
 
     /// The estimated bits of the symbols so far, and of their codes, for each histogram in use. The symbols take
-    /// their Shannon bits, and at least one bit each. A code of at most 4 symbols lists them. A longer code takes
-    /// about 4 bits for each symbol in use, and 7 for each run of symbols without a count between two of them.
-    pub(super) fn estimate(&self, area: &Area<'_>) -> (i64, i64) {
+    /// their Shannon bits, and at least one bit each. A code of at most 4 symbols lists them. A longer code takes the
+    /// estimate of Google's encoder: each symbol has the length that its count gives, each run of symbols without a
+    /// count has its repeat codes, and the lengths and the repeat codes take their Shannon bits. With `coarse`, a
+    /// longer code takes 4 bits for each symbol in use and 7 for each run without a count, in one pass: the first
+    /// estimate took up to 8% of the instructions of a stream of 512 B.
+    pub(super) fn estimate(&self, area: &Area<'_>, coarse: bool) -> (i64, i64) {
         // The histograms of the types, and after them those of the block in progress.
         let count = (self.types + usize::from(self.size != 0)) * self.contexts;
         let (mut symbols, mut codes) = (0, 0);
         for h in area.histograms.chunks_exact(area.stride).take(count) {
+            let h = &h[..self.alphabet];
             let (mut sums, mut used, mut gaps, mut next) = (Sums::ZERO, 0_i64, 0_i64, 0);
-            each_counted(&h[..self.alphabet], |symbol, count| {
+            each_counted(h, |symbol, count| {
                 sums.add(0, count);
                 gaps += i64::from(used != 0 && symbol != next);
                 used += 1;
                 next = symbol + 1;
             });
-            if used != 0 {
-                symbols += sums.cost();
-                codes += bits(if used <= 4 {
-                    5 + 8 * used
-                } else {
-                    20 + 4 * used + 7 * gaps
-                });
+            if used == 0 {
+                continue;
+            }
+            symbols += sums.cost();
+            if used <= 4 {
+                codes += bits(5 + 8 * used);
+            } else if coarse {
+                codes += bits(20 + 4 * used + 7 * gaps);
+            } else {
+                codes += code_bits(h, sums.total);
             }
         }
         (symbols, codes)

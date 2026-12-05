@@ -52,14 +52,13 @@ fn utf8_map(map: usize) -> Option<Map> {
 /// before it: a shorter meta-block has too few literals for 13 codes.
 const COMPLEX_FROM: usize = 1 << 12;
 
-/// The offsets of a meta-block after which the estimate of each map is kept: one before the maps that are far
-/// behind stop, and one before the meta-block keeps one map. The bytes since an estimate give the bits that each
-/// later byte adds.
-const SKETCH_AT: [usize; 2] = [1 << 13, 1 << 15];
+/// The offset of a meta-block after which the estimate of each map is kept. The bytes since that estimate give the
+/// bits that each later byte of the first window adds.
+const SKETCH_AT: usize = 1 << 13;
 
-/// The offset of a meta-block after which a map of more than one context stops, if it needs 1 part in 32 more bits
-/// than the best map for the first window. Its splitter costs time: on data with few copies, the three splitters of
-/// a whole window took 17% to 39% more instructions.
+/// The offset of a meta-block after which the map of 13 contexts stops, if it needs 1 part in 32 more bits than the
+/// other map for the first window. On data with few copies, its splitter took 17% to 39% more instructions over a
+/// whole window. A meta-block that passes its first window starts it again.
 const PRUNE_AT: usize = 1 << 14;
 
 /// The estimated bits of the context map of each literal map, for each block type.
@@ -259,7 +258,7 @@ pub(super) struct Builder {
     /// The estimated bits of the literals with each map at the offset `sketched`, or no estimate at 0.
     sketch: [(i64, i64); 3],
     sketched: usize,
-    /// The estimates taken and the maps stopped so far: a step for each.
+    /// The steps of the choice so far: the kept estimate, the early stop, and the choice after the first window.
     stage: u8,
     /// The two bytes before the meta-block.
     before: (u8, u8),
@@ -406,24 +405,28 @@ impl Builder {
             }
             (self.p1, self.p2) = (p1, p2);
             if self.running == 0b011 && self.maps > 2 && self.at - self.start > COMPLEX_FROM {
+                // The better of the first two maps runs on with the map of 13 contexts, so at most two splitters
+                // run: on Xeon, three took up to 20% more time at 64 KiB.
+                let now = self.extended(areas, 0);
+                self.running = 1 << self.least(|c| now[c]);
                 self.start_complex(areas, data, base, i + 1);
             }
             if self.running.count_ones() > 1 {
                 let offset = self.at - self.start;
                 match self.stage {
-                    0 | 2 if offset > SKETCH_AT[usize::from(self.stage / 2)] => {
+                    0 if offset > SKETCH_AT => {
                         self.sketch = self.map_bits(areas);
                         self.sketched = offset;
-                        self.stage += 1;
+                        self.stage = 1;
                     }
                     1 if offset > PRUNE_AT && offset - self.sketched >= PRUNE_AT / 8 => {
-                        let total = self.extended(areas, WINDOW.saturating_sub(offset), true);
-                        // The map of one context always runs on: its splitter costs the least, and data that
-                        // changes within the window can make it the best one at the end.
-                        let best = total[self.least(|c| total[c])];
-                        for (c, &bits) in total.iter().enumerate().skip(1) {
-                            if bits > best + best / 32 {
-                                self.running &= !(1 << c);
+                        let total = self.extended(areas, WINDOW.saturating_sub(offset));
+                        // The first map always runs on: its splitter costs less, and data that changes within the
+                        // window can make it the best one at the end.
+                        if total[2] != i64::MAX {
+                            let first = self.least(|c| if c == 2 { i64::MAX } else { total[c] });
+                            if total[2] > total[first] + total[first] / 32 {
+                                self.running &= !0b100;
                             }
                         }
                         self.stage = 2;
@@ -463,22 +466,41 @@ impl Builder {
         self.running |= 1 << c;
     }
 
-    /// Keeps the map that codes the literals of the meta-block in the fewest estimated bits, when `later` more bytes
-    /// follow the commands so far, and stops the splitters of the other maps of more than one context. The encoder
-    /// calls this when the meta-block passes its first window.
-    pub(super) fn decide(&mut self, areas: &Areas<'_>, later: usize) {
-        if self.running.count_ones() > 1 {
-            let total = self.extended(areas, if self.stage == 3 { later } else { 0 }, false);
-            // The map of one context runs on with the best one: the first window can differ from the rest of a
-            // long meta-block, and the close then takes the better of the two.
-            self.running = 1 | (1 << self.least(|c| total[c]));
+    /// Chooses the maps of a meta-block that passes its first window, when `later` more bytes can follow the
+    /// commands so far. In a long meta-block the codes stop growing, so each map takes the bits of its codes now,
+    /// and the bits of its symbols at their rate so far. The map of 13 contexts first takes the literals so far
+    /// again, if it stopped. It then runs on only if it is the best one, with the first map: the first window can
+    /// differ from the rest, and the close takes the better of the two.
+    pub(super) fn decide(&mut self, areas: &mut Areas<'_>, data: &[u8], base: usize, later: usize) {
+        if self.maps < 3 || self.stage == 3 {
+            return;
+        }
+        self.stage = 3;
+        if self.running & 0b100 == 0 {
+            self.start_complex(areas, data, base, self.commands);
+        }
+        let now = self.map_bits(areas);
+        #[expect(clippy::cast_possible_wrap, reason = "a meta-block holds at most 2^24 bytes")]
+        let (later, offset) = (later as i64, (self.at - self.start).max(1) as i64);
+        let total = |c: usize| {
+            let (symbols, codes) = now[c];
+            if symbols == i64::MAX {
+                i64::MAX
+            } else {
+                symbols + codes + symbols / offset * later
+            }
+        };
+        // The Shannon bits flatter the many short codes of 13 contexts by 1% to 4%, so that map runs on only where it
+        // is 1 part in 16 ahead.
+        let first = self.least(|c| if c == 2 { i64::MAX } else { total(c) });
+        if total(2) > total(first) - total(first) / 16 {
+            self.running &= 0b011;
         }
     }
 
-    /// The estimated bits of the literals with each running map when `later` more bytes follow the commands so
-    /// far: each later byte adds the bits that the bytes since the kept estimate added. Within the first window,
-    /// the codes grow as the symbols do, and `codes_grow` counts that. In a long meta-block they stop growing.
-    fn extended(&self, areas: &Areas<'_>, later: usize, codes_grow: bool) -> [i64; 3] {
+    /// The estimated bits of the literals with each running map when `later` more bytes of the first window follow
+    /// the commands so far: each later byte adds the bits that the bytes since the kept estimate added.
+    fn extended(&self, areas: &Areas<'_>, later: usize) -> [i64; 3] {
         let now = self.map_bits(areas);
         #[expect(clippy::cast_possible_wrap, reason = "a meta-block holds at most 2^24 bytes")]
         let (later, since) = (later as i64, (self.at - self.start - self.sketched) as i64);
@@ -490,8 +512,7 @@ impl Builder {
                 symbols + codes
             } else {
                 let (before, codes_before) = self.sketch[c];
-                let growth = symbols - before + if codes_grow { codes - codes_before } else { 0 };
-                symbols + codes + growth / since * later
+                symbols + codes + (symbols - before + codes - codes_before) / since * later
             }
         })
     }
@@ -505,7 +526,9 @@ impl Builder {
             }
             #[expect(clippy::cast_possible_wrap, reason = "at most 256 block types")]
             let types = self.literal[c].types.max(1) as i64;
-            let (symbols, codes) = self.literal[c].estimate(&areas.literal[c]);
+            // A meta-block too short for 13 contexts takes the coarse estimate of its codes.
+            let coarse = self.at - self.start <= COMPLEX_FROM;
+            let (symbols, codes) = self.literal[c].estimate(&areas.literal[c], coarse);
             (symbols, codes + bits(MAP_BITS[c]) * types)
         })
     }
@@ -593,7 +616,7 @@ impl Builder {
                 self.literal[c].finish(&mut areas.literal[c]);
             }
         }
-        let now = self.extended(areas, 0, false);
+        let now = self.extended(areas, 0);
         let map = self.least(|c| now[c]);
         let literal_count = self.literal[map].types * CONTEXTS[map];
         let (params, source, extra) = self.distances(areas, scratch);
