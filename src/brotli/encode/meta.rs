@@ -4,6 +4,7 @@
 use super::super::tables::{COPY, INSERT};
 use super::bits::Bits;
 use super::code::{ALPHABET_MAX, Code, Scratch, raw_code};
+use super::literal::{CONTEXTS as CONTEXTS_LITERAL, Counts, Map, Mode, cluster};
 use super::parse::{Command, Distances};
 use super::split::{Area, Split, Splitter, UTF8_COMPLEX, UTF8_SIMPLE, bits, entropy, shannon, utf8_context};
 use super::store::{Codes, DISTANCE_SYMBOLS, Header, Switches, distance_bits, put_header};
@@ -26,6 +27,15 @@ const FEW: usize = 512;
 /// of long text. At qualities 5 and 6, each map runs its own splitter, and closing takes the one of Google's rule.
 const MAPS: [Option<&[u8; 64]>; 3] = [None, Some(&UTF8_SIMPLE), Some(&UTF8_COMPLEX)];
 const CONTEXTS: [usize; 3] = [1, 2, 13];
+
+/// The contexts of the static map `map` of Google's rule, when it has more than one.
+fn utf8_map(map: usize) -> Option<Map> {
+    MAPS[map].map(|codes| Map {
+        mode: Mode::Utf8,
+        codes: *codes,
+        count: CONTEXTS[map],
+    })
+}
 
 /// Google's rule takes the map of 13 contexts only for a meta-block of the longest length, so its splitter starts
 /// when the meta-block passes this offset, and first takes the literals before it.
@@ -54,14 +64,18 @@ pub(super) const fn words(maps: usize) -> usize {
         words += DISTANCE_BLOCKS + DISTANCE_HISTOGRAMS * CANDIDATES[k].alphabet();
         k += 1;
     }
-    words
+    words + 1 + CONTEXTS_LITERAL * 256
 }
+
+/// The area of the literals of a meta-block of literals: the counts of each context, and then the codes.
+const SIGNAL: usize = 3;
 
 /// The parts of the word buffer that a meta-block uses.
 pub(super) struct Areas<'a> {
     pub(super) commands: &'a mut [[u32; 4]],
     command: Area<'a>,
-    literal: [Area<'a>; 3],
+    /// The areas of the literal splitter of each map, and the area of a meta-block of literals.
+    literal: [Area<'a>; 4],
     distance: [Area<'a>; CANDIDATES.len()],
     /// The one distance block of a meta-block of few distances.
     single: Area<'a>,
@@ -83,14 +97,22 @@ fn area<'a>(rest: &mut &'a mut [u32], blocks: usize, histograms: usize, stride: 
     }
 }
 
+impl Areas<'_> {
+    /// The words that hold the counts of the literal contexts of a meta-block of literals.
+    pub(super) fn literal_counts(&mut self) -> &mut [u32] {
+        self.literal[SIGNAL].histograms
+    }
+}
+
 /// Splits the words of a meta-block with `maps` literal context maps, as `words` counts them.
 pub(super) fn areas(words: &mut [u32], maps: usize) -> Areas<'_> {
     let mut rest = words;
     let commands = take(&mut rest, 4 * COMMANDS_MAX).as_chunks_mut().0;
     let command = area(&mut rest, COMMAND_BLOCKS, COMMAND_HISTOGRAMS, ALPHABET_MAX);
-    let literal = core::array::from_fn(|c| {
-        let count = if c < maps { literal_histograms(CONTEXTS[c]) } else { 0 };
-        area(&mut rest, if c < maps { LITERAL_BLOCKS } else { 0 }, count, 256)
+    let literal = core::array::from_fn(|c| match c {
+        SIGNAL => area(&mut rest, 1, CONTEXTS_LITERAL, 256),
+        _ if c < maps => area(&mut rest, LITERAL_BLOCKS, literal_histograms(CONTEXTS[c]), 256),
+        _ => area(&mut rest, 0, 0, 256),
     });
     let distance = core::array::from_fn(|k| {
         area(
@@ -128,7 +150,9 @@ pub(super) struct Closed {
     /// The meta-block is compressed, or stored as it is.
     pub(super) compressed: bool,
     pub(super) commands: usize,
+    /// The area of the literal codes, and the contexts that choose a code for each literal.
     pub(super) map: usize,
+    pub(super) contexts: Option<Map>,
     pub(super) params: Distances,
     pub(super) source: Source,
     pub(super) switches: [Switches; 3],
@@ -154,7 +178,7 @@ pub(super) struct View<'a> {
     pub(super) distance: Split<'a>,
     pub(super) distance_codes: &'a [u32],
     pub(super) distance_stride: usize,
-    pub(super) map: Option<(&'static [u8; 64], usize)>,
+    pub(super) map: Option<Map>,
 }
 
 impl Closed {
@@ -165,6 +189,7 @@ impl Closed {
         compressed: false,
         commands: 0,
         map: 0,
+        contexts: None,
         params: Distances { postfix: 0, direct: 0 },
         source: Source::Single,
         switches: [Switches::EMPTY; 3],
@@ -193,7 +218,7 @@ impl Closed {
             distance: split(distance, self.distance),
             distance_codes: distance.histograms,
             distance_stride: distance.stride,
-            map: MAPS[self.map].map(|m| (m, CONTEXTS[self.map])),
+            map: self.contexts,
         }
     }
 }
@@ -230,6 +255,11 @@ pub(super) struct Builder {
     /// Google's sample for storing a meta-block as it is: one byte in 13, from the offset `samples`.
     sample: [u32; 256],
     samples: usize,
+    /// The stream position from which the parse tests the next window for a signal, or none for literals.
+    pub(super) next_check: usize,
+    literal_mode: Option<Mode>,
+    /// The contexts whose literals have counts.
+    touched: u64,
 }
 
 impl Builder {
@@ -255,6 +285,9 @@ impl Builder {
         strides: 0,
         sample: [0; 256],
         samples: 0,
+        next_check: 0,
+        literal_mode: None,
+        touched: 0,
     };
 
     /// A meta-block from the stream position `start`, after the bytes `p1` and `p2`.
@@ -262,6 +295,7 @@ impl Builder {
         let active = maps.min(2);
         let mut b = Self {
             start,
+            next_check: start,
             maps,
             active,
             before: (p1, p2),
@@ -280,9 +314,41 @@ impl Builder {
         b
     }
 
+    /// A meta-block of literals from the stream position `start`, after the bytes `p1` and `p2`, coded by the
+    /// contexts of `mode`.
+    pub(super) fn literal(start: usize, p1: u8, p2: u8, mode: Mode) -> Self {
+        Self {
+            start,
+            at: start,
+            p1,
+            p2,
+            next_check: usize::MAX,
+            literal_mode: Some(mode),
+            ..Self::EMPTY
+        }
+    }
+
+    /// Whether the meta-block holds literals only.
+    pub(super) const fn is_literal(&self) -> bool {
+        self.literal_mode.is_some()
+    }
+
     /// Gives the commands from `self.commands` to `to` to the splitters. `data` holds the stream from `base`, and
     /// the parse has passed the stream position `parsed`.
     pub(super) fn feed(&mut self, areas: &mut Areas<'_>, data: &[u8], base: usize, to: usize, parsed: usize) {
+        if let Some(mode) = self.literal_mode {
+            // The command of the literals comes at the close, and its literals are counted as they come.
+            let mut counts = Counts {
+                words: areas.literal[SIGNAL].histograms,
+                touched: self.touched,
+            };
+            (self.p1, self.p2) = counts.add(mode, &data[self.at - base..parsed - base], self.p1, self.p2);
+            self.touched = counts.touched;
+            self.literals += parsed - self.at;
+            self.at = parsed;
+            self.commands = to;
+            return;
+        }
         for i in self.commands..to {
             let cmd = Command::unpack(areas.commands[i]);
             self.command.add(&mut areas.command, usize::from(cmd.symbol), 0);
@@ -452,6 +518,9 @@ impl Builder {
         carried: u32,
         scratch: &mut Scratch,
     ) -> Closed {
+        if self.literal_mode.is_some() {
+            return self.close_literal(areas, end, last, w, carried, scratch);
+        }
         let len = end - self.start;
         self.sample_to(data, base, end);
         let mut closed = Closed {
@@ -461,6 +530,7 @@ impl Builder {
             compressed: false,
             commands: self.commands,
             map: 0,
+            contexts: None,
             params: Distances::default(),
             source: Source::Single,
             switches: [Switches::EMPTY; 3],
@@ -485,6 +555,7 @@ impl Builder {
             Source::Single => (Shape { len: 1, types: 1 }, 1),
         };
         closed.map = map;
+        closed.contexts = utf8_map(map);
         closed.params = params;
         closed.source = source;
         closed.literal = shape(&self.literal[map]);
@@ -509,7 +580,7 @@ impl Builder {
                 len,
                 last,
                 literals: codes(literal, closed.literal, literal_count),
-                literal_map: MAPS[map].map(|m| (m, CONTEXTS[map])),
+                literal_map: closed.contexts,
                 commands: codes(command, closed.command, command_count),
                 distances: codes(distance, closed.distance, distance_count),
                 distance_params: params,
@@ -520,6 +591,81 @@ impl Builder {
         let mut total = u64::from(carried) + (w.count() - before) + data_bits + self.extra + extra;
         if last {
             // The last meta-block ends on a byte boundary.
+            total = total.next_multiple_of(8);
+        }
+        closed.compressed = (len as u64) + 4 >= total / 8;
+        closed
+    }
+
+    /// Closes a meta-block of literals: the counts of its contexts merge into codes, and its one command and no
+    /// distance each take a code of one symbol.
+    fn close_literal(
+        &mut self,
+        areas: &mut Areas<'_>,
+        end: usize,
+        last: bool,
+        w: &mut Bits<'_>,
+        carried: u32,
+        scratch: &mut Scratch,
+    ) -> Closed {
+        let len = end - self.start;
+        let mode = self.literal_mode.expect("a meta-block of literals has a mode");
+        let one = Shape { len: 1, types: 1 };
+        let mut closed = Closed {
+            start: self.start,
+            len,
+            last,
+            compressed: false,
+            commands: self.commands,
+            map: SIGNAL,
+            contexts: None,
+            params: Distances::default(),
+            source: Source::Single,
+            switches: [Switches::EMPTY; 3],
+            literal: one,
+            command: one,
+            distance: one,
+        };
+        assert!(self.commands == 1, "a meta-block of literals has one command");
+        let mut counts = Counts {
+            words: areas.literal[SIGNAL].histograms,
+            touched: self.touched,
+        };
+        let map = cluster(&mut counts, mode);
+        closed.contexts = Some(map);
+        let command = Command::unpack(areas.commands[0]);
+        let Areas {
+            literal,
+            command: commands,
+            single,
+            ..
+        } = areas;
+        let literal = &mut literal[SIGNAL];
+        literal.set(0, 0, len);
+        commands.histograms[..ALPHABET_MAX].fill(0);
+        commands.histograms[usize::from(command.symbol)] = 1;
+        commands.set(0, 0, 1);
+        single.histograms[..DISTANCE_SYMBOLS].fill(0);
+        single.set(0, 0, 1);
+        let (insert_code, copy_code) = command.codes();
+        let extra = u64::from(INSERT[insert_code].1 + COPY[copy_code].1);
+        let before = w.count();
+        let (switches, data_bits) = put_header(
+            w,
+            Header {
+                len,
+                last,
+                literals: codes(literal, one, map.count),
+                literal_map: Some(map),
+                commands: codes(commands, one, 1),
+                distances: codes(single, one, 1),
+                distance_params: Distances::default(),
+            },
+            scratch,
+        );
+        closed.switches = switches;
+        let mut total = u64::from(carried) + (w.count() - before) + data_bits + extra;
+        if last {
             total = total.next_multiple_of(8);
         }
         closed.compressed = (len as u64) + 4 >= total / 8;

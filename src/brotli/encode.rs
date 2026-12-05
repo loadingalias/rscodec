@@ -3,6 +3,7 @@
 mod bits;
 mod code;
 mod emit;
+mod literal;
 mod meta;
 mod parse;
 mod split;
@@ -11,6 +12,7 @@ mod store;
 use bits::Bits;
 use code::Scratch;
 use emit::{Data, STEP};
+use literal::{Mode, is_signal};
 use meta::{Areas, Builder, Closed, META_MAX, areas};
 use parse::{Command, Commands, LOOKAHEAD, Lookups, Parse, Stop, Sweep, Switch, Tagged, parse};
 use store::put_uncompressed_header;
@@ -68,6 +70,9 @@ pub enum Flush {
 /// The finders of each quality: a short hash for the first `SWITCH_FROM` bytes of a stream, and a long hash
 /// after them.
 const SWITCH_FROM: usize = 1 << 16;
+/// The bytes after the start of a meta-block that choose its kind, and the most bytes of a meta-block of literals.
+/// Each meta-block of literals has its own codes, so it follows a change of the data within this length.
+const LITERAL_WINDOW: usize = 1 << 16;
 const Q4_SHORT_KEYS: usize = 1 << 17;
 const Q4_LONG_KEYS: usize = 1 << 20;
 const TAG_SHORT_KEYS: usize = 1 << 14;
@@ -638,6 +643,31 @@ impl State {
                     if sync {
                         meta_end = meta_end.min(buffered);
                     }
+                    // A meta-block of literals holds one window. A parse stops at each window to test the bytes
+                    // after it, and ends where they are a signal. A window ends at a fixed offset from the position
+                    // that the parse stops at, or at the end of the stream, so each split of the input gives the
+                    // same choices.
+                    let pos = self.parse.pos;
+                    let window_end = (pos + LITERAL_WINDOW).min(meta_end);
+                    if self.builder.is_literal() {
+                        meta_end = (start + LITERAL_WINDOW).min(meta_end);
+                    } else if pos >= self.builder.next_check && pos < meta_end {
+                        if window_end > buffered {
+                            return Need::Input;
+                        }
+                        let before = |n: usize| if pos >= n { data[pos - n - base] } else { 0 };
+                        let bytes = &data[pos - base..window_end - base];
+                        if is_signal(bytes, before(1), before(2), areas.literal_counts()) {
+                            if pos == start {
+                                self.builder = Builder::literal(start, self.p1, self.p2, Mode::Signed);
+                                meta_end = window_end;
+                            } else {
+                                meta_end = pos;
+                            }
+                        } else {
+                            self.builder.next_check = pos + LITERAL_WINDOW;
+                        }
+                    }
                     let known = meta_end <= buffered;
                     if known && meta_end == start {
                         // No input since the last meta-block.
@@ -657,12 +687,23 @@ impl State {
                     } else {
                         buffered.saturating_sub(LOOKAHEAD)
                     };
+                    let frontier = frontier.min(self.builder.next_check.max(self.parse.pos));
                     let limit = if known { meta_end } else { buffered };
                     let mut commands = Commands {
                         list: areas.commands,
                         len: self.commands,
                     };
-                    let stop = if self.parse.pos < frontier || known {
+                    let stop = if self.builder.is_literal() {
+                        // A meta-block of literals takes the bytes up to the frontier as literals, with no search.
+                        let to = if known {
+                            meta_end
+                        } else {
+                            frontier.clamp(self.parse.pos, meta_end)
+                        };
+                        self.parse.insert += to - self.parse.pos;
+                        self.parse.pos = to;
+                        if known { Stop::End } else { Stop::Frontier }
+                    } else if self.parse.pos < frontier || known {
                         parse(
                             finder,
                             data,
@@ -699,6 +740,10 @@ impl State {
                     self.builder
                         .feed(areas, data, base, self.commands, self.parse.pos.min(meta_end));
                     let Some((close_at, last)) = close else {
+                        if self.parse.pos >= self.builder.next_check && self.parse.pos < meta_end {
+                            // The parse stopped to test the next window.
+                            continue;
+                        }
                         return Need::Input;
                     };
                     let mut w = Bits::new(header, 0, self.acc, self.n);

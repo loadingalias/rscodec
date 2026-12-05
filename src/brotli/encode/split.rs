@@ -133,7 +133,7 @@ impl Area<'_> {
         &mut self.histograms[i * self.stride..(i + 1) * self.stride]
     }
 
-    fn set(&mut self, i: usize, kind: usize, len: usize) {
+    pub(super) fn set(&mut self, i: usize, kind: usize, len: usize) {
         #[expect(
             clippy::cast_possible_truncation,
             reason = "a type is below 256, and a length below 2^24"

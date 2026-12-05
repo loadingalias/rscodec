@@ -4,9 +4,9 @@
 use super::super::tables::{COPY, INSERT};
 use super::bits::Bits;
 use super::code::ALPHABET_MAX;
+use super::literal::{Mode, context};
 use super::meta::{Closed, View};
 use super::parse::Command;
-use super::split::utf8_context;
 use super::store::{Switches, put_code};
 
 /// The most bytes that one step writes: a block switch of 54 bits, a symbol of 15 bits with 48 extra bits, and the
@@ -70,9 +70,7 @@ impl Data {
             let whole = STEP * (cmd.insert as usize + 2);
             if self.part == Part::Symbol && w.room() >= whole {
                 self.symbol(view, cmd, w);
-                for _ in 0..cmd.insert {
-                    self.literal(view, data, base, w);
-                }
+                self.literals(view, data, base, cmd.insert, w);
                 self.copy(view, data, base, closed, cmd, w);
                 self.command += 1;
                 continue;
@@ -86,8 +84,11 @@ impl Data {
                     self.part = Part::Literals(0);
                 }
                 Part::Literals(done) if done < cmd.insert => {
-                    self.literal(view, data, base, w);
-                    self.part = Part::Literals(done + 1);
+                    // Each literal takes at most a step, so the room holds this many.
+                    #[expect(clippy::cast_possible_truncation, reason = "at most the literals of the command")]
+                    let n = (w.room() / STEP).min((cmd.insert - done) as usize) as u32;
+                    self.literals(view, data, base, n, w);
+                    self.part = Part::Literals(done + n);
                 }
                 Part::Literals(_) => {
                     self.copy(view, data, base, closed, cmd, w);
@@ -109,18 +110,52 @@ impl Data {
         w.put_wide(insert_bits + copy_bits, extra);
     }
 
-    #[inline]
-    fn literal(&mut self, view: &View<'_>, data: &[u8], base: usize, w: &mut Bits<'_>) {
-        let literal = data[self.at - base];
-        let kind = self.switches[0].next(&view.literal, w);
-        let h = match view.map {
-            None => kind,
-            Some((map, contexts)) => kind * contexts + usize::from(map[utf8_context(self.p1, self.p2)]),
-        };
-        put_code(w, view.literal_codes[h * 256 + usize::from(literal)]);
-        self.p2 = self.p1;
-        self.p1 = literal;
-        self.at += 1;
+    /// Writes the next `n` literals, a block at a time, with the context mode chosen once for each block.
+    fn literals(&mut self, view: &View<'_>, data: &[u8], base: usize, n: u32, w: &mut Bits<'_>) {
+        let mut left = n;
+        while left > 0 {
+            let (kind, k) = self.switches[0].span(&view.literal, w, left);
+            left -= k;
+            let at = self.at - base;
+            let bytes = &data[at..at + k as usize];
+            let (mut p1, mut p2) = (self.p1, self.p2);
+            match &view.map {
+                None => {
+                    let codes = &view.literal_codes[kind * 256..kind * 256 + 256];
+                    for &b in bytes {
+                        put_code(w, codes[usize::from(b)]);
+                    }
+                    if let [.., x, y] = bytes {
+                        (p2, p1) = (*x, *y);
+                    } else if let [y] = bytes {
+                        (p2, p1) = (p1, *y);
+                    }
+                }
+                Some(map) => {
+                    let first = kind * map.count;
+                    let mut write = |mode, b: u8, p1: u8, p2: u8| {
+                        let h = first + usize::from(map.codes[context(mode, p1, p2)]);
+                        put_code(w, view.literal_codes[h * 256 + usize::from(b)]);
+                    };
+                    match map.mode {
+                        Mode::Utf8 => {
+                            for &b in bytes {
+                                write(Mode::Utf8, b, p1, p2);
+                                (p2, p1) = (p1, b);
+                            }
+                        }
+                        Mode::Signed => {
+                            for &b in bytes {
+                                write(Mode::Signed, b, p1, p2);
+                                (p2, p1) = (p1, b);
+                            }
+                        }
+                    }
+                }
+            }
+            (self.p1, self.p2) = (p1, p2);
+            self.at += k as usize;
+        }
     }
 
     /// Writes the distance of a copy that has one, and moves past the copy.

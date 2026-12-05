@@ -4,11 +4,11 @@
 use super::super::tables::BLOCK_COUNT;
 use super::bits::Bits;
 use super::code::{ALPHABET_MAX, Code, Count, Scratch, Sink, best_code, build_and_store, store};
+use super::literal::{Map, Mode};
 use super::parse::{Distances, floor_log2};
 use super::split::Split;
 
 /// The literal context mode UTF8, RFC 7932 Section 7.1.
-const MODE_UTF8: u64 = 2;
 const LITERAL_CONTEXT_BITS: u32 = 6;
 const DISTANCE_CONTEXT_BITS: u32 = 2;
 /// The most distance symbols: 3 postfix bits and 120 direct codes.
@@ -201,6 +201,16 @@ impl Switches {
         self.left -= 1;
         self.kind
     }
+
+    /// The type of the block of the next symbols, after the switch to it if the last block ended, and how many of
+    /// `want` symbols the block holds.
+    #[inline]
+    pub(super) fn span(&mut self, split: &Split<'_>, w: &mut Bits<'_>, want: u32) -> (usize, u32) {
+        let kind = self.next(split, w);
+        let more = self.left.min(want - 1);
+        self.left -= more;
+        (kind, more + 1)
+    }
 }
 
 /// Writes a context map where each block type uses one histogram for each context, RFC 7932 Section 7.3.
@@ -376,8 +386,8 @@ pub(super) struct Header<'a> {
     pub(super) len: usize,
     pub(super) last: bool,
     pub(super) literals: Codes<'a>,
-    /// The static context map of the literals, and its contexts, when it has more than one.
-    pub(super) literal_map: Option<(&'static [u8; 64], usize)>,
+    /// The contexts of the literals, when they have more than one code for each block type.
+    pub(super) literal_map: Option<Map>,
     pub(super) commands: Codes<'a>,
     pub(super) distances: Codes<'a>,
     pub(super) distance_params: Distances,
@@ -399,17 +409,18 @@ pub(super) fn put_header(w: &mut Bits<'_>, h: Header<'_>, scratch: &mut Scratch)
     let params = h.distance_params;
     w.put(2, u64::from(params.postfix));
     w.put(4, u64::from(params.direct >> params.postfix));
+    let mode = h.literal_map.map_or(Mode::Utf8, |map| map.mode);
     for _ in 0..h.literals.split.types {
-        w.put(2, MODE_UTF8);
+        w.put(2, mode as u64);
     }
     match h.literal_map {
         None => put_trivial_map(w, h.literals.count, LITERAL_CONTEXT_BITS, scratch),
-        Some((map, contexts)) => {
+        Some(map) => {
             let types = h.literals.split.types;
             let entries = (0..types).flat_map(|t| {
-                map.iter().map(move |&c| {
+                map.codes.iter().map(move |&c| {
                     #[expect(clippy::cast_possible_truncation, reason = "at most 256 histograms")]
-                    let h = (t * contexts + usize::from(c)) as u8;
+                    let h = (t * map.count + usize::from(c)) as u8;
                     h
                 })
             });

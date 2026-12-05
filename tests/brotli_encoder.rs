@@ -103,14 +103,30 @@ fn far(len: usize, period: usize) -> Vec<u8> {
     random(period, 7).into_iter().cycle().take(len).collect()
 }
 
-/// Text, random bytes, and far repeats: past the first 64 KiB of a stream, where the finder changes, and past the
-/// bytes that a session parses ahead.
+/// A sampled signal, like a row of an image: 16-bit samples of a slow wave with noise. The encoder writes such
+/// data as meta-blocks of literals.
+fn signal(len: usize) -> Vec<u8> {
+    let noise = random(len / 2 + 1, 3);
+    let mut out: Vec<u8> = (0_u32..)
+        .zip(noise)
+        .flat_map(|(i, n)| {
+            let sample = 1024 + (i % 512).abs_diff(256) * 8 + u32::from(n & 63);
+            u16::try_from(sample).expect("a sample is below 3,200").to_le_bytes()
+        })
+        .collect();
+    out.truncate(len);
+    out
+}
+
+/// Text, random bytes, far repeats, and a signal: past the first 64 KiB of a stream, where the finder changes, past
+/// the bytes that a session parses ahead, and from a parse to meta-blocks of literals and back.
 fn mixed() -> Vec<u8> {
     let text = text();
     [
         random(5_000, 9),
         text.clone(),
         far(100_000, 40_000),
+        signal(100_000),
         random(300, 5),
         text,
     ]
@@ -271,7 +287,7 @@ fn each_sync_flush_gives_the_bytes_so_far_on_a_byte_boundary() {
 
 #[cfg(not(target_family = "wasm"))]
 mod rivals {
-    use super::{QUALITIES, decode, encoder, far, mixed, once, random, text};
+    use super::{QUALITIES, decode, encoder, far, mixed, once, random, signal, text};
 
     #[test]
     fn each_decoder_gives_the_input_of_each_stream() {
@@ -283,6 +299,7 @@ mod rivals {
             ("text", text.clone()),
             ("random", random(70_000, 3)),
             ("mixed", mixed()),
+            ("signal", signal(70_000)),
             // Repeats just past the windows of 10 and 16 bits, which no copy may reach.
             ("past 10 bits", far(30_000, 1_010)),
             ("past 16 bits", far(200_000, (1 << 16) - 10)),

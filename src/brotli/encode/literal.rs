@@ -1,0 +1,258 @@
+//! Literal meta-blocks, for data where copies are rare, such as images and sampled signals. Such a meta-block holds
+//! one command of literals, and codes each literal by a context of the two bytes before it, RFC 7932 Section 7: a
+//! context mode, and a map of the 64 contexts of the mode to a few codes.
+
+use super::super::tables::{LUT0, LUT1, LUT2};
+use super::split::{bits, log2};
+
+/// The literal context modes of RFC 7932 Section 7.1 that the encoder writes, by their codes in the stream.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
+    Utf8 = 2,
+    Signed = 3,
+}
+
+/// The context of a literal after the bytes `p1` and `p2`.
+#[inline]
+pub(super) fn context(mode: Mode, p1: u8, p2: u8) -> usize {
+    match mode {
+        Mode::Utf8 => usize::from(LUT0[usize::from(p1)] | LUT1[usize::from(p2)]),
+        Mode::Signed => usize::from((LUT2[usize::from(p1)] << 3) | LUT2[usize::from(p2)]),
+    }
+}
+
+/// The literal contexts of a meta-block: a mode, the code of each of its 64 contexts, and the count of codes.
+#[derive(Clone, Copy)]
+pub(super) struct Map {
+    pub(super) mode: Mode,
+    pub(super) codes: [u8; 64],
+    pub(super) count: usize,
+}
+
+/// The contexts of a mode.
+pub(super) const CONTEXTS: usize = 64;
+
+/// The estimated bits of a code of the sum of the histograms `a` and `b` with its symbols: their Shannon bits, and
+/// for the header 4 bits for each symbol in use and 16 for the code. Eight counts of zero take one test.
+fn cost(a: &[u32; 256], b: Option<&[u32; 256]>) -> i64 {
+    let (mut sum, mut each, mut used) = (0_u64, 0_u64, 0_i64);
+    let zero = [0_u32; 256];
+    let b = b.unwrap_or(&zero);
+    for (x, y) in a.as_chunks::<8>().0.iter().zip(b.as_chunks::<8>().0) {
+        if x.iter().chain(y).fold(0, |any, &c| any | c) == 0 {
+            continue;
+        }
+        for (&p, &q) in x.iter().zip(y) {
+            let c = p + q;
+            if c != 0 {
+                sum += u64::from(c);
+                each += u64::from(c) * log2(c);
+                used += 1;
+            }
+        }
+    }
+    let shannon = if sum == 0 {
+        0
+    } else {
+        (sum * u32::try_from(sum).map_or(32 << 16, log2)).saturating_sub(each)
+    };
+    #[expect(clippy::cast_possible_wrap, reason = "a cost of at most 2^24 symbols is below 2^50")]
+    let shannon = shannon as i64;
+    shannon + bits(16 + 4 * used)
+}
+
+/// The counts of the literals of each context, a row of 256 words for each of the 64 contexts, with the contexts in
+/// use. A context takes its row only when its first literal comes, so a short meta-block clears only those.
+pub(super) struct Counts<'a> {
+    pub(super) words: &'a mut [u32],
+    pub(super) touched: u64,
+}
+
+impl Counts<'_> {
+    /// Counts the literals of `bytes` after `p1` and `p2`, and gives the last two bytes.
+    #[inline]
+    pub(super) fn add(&mut self, mode: Mode, bytes: &[u8], p1: u8, p2: u8) -> (u8, u8) {
+        let rows = self.words.as_chunks_mut::<256>().0;
+        let rows: &mut [[u32; 256]; CONTEXTS] = (&mut rows[..CONTEXTS]).try_into().expect("a row for each context");
+        let touched = &mut self.touched;
+        let mut count = |c: usize, b: u8| {
+            if *touched & (1 << c) == 0 {
+                *touched |= 1 << c;
+                rows[c] = [0; 256];
+            }
+            rows[c][usize::from(b)] += 1;
+        };
+        // The mode is chosen once for the bytes, so the loop has no branch on it.
+        let (mut p1, mut p2) = (p1, p2);
+        match mode {
+            Mode::Utf8 => {
+                for &b in bytes {
+                    count(context(Mode::Utf8, p1, p2), b);
+                    (p2, p1) = (p1, b);
+                }
+            }
+            Mode::Signed => {
+                for &b in bytes {
+                    count(context(Mode::Signed, p1, p2), b);
+                    (p2, p1) = (p1, b);
+                }
+            }
+        }
+        (p1, p2)
+    }
+
+    /// The row of the context `c`.
+    fn row(&self, c: usize) -> &[u32; 256] {
+        self.words[c * 256..c * 256 + 256]
+            .try_into()
+            .expect("a row has 256 words")
+    }
+
+    /// The estimated bits of the literals, with a code for each context in use.
+    fn bits(&self) -> i64 {
+        (0..CONTEXTS)
+            .filter(|&c| self.touched & (1 << c) != 0)
+            .map(|c| cost(self.row(c), None))
+            .sum()
+    }
+}
+
+/// The runs of a window that the choice of its kind reads: all of it up to 2 KiB, else 8 runs of 256 bytes spread
+/// over it, which follow a change of the data within the window better than its start does.
+const RUNS: usize = 8;
+const RUN: usize = 256;
+
+/// The bytes at the start of a window that the test of its copies reads, and the bits of the hash of that test.
+const REPEAT_SAMPLE: usize = 1 << 12;
+const REPEAT_BITS: u32 = 10;
+
+/// Whether `window`, after `p1` and `p2`, is a sampled signal with few copies, such as an image: fewer than 1 in 100
+/// positions of its first 4 KiB start a repeat of 6 bytes, and the signed contexts of its runs, the sign and size
+/// classes of the two bytes before each literal, code them in less than 90% of the estimated bits of the UTF-8
+/// contexts of the parse. Such data gains little from copies, so a meta-block of literals codes it in fewer bytes
+/// than a parse, in a small part of the time. On the C305 inputs, windows of tables in executables pass the second
+/// test, and each of them has runs of a byte that fail the first. Most data fails the first test, which costs less.
+/// `words` holds the counts of the 64 contexts.
+pub(super) fn is_signal(window: &[u8], p1: u8, p2: u8, words: &mut [u32]) -> bool {
+    let len = window.len();
+    let sample = &window[..len.min(REPEAT_SAMPLE)];
+    let mut table = [u16::MAX; 1 << REPEAT_BITS];
+    let (mut probes, mut repeats) = (0_usize, 0_usize);
+    for (i, six) in sample.array_windows::<6>().enumerate() {
+        let four = u32::from_le_bytes([six[0], six[1], six[2], six[3]]);
+        let h = (four.wrapping_mul(0x1E35_A7BD) >> (32 - REPEAT_BITS)) as usize;
+        let earlier = usize::from(table[h]);
+        #[expect(clippy::cast_possible_truncation, reason = "a position of the sample is below 2^12")]
+        let here = i as u16;
+        table[h] = here;
+        probes += 1;
+        if earlier != usize::from(u16::MAX) && sample[earlier..earlier + 6] == *six {
+            repeats += 1;
+        }
+    }
+    if repeats * 100 >= probes {
+        return false;
+    }
+    let (count, size) = if len <= RUNS * RUN { (1, len) } else { (RUNS, RUN) };
+    let mut cost = |mode| {
+        let mut counts = Counts {
+            words: &mut *words,
+            touched: 0,
+        };
+        for k in 0..count {
+            let at = k * (len / count);
+            let (q1, q2) = match at {
+                0 => (p1, p2),
+                1 => (window[0], p1),
+                _ => (window[at - 1], window[at - 2]),
+            };
+            counts.add(mode, &window[at..at + size], q1, q2);
+        }
+        counts.bits()
+    };
+    let (signed, utf8) = (cost(Mode::Signed), cost(Mode::Utf8));
+    signed * 10 < utf8 * 9
+}
+
+/// Merges the counts of the contexts in use into codes: while merging two neighbors in context order saves bits,
+/// merges the pair that saves most. Neighbors share a part of their context, so their literals are alike. Moves
+/// the counts of each code to the front of the words, and gives the code of each context and the count of codes.
+pub(super) fn cluster(counts: &mut Counts<'_>, mode: Mode) -> Map {
+    let touched = counts.touched;
+    let rows = counts.words.as_chunks_mut::<256>().0;
+    // The contexts that hold the counts of a code, in order, and the code that holds each context.
+    let mut heads = [0_u8; CONTEXTS];
+    let mut owner = [0_u8; CONTEXTS];
+    let mut n = 0;
+    for (c, o) in owner.iter_mut().enumerate() {
+        if touched & (1 << c) != 0 {
+            #[expect(clippy::cast_possible_truncation, reason = "a context is below 64")]
+            let head = c as u8;
+            heads[n] = head;
+            *o = head;
+            n += 1;
+        }
+    }
+    let at = |c: u8| usize::from(c);
+    let mut costs = [0_i64; CONTEXTS];
+    for i in 0..n {
+        costs[i] = cost(&rows[at(heads[i])], None);
+    }
+    // The bits that merging the code `i` with the next one adds.
+    let delta = |rows: &[[u32; 256]], heads: &[u8], costs: &[i64], i: usize| {
+        cost(&rows[at(heads[i])], Some(&rows[at(heads[i + 1])])) - costs[i] - costs[i + 1]
+    };
+    let mut deltas = [i64::MAX; CONTEXTS];
+    for (i, d) in deltas.iter_mut().enumerate().take(n.saturating_sub(1)) {
+        *d = delta(rows, &heads, &costs, i);
+    }
+    while n > 1 {
+        let (i, &d) = deltas[..n - 1]
+            .iter()
+            .enumerate()
+            .min_by_key(|&(_, d)| *d)
+            .expect("two codes have a pair");
+        if d >= 0 {
+            break;
+        }
+        let (a, b) = (heads[i], heads[i + 1]);
+        let from = rows[at(b)];
+        for (x, y) in rows[at(a)].iter_mut().zip(from) {
+            *x += y;
+        }
+        for o in &mut owner {
+            if *o == b {
+                *o = a;
+            }
+        }
+        heads.copy_within(i + 2..n, i + 1);
+        costs.copy_within(i + 2..n, i + 1);
+        deltas.copy_within(i + 2..n, i + 1);
+        n -= 1;
+        costs[i] = cost(&rows[at(a)], None);
+        if i + 1 < n {
+            deltas[i] = delta(rows, &heads, &costs, i);
+        }
+        deltas[n - 1] = i64::MAX;
+        if i > 0 {
+            deltas[i - 1] = delta(rows, &heads, &costs, i - 1);
+        }
+    }
+    // The heads go up, so the counts of code k move down to row k, past no head that comes later.
+    let mut codes = [0_u8; CONTEXTS];
+    for (k, &head) in heads[..n].iter().enumerate() {
+        rows[k] = rows[at(head)];
+        for (c, &o) in owner.iter().enumerate() {
+            if touched & (1 << c) != 0 && o == head {
+                #[expect(clippy::cast_possible_truncation, reason = "a code is below 64")]
+                let code = k as u8;
+                codes[c] = code;
+            }
+        }
+    }
+    Map {
+        mode,
+        codes,
+        count: n.max(1),
+    }
+}
