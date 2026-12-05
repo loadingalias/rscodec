@@ -2,15 +2,18 @@
 
 mod bits;
 mod code;
+mod emit;
+mod meta;
 mod parse;
 mod split;
 mod store;
 
 use bits::Bits;
-use code::{ALPHABET_MAX, Scratch, raw_code};
-use parse::{Command, Commands, Distances, Finder, INITIAL_DISTANCES, Lookups, Parse, Sweep, Switch, Tagged};
-use split::{Split, Splitter, bits, entropy, literal_contexts, utf8_context};
-use store::{Category, DISTANCE_SYMBOLS, MetaBlock, distance_bits, put_meta_block, put_uncompressed};
+use code::Scratch;
+use emit::{Data, STEP};
+use meta::{Areas, Builder, Closed, META_MAX, areas};
+use parse::{Command, Commands, LOOKAHEAD, Lookups, Parse, Stop, Sweep, Switch, Tagged, parse};
+use store::put_uncompressed_header;
 
 use crate::stream::{Progress, Status};
 
@@ -18,7 +21,7 @@ use crate::stream::{Progress, Status};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Quality {
-    /// Quality 4: one hash of 5 bytes with 4 slots.
+    /// Quality 4: a hash of 5 bytes with 4 slots.
     Q4,
     /// Quality 5: the last 16 positions of each hash of 4 bytes, and a literal context map.
     Q5,
@@ -26,24 +29,17 @@ pub enum Quality {
     Q6,
 }
 
-/// The longest input of a meta-block.
-const META_MAX: usize = 1 << 20;
-/// The commands of a meta-block. A meta-block with more ends early.
-const COMMANDS_MAX: usize = 1 << 17;
-const LITERAL_BLOCKS: usize = META_MAX / 512 + 1;
-const COMMAND_BLOCKS: usize = COMMANDS_MAX / 1024 + 1;
-const DISTANCE_BLOCKS: usize = COMMANDS_MAX / 512 + 1;
-/// The literal histograms: 256 block types, and one for the open run of each of up to 13 contexts.
-const LITERAL_HISTOGRAMS: usize = 256 + 13;
-const COMMAND_HISTOGRAMS: usize = if COMMAND_BLOCKS < 257 { COMMAND_BLOCKS } else { 257 };
-const DISTANCE_HISTOGRAMS: usize = if DISTANCE_BLOCKS < 257 { DISTANCE_BLOCKS } else { 257 };
-const SPLIT_WORDS: usize = 4 * COMMANDS_MAX
-    + LITERAL_BLOCKS
-    + COMMAND_BLOCKS
-    + DISTANCE_BLOCKS
-    + 256 * LITERAL_HISTOGRAMS
-    + ALPHABET_MAX * COMMAND_HISTOGRAMS
-    + DISTANCE_SYMBOLS * DISTANCE_HISTOGRAMS;
+/// What the input of a call ends with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Flush {
+    /// More input follows. The encoder can keep the end of the input for later calls.
+    None,
+    /// The output ends on a byte boundary with all of the input so far, so a decoder gives all of it. The meta-block
+    /// ends there, and an empty metadata block pads it to the byte boundary.
+    Sync,
+    /// The input ends the stream.
+    Finish,
+}
 
 /// The finders of each quality: a short hash for the first `SWITCH_FROM` bytes of a stream, and a long hash
 /// after them.
@@ -85,29 +81,111 @@ impl Quality {
             }
         }
     }
+
+    /// The literal context maps that a meta-block tries.
+    const fn maps(self) -> usize {
+        match self {
+            Self::Q4 => 1,
+            Self::Q5 | Self::Q6 => 3,
+        }
+    }
 }
 
-/// What the input of a call ends with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Flush {
-    /// More input follows.
-    None,
-    /// The input ends the stream.
-    Finish,
+/// The most bytes of the header of a meta-block: the codes of at most 260 literal, 129 command, and 257 distance
+/// histograms, the block switch codes, and the context maps.
+const HEADER_MAX: usize = 260 * 270 + 129 * 720 + 257 * 560 + 3 * 320 + 24 * 1024;
+
+/// The window of a session with `window_bits`: the history or the open meta-block, the bytes that the parse reads
+/// ahead, and room for new input.
+const fn window_bytes(window_bits: u32) -> usize {
+    let history = 1 << window_bits;
+    (if history > META_MAX { history } else { META_MAX }) + LOOKAHEAD + (1 << 16)
+}
+
+/// Where the stream is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Open,
+    /// A call with this flush read all of its input. The flush ends before the stream takes more input.
+    Ending(Flush),
+    Done,
+}
+
+/// What the encoder does next.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    /// Parses the open meta-block.
+    Parse,
+    /// Copies the header of the closed meta-block, from this byte of the header buffer.
+    Header(usize),
+    /// Writes the commands of the closed meta-block.
+    Data,
+    /// Writes the closed meta-block as it is: its header, then its bytes from this offset.
+    Raw(Option<usize>),
+    /// Ends the closed meta-block: the padding of a flush, or the end of the stream.
+    Tail,
+    /// Writes an empty last meta-block.
+    Empty,
+    Done,
+}
+
+/// What a run needs to go on.
+enum Need {
+    Input,
+    Output,
+    Done,
+}
+
+/// The state of a stream: each part of the encoder apart from the buffers that the caller lends.
+#[derive(Clone, Copy)]
+struct State {
+    stage: Stage,
+    phase: Phase,
+    started: bool,
+    read: u64,
+    written: u64,
+    /// The finder value of stream position 0. Each value of an earlier stream is below it.
+    origin: u32,
+    /// The stream position of the first byte of the window, and the bytes of the window in use.
+    base: usize,
+    filled: usize,
+    parse: Parse,
+    /// The commands of the open meta-block.
+    commands: usize,
+    builder: Builder,
+    closed: Closed,
+    data: Data,
+    /// The last distances before the open meta-block, which a meta-block stored as it is keeps.
+    saved_ring: [usize; 4],
+    /// The two bytes before the open meta-block.
+    p1: u8,
+    p2: u8,
+    /// The bits that wait for a whole byte, and their count.
+    acc: u64,
+    n: u32,
+    /// The end of the header in the header buffer, and the bits after its last whole byte.
+    header: (usize, u64, u32),
+    /// Bytes written for an output too short for a step, and those not yet copied to the output.
+    stage_bytes: [u8; 64],
+    staged: (usize, usize),
+    /// The meta-block closed for a flush.
+    flushed: bool,
+    lookups: [Lookups; 2],
 }
 
 /// A Brotli encoder for one stream at a time.
 ///
-/// The caller lends two buffers: [`Encoder::words`] words and [`Encoder::bytes`] bytes for the quality.
-/// Encoding allocates nothing.
+/// The caller lends two buffers: [`Encoder::words`] words and [`Encoder::bytes`] bytes for the quality and the
+/// window. Encoding allocates nothing. Call [`encode`](Self::encode) until it gives [`Status::Done`]. One call with
+/// the whole input, [`Flush::Finish`], and an output of [`bound`](Self::bound) bytes encodes the stream at once, and
+/// copies no input. Each split of the input and of the output gives the bytes of one call.
 pub struct Encoder<W, B> {
     words: W,
     bytes: B,
     quality: Quality,
     window_bits: u32,
-    /// The value of the first position of the next stream in the match finders: above each value stored before,
-    /// so no stream clears the tables.
-    origin: u32,
+    s: State,
+    scratch: Scratch,
 }
 
 impl<W, B> core::fmt::Debug for Encoder<W, B> {
@@ -115,20 +193,10 @@ impl<W, B> core::fmt::Debug for Encoder<W, B> {
         f.debug_struct("Encoder")
             .field("quality", &self.quality)
             .field("window_bits", &self.window_bits)
+            .field("read", &self.s.read)
+            .field("written", &self.s.written)
             .finish_non_exhaustive()
     }
-}
-
-/// The parts of the word buffer that a meta-block uses.
-struct Work<'a> {
-    commands: &'a mut [[u32; 4]],
-    literal_blocks: &'a mut [u32],
-    command_blocks: &'a mut [u32],
-    distance_blocks: &'a mut [u32],
-    literal_histograms: &'a mut [[u32; 256]],
-    command_histograms: &'a mut [[u32; ALPHABET_MAX]],
-    distance_histograms: &'a mut [[u32; DISTANCE_SYMBOLS]],
-    scratch: Scratch,
 }
 
 impl<W, B> Encoder<W, B>
@@ -139,19 +207,19 @@ where
     /// The words that an encoder at `quality` needs.
     #[must_use]
     pub const fn words(quality: Quality) -> usize {
-        quality.hash_words() + SPLIT_WORDS
+        quality.hash_words() + meta::words(quality.maps())
     }
 
-    /// The bytes that an encoder at `quality` needs.
+    /// The bytes that an encoder at `quality` with `window_bits` needs.
     #[must_use]
-    pub const fn bytes(quality: Quality) -> usize {
-        quality.tag_bytes()
+    pub const fn bytes(quality: Quality, window_bits: u32) -> usize {
+        quality.tag_bytes() + HEADER_MAX + window_bytes(window_bits)
     }
 
-    /// The most bytes that one call with the whole input of `len` bytes writes.
+    /// The most bytes of a stream of `len` input bytes: each meta-block takes at most 6 bytes over its input.
     #[must_use]
     pub const fn bound(len: usize) -> usize {
-        2 * len + 512 * (len / META_MAX + 1) + 16
+        len + 6 * (len / META_MAX + 1) + 8
     }
 
     /// An encoder at `quality` whose stream declares a window of `1 << window_bits` bytes, from 10 to 24 bits.
@@ -159,25 +227,85 @@ where
     pub fn new(quality: Quality, window_bits: u32, mut words: W, mut bytes: B) -> Option<Self> {
         if !(10..=24).contains(&window_bits)
             || words.as_mut().len() < Self::words(quality)
-            || bytes.as_mut().len() < Self::bytes(quality)
+            || bytes.as_mut().len() < Self::bytes(quality, window_bits)
         {
             return None;
         }
         // A table that held other data would give other copies, so two encodes of one input could differ.
         words.as_mut()[..quality.hash_words()].fill(0);
         bytes.as_mut()[..quality.tag_bytes()].fill(0);
-        Some(Self {
+        let mut encoder = Self {
             words,
             bytes,
             quality,
             window_bits,
-            origin: 1,
-        })
+            s: State::start(1),
+            scratch: Scratch::NEW,
+        };
+        encoder.start();
+        Some(encoder)
     }
 
-    /// Encodes the whole stream of `input` into `output`, which holds [`Encoder::bound`] bytes.
-    pub fn encode(&mut self, input: &[u8], output: &mut [u8], _flush: Flush) -> Progress {
-        let written = self.once(input, output);
+    /// Returns to the start of a stream. The tables need no clearing.
+    pub fn reset(&mut self) {
+        // The values of the next stream start above the last position of this one.
+        let end = self.s.base + self.s.filled;
+        let origin = u32::try_from(end)
+            .ok()
+            .and_then(|end| self.s.origin.checked_add(end))
+            .filter(|&o| o < u32::MAX / 2);
+        let origin = origin.unwrap_or_else(|| {
+            let quality = self.quality;
+            self.words.as_mut()[..quality.hash_words()].fill(0);
+            self.bytes.as_mut()[..quality.tag_bytes()].fill(0);
+            1
+        });
+        self.s = State::start(origin);
+        self.start();
+    }
+
+    fn start(&mut self) {
+        let s = &mut self.s;
+        let (acc, n) = window_header(self.window_bits);
+        s.acc = acc;
+        s.n = n;
+        let maps = self.quality.maps();
+        let words = &mut self.words.as_mut()[self.quality.hash_words()..];
+        s.builder = Builder::new(&mut areas(words, maps), maps, 0, 0, 0);
+    }
+
+    /// Encodes `input` into `output`. `flush` tells what the input ends with.
+    ///
+    /// A call that gives [`Status::Input`] read all of its input. With [`Flush::Sync`], the output then holds all
+    /// of the input so far. A call that gives [`Status::Output`] filled the output: call again with more output, the
+    /// unread input, and the same flush. A flush takes effect when a call reads all of its input. After that, a call
+    /// with [`Flush::Finish`] reads no more input until [`Status::Done`].
+    pub fn encode(&mut self, input: &[u8], output: &mut [u8], flush: Flush) -> Progress {
+        let progress = if self.s.stage == Stage::Done {
+            Progress {
+                read: 0,
+                written: 0,
+                status: Status::Done,
+            }
+        } else if flush == Flush::Finish && !self.s.started && output.len() >= Self::bound(input.len()) {
+            self.once(input, output)
+        } else {
+            self.session(input, output, flush)
+        };
+        self.s.started = true;
+        self.s.read += progress.read as u64;
+        self.s.written += progress.written as u64;
+        progress
+    }
+
+    /// Encodes a whole stream from the caller's input, which the parse reads in place.
+    fn once(&mut self, input: &[u8], output: &mut [u8]) -> Progress {
+        self.s.filled = input.len();
+        self.s.stage = Stage::Ending(Flush::Finish);
+        let mut written = 0;
+        let need = self.run(Some(input), Some(input.len()), false, output, &mut written);
+        assert!(matches!(need, Need::Done), "an output of the bound holds the stream");
+        self.s.stage = Stage::Done;
         Progress {
             read: input.len(),
             written,
@@ -185,44 +313,109 @@ where
         }
     }
 
-    fn once(&mut self, input: &[u8], output: &mut [u8]) -> usize {
+    fn session(&mut self, input: &[u8], output: &mut [u8], flush: Flush) -> Progress {
+        let mut read = 0;
+        let mut written = 0;
+        loop {
+            if self.drain(output, &mut written) {
+                return Progress {
+                    read,
+                    written,
+                    status: Status::Output,
+                };
+            }
+            if self.s.stage == Stage::Open && self.s.phase == Phase::Parse {
+                read += self.take(&input[read..]);
+                if read == input.len() && flush != Flush::None {
+                    self.s.stage = Stage::Ending(flush);
+                }
+            }
+            let (end, sync) = match self.s.stage {
+                Stage::Ending(Flush::Finish) => (Some(self.s.base + self.s.filled), false),
+                Stage::Ending(Flush::Sync) => (None, true),
+                _ => (None, false),
+            };
+            let need = self.run(None, end, sync, output, &mut written);
+            let status = match need {
+                Need::Output => Status::Output,
+                Need::Done => {
+                    self.s.stage = Stage::Done;
+                    Status::Done
+                }
+                Need::Input => {
+                    // A flush is complete, so the stream takes input again.
+                    if self.s.stage == Stage::Ending(Flush::Sync) {
+                        self.s.stage = Stage::Open;
+                    }
+                    if read < input.len() {
+                        continue;
+                    }
+                    Status::Input
+                }
+            };
+            return Progress { read, written, status };
+        }
+    }
+
+    /// Copies the input that the window has room for, and gives its length.
+    fn take(&mut self, input: &[u8]) -> usize {
+        let window = window_bytes(self.window_bits);
+        let from = self.quality.tag_bytes() + HEADER_MAX;
+        let bytes = &mut self.bytes.as_mut()[from..from + window];
+        let s = &mut self.s;
+        if s.filled + input.len() > window {
+            // Keep the history of the parse, and the open meta-block with the two bytes before it.
+            let history = s.parse.pos.saturating_sub((1 << self.window_bits) - 16);
+            let keep = history.min(s.builder.start.saturating_sub(2)).max(s.base);
+            let shift = keep - s.base;
+            bytes.copy_within(shift..s.filled, 0);
+            s.base = keep;
+            s.filled -= shift;
+        }
+        let n = input.len().min(window - s.filled);
+        bytes[s.filled..s.filled + n].copy_from_slice(&input[..n]);
+        s.filled += n;
+        n
+    }
+
+    /// Copies the staged bytes to the output. Gives whether the output is full with bytes still staged.
+    fn drain(&mut self, output: &mut [u8], written: &mut usize) -> bool {
+        let s = &mut self.s;
+        let (from, to) = s.staged;
+        let n = (to - from).min(output.len() - *written);
+        output[*written..*written + n].copy_from_slice(&s.stage_bytes[from..from + n]);
+        *written += n;
+        s.staged = (from + n, to);
+        from + n < to
+    }
+
+    /// Parses, closes, and writes meta-blocks of `input`, or of the window, until it needs more input or more
+    /// output, or the stream ends at `end`. `sync` ends the open meta-block at the end of the data.
+    fn run(
+        &mut self,
+        input: Option<&[u8]>,
+        end: Option<usize>,
+        sync: bool,
+        output: &mut [u8],
+        written: &mut usize,
+    ) -> Need {
         let quality = self.quality;
-        let words = self.words.as_mut();
-        let (hash, rest) = words.split_at_mut(quality.hash_words());
-        let (commands, rest) = rest.split_at_mut(4 * COMMANDS_MAX);
-        let (literal_blocks, rest) = rest.split_at_mut(LITERAL_BLOCKS);
-        let (command_blocks, rest) = rest.split_at_mut(COMMAND_BLOCKS);
-        let (distance_blocks, rest) = rest.split_at_mut(DISTANCE_BLOCKS);
-        let (literal_histograms, rest) = rest.split_at_mut(256 * LITERAL_HISTOGRAMS);
-        let (command_histograms, rest) = rest.split_at_mut(ALPHABET_MAX * COMMAND_HISTOGRAMS);
-        let distance_histograms = &mut rest[..DISTANCE_SYMBOLS * DISTANCE_HISTOGRAMS];
-        let mut work = Work {
-            commands: commands.as_chunks_mut().0,
-            literal_blocks,
-            command_blocks,
-            distance_blocks,
-            literal_histograms: literal_histograms.as_chunks_mut().0,
-            command_histograms: command_histograms.as_chunks_mut().0,
-            distance_histograms: distance_histograms.as_chunks_mut().0,
-            scratch: Scratch::NEW,
+        let maps = quality.maps();
+        let (hash, rest) = self.words.as_mut().split_at_mut(quality.hash_words());
+        let mut areas = areas(rest, maps);
+        let bytes = self.bytes.as_mut();
+        let (tags, rest) = bytes.split_at_mut(quality.tag_bytes());
+        let (header, window) = rest.split_at_mut(HEADER_MAX);
+        let s = &mut self.s;
+        let data = match input {
+            Some(input) => input,
+            None => &window[..s.filled],
         };
-        let mut w = Bits::new(output, 0, 0, 0);
-        put_window(&mut w, self.window_bits);
-        if input.is_empty() {
-            w.put(2, 0b11);
-            w.align();
-            return w.parts().0;
-        }
-        // The values of a stream are the origin plus its positions. Near 2^32 the tables start again.
-        let len = u32::try_from(input.len()).unwrap_or(u32::MAX);
-        if self.origin.checked_add(len).is_none_or(|end| end == u32::MAX) {
-            hash.fill(0);
-            self.bytes.as_mut()[..quality.tag_bytes()].fill(0);
-            self.origin = 1;
-        }
-        let origin = self.origin;
-        self.origin += len;
+        let base = s.base;
+        let origin = s.origin + u32::try_from(base).unwrap_or(u32::MAX);
+        let from = SWITCH_FROM.saturating_sub(base);
         let window = (1 << self.window_bits) - 16;
+        let scratch = &mut self.scratch;
         match quality {
             Quality::Q4 => {
                 let (short, long) = hash.split_at_mut(1 << Q4_SHORT_BITS);
@@ -230,23 +423,38 @@ where
                     short: Sweep {
                         slots: short,
                         origin,
-                        lookups: Lookups::default(),
+                        base,
+                        lookups: s.lookups[0],
                     },
                     long: Sweep {
                         slots: long,
                         origin,
-                        lookups: Lookups::default(),
+                        base,
+                        lookups: s.lookups[1],
                     },
-                    from: SWITCH_FROM,
+                    from,
                 };
-                run(&mut finder, input, &mut w, quality, window, &mut work);
+                let need = s.run(
+                    &mut finder,
+                    &mut areas,
+                    data,
+                    header,
+                    end,
+                    sync,
+                    window,
+                    maps,
+                    scratch,
+                    output,
+                    written,
+                );
+                s.lookups = [finder.short.lookups, finder.long.lookups];
+                need
             }
             Quality::Q5 | Quality::Q6 => {
                 let ring_bits = quality.ring_bits();
                 let (short_counts, rest) = hash.split_at_mut(1 << TAG_SHORT_BITS);
                 let (short_positions, rest) = rest.split_at_mut(1 << (TAG_SHORT_BITS + ring_bits));
                 let (long_counts, long_positions) = rest.split_at_mut(1 << TAG_LONG_BITS);
-                let tags = &mut self.bytes.as_mut()[..quality.tag_bytes()];
                 let (short_tags, long_tags) = tags.split_at_mut(1 << (TAG_SHORT_BITS + ring_bits));
                 let mut finder: TagFinder<'_> = Switch {
                     short: Tagged {
@@ -255,7 +463,7 @@ where
                         tags: short_tags,
                         ring_bits,
                         origin,
-                        lookups: Lookups::default(),
+                        lookups: s.lookups[0],
                     },
                     long: Tagged {
                         counts: long_counts,
@@ -263,288 +471,309 @@ where
                         tags: long_tags,
                         ring_bits,
                         origin,
-                        lookups: Lookups::default(),
+                        lookups: s.lookups[1],
                     },
-                    from: SWITCH_FROM,
+                    from,
                 };
-                run(&mut finder, input, &mut w, quality, window, &mut work);
+                let need = s.run(
+                    &mut finder,
+                    &mut areas,
+                    data,
+                    header,
+                    end,
+                    sync,
+                    window,
+                    maps,
+                    scratch,
+                    output,
+                    written,
+                );
+                s.lookups = [finder.short.lookups, finder.long.lookups];
+                need
             }
         }
-        w.parts().0
     }
 }
 
-/// Writes the window size of the stream header, RFC 7932 Section 9.1.
-fn put_window(w: &mut Bits<'_>, window_bits: u32) {
+/// The window size of the stream header, RFC 7932 Section 9.1, as bits and their count.
+fn window_header(window_bits: u32) -> (u64, u32) {
     let window_bits = u64::from(window_bits);
     match window_bits {
-        16 => w.put(1, 0),
-        17 => w.put(7, 1),
-        18.. => w.put(4, ((window_bits - 17) << 1) | 1),
-        _ => w.put(7, ((window_bits - 8) << 4) | 1),
+        16 => (0, 1),
+        17 => (1, 7),
+        18.. => (((window_bits - 17) << 1) | 1, 4),
+        _ => (((window_bits - 8) << 4) | 1, 7),
     }
 }
 
-/// Parses and writes the meta-blocks of `input`.
-fn run<F: Finder>(
-    finder: &mut F,
-    input: &[u8],
-    w: &mut Bits<'_>,
-    quality: Quality,
-    window: usize,
-    work: &mut Work<'_>,
-) {
-    let mut state = Parse {
-        ring: INITIAL_DISTANCES,
-        insert: 0,
-    };
-    let mut start = 0;
-    while start < input.len() {
-        let end = input.len().min(start + META_MAX);
-        let saved = state.ring;
-        let mut commands = Commands {
-            list: work.commands,
-            len: 0,
-            literals: 0,
-        };
-        let stop = parse::parse(finder, input, start, end, window, &mut state, &mut commands);
-        if state.insert > 0 {
-            commands.push(Command::insert_only(state.insert));
-            commands.literals += state.insert;
-            state.insert = 0;
+impl State {
+    const fn start(origin: u32) -> Self {
+        Self {
+            stage: Stage::Open,
+            phase: Phase::Parse,
+            started: false,
+            read: 0,
+            written: 0,
+            origin,
+            base: 0,
+            filled: 0,
+            parse: Parse::START,
+            commands: 0,
+            builder: Builder::EMPTY,
+            closed: Closed::EMPTY,
+            data: Data::EMPTY,
+            saved_ring: Parse::START.ring,
+            p1: 0,
+            p2: 0,
+            acc: 0,
+            n: 0,
+            header: (0, 0, 0),
+            stage_bytes: [0; 64],
+            staged: (0, 0),
+            flushed: false,
+            lookups: [Lookups::EMPTY; 2],
         }
-        let (count, literals) = (commands.len, commands.literals);
-        let last = stop == input.len();
-        if !meta_block(w, input, start, stop, last, count, literals, quality, work) {
-            // The decoder keeps its last distances over an uncompressed meta-block.
-            state.ring = saved;
-        }
-        start = stop;
     }
-}
 
-/// Whether to compress a meta-block: not one of 2 bytes or less, nor one of nearly only literals whose sampled
-/// cost is near 8 bits each.
-fn should_compress(data: &[u8], literals: usize, commands: usize) -> bool {
-    let bytes = data.len();
-    if bytes <= 2 {
-        return false;
-    }
-    if commands < (bytes >> 8) + 2 && literals * 100 > bytes * 99 {
-        let mut histogram = [0_u32; 256];
-        for &b in data.iter().step_by(13) {
-            histogram[usize::from(b)] += 1;
-        }
-        // 7.92 bits a byte over a sample of one byte in 13.
-        #[expect(clippy::cast_possible_wrap, reason = "a meta-block holds at most 2^24 bytes")]
-        let limit = (bits(bytes as i64) * 792) / 1300;
-        if entropy(&histogram) > limit {
-            return false;
+    /// A writer at the output, or at the stage when the output has no room for a step.
+    fn writer<'o>(&'o mut self, output: &'o mut [u8], written: usize) -> Bits<'o> {
+        if output.len() - written >= STEP {
+            Bits::new(output, written, self.acc, self.n)
+        } else {
+            Bits::new(&mut self.stage_bytes, 0, self.acc, self.n)
         }
     }
-    true
-}
 
-/// Builds and writes the meta-block of `data[start..stop]` from the first `count` commands of `work`. Gives
-/// whether it is compressed: a meta-block that compresses to more than 4 bytes over its length is stored as it is.
-#[expect(clippy::too_many_arguments, reason = "the parts of one meta-block")]
-fn meta_block(
-    w: &mut Bits<'_>,
-    data: &[u8],
-    start: usize,
-    stop: usize,
-    last: bool,
-    count: usize,
-    literals: usize,
-    quality: Quality,
-    work: &mut Work<'_>,
-) -> bool {
-    let len = stop - start;
-    let commands = &work.commands[..count];
-    if !should_compress(&data[start..stop], literals, count) {
-        put_uncompressed(w, &data[start..stop], last);
-        return false;
-    }
-    let (mark, before) = (w.mark(), w.count());
-    let map = if quality >= Quality::Q5 {
-        literal_contexts(&data[start..stop], len >= 1 << 20)
-    } else {
-        None
-    };
-    let contexts = map.map_or(1, |m| usize::from(m.iter().copied().max().unwrap_or(0)) + 1);
-    let new_split = |blocks| Split {
-        blocks,
-        len: 0,
-        types: 0,
-    };
-    let mut literal = Splitter::new(
-        new_split(&mut *work.literal_blocks),
-        &mut *work.literal_histograms,
-        contexts,
-        256,
-        512,
-        bits(400),
-    );
-    let mut command = Splitter::new(
-        new_split(&mut *work.command_blocks),
-        &mut *work.command_histograms,
-        1,
-        ALPHABET_MAX,
-        1024,
-        bits(500),
-    );
-    let params = distance_params(
-        commands,
-        work.distance_blocks,
-        work.distance_histograms,
-        &mut work.scratch,
-    );
-    let mut pos = start;
-    let (mut p1, mut p2) = (
-        if pos >= 1 { data[pos - 1] } else { 0 },
-        if pos >= 2 { data[pos - 2] } else { 0 },
-    );
-    for &packed in commands {
-        let cmd = Command::unpack(packed);
-        command.add(usize::from(cmd.symbol), 0);
-        for &b in &data[pos..pos + cmd.insert as usize] {
-            let context = map.map_or(0, |m| usize::from(m[utf8_context(p1, p2)]));
-            literal.add(usize::from(b), context);
-            p2 = p1;
-            p1 = b;
-        }
-        pos += cmd.insert as usize + cmd.copy as usize;
-        if cmd.copy != 0 {
-            p2 = data[pos - 2];
-            p1 = data[pos - 1];
+    /// Keeps the bits of `w` that wait for a whole byte, and counts its bytes as written or staged.
+    fn keep(&mut self, w: (usize, u64, u32), staged: bool, written: &mut usize) {
+        let (pos, acc, n) = w;
+        self.acc = acc;
+        self.n = n;
+        if staged {
+            self.staged = (0, pos);
+        } else {
+            *written = pos;
         }
     }
-    let (literal_split, literal_codes) = literal.finish();
-    let (command_split, command_codes) = command.finish();
-    let (distance_split, distance_codes, _) = split_distances(
-        commands,
-        params,
-        &mut *work.distance_blocks,
-        &mut *work.distance_histograms,
-    );
-    put_meta_block(
-        w,
-        MetaBlock {
-            data,
-            start,
-            len,
-            last,
-            commands,
-            literals: Category {
-                split: literal_split,
-                codes: literal_codes,
-            },
-            literal_map: map.map(|m| (m, contexts)),
-            commands_split: Category {
-                split: command_split,
-                codes: command_codes,
-            },
-            distances: Category {
-                split: distance_split,
-                codes: distance_codes,
-            },
-            distance_params: params,
-        },
-        &mut work.scratch,
-    );
-    let bytes = ((before % 8) + (w.count() - before)) / 8;
-    if len as u64 + 4 < bytes {
-        w.reset(mark);
-        put_uncompressed(w, &data[start..stop], last);
-        return false;
-    }
-    true
-}
 
-/// The distance parameters that code the distances of `commands` in the fewest bits, with the block split of each:
-/// Google's walk over the postfix bits, and for each over the direct codes while they save.
-fn distance_params(
-    commands: &[[u32; 4]],
-    blocks: &mut [u32],
-    histograms: &mut [[u32; DISTANCE_SYMBOLS]],
-    scratch: &mut Scratch,
-) -> Distances {
-    // Fewer distances than the shortest block of the splitter form one block with each candidate, so a candidate
-    // costs its one histogram: the switch codes and the context map are the same.
-    const FEW: usize = 512;
-    let mut few = [0_u32; FEW];
-    let mut count = 0;
-    for &packed in commands {
-        let cmd = Command::unpack(packed);
-        if cmd.copy != 0 && cmd.symbol >= 128 {
-            if count < FEW {
-                few[count] = cmd.code;
+    #[expect(clippy::too_many_arguments, reason = "the parts of one call")]
+    fn run<F: parse::Finder>(
+        &mut self,
+        finder: &mut F,
+        areas: &mut Areas<'_>,
+        data: &[u8],
+        header: &mut [u8],
+        end: Option<usize>,
+        sync: bool,
+        window: usize,
+        maps: usize,
+        scratch: &mut Scratch,
+        output: &mut [u8],
+        written: &mut usize,
+    ) -> Need {
+        let base = self.base;
+        let buffered = base + data.len();
+        loop {
+            if self.staged.0 < self.staged.1 {
+                let (from, to) = self.staged;
+                let n = (to - from).min(output.len() - *written);
+                output[*written..*written + n].copy_from_slice(&self.stage_bytes[from..from + n]);
+                *written += n;
+                self.staged = (from + n, to);
+                if from + n < to {
+                    return Need::Output;
+                }
             }
-            count += 1;
-        }
-    }
-    if count == 0 {
-        return Distances::default();
-    }
-    let few = (count < FEW).then(|| &few[..count]);
-    let mut cost = |params: Distances| {
-        let alphabet = params.alphabet();
-        if let Some(codes) = few {
-            let mut histogram = [0_u32; DISTANCE_SYMBOLS];
-            let mut extra = 0;
-            for &code in codes {
-                let (symbol, bits, _) = params.symbol(code);
-                histogram[usize::from(symbol)] += 1;
-                extra += u64::from(bits);
+            match self.phase {
+                Phase::Parse => {
+                    let start = self.builder.start;
+                    let mut meta_end = start + META_MAX;
+                    if let Some(end) = end {
+                        meta_end = meta_end.min(end);
+                    }
+                    if sync {
+                        meta_end = meta_end.min(buffered);
+                    }
+                    let known = meta_end <= buffered;
+                    if known && meta_end == start {
+                        // No input since the last meta-block.
+                        if end.is_some() {
+                            self.phase = Phase::Empty;
+                            continue;
+                        }
+                        if sync && self.n != 0 && !self.flushed {
+                            self.flushed = true;
+                            self.phase = Phase::Tail;
+                            continue;
+                        }
+                        return Need::Input;
+                    }
+                    let frontier = if known {
+                        meta_end
+                    } else {
+                        buffered.saturating_sub(LOOKAHEAD)
+                    };
+                    let limit = if known { meta_end } else { buffered };
+                    let mut commands = Commands {
+                        list: areas.commands,
+                        len: self.commands,
+                    };
+                    let stop = if self.parse.pos < frontier || known {
+                        parse(
+                            finder,
+                            data,
+                            base,
+                            frontier.max(self.parse.pos),
+                            limit,
+                            window,
+                            &mut self.parse,
+                            &mut commands,
+                        )
+                    } else {
+                        Stop::Frontier
+                    };
+                    let close = match stop {
+                        Stop::End if known => {
+                            let last = end == Some(meta_end);
+                            if !last && meta_end == buffered && !sync {
+                                // A meta-block of the longest length is the last one only if the stream ends there.
+                                None
+                            } else {
+                                self.parse.insert += meta_end - self.parse.pos;
+                                self.parse.pos = meta_end;
+                                Some((meta_end, last))
+                            }
+                        }
+                        Stop::Full => Some((self.parse.pos, false)),
+                        _ => None,
+                    };
+                    if let Some(insert) = close.and(Some(self.parse.insert)).filter(|&i| i > 0) {
+                        commands.push(Command::insert_only(insert));
+                        self.parse.insert = 0;
+                    }
+                    self.commands = commands.len;
+                    self.builder
+                        .feed(areas, data, base, self.commands, self.parse.pos.min(meta_end));
+                    let Some((close_at, last)) = close else {
+                        return Need::Input;
+                    };
+                    let mut w = Bits::new(header, 0, self.acc, self.n);
+                    let mark = w.mark();
+                    self.closed = self
+                        .builder
+                        .close(areas, data, base, close_at, last, &mut w, self.n, scratch);
+                    if self.closed.compressed {
+                        let (pos, acc, n) = w.parts();
+                        self.header = (pos, acc, n);
+                        self.data = Data::new(&self.closed, self.p1, self.p2);
+                        self.phase = Phase::Header(0);
+                    } else {
+                        w.reset(mark);
+                        // The decoder keeps its last distances over a meta-block stored as it is.
+                        self.parse.ring = self.saved_ring;
+                        self.phase = Phase::Raw(None);
+                    }
+                    self.flushed = sync && close_at == buffered;
+                }
+                Phase::Header(from) => {
+                    let to = self.header.0;
+                    let n = (to - from).min(output.len() - *written);
+                    output[*written..*written + n].copy_from_slice(&header[from..from + n]);
+                    *written += n;
+                    if from + n < to {
+                        self.phase = Phase::Header(from + n);
+                        return Need::Output;
+                    }
+                    (_, self.acc, self.n) = self.header;
+                    self.phase = Phase::Data;
+                }
+                Phase::Data => {
+                    let staged = output.len() - *written < STEP;
+                    let closed = self.closed;
+                    let mut data_state = self.data;
+                    let view = closed.view(areas);
+                    let mut w = self.writer(output, *written);
+                    let done = data_state.emit(&view, data, base, &closed, &mut w);
+                    let parts = w.parts();
+                    self.data = data_state;
+                    self.keep(parts, staged, written);
+                    if done {
+                        self.phase = Phase::Tail;
+                    } else if !staged {
+                        // The output has room for less than a step: the next steps go to the stage.
+                        continue;
+                    }
+                }
+                Phase::Raw(at) => {
+                    let closed = self.closed;
+                    match at {
+                        None => {
+                            let staged = output.len() - *written < STEP;
+                            let mut w = self.writer(output, *written);
+                            put_uncompressed_header(&mut w, closed.len);
+                            let parts = w.parts();
+                            self.keep(parts, staged, written);
+                            self.phase = Phase::Raw(Some(0));
+                        }
+                        Some(offset) => {
+                            let from = closed.start + offset - base;
+                            let n = (closed.len - offset).min(output.len() - *written);
+                            output[*written..*written + n].copy_from_slice(&data[from..from + n]);
+                            *written += n;
+                            if offset + n < closed.len {
+                                self.phase = Phase::Raw(Some(offset + n));
+                                return Need::Output;
+                            }
+                            self.phase = Phase::Tail;
+                        }
+                    }
+                }
+                Phase::Tail | Phase::Empty => {
+                    let empty = self.phase == Phase::Empty;
+                    let last = empty || self.closed.last;
+                    let staged = output.len() - *written < STEP;
+                    let raw = !empty && !self.closed.compressed;
+                    let pad = self.flushed && !last && self.n != 0;
+                    let mut w = self.writer(output, *written);
+                    if last && (raw || empty) {
+                        // ISLAST and ISEMPTY.
+                        w.put(2, 0b11);
+                    } else if pad {
+                        // An empty metadata block: ISLAST 0, MNIBBLES 0, a reserved bit, and MSKIPBYTES 0.
+                        w.put(6, 0b0110);
+                    }
+                    if last || pad {
+                        w.align();
+                    }
+                    let parts = w.parts();
+                    self.keep(parts, staged, written);
+                    if last {
+                        self.phase = Phase::Done;
+                        continue;
+                    }
+                    self.next_meta_block(areas, data, maps);
+                    self.phase = Phase::Parse;
+                }
+                Phase::Done => {
+                    return if self.staged.0 < self.staged.1 {
+                        Need::Output
+                    } else {
+                        Need::Done
+                    };
+                }
             }
-            let mut depth = [0_u8; ALPHABET_MAX];
-            return raw_code(&histogram[..alphabet], alphabet, &mut depth, scratch) + extra;
         }
-        let (split, used, extra) = split_distances(commands, params, blocks, histograms);
-        distance_bits(&split, used, alphabet, extra, scratch)
-    };
-    let mut best = (u64::MAX, Distances::default());
-    let mut direct = 0;
-    for postfix in 0..=3 {
-        while direct < 16 {
-            let params = Distances {
-                postfix,
-                direct: direct << postfix,
-            };
-            let c = cost(params);
-            if c > best.0 {
-                break;
-            }
-            best = (c, params);
-            direct += 1;
-        }
-        direct = direct.saturating_sub(1) / 2;
     }
-    best.1
-}
 
-/// The block split of the distance symbols of `commands` with `params`, its histograms, and the extra bits.
-fn split_distances<'b, 'h>(
-    commands: &[[u32; 4]],
-    params: Distances,
-    blocks: &'b mut [u32],
-    histograms: &'h mut [[u32; DISTANCE_SYMBOLS]],
-) -> (Split<'b>, &'h mut [[u32; DISTANCE_SYMBOLS]], u64) {
-    let split = Split {
-        blocks,
-        len: 0,
-        types: 0,
-    };
-    let mut distance = Splitter::new(split, histograms, 1, params.alphabet(), 512, bits(100));
-    let mut extra = 0;
-    for &packed in commands {
-        let cmd = Command::unpack(packed);
-        if cmd.copy != 0 && cmd.symbol >= 128 {
-            let (symbol, bits, _) = params.symbol(cmd.code);
-            distance.add(usize::from(symbol), 0);
-            extra += u64::from(bits);
-        }
+    /// Starts the meta-block after the closed one.
+    fn next_meta_block(&mut self, areas: &mut Areas<'_>, data: &[u8], maps: usize) {
+        let start = self.parse.pos;
+        let at = |pos: usize| if pos >= self.base { data[pos - self.base] } else { 0 };
+        self.p1 = if start >= 1 { at(start - 1) } else { 0 };
+        self.p2 = if start >= 2 { at(start - 2) } else { 0 };
+        self.commands = 0;
+        self.saved_ring = self.parse.ring;
+        self.parse.meta_block();
+        self.builder = Builder::new(areas, maps, start, self.p1, self.p2);
     }
-    let (split, used) = distance.finish();
-    (split, used, extra)
 }

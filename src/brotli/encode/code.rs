@@ -495,35 +495,36 @@ pub(super) fn build_and_store(
 }
 
 /// Builds the code lengths of `counts` into `depth`: from the counts, or from the counts that `smooth` evens out
-/// for longer runs of code lengths, whichever costs fewer bits with the symbols that it codes. Gives that cost.
+/// for longer runs of code lengths, whichever costs fewer bits with the symbols that it codes. Gives that cost, and
+/// the bits of the symbols alone.
 pub(super) fn best_code(
     counts: &[u32],
     alphabet: usize,
     depth: &mut [u8; ALPHABET_MAX],
     scratch: &mut Scratch,
-) -> (u64, Built) {
+) -> (u64, u64, Built) {
     let len = counts.len();
     let (raw, data) = build(counts, counts, &mut depth[..len], &mut scratch.tree);
     let raw_cost = header_bits(raw, alphabet, &depth[..len], scratch) + data;
     // `smooth` changes no histogram of fewer than 16 symbols.
     if raw.count < 16 {
-        return (raw_cost, raw);
+        return (raw_cost, data, raw);
     }
     let mut smoothed = [0_u32; ALPHABET_MAX];
     let smoothed = &mut smoothed[..len];
     smoothed.copy_from_slice(counts);
     smooth(smoothed, &mut scratch.good);
     if *smoothed == *counts {
-        return (raw_cost, raw);
+        return (raw_cost, data, raw);
     }
     let mut other_depth = [0_u8; ALPHABET_MAX];
-    let (other, data) = build(smoothed, counts, &mut other_depth[..len], &mut scratch.tree);
-    let other_cost = header_bits(other, alphabet, &other_depth[..len], scratch) + data;
+    let (other, other_data) = build(smoothed, counts, &mut other_depth[..len], &mut scratch.tree);
+    let other_cost = header_bits(other, alphabet, &other_depth[..len], scratch) + other_data;
     if other_cost < raw_cost {
         depth[..len].copy_from_slice(&other_depth[..len]);
-        return (other_cost, other);
+        return (other_cost, other_data, other);
     }
-    (raw_cost, raw)
+    (raw_cost, data, raw)
 }
 
 /// The bits of the code of `counts` without smoothing, with the symbols that it codes.

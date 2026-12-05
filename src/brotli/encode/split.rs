@@ -102,8 +102,9 @@ fn entropy_sum(a: &[u32], b: &[u32]) -> i64 {
 pub(super) const TYPES_MAX: usize = 256;
 
 /// The block split of one category: each block as its type above its length.
+#[derive(Clone, Copy)]
 pub(super) struct Split<'a> {
-    pub(super) blocks: &'a mut [u32],
+    pub(super) blocks: &'a [u32],
     pub(super) len: usize,
     pub(super) types: usize,
 }
@@ -112,6 +113,19 @@ impl Split<'_> {
     pub(super) fn block(&self, i: usize) -> (usize, u32) {
         let b = self.blocks[i];
         ((b >> 24) as usize, b & 0xFF_FFFF)
+    }
+}
+
+/// The words of one splitter: its blocks, and its histograms of `stride` words each.
+pub(super) struct Area<'a> {
+    pub(super) blocks: &'a mut [u32],
+    pub(super) histograms: &'a mut [u32],
+    pub(super) stride: usize,
+}
+
+impl Area<'_> {
+    fn histogram(&mut self, i: usize) -> &mut [u32] {
+        &mut self.histograms[i * self.stride..(i + 1) * self.stride]
     }
 
     fn set(&mut self, i: usize, kind: usize, len: usize) {
@@ -122,14 +136,22 @@ impl Split<'_> {
         let block = ((kind as u32) << 24) | len as u32;
         self.blocks[i] = block;
     }
+
+    fn block(&self, i: usize) -> (usize, u32) {
+        let b = self.blocks[i];
+        ((b >> 24) as usize, b & 0xFF_FFFF)
+    }
 }
 
 /// The greedy splitter of one category, with `contexts` histograms for each block type. Each run of `min` symbols
 /// starts a new type when its histograms cost `threshold` more merged with each of the last two types, joins the
-/// second last type when that saves more, and joins the last type otherwise.
-pub(super) struct Splitter<'b, 'h, const N: usize> {
-    pub(super) split: Split<'b>,
-    pub(super) histograms: &'h mut [[u32; N]],
+/// second last type when that saves more, and joins the last type otherwise. The state holds no reference, so it
+/// stays in the encoder between calls, and the blocks and histograms stay in the word buffer.
+#[derive(Clone, Copy)]
+pub(super) struct Splitter {
+    /// The blocks written and the types in use.
+    pub(super) len: usize,
+    pub(super) types: usize,
     contexts: usize,
     alphabet: usize,
     min: usize,
@@ -140,109 +162,124 @@ pub(super) struct Splitter<'b, 'h, const N: usize> {
     current: usize,
     last: [usize; 2],
     /// The cost of the histograms of the last two types, for each context.
-    last_cost: [[i64; 16]; 2],
+    last_cost: [[i64; 13]; 2],
     merged_last: usize,
 }
 
-impl<'b, 'h, const N: usize> Splitter<'b, 'h, N> {
-    pub(super) fn new(
-        split: Split<'b>,
-        histograms: &'h mut [[u32; N]],
-        contexts: usize,
-        alphabet: usize,
-        min: usize,
-        threshold: i64,
-    ) -> Self {
-        let types_max = (TYPES_MAX / contexts).min(histograms.len() / contexts - 1);
-        histograms[..contexts].iter_mut().for_each(|h| h.fill(0));
+impl Splitter {
+    pub(super) const EMPTY: Self = Self {
+        len: 0,
+        types: 0,
+        contexts: 1,
+        alphabet: 0,
+        min: 1,
+        threshold: 0,
+        types_max: 0,
+        target: 1,
+        size: 0,
+        current: 0,
+        last: [0, 0],
+        last_cost: [[0; 13]; 2],
+        merged_last: 0,
+    };
+
+    pub(super) fn new(area: &mut Area<'_>, contexts: usize, alphabet: usize, min: usize, threshold: i64) -> Self {
+        let histograms = area.histograms.len() / area.stride;
+        let types_max = (TYPES_MAX / contexts).min(histograms / contexts - 1);
+        area.histograms[..contexts * area.stride].fill(0);
         Self {
-            split,
-            histograms,
             contexts,
             alphabet,
             min,
             threshold,
             types_max,
             target: min,
-            size: 0,
-            current: 0,
-            last: [0, 0],
-            last_cost: [[0; 16]; 2],
-            merged_last: 0,
+            ..Self::EMPTY
         }
     }
 
-    pub(super) fn add(&mut self, symbol: usize, context: usize) {
-        self.histograms[self.current + context][symbol] += 1;
+    /// The split so far, and its histograms in use: valid after `finish`.
+    pub(super) fn split<'a>(&self, area: &'a Area<'_>) -> Split<'a> {
+        Split {
+            blocks: area.blocks,
+            len: self.len,
+            types: self.types,
+        }
+    }
+
+    #[inline]
+    pub(super) fn add(&mut self, area: &mut Area<'_>, symbol: usize, context: usize) {
+        area.histograms[(self.current + context) * area.stride + symbol] += 1;
         self.size += 1;
         if self.size == self.target {
-            self.finish_block();
+            self.finish_block(area);
         }
     }
 
-    fn clear_current(&mut self) {
-        let n = self.contexts;
-        if let Some(current) = self.histograms.get_mut(self.current..self.current + n) {
-            current.iter_mut().for_each(|h| h.fill(0));
+    fn clear_current(&mut self, area: &mut Area<'_>) {
+        let (from, to) = (self.current * area.stride, (self.current + self.contexts) * area.stride);
+        if let Some(current) = area.histograms.get_mut(from..to) {
+            current.fill(0);
         }
     }
 
-    fn finish_block(&mut self) {
+    fn finish_block(&mut self, area: &mut Area<'_>) {
         let n = self.contexts;
         let a = self.alphabet;
         self.size = self.size.max(self.min);
-        if self.split.len == 0 {
-            self.split.set(0, 0, self.size);
+        if self.len == 0 {
+            area.set(0, 0, self.size);
             for c in 0..n {
-                let cost = entropy(&self.histograms[c][..a]);
+                let cost = entropy(&area.histogram(c)[..a]);
                 self.last_cost[0][c] = cost;
                 self.last_cost[1][c] = cost;
             }
-            self.split.len = 1;
-            self.split.types = 1;
+            self.len = 1;
+            self.types = 1;
             self.current += n;
-            self.clear_current();
+            self.clear_current(area);
             self.size = 0;
             return;
         }
         if self.size == 0 {
             return;
         }
-        let mut cost = [0; 16];
-        let mut merged = [[0; 16]; 2];
+        let mut cost = [0; 13];
+        let mut merged = [[0; 13]; 2];
         let mut diff = [0; 2];
+        let stride = area.stride;
         for c in 0..n {
-            let current = &self.histograms[self.current + c][..a];
+            let current = &area.histograms[(self.current + c) * stride..][..a];
             cost[c] = entropy(current);
             for j in 0..2 {
-                merged[j][c] = entropy_sum(current, &self.histograms[self.last[j] + c][..a]);
+                merged[j][c] = entropy_sum(current, &area.histograms[(self.last[j] + c) * stride..][..a]);
                 diff[j] += merged[j][c] - cost[c] - self.last_cost[j][c];
             }
         }
-        let types = self.split.types;
+        let types = self.types;
         if types < self.types_max && diff[0] > self.threshold && diff[1] > self.threshold {
-            self.split.set(self.split.len, types, self.size);
+            area.set(self.len, types, self.size);
             self.last = [types * n, self.last[0]];
             self.last_cost = [cost, self.last_cost[0]];
-            self.split.len += 1;
-            self.split.types += 1;
+            self.len += 1;
+            self.types += 1;
             self.current += n;
-            self.clear_current();
+            self.clear_current(area);
             self.merged_last = 0;
             self.target = self.min;
         } else if diff[1] < diff[0] - bits(20) {
-            let (kind, _) = self.split.block(self.split.len - 2);
-            self.split.set(self.split.len, kind, self.size);
-            self.split.len += 1;
+            let (kind, _) = area.block(self.len - 2);
+            area.set(self.len, kind, self.size);
+            self.len += 1;
             self.last = [self.last[1], self.last[0]];
-            self.merge_into(self.last[0]);
+            self.merge_into(area, self.last[0]);
             self.last_cost = [merged[1], self.last_cost[0]];
             self.merged_last = 0;
             self.target = self.min;
         } else {
-            let (kind, len) = self.split.block(self.split.len - 1);
-            self.split.set(self.split.len - 1, kind, len as usize + self.size);
-            self.merge_into(self.last[0]);
+            let (kind, len) = area.block(self.len - 1);
+            area.set(self.len - 1, kind, len as usize + self.size);
+            self.merge_into(area, self.last[0]);
             self.last_cost[0] = merged[0];
             if types == 1 {
                 self.last_cost[1] = self.last_cost[0];
@@ -256,21 +293,21 @@ impl<'b, 'h, const N: usize> Splitter<'b, 'h, N> {
     }
 
     /// Adds the histograms of the current run to those of the type at `to`, and clears them.
-    fn merge_into(&mut self, to: usize) {
+    fn merge_into(&mut self, area: &mut Area<'_>, to: usize) {
+        let stride = area.stride;
         for c in 0..self.contexts {
-            let current = self.histograms[self.current + c];
-            for (t, x) in self.histograms[to + c].iter_mut().zip(current) {
+            let (low, high) = area.histograms.split_at_mut((self.current + c) * stride);
+            for (t, &x) in low[(to + c) * stride..][..stride].iter_mut().zip(&high[..stride]) {
                 *t += x;
             }
         }
-        self.clear_current();
+        self.clear_current(area);
     }
 
-    /// Ends the last block. Gives the split and the histograms in use.
-    pub(super) fn finish(mut self) -> (Split<'b>, &'h mut [[u32; N]]) {
-        self.finish_block();
-        let used = self.split.types * self.contexts;
-        (self.split, &mut self.histograms[..used])
+    /// Ends the last block. Gives the count of histograms in use.
+    pub(super) fn finish(&mut self, area: &mut Area<'_>) -> usize {
+        self.finish_block(area);
+        self.types * self.contexts
     }
 }
 
@@ -294,70 +331,4 @@ pub(super) const UTF8_COMPLEX: [u8; 64] = [
 pub(super) fn utf8_context(p1: u8, p2: u8) -> usize {
     use super::super::tables::{LUT0, LUT1};
     usize::from(LUT0[usize::from(p1)] | LUT1[usize::from(p2)])
-}
-
-/// The cost per symbol of `counts`, in units of 2^-16.
-fn per_symbol(cost: i64, total: u64) -> i64 {
-    #[expect(clippy::cast_possible_wrap, reason = "a count of at most 2^24 symbols")]
-    let total = total as i64;
-    if total == 0 { 0 } else { cost / total }
-}
-
-/// Chooses the literal context map of a meta-block of `data`: one context, or a static map where the last byte
-/// predicts the next by at least 0.2 bits a literal. The test reads 62 bytes of each 4 KiB.
-pub(super) fn literal_contexts(data: &[u8], complex: bool) -> Option<&'static [u8; 64]> {
-    if data.len() < 64 {
-        return None;
-    }
-    if complex && let Some(map) = complex_contexts(data) {
-        return Some(map);
-    }
-    // The bigrams of the top two bits of each byte: 0 for ASCII, 1 for a continuation byte, 2 for a lead byte.
-    const CLASS: [usize; 4] = [0, 0, 1, 2];
-    let mut bigrams = [0_u32; 9];
-    for stride in data.chunks(4096).filter(|s| s.len() >= 64) {
-        let mut prev = CLASS[usize::from(stride[0] >> 6)] * 3;
-        for &b in &stride[1..64] {
-            let class = CLASS[usize::from(b >> 6)];
-            bigrams[prev + class] += 1;
-            prev = class * 3;
-        }
-    }
-    let mut one = [0_u32; 3];
-    let mut two = [0_u32; 6];
-    for (i, &b) in bigrams.iter().enumerate() {
-        one[i % 3] += b;
-        two[i % 6] += b;
-    }
-    let (cost1, total) = shannon(&one);
-    let cost2 = shannon(&two[..3]).0 + shannon(&two[3..]).0;
-    let (e1, e2) = (per_symbol(cost1, total), per_symbol(cost2, total));
-    // Three contexts decode slower, so quality 6 and below leave them out.
-    const SAVING: i64 = 13_107;
-    if e1 - e2 < SAVING { None } else { Some(&UTF8_SIMPLE) }
-}
-
-/// The 13 contexts of long text where they save at least 0.2 bits a literal, on the top 5 bits of the literals, and
-/// the cost with them is at most 3 bits a literal.
-fn complex_contexts(data: &[u8]) -> Option<&'static [u8; 64]> {
-    let mut combined = [0_u32; 32];
-    let mut each = [[0_u32; 32]; 13];
-    for stride in data.chunks(4096).filter(|s| s.len() >= 64) {
-        let (mut p2, mut p1) = (stride[0], stride[1]);
-        for &b in &stride[2..64] {
-            let context = usize::from(UTF8_COMPLEX[utf8_context(p1, p2)]);
-            combined[usize::from(b >> 3)] += 1;
-            each[context][usize::from(b >> 3)] += 1;
-            p2 = p1;
-            p1 = b;
-        }
-    }
-    let (cost1, total) = shannon(&combined);
-    let cost2: i64 = each.iter().map(|h| shannon(h).0).sum();
-    let (e1, e2) = (per_symbol(cost1, total), per_symbol(cost2, total));
-    if e2 > bits(3) || e1 - e2 < 13_107 {
-        None
-    } else {
-        Some(&UTF8_COMPLEX)
-    }
 }

@@ -290,13 +290,15 @@ const CUT_TRANSFORMS: u64 = 0x071B_520A_DA2D_3200;
 
 /// The lookups of the dictionary and the words that matched. A search stops looking up the dictionary while fewer
 /// than one lookup in 128 matches.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct Lookups {
     lookups: usize,
     matches: usize,
 }
 
 impl Lookups {
+    pub(super) const EMPTY: Self = Self { lookups: 0, matches: 0 };
+
     /// Looks up the words of the hash of `data[at..]` that can beat `out`, in one or two slots.
     fn search(
         &mut self,
@@ -406,8 +408,11 @@ fn hash_bytes(data: &[u8], at: usize, bytes: u32, bits: u32) -> u32 {
 /// A match finder where each hash of `BYTES` bytes has 4 slots, and a position replaces one of them.
 pub(super) struct Sweep<'a, const BITS: u32, const BYTES: u32, const DICTIONARY: bool> {
     pub(super) slots: &'a mut [u32],
-    /// The value of the first position of the stream. Each value below it belongs to an earlier stream.
+    /// The value of the first byte of the data. Each value below the first position of the stream belongs to an
+    /// earlier stream.
     pub(super) origin: u32,
+    /// The stream position of the first byte of the data, which chooses the slot of a position.
+    pub(super) base: usize,
     pub(super) lookups: Lookups,
 }
 
@@ -433,7 +438,7 @@ impl<const BITS: u32, const BYTES: u32, const DICTIONARY: bool> Finder for Sweep
             reason = "the origin and a position stay below 2^32"
         )]
         let value = self.origin + at as u32;
-        self.slots[(key + (at & (3 << 3))) & Self::MASK] = value;
+        self.slots[(key + ((self.base + at) & (3 << 3))) & Self::MASK] = value;
     }
 
     fn find(
@@ -452,7 +457,8 @@ impl<const BITS: u32, const BYTES: u32, const DICTIONARY: bool> Finder for Sweep
         let mut best_len = out.len;
         let mut next = data.get(at + best_len).copied();
         let cached = ring[0];
-        if cached != 0 && cached <= at {
+        // The window limit is at most the stream position, which `at` is not after the window slides.
+        if cached != 0 && cached <= max_backward {
             let prev = at - cached;
             if next == Some(data[prev + best_len]) {
                 let len = match_len(&data[prev..], &data[at..], max_length);
@@ -569,7 +575,7 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
         out.code_len = 0;
         // The last distances first: a copy of one of them takes a short code.
         for (i, &backward) in ring.iter().enumerate() {
-            if backward == 0 || backward > at || backward > max_backward {
+            if backward == 0 || backward > max_backward {
                 continue;
             }
             let prev = at - backward;
@@ -718,11 +724,10 @@ impl<S: Finder, L: Finder> Finder for Switch<S, L> {
     }
 }
 
-/// The commands of a parse and the literals that they insert.
+/// The commands of a meta-block.
 pub(super) struct Commands<'a> {
     pub(super) list: &'a mut [[u32; 4]],
     pub(super) len: usize,
-    pub(super) literals: usize,
 }
 
 impl Commands<'_> {
@@ -732,44 +737,85 @@ impl Commands<'_> {
     }
 }
 
+/// The longest copy. A session parses a position only when it holds the bytes up to `LOOKAHEAD` after it, so each
+/// choice reads only bytes that one call holds too.
+pub(super) const MATCH_MAX: usize = 1 << 16;
+/// The bytes after a position that its parse reads: the longest copy from the fourth position after it, the hash of
+/// its last position, and the positions that a long run of literals skips.
+pub(super) const LOOKAHEAD: usize = MATCH_MAX + 64;
+
+/// The literals in a row after which the parse stores and searches fewer positions.
+const SPREE: usize = 64;
+
 /// The state of a parse that continues over calls.
+#[derive(Clone, Copy)]
 pub(super) struct Parse {
+    /// The stream position of the next byte to parse.
+    pub(super) pos: usize,
     /// The last four distances.
     pub(super) ring: [usize; 4],
     /// The literals after the last command.
     pub(super) insert: usize,
+    /// The stream position after which a run of literals stores and searches fewer positions.
+    random_from: usize,
 }
 
-/// Parses `data[start..end]` into commands, and gives the position where it stopped: `end`, or earlier when the
-/// list of commands has room for only the last. A copy reaches back at most `window` bytes. Copies that a later
-/// position beats by enough are dropped for a literal, up to 4 in a row.
+impl Parse {
+    pub(super) const START: Self = Self {
+        pos: 0,
+        ring: INITIAL_DISTANCES,
+        insert: 0,
+        random_from: SPREE,
+    };
+
+    /// Starts a meta-block at the current position.
+    pub(super) const fn meta_block(&mut self) {
+        self.random_from = self.pos + SPREE;
+    }
+}
+
+/// Why a parse stopped.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Stop {
+    /// It reached `frontier`, before the end.
+    Frontier,
+    /// The list of commands has room for only the last.
+    Full,
+    /// The positions left before `end` are too few to search: they are literals.
+    End,
+}
+
+/// Parses from `state.pos` into commands, up to the stream position `frontier` or the end of the meta-block at
+/// `end`. `data` holds the stream from the position `base`. A copy reaches back at most `window` bytes. Copies that a
+/// later position beats by enough are dropped for a literal, up to 4 in a row.
+#[expect(clippy::too_many_arguments, reason = "the parts of one parse")]
 pub(super) fn parse<F: Finder>(
     finder: &mut F,
     data: &[u8],
-    start: usize,
+    base: usize,
+    frontier: usize,
     end: usize,
     window: usize,
     state: &mut Parse,
     out: &mut Commands<'_>,
-) -> usize {
-    const SPREE: usize = 64;
-    let mut pos = start;
-    let mut random_from = pos + SPREE;
-    while pos + finder.reach(pos) < end {
-        if out.len + 2 > out.list.len() {
-            return pos;
+) -> Stop {
+    let (frontier, end) = (frontier - base, end - base);
+    let mut pos = state.pos - base;
+    let mut random_from = state.random_from - base;
+    let stop = loop {
+        if pos + finder.reach(pos) >= end {
+            break Stop::End;
         }
-        let mut max_length = end - pos;
+        if pos >= frontier {
+            break Stop::Frontier;
+        }
+        if out.len + 2 > out.list.len() {
+            break Stop::Full;
+        }
+        let mut max_length = (end - pos).min(MATCH_MAX);
         let mut found = Found::none(0);
-        finder.find(
-            data,
-            &state.ring,
-            pos,
-            max_length,
-            pos.min(window),
-            pos.min(window),
-            &mut found,
-        );
+        let reach = (base + pos).min(window);
+        finder.find(data, &state.ring, pos, max_length, reach, reach, &mut found);
         if found.score > MIN_SCORE {
             let mut delayed = 0;
             max_length -= 1;
@@ -780,7 +826,7 @@ pub(super) fn parse<F: Finder>(
                     0
                 };
                 let mut later = Found::none(from);
-                let reach = (pos + 1).min(window);
+                let reach = (base + pos + 1).min(window);
                 finder.find(data, &state.ring, pos + 1, max_length, reach, reach, &mut later);
                 if later.score >= found.score + 175 {
                     pos += 1;
@@ -795,13 +841,12 @@ pub(super) fn parse<F: Finder>(
                 break;
             }
             random_from = pos + 2 * found.len + SPREE;
-            let reach = pos.min(window);
+            let reach = (base + pos).min(window);
             let code = distance_code(found.distance, reach, &state.ring);
             if found.distance <= reach && code > 0 {
                 state.ring = [found.distance, state.ring[0], state.ring[1], state.ring[2]];
             }
             out.push(Command::new(state.insert, found.len, found.code_len, code));
-            out.literals += state.insert;
             state.insert = 0;
             // A run copied from close by stores only its last positions, which keeps the hash useful.
             let range_end = pos + found.len;
@@ -830,7 +875,8 @@ pub(super) fn parse<F: Finder>(
                 }
             }
         }
-    }
-    state.insert += end - pos;
-    end
+    };
+    state.pos = base + pos;
+    state.random_from = base + random_from;
+    stop
 }

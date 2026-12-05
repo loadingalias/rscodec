@@ -56,6 +56,11 @@ impl<'o> Bits<'o> {
         }
     }
 
+    /// The bytes after the bytes written.
+    pub(super) const fn room(&self) -> usize {
+        self.out.len() - self.pos
+    }
+
     /// The count of bits written.
     pub(super) const fn count(&self) -> u64 {
         (self.pos as u64) * 8 + self.n as u64
@@ -83,13 +88,6 @@ impl<'o> Bits<'o> {
         self.pos += bytes;
         self.acc = 0;
         self.n = 0;
-    }
-
-    /// Copies `bytes` after a byte boundary.
-    pub(super) fn copy(&mut self, bytes: &[u8]) {
-        debug_assert_eq!(self.n, 0, "a copy starts on a byte boundary");
-        self.out[self.pos..self.pos + bytes.len()].copy_from_slice(bytes);
-        self.pos += bytes.len();
     }
 
     /// The bytes written in full, the bits that wait, and their count.
