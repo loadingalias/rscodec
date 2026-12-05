@@ -42,6 +42,7 @@ const fn log2_exact(v: u64) -> u32 {
 }
 
 /// log2(v) in units of 2^-16: the table below 512, and a straight line between its values above.
+#[inline]
 pub(super) fn log2(v: u32) -> u64 {
     if v < 512 {
         return u64::from(LOG2[v as usize]);
@@ -54,6 +55,7 @@ pub(super) fn log2(v: u32) -> u64 {
 }
 
 /// The Shannon cost of the symbols of `counts`, and their count.
+#[inline]
 pub(super) fn shannon(counts: &[u32]) -> (i64, u64) {
     let (mut sum, mut each) = (0_u64, 0_u64);
     for &c in counts {
@@ -69,11 +71,13 @@ pub(super) fn shannon(counts: &[u32]) -> (i64, u64) {
     (cost as i64, sum)
 }
 
+#[inline]
 fn log2_wide(v: u64) -> u64 {
     u32::try_from(v).map_or(32 << FRACTION, log2)
 }
 
 /// The cost of a prefix code of `counts`, at least a bit for each symbol, as Brotli's own estimate gives it.
+#[inline]
 pub(super) fn entropy(counts: &[u32]) -> i64 {
     let (cost, sum) = shannon(counts);
     #[expect(clippy::cast_possible_wrap, reason = "a count of at most 2^24 symbols")]
@@ -81,6 +85,7 @@ pub(super) fn entropy(counts: &[u32]) -> i64 {
 }
 
 /// The cost of the sum of two histograms.
+#[inline]
 fn entropy_sum(a: &[u32], b: &[u32]) -> i64 {
     let (mut sum, mut each) = (0_u64, 0_u64);
     for (&x, &y) in a.iter().zip(b) {
@@ -328,6 +333,7 @@ pub(super) const UTF8_COMPLEX: [u8; 64] = [
 ];
 
 /// The UTF-8 literal context of the last two bytes, RFC 7932 Section 7.1.
+#[inline]
 pub(super) fn utf8_context(p1: u8, p2: u8) -> usize {
     use super::super::tables::{LUT0, LUT1};
     usize::from(LUT0[usize::from(p1)] | LUT1[usize::from(p2)])

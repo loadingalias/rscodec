@@ -27,6 +27,7 @@ pub(super) struct Command {
 }
 
 /// The insert length code of `len`, RFC 7932 Section 5.
+#[inline]
 const fn insert_code(len: usize) -> usize {
     if len < 6 {
         len
@@ -45,6 +46,7 @@ const fn insert_code(len: usize) -> usize {
 }
 
 /// The copy length code of `len`.
+#[inline]
 const fn copy_code(len: usize) -> usize {
     if len < 10 {
         len - 2
@@ -58,12 +60,14 @@ const fn copy_code(len: usize) -> usize {
     }
 }
 
+#[inline]
 pub(super) const fn floor_log2(n: usize) -> usize {
     (usize::BITS - 1 - n.leading_zeros()) as usize
 }
 
 /// The insert-and-copy symbol of an insert code and a copy code. With `last`, a copy of the last distance takes
 /// the symbols below 128, which need no distance symbol.
+#[inline]
 const fn command_symbol(insert: usize, copy: usize, last: bool) -> u16 {
     let low = (copy & 7) | ((insert & 7) << 3);
     #[expect(clippy::cast_possible_truncation, reason = "a symbol is below 704")]
@@ -79,6 +83,7 @@ const fn command_symbol(insert: usize, copy: usize, last: bool) -> u16 {
 impl Command {
     /// The command in four words: the insert, the copy with its cut above bit 25, the symbol, and the distance
     /// code.
+    #[inline]
     pub(super) fn pack(self) -> [u32; 4] {
         [
             self.insert,
@@ -88,6 +93,7 @@ impl Command {
         ]
     }
 
+    #[inline]
     pub(super) fn unpack(w: [u32; 4]) -> Self {
         let copy = w[1] & 0x1FF_FFFF;
         #[expect(clippy::cast_possible_truncation, reason = "the symbol is below 704")]
@@ -102,6 +108,7 @@ impl Command {
 
     /// A command of `insert` literals and a copy of `copy` bytes with the distance code `code`. A dictionary word
     /// of `copy_code` bytes, cut to `copy`, gives its length in the symbol.
+    #[inline]
     fn new(insert: usize, copy: usize, code_len: usize, code: usize) -> Self {
         #[expect(clippy::cast_possible_truncation, reason = "a meta-block holds at most 2^24 bytes")]
         Self {
@@ -127,6 +134,7 @@ impl Command {
     }
 
     /// The insert code and the copy code of the symbol.
+    #[inline]
     pub(super) fn codes(self) -> (usize, usize) {
         (insert_code(self.insert as usize), copy_code(self.copy_code as usize))
     }
@@ -141,12 +149,14 @@ pub(super) struct Distances {
 
 impl Distances {
     /// The distance symbols.
+    #[inline]
     pub(super) const fn alphabet(self) -> usize {
         SHORT_CODES + self.direct as usize + (48 << self.postfix)
     }
 
     /// The distance symbol of a distance code, its extra bits, and their count.
     #[expect(clippy::cast_possible_truncation, reason = "a distance code is below 2^27")]
+    #[inline]
     pub(super) const fn symbol(self, code: u32) -> (u16, u32, u32) {
         let (direct, postfix) = (self.direct, self.postfix);
         if code < SHORT_CODES as u32 + direct {
@@ -164,6 +174,7 @@ impl Distances {
 }
 
 /// The distance code of `distance`: a code of the ring of the last distances where one names it.
+#[inline]
 fn distance_code(distance: usize, max_distance: usize, ring: &[usize; 4]) -> usize {
     if distance <= max_distance {
         let plus3 = distance + 3;
@@ -189,10 +200,12 @@ fn distance_code(distance: usize, max_distance: usize, ring: &[usize; 4]) -> usi
 const SCORE_BASE: usize = 30 * 8 * 8;
 const MIN_SCORE: usize = SCORE_BASE + 100;
 
+#[inline]
 const fn score(len: usize, backward: usize) -> usize {
     SCORE_BASE + 135 * len - 30 * floor_log2(backward)
 }
 
+#[inline]
 const fn score_last(len: usize) -> usize {
     135 * len + SCORE_BASE + 15
 }
@@ -219,15 +232,21 @@ impl Found {
 }
 
 /// The 8 bytes at `i`.
+#[inline]
 fn load64(data: &[u8], i: usize) -> u64 {
-    data[i..].first_chunk().map_or(0, |c| u64::from_le_bytes(*c))
+    data.get(i..i.wrapping_add(8)).map_or(0, |b| {
+        u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
+    })
 }
 
+#[inline]
 fn load32(data: &[u8], i: usize) -> u32 {
-    data[i..].first_chunk().map_or(0, |c| u32::from_le_bytes(*c))
+    data.get(i..i.wrapping_add(4))
+        .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
-/// The bytes at `a` that equal the bytes at `b`, at most `limit`.
+/// The bytes at the start of `x` that equal those at the start of `y`, at most `limit`.
+#[inline]
 fn match_len(x: &[u8], y: &[u8], limit: usize) -> usize {
     let (x, y) = (&x[..limit], &y[..limit]);
     let mut i = 0;
@@ -245,6 +264,7 @@ fn match_len(x: &[u8], y: &[u8], limit: usize) -> usize {
 }
 
 /// The hash of the first 4 bytes of a dictionary word, and of the data that the search compares with it.
+#[inline]
 const fn hash14(word: u32) -> usize {
     (word.wrapping_mul(0x1E35_A7BD) >> 18) as usize
 }
@@ -300,6 +320,7 @@ impl Lookups {
     pub(super) const EMPTY: Self = Self { lookups: 0, matches: 0 };
 
     /// Looks up the words of the hash of `data[at..]` that can beat `out`, in one or two slots.
+    #[inline]
     fn search(
         &mut self,
         data: &[u8],
@@ -331,6 +352,7 @@ impl Lookups {
 }
 
 /// Tests the dictionary word `index` of `len` bytes, and its cuts of up to 9 bytes, against `data[at..]`.
+#[inline]
 fn word(
     data: &[u8],
     at: usize,
@@ -399,6 +421,7 @@ const MUL32: u32 = 0x1E35_A7BD;
 const MUL64: u64 = 0x1FE3_5A7B_D357_9BD3;
 
 /// The top `bits` bits, at most 32, of a hash of the first `bytes` bytes at `at`.
+#[inline]
 fn hash_bytes(data: &[u8], at: usize, bytes: u32, bits: u32) -> u32 {
     if bytes == 4 {
         load32(data, at).wrapping_mul(MUL32) >> (32 - bits)
@@ -423,6 +446,7 @@ pub(super) struct Sweep<'a, const BITS: u32, const BYTES: u32, const DICTIONARY:
 impl<const BITS: u32, const BYTES: u32, const DICTIONARY: bool> Sweep<'_, BITS, BYTES, DICTIONARY> {
     const MASK: usize = (1 << BITS) - 1;
 
+    #[inline]
     fn hash(data: &[u8], at: usize) -> usize {
         hash_bytes(data, at, BYTES, BITS) as usize
     }
@@ -531,6 +555,7 @@ pub(super) struct Tagged<'a, const BITS: u32, const BYTES: u32> {
 
 impl<const BITS: u32, const BYTES: u32> Tagged<'_, BITS, BYTES> {
     /// The key of the ring and the tag of the bytes at `at`.
+    #[inline]
     fn hash(data: &[u8], at: usize) -> (usize, u8) {
         let h = hash_bytes(data, at, BYTES, BITS + 8);
         #[expect(clippy::cast_possible_truncation, reason = "the tag is the low 8 bits")]
@@ -665,6 +690,7 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
 }
 
 /// The slots of `tags` that hold `tag`, as bits in slot order, eight slots to a word.
+#[inline]
 fn tag_matches(tags: &[u8], tag: u8) -> u64 {
     const LOW: u64 = 0x0101_0101_0101_0101;
     const HIGH: u64 = 0x8080_8080_8080_8080;
@@ -753,6 +779,7 @@ pub(super) struct Commands<'a> {
 }
 
 impl Commands<'_> {
+    #[inline]
     pub(super) fn push(&mut self, command: Command) {
         self.list[self.len] = command.pack();
         self.len += 1;

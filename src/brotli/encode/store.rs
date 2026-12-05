@@ -56,6 +56,7 @@ fn put_byte_count(w: &mut impl Sink, n: usize) {
 }
 
 /// The block count code of `len`, RFC 7932 Section 6.
+#[inline]
 fn block_count_code(len: u32) -> usize {
     let mut code = if len >= 177 {
         if len >= 753 { 20 } else { 14 }
@@ -83,6 +84,7 @@ impl TypeCodes {
         second_last: 0,
     };
 
+    #[inline]
     fn next(&mut self, kind: usize) -> usize {
         let code = if kind == self.last + 1 {
             1
