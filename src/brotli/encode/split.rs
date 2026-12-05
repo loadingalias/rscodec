@@ -2,6 +2,7 @@
 //! when its histogram differs enough from the last two types. Costs are in units of 2^-16 bit, so each target
 //! gives the same stream.
 
+use super::code::each_counted;
 use super::parse::floor_log2;
 
 /// The fraction bits of a cost.
@@ -84,23 +85,47 @@ pub(super) fn entropy(counts: &[u32]) -> i64 {
     cost.max(bits(sum as i64))
 }
 
-/// The cost of the sum of two histograms.
-#[inline]
-fn entropy_sum(a: &[u32], b: &[u32]) -> i64 {
-    let (mut sum, mut each) = (0_u64, 0_u64);
-    for (&x, &y) in a.iter().zip(b) {
-        let c = x + y;
-        sum += u64::from(c);
-        each += u64::from(c) * log2(c);
+/// The symbols of a histogram: the sum of count times log2 of count, and the count of the symbols. A splitter keeps
+/// these for its last two types, so the cost of a block with one of them reads only the symbols of the block.
+#[derive(Clone, Copy)]
+struct Sums {
+    each: u64,
+    total: u64,
+}
+
+impl Sums {
+    const ZERO: Self = Self { each: 0, total: 0 };
+
+    /// The sums of `counts`.
+    fn of(counts: &[u32]) -> Self {
+        let mut sums = Self::ZERO;
+        each_counted(counts, |_, count| sums.add(0, count));
+        sums
     }
-    let cost = if sum == 0 {
-        0
-    } else {
-        (sum * log2_wide(sum)).saturating_sub(each)
-    };
-    #[expect(clippy::cast_possible_wrap, reason = "a cost of at most 2^24 symbols is below 2^50")]
-    let (cost, sum) = (cost as i64, sum as i64);
-    cost.max(bits(sum))
+
+    /// Adds `count` of a symbol to the `before` that the histogram holds. No sum passes the 2^24 symbols of a
+    /// meta-block times 24 bits, so the steps wrap without a check.
+    #[inline]
+    fn add(&mut self, before: u32, count: u32) {
+        let after = before.wrapping_add(count);
+        self.each = self
+            .each
+            .wrapping_add(u64::from(after).wrapping_mul(log2(after)))
+            .wrapping_sub(u64::from(before).wrapping_mul(log2(before)));
+        self.total = self.total.wrapping_add(u64::from(count));
+    }
+
+    /// The cost of a prefix code of the symbols, at least a bit for each, as Brotli's own estimate gives it.
+    fn cost(self) -> i64 {
+        let cost = if self.total == 0 {
+            0
+        } else {
+            (self.total * log2_wide(self.total)).saturating_sub(self.each)
+        };
+        #[expect(clippy::cast_possible_wrap, reason = "a cost of at most 2^24 symbols is below 2^50")]
+        let (cost, total) = (cost as i64, self.total as i64);
+        cost.max(bits(total))
+    }
 }
 
 /// The most block types of a category, RFC 7932 Section 6.
@@ -166,8 +191,8 @@ pub(super) struct Splitter {
     size: usize,
     current: usize,
     last: [usize; 2],
-    /// The cost of the histograms of the last two types, for each context.
-    last_cost: [[i64; 13]; 2],
+    /// The sums of the histograms of the last two types, for each context.
+    last_sums: [[Sums; 13]; 2],
     merged_last: usize,
 }
 
@@ -184,7 +209,7 @@ impl Splitter {
         size: 0,
         current: 0,
         last: [0, 0],
-        last_cost: [[0; 13]; 2],
+        last_sums: [[Sums::ZERO; 13]; 2],
         merged_last: 0,
     };
 
@@ -242,9 +267,9 @@ impl Splitter {
         if self.len == 0 {
             area.set(0, 0, self.size);
             for c in 0..n {
-                let cost = entropy(&area.histogram(c)[..a]);
-                self.last_cost[0][c] = cost;
-                self.last_cost[1][c] = cost;
+                let sums = Sums::of(&area.histogram(c)[..a]);
+                self.last_sums[0][c] = sums;
+                self.last_sums[1][c] = sums;
             }
             self.len = 1;
             self.types = 1;
@@ -256,23 +281,29 @@ impl Splitter {
         if self.size == 0 {
             return;
         }
-        let mut cost = [0; 13];
-        let mut merged = [[0; 13]; 2];
+        // The sums of the block, and of each of the last two types with the block. Only a symbol of the block
+        // changes the sums of a type.
+        let mut block = [Sums::ZERO; 13];
+        let mut merged = self.last_sums;
         let mut diff = [0; 2];
         let stride = area.stride;
         for c in 0..n {
-            let current = &area.histograms[(self.current + c) * stride..][..a];
-            cost[c] = entropy(current);
+            let (types, current) = area.histograms.split_at((self.current + c) * stride);
+            let last = [0, 1].map(|j| &types[(self.last[j] + c) * stride..][..a]);
+            each_counted(&current[..a], |symbol, count| {
+                block[c].add(0, count);
+                merged[0][c].add(last[0][symbol], count);
+                merged[1][c].add(last[1][symbol], count);
+            });
             for j in 0..2 {
-                merged[j][c] = entropy_sum(current, &area.histograms[(self.last[j] + c) * stride..][..a]);
-                diff[j] += merged[j][c] - cost[c] - self.last_cost[j][c];
+                diff[j] += merged[j][c].cost() - block[c].cost() - self.last_sums[j][c].cost();
             }
         }
         let types = self.types;
         if types < self.types_max && diff[0] > self.threshold && diff[1] > self.threshold {
             area.set(self.len, types, self.size);
             self.last = [types * n, self.last[0]];
-            self.last_cost = [cost, self.last_cost[0]];
+            self.last_sums = [block, self.last_sums[0]];
             self.len += 1;
             self.types += 1;
             self.current += n;
@@ -285,16 +316,16 @@ impl Splitter {
             self.len += 1;
             self.last = [self.last[1], self.last[0]];
             self.merge_into(area, self.last[0]);
-            self.last_cost = [merged[1], self.last_cost[0]];
+            self.last_sums = [merged[1], self.last_sums[0]];
             self.merged_last = 0;
             self.target = self.min;
         } else {
             let (kind, len) = area.block(self.len - 1);
             area.set(self.len - 1, kind, len as usize + self.size);
             self.merge_into(area, self.last[0]);
-            self.last_cost[0] = merged[0];
+            self.last_sums[0] = merged[0];
             if types == 1 {
-                self.last_cost[1] = self.last_cost[0];
+                self.last_sums[1] = self.last_sums[0];
             }
             self.merged_last += 1;
             if self.merged_last > 1 {
@@ -309,11 +340,39 @@ impl Splitter {
         let stride = area.stride;
         for c in 0..self.contexts {
             let (low, high) = area.histograms.split_at_mut((self.current + c) * stride);
+            // A count stays below the 2^24 symbols of a meta-block, so the sum wraps without a check.
             for (t, &x) in low[(to + c) * stride..][..stride].iter_mut().zip(&high[..stride]) {
-                *t += x;
+                *t = t.wrapping_add(x);
             }
         }
         self.clear_current(area);
+    }
+
+    /// The estimated bits of the symbols so far, and of their codes, for each histogram in use. The symbols take
+    /// their Shannon bits, and at least one bit each. A code of at most 4 symbols lists them. A longer code takes
+    /// about 4 bits for each symbol in use, and 7 for each run of symbols without a count between two of them.
+    pub(super) fn estimate(&self, area: &Area<'_>) -> (i64, i64) {
+        // The histograms of the types, and after them those of the block in progress.
+        let count = (self.types + usize::from(self.size != 0)) * self.contexts;
+        let (mut symbols, mut codes) = (0, 0);
+        for h in area.histograms.chunks_exact(area.stride).take(count) {
+            let (mut sums, mut used, mut gaps, mut next) = (Sums::ZERO, 0_i64, 0_i64, 0);
+            each_counted(&h[..self.alphabet], |symbol, count| {
+                sums.add(0, count);
+                gaps += i64::from(used != 0 && symbol != next);
+                used += 1;
+                next = symbol + 1;
+            });
+            if used != 0 {
+                symbols += sums.cost();
+                codes += bits(if used <= 4 {
+                    5 + 8 * used
+                } else {
+                    20 + 4 * used + 7 * gaps
+                });
+            }
+        }
+        (symbols, codes)
     }
 
     /// Ends the last block. Gives the count of histograms in use.
@@ -323,6 +382,7 @@ impl Splitter {
             area.set(0, 0, self.size.max(self.min));
             self.len = 1;
             self.types = 1;
+            self.size = 0;
         } else {
             self.finish_block(area);
         }

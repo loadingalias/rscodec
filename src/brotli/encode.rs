@@ -673,6 +673,15 @@ impl State {
                             }
                         } else {
                             self.builder.next_check = pos + LITERAL_WINDOW;
+                            if pos > start {
+                                // A full window after this one stands for a meta-block of the longest length.
+                                let later = if window_end - pos == LITERAL_WINDOW {
+                                    META_MAX.saturating_sub(pos - start)
+                                } else {
+                                    window_end - pos
+                                };
+                                self.builder.decide(areas, later);
+                            }
                         }
                     }
                     let known = meta_end <= buffered;

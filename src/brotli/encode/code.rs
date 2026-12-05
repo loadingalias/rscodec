@@ -84,7 +84,7 @@ impl Tree {
 /// Calls `f` with each symbol of `counts` that has a count, in order, and its count. Sixteen counts give one mask of
 /// those above zero, so the cost follows the symbols in use more than the alphabet.
 #[inline]
-fn each_counted(counts: &[u32], mut f: impl FnMut(usize, u32)) {
+pub(super) fn each_counted(counts: &[u32], mut f: impl FnMut(usize, u32)) {
     let (chunks, rest) = counts.as_chunks::<16>();
     for (c, chunk) in chunks.iter().enumerate() {
         let mut used = 0_u32;

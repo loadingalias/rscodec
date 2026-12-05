@@ -6,7 +6,7 @@ use super::bits::Bits;
 use super::code::{ALPHABET_MAX, Code, Lengths, Scratch, raw_code};
 use super::literal::{CONTEXTS as CONTEXTS_LITERAL, Counts, Map, Mode, cluster};
 use super::parse::{Command, Distances};
-use super::split::{Area, Split, Splitter, UTF8_COMPLEX, UTF8_SIMPLE, bits, entropy, shannon, utf8_context};
+use super::split::{Area, Split, Splitter, UTF8_COMPLEX, UTF8_SIMPLE, bits, entropy, utf8_context};
 use super::store::{Codes, DISTANCE_SYMBOLS, Header, Switches, distance_bits, put_header};
 
 /// The longest input of a meta-block.
@@ -33,7 +33,9 @@ const BEST_FROM: usize = 1 << 16;
 const WALK_FROM: usize = 64;
 
 /// The literal context maps of a meta-block: one context, the 2 contexts of a UTF-8 lead byte, and the 13 contexts
-/// of long text. At qualities 5 and 6, each map runs its own splitter, and closing takes the one of Google's rule.
+/// of long text. At qualities 5 and 6, each map runs its own splitter at the start of a meta-block, and the
+/// meta-block keeps the map whose splitter codes the literals in the fewest estimated bits. Google's encoder chooses
+/// from samples of the bytes: on text of 64 KiB that gave 1% to 2% more bytes.
 const MAPS: [Option<&[u8; 64]>; 3] = [None, Some(&UTF8_SIMPLE), Some(&UTF8_COMPLEX)];
 const CONTEXTS: [usize; 3] = [1, 2, 13];
 
@@ -46,9 +48,22 @@ fn utf8_map(map: usize) -> Option<Map> {
     })
 }
 
-/// Google's rule takes the map of 13 contexts only for a meta-block of the longest length, so its splitter starts
-/// when the meta-block passes this offset, and first takes the literals before it.
-const COMPLEX_FROM: usize = 1 << 16;
+/// The splitter of the map of 13 contexts starts when the meta-block passes this offset, and first takes the literals
+/// before it: a shorter meta-block has too few literals for 13 codes.
+const COMPLEX_FROM: usize = 1 << 12;
+
+/// The offsets of a meta-block after which the estimate of each map is kept: one before the maps that are far
+/// behind stop, and one before the meta-block keeps one map. The bytes since an estimate give the bits that each
+/// later byte adds.
+const SKETCH_AT: [usize; 2] = [1 << 13, 1 << 15];
+
+/// The offset of a meta-block after which a map of more than one context stops, if it needs 1 part in 32 more bits
+/// than the best map for the first window. Its splitter costs time: on data with few copies, the three splitters of
+/// a whole window took 17% to 39% more instructions.
+const PRUNE_AT: usize = 1 << 14;
+
+/// The estimated bits of the context map of each literal map, for each block type.
+const MAP_BITS: [i64; 3] = [0, 24, 80];
 
 const fn literal_histograms(contexts: usize) -> usize {
     (256 / contexts + 1) * contexts
@@ -59,6 +74,9 @@ const fn literal_histograms(contexts: usize) -> usize {
 /// fifth of the instructions at 64 KiB.
 pub(super) const CANDIDATES: [Distances; 2] =
     [Distances { postfix: 0, direct: 0 }, Distances { postfix: 1, direct: 0 }];
+
+/// The bytes that the encoder holds at the start of a meta-block: its first window.
+const WINDOW: usize = 1 << 16;
 
 /// The words of a meta-block with `maps` literal context maps: the commands, then the areas of the splitters.
 pub(super) const fn words(maps: usize) -> usize {
@@ -236,8 +254,13 @@ pub(super) struct Builder {
     /// The extra bits of the insert and copy lengths.
     extra: u64,
     maps: usize,
-    /// The maps whose splitters run.
-    active: usize,
+    /// The maps whose splitters run, a bit for each.
+    running: u8,
+    /// The estimated bits of the literals with each map at the offset `sketched`, or no estimate at 0.
+    sketch: [(i64, i64); 3],
+    sketched: usize,
+    /// The estimates taken and the maps stopped so far: a step for each.
+    stage: u8,
     /// The two bytes before the meta-block.
     before: (u8, u8),
     command: Splitter,
@@ -249,11 +272,6 @@ pub(super) struct Builder {
     at: usize,
     p1: u8,
     p2: u8,
-    /// Google's samples for its literal context rule: 64 bytes of each 4 KiB, from the offset `strides`.
-    bigrams: [u32; 9],
-    combined: [u32; 32],
-    each: [[u32; 32]; 13],
-    strides: usize,
     /// Google's sample for storing a meta-block as it is: one byte in 13, from the offset `samples`.
     sample: [u32; 256],
     samples: usize,
@@ -271,7 +289,10 @@ impl Builder {
         literals: 0,
         extra: 0,
         maps: 1,
-        active: 1,
+        running: 1,
+        sketch: [(0, 0); 3],
+        sketched: 0,
+        stage: 0,
         before: (0, 0),
         command: Splitter::EMPTY,
         literal: [Splitter::EMPTY; 3],
@@ -281,10 +302,6 @@ impl Builder {
         at: 0,
         p1: 0,
         p2: 0,
-        bigrams: [0; 9],
-        combined: [0; 32],
-        each: [[0; 32]; 13],
-        strides: 0,
         sample: [0; 256],
         samples: 0,
         next_check: 0,
@@ -299,7 +316,7 @@ impl Builder {
             start,
             next_check: start,
             maps,
-            active,
+            running: (1 << active) - 1,
             before: (p1, p2),
             at: start,
             p1,
@@ -358,11 +375,14 @@ impl Builder {
             self.extra += u64::from(INSERT[insert_code].1 + COPY[copy_code].1);
             let insert = cmd.insert as usize;
             let (mut p1, mut p2) = (self.p1, self.p2);
+            let running = self.running;
             for &b in &data[self.at - base..self.at - base + insert] {
                 let context = utf8_context(p1, p2);
-                for c in 0..self.active {
-                    let map = MAPS[c].map_or(0, |m| usize::from(m[context]));
-                    self.literal[c].add(&mut areas.literal[c], usize::from(b), map);
+                for (c, map) in MAPS.iter().enumerate() {
+                    if running & (1 << c) != 0 {
+                        let map = map.map_or(0, |m| usize::from(m[context]));
+                        self.literal[c].add(&mut areas.literal[c], usize::from(b), map);
+                    }
                 }
                 p2 = p1;
                 p1 = b;
@@ -385,8 +405,31 @@ impl Builder {
                 }
             }
             (self.p1, self.p2) = (p1, p2);
-            if self.active < self.maps && self.at - self.start > COMPLEX_FROM {
+            if self.running == 0b011 && self.maps > 2 && self.at - self.start > COMPLEX_FROM {
                 self.start_complex(areas, data, base, i + 1);
+            }
+            if self.running.count_ones() > 1 {
+                let offset = self.at - self.start;
+                match self.stage {
+                    0 | 2 if offset > SKETCH_AT[usize::from(self.stage / 2)] => {
+                        self.sketch = self.map_bits(areas);
+                        self.sketched = offset;
+                        self.stage += 1;
+                    }
+                    1 if offset > PRUNE_AT && offset - self.sketched >= PRUNE_AT / 8 => {
+                        let total = self.extended(areas, WINDOW.saturating_sub(offset), true);
+                        // The map of one context always runs on: its splitter costs the least, and data that
+                        // changes within the window can make it the best one at the end.
+                        let best = total[self.least(|c| total[c])];
+                        for (c, &bits) in total.iter().enumerate().skip(1) {
+                            if bits > best + best / 32 {
+                                self.running &= !(1 << c);
+                            }
+                        }
+                        self.stage = 2;
+                    }
+                    _ => {}
+                }
             }
         }
         self.commands = to;
@@ -417,74 +460,75 @@ impl Builder {
             }
         }
         self.literal[c] = splitter;
-        self.active = self.maps;
+        self.running |= 1 << c;
+    }
+
+    /// Keeps the map that codes the literals of the meta-block in the fewest estimated bits, when `later` more bytes
+    /// follow the commands so far, and stops the splitters of the other maps of more than one context. The encoder
+    /// calls this when the meta-block passes its first window.
+    pub(super) fn decide(&mut self, areas: &Areas<'_>, later: usize) {
+        if self.running.count_ones() > 1 {
+            let total = self.extended(areas, if self.stage == 3 { later } else { 0 }, false);
+            // The map of one context runs on with the best one: the first window can differ from the rest of a
+            // long meta-block, and the close then takes the better of the two.
+            self.running = 1 | (1 << self.least(|c| total[c]));
+        }
+    }
+
+    /// The estimated bits of the literals with each running map when `later` more bytes follow the commands so
+    /// far: each later byte adds the bits that the bytes since the kept estimate added. Within the first window,
+    /// the codes grow as the symbols do, and `codes_grow` counts that. In a long meta-block they stop growing.
+    fn extended(&self, areas: &Areas<'_>, later: usize, codes_grow: bool) -> [i64; 3] {
+        let now = self.map_bits(areas);
+        #[expect(clippy::cast_possible_wrap, reason = "a meta-block holds at most 2^24 bytes")]
+        let (later, since) = (later as i64, (self.at - self.start - self.sketched) as i64);
+        core::array::from_fn(|c| {
+            let (symbols, codes) = now[c];
+            if symbols == i64::MAX {
+                i64::MAX
+            } else if since == 0 || later == 0 {
+                symbols + codes
+            } else {
+                let (before, codes_before) = self.sketch[c];
+                let growth = symbols - before + if codes_grow { codes - codes_before } else { 0 };
+                symbols + codes + growth / since * later
+            }
+        })
+    }
+
+    /// The estimated bits of the literals so far with each map whose splitter runs: the symbols, their codes, and
+    /// the context map of each block type.
+    fn map_bits(&self, areas: &Areas<'_>) -> [(i64, i64); 3] {
+        core::array::from_fn(|c| {
+            if self.running & (1 << c) == 0 {
+                return (i64::MAX, 0);
+            }
+            #[expect(clippy::cast_possible_wrap, reason = "at most 256 block types")]
+            let types = self.literal[c].types.max(1) as i64;
+            let (symbols, codes) = self.literal[c].estimate(&areas.literal[c]);
+            (symbols, codes + bits(MAP_BITS[c]) * types)
+        })
+    }
+
+    /// The running map of the fewest bits. An equal count takes the map of fewer contexts.
+    fn least(&self, bits: impl Fn(usize) -> i64) -> usize {
+        let mut best = (i64::MAX, 0);
+        for c in 0..3 {
+            if self.running & (1 << c) != 0 && bits(c) < best.0 {
+                best = (bits(c), c);
+            }
+        }
+        best.1
     }
 
     /// Takes the samples of the bytes of the meta-block before the stream position `parsed`.
     fn sample_to(&mut self, data: &[u8], base: usize, parsed: usize) {
         let len = parsed - self.start;
         let at = |offset: usize| data[self.start + offset - base];
-        if self.maps > 1 {
-            // The class of the top two bits of a byte: 0 for ASCII, 1 for a continuation byte, 2 for a lead byte.
-            const CLASS: [usize; 4] = [0, 0, 1, 2];
-            while self.strides + 64 <= len {
-                let s = self.strides;
-                let mut prev = CLASS[usize::from(at(s) >> 6)] * 3;
-                for offset in s + 1..s + 64 {
-                    let class = CLASS[usize::from(at(offset) >> 6)];
-                    self.bigrams[prev + class] += 1;
-                    prev = class * 3;
-                }
-                let (mut p2, mut p1) = (at(s), at(s + 1));
-                for offset in s + 2..s + 64 {
-                    let b = at(offset);
-                    let context = usize::from(UTF8_COMPLEX[utf8_context(p1, p2)]);
-                    self.combined[usize::from(b >> 3)] += 1;
-                    self.each[context][usize::from(b >> 3)] += 1;
-                    p2 = p1;
-                    p1 = b;
-                }
-                self.strides += 4096;
-            }
-        }
         while self.samples < len {
             self.sample[usize::from(at(self.samples))] += 1;
             self.samples += 13;
         }
-    }
-
-    /// Google's rule for the literal context map of a meta-block of `len` bytes: 13 contexts for 1 MiB of text that
-    /// they code in at most 3 bits a literal and save at least 0.2 bits, else 2 contexts where they save at least 0.2
-    /// bits, else one.
-    fn map(&self, len: usize) -> usize {
-        if self.maps == 1 || len < 64 {
-            return 0;
-        }
-        // The cost per symbol in units of 2^-16, and 0.2 bits.
-        let per = |(cost, total): (i64, u64)| {
-            #[expect(clippy::cast_possible_wrap, reason = "a count of at most 2^24 symbols")]
-            let total = total as i64;
-            if total == 0 { 0 } else { cost / total }
-        };
-        const SAVING: i64 = 13_107;
-        if len >= META_MAX {
-            let (cost1, total) = shannon(&self.combined);
-            let cost2: i64 = self.each.iter().map(|h| shannon(h).0).sum();
-            let (e1, e2) = (per((cost1, total)), per((cost2, total)));
-            if e2 <= bits(3) && e1 - e2 >= SAVING {
-                return 2;
-            }
-        }
-        let mut one = [0_u32; 3];
-        let mut two = [0_u32; 6];
-        for (i, &b) in self.bigrams.iter().enumerate() {
-            one[i % 3] += b;
-            two[i % 6] += b;
-        }
-        let (cost1, total) = shannon(&one);
-        let cost2 = shannon(&two[..3]).0 + shannon(&two[3..]).0;
-        // Three contexts decode slower, so quality 6 and below leave them out.
-        usize::from(per((cost1, total)) - per((cost2, total)) >= SAVING)
     }
 
     /// Whether to compress a meta-block of `len` bytes: not one of 2 bytes or less, nor one of nearly only literals
@@ -544,9 +588,14 @@ impl Builder {
             return closed;
         }
         let command_count = self.command.finish(&mut areas.command);
-        let map = self.map(len);
-        assert!(map < self.active, "the splitter of the chosen map runs");
-        let literal_count = self.literal[map].finish(&mut areas.literal[map]);
+        for c in 0..3 {
+            if self.running & (1 << c) != 0 {
+                self.literal[c].finish(&mut areas.literal[c]);
+            }
+        }
+        let now = self.extended(areas, 0, false);
+        let map = self.least(|c| now[c]);
+        let literal_count = self.literal[map].types * CONTEXTS[map];
         let (params, source, extra) = self.distances(areas, scratch);
         let shape = |s: &Splitter| Shape {
             len: s.len,
