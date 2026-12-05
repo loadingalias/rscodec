@@ -32,23 +32,30 @@ pub(super) struct Map {
 /// The contexts of a mode.
 pub(super) const CONTEXTS: usize = 64;
 
-/// The estimated bits of a code of the sum of the histograms `a` and `b` with its symbols: their Shannon bits, and
-/// for the header 4 bits for each symbol in use and 16 for the code. Eight counts of zero take one test.
-fn cost(a: &[u32; 256], b: Option<&[u32; 256]>) -> i64 {
-    let (mut sum, mut each, mut used) = (0_u64, 0_u64, 0_i64);
-    let zero = [0_u32; 256];
-    let b = b.unwrap_or(&zero);
-    for (x, y) in a.as_chunks::<8>().0.iter().zip(b.as_chunks::<8>().0) {
-        if x.iter().chain(y).fold(0, |any, &c| any | c) == 0 {
-            continue;
+/// The symbols in use of a row of counts, a bit for each.
+fn in_use(row: &[u32; 256]) -> [u64; 4] {
+    let mut mask = [0_u64; 4];
+    for (m, chunk) in mask.iter_mut().zip(row.as_chunks::<64>().0) {
+        for (i, &c) in chunk.iter().enumerate() {
+            *m |= u64::from(c != 0) << i;
         }
-        for (&p, &q) in x.iter().zip(y) {
-            let c = p + q;
-            if c != 0 {
-                sum += u64::from(c);
-                each += u64::from(c) * log2(c);
-                used += 1;
-            }
+    }
+    mask
+}
+
+/// The estimated bits of a code of the sum of the histograms `a` and `b`, whose symbols in use are `mask`: their
+/// Shannon bits, and for the header 4 bits for each symbol in use and 16 for the code.
+fn cost(a: &[u32; 256], b: Option<&[u32; 256]>, mask: [u64; 4]) -> i64 {
+    let (mut sum, mut each, mut used) = (0_u64, 0_u64, 0_i64);
+    for (k, &m) in mask.iter().enumerate() {
+        let mut left = m;
+        while left != 0 {
+            let s = k * 64 + left.trailing_zeros() as usize;
+            left &= left - 1;
+            let c = a[s] + b.map_or(0, |b| b[s]);
+            sum += u64::from(c);
+            each += u64::from(c) * log2(c);
+            used += 1;
         }
     }
     let shannon = if sum == 0 {
@@ -112,7 +119,7 @@ impl Counts<'_> {
     fn bits(&self) -> i64 {
         (0..CONTEXTS)
             .filter(|&c| self.touched & (1 << c) != 0)
-            .map(|c| cost(self.row(c), None))
+            .map(|c| cost(self.row(c), None, in_use(self.row(c))))
             .sum()
     }
 }
@@ -200,17 +207,23 @@ pub(super) fn cluster(counts: &mut Counts<'_>, mode: Mode) -> Map {
         }
     }
     let at = |c: u8| usize::from(c);
+    // The symbols in use of each code, by its head, so that a cost reads only those.
+    let mut masks = [[0_u64; 4]; CONTEXTS];
     let mut costs = [0_i64; CONTEXTS];
     for i in 0..n {
-        costs[i] = cost(&rows[at(heads[i])], None);
+        let row = &rows[at(heads[i])];
+        masks[at(heads[i])] = in_use(row);
+        costs[i] = cost(row, None, masks[at(heads[i])]);
     }
     // The bits that merging the code `i` with the next one adds.
-    let delta = |rows: &[[u32; 256]], heads: &[u8], costs: &[i64], i: usize| {
-        cost(&rows[at(heads[i])], Some(&rows[at(heads[i + 1])])) - costs[i] - costs[i + 1]
+    let delta = |rows: &[[u32; 256]], masks: &[[u64; 4]], heads: &[u8], costs: &[i64], i: usize| {
+        let (a, b) = (at(heads[i]), at(heads[i + 1]));
+        let mask = [0, 1, 2, 3].map(|k| masks[a][k] | masks[b][k]);
+        cost(&rows[a], Some(&rows[b]), mask) - costs[i] - costs[i + 1]
     };
     let mut deltas = [i64::MAX; CONTEXTS];
     for (i, d) in deltas.iter_mut().enumerate().take(n.saturating_sub(1)) {
-        *d = delta(rows, &heads, &costs, i);
+        *d = delta(rows, &masks, &heads, &costs, i);
     }
     while n > 1 {
         let (i, &d) = deltas[..n - 1]
@@ -226,6 +239,7 @@ pub(super) fn cluster(counts: &mut Counts<'_>, mode: Mode) -> Map {
         for (x, y) in rows[at(a)].iter_mut().zip(from) {
             *x += y;
         }
+        masks[at(a)] = [0, 1, 2, 3].map(|k| masks[at(a)][k] | masks[at(b)][k]);
         for o in &mut owner {
             if *o == b {
                 *o = a;
@@ -235,13 +249,13 @@ pub(super) fn cluster(counts: &mut Counts<'_>, mode: Mode) -> Map {
         costs.copy_within(i + 2..n, i + 1);
         deltas.copy_within(i + 2..n, i + 1);
         n -= 1;
-        costs[i] = cost(&rows[at(a)], None);
+        costs[i] = cost(&rows[at(a)], None, masks[at(a)]);
         if i + 1 < n {
-            deltas[i] = delta(rows, &heads, &costs, i);
+            deltas[i] = delta(rows, &masks, &heads, &costs, i);
         }
         deltas[n - 1] = i64::MAX;
         if i > 0 {
-            deltas[i - 1] = delta(rows, &heads, &costs, i - 1);
+            deltas[i - 1] = delta(rows, &masks, &heads, &costs, i - 1);
         }
     }
     // The heads go up, so the counts of code k move down to row k, past no head that comes later.

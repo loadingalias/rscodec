@@ -558,6 +558,18 @@ fn put_count(w: &mut impl Sink, mut bits: u64) {
     }
 }
 
+/// Lists in `code` the symbols of `counts` with a count, without their lengths.
+fn symbols_of(counts: &[u32], code: &mut Code) {
+    let mut n = 0;
+    each_counted(counts, |symbol, _| {
+        #[expect(clippy::cast_possible_truncation, reason = "a symbol is below 704")]
+        let s = symbol as u16;
+        code.symbols[n] = s;
+        n += 1;
+    });
+    code.count = n;
+}
+
 /// Builds `code` from `histogram`, and gives the bits of the symbols of `costs` with it. A code of one symbol takes
 /// no bits for it.
 fn build(histogram: &[u32], costs: &[u32], code: &mut Code, tree: &mut Tree) -> u64 {
@@ -642,13 +654,41 @@ pub(super) fn build_and_store(
     store(&code, alphabet, w, scratch);
 }
 
-/// Builds `code` from `counts`, or from the counts that `smooth` evens out for longer runs of code lengths,
-/// whichever costs fewer bits with the symbols that it codes. Gives that cost, and the bits of the symbols alone.
-pub(super) fn best_code(counts: &[u32], alphabet: usize, code: &mut Code, scratch: &mut Scratch) -> (u64, u64) {
+/// The counts that a code takes its lengths from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Lengths {
+    /// The counts, or the counts that `smooth` evens out, whichever cost fewer bits.
+    Best,
+    /// The counts that `smooth` evens out, as in Google's encoder: one tree in place of two.
+    Smoothed,
+}
+
+/// Builds `code` from `counts`, or with `Lengths::Best` from the counts that `smooth` evens out for longer runs of
+/// code lengths, whichever costs fewer bits with the symbols that it codes. Gives that cost, and the bits of the
+/// symbols alone.
+pub(super) fn best_code(
+    counts: &[u32],
+    alphabet: usize,
+    lengths: Lengths,
+    code: &mut Code,
+    scratch: &mut Scratch,
+) -> (u64, u64) {
+    if lengths == Lengths::Smoothed {
+        symbols_of(counts, code);
+        if code.count >= 16 {
+            let length = usize::from(code.symbols[code.count - 1]) + 1;
+            let smoothed = &mut scratch.smoothed[..length];
+            smoothed.copy_from_slice(&counts[..length]);
+            if smooth(smoothed, code, &mut scratch.good) {
+                let data = build(&scratch.smoothed[..length], counts, code, &mut scratch.tree);
+                return (header_bits(code, alphabet, scratch) + data, data);
+            }
+        }
+    }
     let data = build(counts, counts, code, &mut scratch.tree);
     let raw_cost = header_bits(code, alphabet, scratch) + data;
     // `smooth` changes no histogram of fewer than 16 symbols, nor a count after the last symbol.
-    if code.count < 16 {
+    if code.count < 16 || lengths == Lengths::Smoothed {
         return (raw_cost, data);
     }
     let length = usize::from(code.symbols[code.count - 1]) + 1;

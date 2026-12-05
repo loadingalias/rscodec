@@ -3,7 +3,7 @@
 
 use super::super::tables::{COPY, INSERT};
 use super::bits::Bits;
-use super::code::{ALPHABET_MAX, Code, Scratch, raw_code};
+use super::code::{ALPHABET_MAX, Code, Lengths, Scratch, raw_code};
 use super::literal::{CONTEXTS as CONTEXTS_LITERAL, Counts, Map, Mode, cluster};
 use super::parse::{Command, Distances};
 use super::split::{Area, Split, Splitter, UTF8_COMPLEX, UTF8_SIMPLE, bits, entropy, shannon, utf8_context};
@@ -581,6 +581,7 @@ impl Builder {
                 last,
                 literals: codes(literal, closed.literal, literal_count),
                 literal_map: closed.contexts,
+                literal_lengths: Lengths::Best,
                 commands: codes(command, closed.command, command_count),
                 distances: codes(distance, closed.distance, distance_count),
                 distance_params: params,
@@ -657,6 +658,8 @@ impl Builder {
                 last,
                 literals: codes(literal, one, map.count),
                 literal_map: Some(map),
+                // A choice between the counts and the smoothed counts would double the time of each code.
+                literal_lengths: Lengths::Smoothed,
                 commands: codes(commands, one, 1),
                 distances: codes(single, one, 1),
                 distance_params: Distances::default(),
