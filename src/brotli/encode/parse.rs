@@ -1,0 +1,809 @@
+//! The parse: commands of literals and copies, RFC 7932 Section 5. A hash of the data seen finds each copy, and the
+//! static dictionary gives a word where the data has no copy.
+
+use super::super::tables::{DICTIONARY, DOFFSET, NDBITS};
+
+/// The distance codes below 16 name a distance by the ring of the last four distances, RFC 7932 Section 4.
+const SHORT_CODES: usize = 16;
+
+/// The last four distances at the start of a stream, RFC 7932 Section 4.
+pub(super) const INITIAL_DISTANCES: [usize; 4] = [4, 11, 15, 16];
+
+/// The largest distance that the distance codes of a stream with no postfix and no direct codes give.
+const DISTANCE_MAX: usize = (1 << 26) - 4;
+
+/// One command: a run of literals, then a copy.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Command {
+    pub(super) insert: u32,
+    /// The bytes that the copy writes. The command that ends a meta-block with literals copies nothing.
+    pub(super) copy: u32,
+    /// The insert-and-copy symbol.
+    pub(super) symbol: u16,
+    /// The distance code: a code of the ring of the last distances below 16, else the distance plus 15.
+    pub(super) code: u32,
+    /// The copy length that the symbol gives: the length of a dictionary word before its cut.
+    pub(super) copy_code: u32,
+}
+
+/// The insert length code of `len`, RFC 7932 Section 5.
+const fn insert_code(len: usize) -> usize {
+    if len < 6 {
+        len
+    } else if len < 130 {
+        let bits = floor_log2(len - 2) - 1;
+        (bits << 1) + ((len - 2) >> bits) + 2
+    } else if len < 2114 {
+        floor_log2(len - 66) + 10
+    } else if len < 6210 {
+        21
+    } else if len < 22594 {
+        22
+    } else {
+        23
+    }
+}
+
+/// The copy length code of `len`.
+const fn copy_code(len: usize) -> usize {
+    if len < 10 {
+        len - 2
+    } else if len < 134 {
+        let bits = floor_log2(len - 6) - 1;
+        (bits << 1) + ((len - 6) >> bits) + 4
+    } else if len < 2118 {
+        floor_log2(len - 70) + 12
+    } else {
+        23
+    }
+}
+
+pub(super) const fn floor_log2(n: usize) -> usize {
+    (usize::BITS - 1 - n.leading_zeros()) as usize
+}
+
+/// The insert-and-copy symbol of an insert code and a copy code. With `last`, a copy of the last distance takes
+/// the symbols below 128, which need no distance symbol.
+const fn command_symbol(insert: usize, copy: usize, last: bool) -> u16 {
+    let low = (copy & 7) | ((insert & 7) << 3);
+    #[expect(clippy::cast_possible_truncation, reason = "a symbol is below 704")]
+    if last && insert < 8 && copy < 16 {
+        (if copy < 8 { low } else { low | 64 }) as u16
+    } else {
+        // The cells of 64 symbols above 128 in the order of RFC 7932 Section 5.
+        const CELL: [usize; 9] = [2, 3, 6, 4, 5, 8, 7, 9, 10];
+        ((CELL[(copy >> 3) + 3 * (insert >> 3)] << 6) | low) as u16
+    }
+}
+
+impl Command {
+    /// The command in four words: the insert, the copy with its cut above bit 25, the symbol, and the distance
+    /// code.
+    pub(super) fn pack(self) -> [u32; 4] {
+        [
+            self.insert,
+            self.copy | ((self.copy_code - self.copy) << 25),
+            u32::from(self.symbol),
+            self.code,
+        ]
+    }
+
+    pub(super) fn unpack(w: [u32; 4]) -> Self {
+        let copy = w[1] & 0x1FF_FFFF;
+        #[expect(clippy::cast_possible_truncation, reason = "the symbol is below 704")]
+        Self {
+            insert: w[0],
+            copy,
+            symbol: w[2] as u16,
+            code: w[3],
+            copy_code: copy + (w[1] >> 25),
+        }
+    }
+
+    /// A command of `insert` literals and a copy of `copy` bytes with the distance code `code`. A dictionary word
+    /// of `copy_code` bytes, cut to `copy`, gives its length in the symbol.
+    fn new(insert: usize, copy: usize, code_len: usize, code: usize) -> Self {
+        #[expect(clippy::cast_possible_truncation, reason = "a meta-block holds at most 2^24 bytes")]
+        Self {
+            insert: insert as u32,
+            copy: copy as u32,
+            symbol: command_symbol(insert_code(insert), copy_code(code_len), code == 0),
+            code: code as u32,
+            copy_code: code_len as u32,
+        }
+    }
+
+    /// The command that ends a meta-block with `insert` literals. Its symbol gives a copy of 4, which the meta-block
+    /// ends before.
+    pub(super) fn insert_only(insert: usize) -> Self {
+        #[expect(clippy::cast_possible_truncation, reason = "a meta-block holds at most 2^24 bytes")]
+        Self {
+            insert: insert as u32,
+            copy: 0,
+            symbol: command_symbol(insert_code(insert), copy_code(4), false),
+            code: 16,
+            copy_code: 4,
+        }
+    }
+
+    /// The insert code and the copy code of the symbol.
+    pub(super) fn codes(self) -> (usize, usize) {
+        (insert_code(self.insert as usize), copy_code(self.copy_code as usize))
+    }
+}
+
+/// The distance parameters of a meta-block, RFC 7932 Section 4: the postfix bits and the direct distance codes.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Distances {
+    pub(super) postfix: u32,
+    pub(super) direct: u32,
+}
+
+impl Distances {
+    /// The distance symbols.
+    pub(super) const fn alphabet(self) -> usize {
+        SHORT_CODES + self.direct as usize + (48 << self.postfix)
+    }
+
+    /// The distance symbol of a distance code, its extra bits, and their count.
+    #[expect(clippy::cast_possible_truncation, reason = "a distance code is below 2^27")]
+    pub(super) const fn symbol(self, code: u32) -> (u16, u32, u32) {
+        let (direct, postfix) = (self.direct, self.postfix);
+        if code < SHORT_CODES as u32 + direct {
+            return (code as u16, 0, 0);
+        }
+        let dist = (1 << (postfix + 2)) + (code - SHORT_CODES as u32 - direct);
+        let bucket = dist.ilog2() - 1;
+        let postfix_bits = dist & ((1 << postfix) - 1);
+        let prefix = (dist >> bucket) & 1;
+        let offset = (2 + prefix) << bucket;
+        let bits = bucket - postfix;
+        let symbol = SHORT_CODES as u32 + direct + ((2 * (bits - 1) + prefix) << postfix) + postfix_bits;
+        (symbol as u16, bits, (dist - offset) >> postfix)
+    }
+}
+
+/// The distance code of `distance`: a code of the ring of the last distances where one names it.
+fn distance_code(distance: usize, max_distance: usize, ring: &[usize; 4]) -> usize {
+    if distance <= max_distance {
+        let plus3 = distance + 3;
+        let (offset0, offset1) = (plus3.wrapping_sub(ring[0]), plus3.wrapping_sub(ring[1]));
+        if distance == ring[0] {
+            return 0;
+        } else if distance == ring[1] {
+            return 1;
+        } else if offset0 < 7 {
+            return (0x975_0468 >> (4 * offset0)) & 0xF;
+        } else if offset1 < 7 {
+            return (0xFDB_1ACE >> (4 * offset1)) & 0xF;
+        } else if distance == ring[2] {
+            return 2;
+        } else if distance == ring[3] {
+            return 3;
+        }
+    }
+    distance + SHORT_CODES - 1
+}
+
+/// The score of a copy: 135 for each byte, less 30 for each bit of the distance.
+const SCORE_BASE: usize = 30 * 8 * 8;
+const MIN_SCORE: usize = SCORE_BASE + 100;
+
+const fn score(len: usize, backward: usize) -> usize {
+    SCORE_BASE + 135 * len - 30 * floor_log2(backward)
+}
+
+const fn score_last(len: usize) -> usize {
+    135 * len + SCORE_BASE + 15
+}
+
+/// The best copy found at a position.
+#[derive(Clone, Copy)]
+pub(super) struct Found {
+    len: usize,
+    /// The length of the dictionary word, or `len`.
+    code_len: usize,
+    distance: usize,
+    score: usize,
+}
+
+impl Found {
+    const fn none(len: usize) -> Self {
+        Self {
+            len,
+            code_len: len,
+            distance: 0,
+            score: MIN_SCORE,
+        }
+    }
+}
+
+/// The 8 bytes at `i`.
+fn load64(data: &[u8], i: usize) -> u64 {
+    data[i..].first_chunk().map_or(0, |c| u64::from_le_bytes(*c))
+}
+
+fn load32(data: &[u8], i: usize) -> u32 {
+    data[i..].first_chunk().map_or(0, |c| u32::from_le_bytes(*c))
+}
+
+/// The bytes at `a` that equal the bytes at `b`, at most `limit`.
+fn match_len(x: &[u8], y: &[u8], limit: usize) -> usize {
+    let (x, y) = (&x[..limit], &y[..limit]);
+    let mut i = 0;
+    while i + 8 <= limit {
+        let diff = load64(x, i) ^ load64(y, i);
+        if diff != 0 {
+            return i + (diff.trailing_zeros() / 8) as usize;
+        }
+        i += 8;
+    }
+    while i < limit && x[i] == y[i] {
+        i += 1;
+    }
+    i
+}
+
+/// The hash of the first 4 bytes of a dictionary word, and of the data that the search compares with it.
+const fn hash14(word: u32) -> usize {
+    (word.wrapping_mul(0x1E35_A7BD) >> 18) as usize
+}
+
+/// For each hash of the first 4 bytes of a word, two words with that hash: the shortest and the longest, each the
+/// first of its length. One slot holds words of 8 bytes or more, and one shorter words. Each entry holds the word
+/// index above its length, or 0. Two words find more matches than one: on text cut at 512 B to 64 KiB, 0.8% to 1.6%
+/// fewer bytes than the shortest word alone.
+static WORDS: [[u32; 2]; 1 << 15] = {
+    let mut table = [[0_u32; 2]; 1 << 15];
+    let mut len = 4;
+    while len <= 24 {
+        let mut word = 1 << NDBITS[len];
+        while word > 0 {
+            word -= 1;
+            let at = DOFFSET[len] as usize + len * word;
+            let bytes = [
+                DICTIONARY[at],
+                DICTIONARY[at + 1],
+                DICTIONARY[at + 2],
+                DICTIONARY[at + 3],
+            ];
+            let slot = (hash14(u32::from_le_bytes(bytes)) << 1) + if len < 8 { 1 } else { 0 };
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "a word index is below 2^11, and a length below 25"
+            )]
+            let entry = ((word as u32) << 8) | len as u32;
+            // Lengths go up and indexes down, so the last word written is the first of its length: the longest
+            // word is the last one, and the shortest the last one of the first length.
+            table[slot][1] = entry;
+            if table[slot][0] == 0 || table[slot][0] & 0xFF == entry & 0xFF {
+                table[slot][0] = entry;
+            }
+        }
+        len += 1;
+    }
+    table
+};
+
+/// The transforms that cut the last 0 to 9 bytes of a word, as cut times 4 plus the low six bits here.
+const CUT_TRANSFORMS: u64 = 0x071B_520A_DA2D_3200;
+
+/// The lookups of the dictionary and the words that matched. A search stops looking up the dictionary while fewer
+/// than one lookup in 128 matches.
+#[derive(Default)]
+pub(super) struct Lookups {
+    lookups: usize,
+    matches: usize,
+}
+
+impl Lookups {
+    /// Looks up the words of the hash of `data[at..]` that can beat `out`, in one or two slots.
+    fn search(
+        &mut self,
+        data: &[u8],
+        at: usize,
+        max_length: usize,
+        max_backward: usize,
+        slots: usize,
+        out: &mut Found,
+    ) {
+        if self.matches < self.lookups >> 7 {
+            return;
+        }
+        let key = hash14(load32(data, at)) << 1;
+        for &[shortest, longest] in &WORDS[key..key + slots] {
+            self.lookups += 1;
+            if longest == 0 {
+                continue;
+            }
+            // The shortest word goes second, so it wins a tie of scores.
+            let words = if shortest == longest { 1 } else { 2 };
+            for entry in [longest, shortest].into_iter().take(words) {
+                let len = (entry & 0xFF) as usize;
+                if word(data, at, len, (entry >> 8) as usize, max_length, max_backward, out) {
+                    self.matches += 1;
+                }
+            }
+        }
+    }
+}
+
+/// Tests the dictionary word `index` of `len` bytes, and its cuts of up to 9 bytes, against `data[at..]`.
+fn word(
+    data: &[u8],
+    at: usize,
+    len: usize,
+    index: usize,
+    max_length: usize,
+    max_backward: usize,
+    out: &mut Found,
+) -> bool {
+    if len > max_length {
+        return false;
+    }
+    let start = DOFFSET[len] as usize + len * index;
+    let matched = match_len(&DICTIONARY[start..], &data[at..], len);
+    if matched + 10 <= len || matched == 0 {
+        return false;
+    }
+    let cut = len - matched;
+    let transform = (cut << 2) + ((CUT_TRANSFORMS >> (cut * 6)) & 0x3F) as usize;
+    let distance = max_backward + 1 + index + (transform << NDBITS[len]);
+    if distance > DISTANCE_MAX {
+        return false;
+    }
+    let score = score(matched, distance);
+    if score < out.score {
+        return false;
+    }
+    *out = Found {
+        len: matched,
+        code_len: len,
+        distance,
+        score,
+    };
+    true
+}
+
+/// A match finder: a hash of the positions seen, which gives the longest copy at a position.
+pub(super) trait Finder {
+    /// Copies of a quality below 5 start the search after a later position at the length of the copy before.
+    const LAZY_FROM_LENGTH: bool;
+
+    /// The bytes from `at` that the hash of `at` reads.
+    fn reach(&self, at: usize) -> usize;
+
+    fn store(&mut self, data: &[u8], at: usize);
+
+    /// Finds the best copy at `at` that beats `out`, and stores `at`.
+    #[expect(clippy::too_many_arguments, reason = "the limits of one search")]
+    fn find(
+        &mut self,
+        data: &[u8],
+        ring: &[usize; 4],
+        at: usize,
+        max_length: usize,
+        max_backward: usize,
+        dictionary: usize,
+        out: &mut Found,
+    );
+}
+
+const MUL32: u32 = 0x1E35_A7BD;
+const MUL64: u64 = 0x1FE3_5A7B_D357_9BD3;
+
+/// The top `bits` bits, at most 32, of a hash of the first `bytes` bytes at `at`.
+fn hash_bytes(data: &[u8], at: usize, bytes: u32, bits: u32) -> u32 {
+    if bytes == 4 {
+        load32(data, at).wrapping_mul(MUL32) >> (32 - bits)
+    } else {
+        #[expect(clippy::cast_possible_truncation, reason = "the hash keeps at most 32 bits")]
+        let hash = ((load64(data, at) << (64 - 8 * bytes)).wrapping_mul(MUL64) >> (64 - bits)) as u32;
+        hash
+    }
+}
+
+/// A match finder where each hash of `BYTES` bytes has 4 slots, and a position replaces one of them.
+pub(super) struct Sweep<'a, const BITS: u32, const BYTES: u32, const DICTIONARY: bool> {
+    pub(super) slots: &'a mut [u32],
+    pub(super) lookups: Lookups,
+}
+
+impl<const BITS: u32, const BYTES: u32, const DICTIONARY: bool> Sweep<'_, BITS, BYTES, DICTIONARY> {
+    const MASK: usize = (1 << BITS) - 1;
+
+    fn hash(data: &[u8], at: usize) -> usize {
+        hash_bytes(data, at, BYTES, BITS) as usize
+    }
+}
+
+impl<const BITS: u32, const BYTES: u32, const DICTIONARY: bool> Finder for Sweep<'_, BITS, BYTES, DICTIONARY> {
+    const LAZY_FROM_LENGTH: bool = true;
+
+    fn reach(&self, _: usize) -> usize {
+        8
+    }
+
+    fn store(&mut self, data: &[u8], at: usize) {
+        let key = Self::hash(data, at);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a position of a meta-block is below 2^32"
+        )]
+        let value = at as u32;
+        self.slots[(key + (at & (3 << 3))) & Self::MASK] = value;
+    }
+
+    fn find(
+        &mut self,
+        data: &[u8],
+        ring: &[usize; 4],
+        at: usize,
+        max_length: usize,
+        max_backward: usize,
+        dictionary: usize,
+        out: &mut Found,
+    ) {
+        let key = Self::hash(data, at);
+        let min_score = out.score;
+        let mut best_score = out.score;
+        let mut best_len = out.len;
+        let mut next = data.get(at + best_len).copied();
+        let cached = ring[0];
+        if cached != 0 && cached <= at {
+            let prev = at - cached;
+            if next == Some(data[prev + best_len]) {
+                let len = match_len(&data[prev..], &data[at..], max_length);
+                if len >= 4 {
+                    let score = score_last(len);
+                    if best_score < score {
+                        *out = Found {
+                            len,
+                            code_len: len,
+                            distance: cached,
+                            score,
+                        };
+                        best_len = len;
+                        best_score = score;
+                        next = data.get(at + len).copied();
+                    }
+                }
+            }
+        }
+        for sweep in 0..4 {
+            let prev = self.slots[(key + (sweep << 3)) & Self::MASK] as usize;
+            let backward = at.wrapping_sub(prev);
+            if next.is_none() || next != data.get(prev + best_len).copied() {
+                continue;
+            }
+            if backward == 0 || backward > max_backward {
+                continue;
+            }
+            let len = match_len(&data[prev..], &data[at..], max_length);
+            if len >= 4 {
+                let score = score(len, backward);
+                if best_score < score {
+                    best_len = len;
+                    best_score = score;
+                    next = data.get(at + len).copied();
+                    *out = Found {
+                        len,
+                        code_len: len,
+                        distance: backward,
+                        score,
+                    };
+                }
+            }
+        }
+        if DICTIONARY && min_score == out.score {
+            self.lookups.search(data, at, max_length, dictionary, 1, out);
+        }
+        self.store(data, at);
+    }
+}
+
+/// A match finder where each hash of `BYTES` bytes keeps its last 16 or 32 positions in a ring, with an 8-bit tag
+/// of the hash for each, so a search compares the data only where the tags agree.
+pub(super) struct Tagged<'a, const BITS: u32, const BYTES: u32> {
+    /// The positions stored for each hash, which also set the next slot.
+    pub(super) counts: &'a mut [u32],
+    pub(super) positions: &'a mut [u32],
+    pub(super) tags: &'a mut [u8],
+    /// The slots of each hash: 4 for 16, 5 for 32.
+    pub(super) ring_bits: u32,
+    pub(super) lookups: Lookups,
+}
+
+impl<const BITS: u32, const BYTES: u32> Tagged<'_, BITS, BYTES> {
+    /// The key of the ring and the tag of the bytes at `at`.
+    fn hash(data: &[u8], at: usize) -> (usize, u8) {
+        let h = hash_bytes(data, at, BYTES, BITS + 8);
+        #[expect(clippy::cast_possible_truncation, reason = "the tag is the low 8 bits")]
+        let tag = h as u8;
+        ((h >> 8) as usize, tag)
+    }
+}
+
+impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
+    const LAZY_FROM_LENGTH: bool = false;
+
+    fn reach(&self, _: usize) -> usize {
+        if BYTES == 4 { 4 } else { 8 }
+    }
+
+    fn store(&mut self, data: &[u8], at: usize) {
+        let (key, tag) = Self::hash(data, at);
+        let mask = (1 << self.ring_bits) - 1;
+        let count = self.counts[key];
+        let slot = (key << self.ring_bits) + (!count as usize & mask);
+        self.counts[key] = count.wrapping_add(1);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a position of a meta-block is below 2^32"
+        )]
+        let value = at as u32;
+        self.positions[slot] = value;
+        self.tags[slot] = tag;
+    }
+
+    fn find(
+        &mut self,
+        data: &[u8],
+        ring: &[usize; 4],
+        at: usize,
+        max_length: usize,
+        max_backward: usize,
+        dictionary: usize,
+        out: &mut Found,
+    ) {
+        let min_score = out.score;
+        let mut best_score = out.score;
+        let mut best_len = out.len;
+        let (key, tag) = Self::hash(data, at);
+        out.len = 0;
+        out.code_len = 0;
+        // The last distances first: a copy of one of them takes a short code.
+        for (i, &backward) in ring.iter().enumerate() {
+            if backward == 0 || backward > at || backward > max_backward {
+                continue;
+            }
+            let prev = at - backward;
+            if best_len >= max_length || data[at + best_len] != data[prev + best_len] {
+                continue;
+            }
+            let len = match_len(&data[prev..], &data[at..], max_length);
+            if len >= 3 || (len == 2 && i < 2) {
+                let mut score = score_last(len);
+                if best_score < score {
+                    if i != 0 {
+                        score -= 39 + ((0x1CA10 >> (i & 0xE)) & 0xE);
+                    }
+                    if best_score < score {
+                        best_score = score;
+                        best_len = len;
+                        *out = Found {
+                            len,
+                            code_len: len,
+                            distance: backward,
+                            score,
+                        };
+                    }
+                }
+            }
+        }
+        // Copies of at least 4 bytes, so each candidate compares the 4 bytes that end one past the best length.
+        best_len = best_len.max(3);
+        let size = 1 << self.ring_bits;
+        let mask = size - 1;
+        let count = self.counts[key];
+        let base = key << self.ring_bits;
+        // The newest position is in the slot after the next one, and the older ones follow it.
+        let head = (count.wrapping_neg() as usize) & mask;
+        let filled = (count as usize).min(size);
+        for i in 0..filled {
+            let slot = base + ((head + i) & mask);
+            if self.tags[slot] != tag {
+                continue;
+            }
+            let prev = self.positions[slot] as usize;
+            let backward = at - prev;
+            if backward > max_backward || best_len >= max_length {
+                break;
+            }
+            if load32(data, at + best_len - 3) != load32(data, prev + best_len - 3) {
+                continue;
+            }
+            let len = match_len(&data[prev..], &data[at..], max_length);
+            if len >= 4 {
+                let score = score(len, backward);
+                if best_score < score {
+                    best_score = score;
+                    best_len = len;
+                    *out = Found {
+                        len,
+                        code_len: len,
+                        distance: backward,
+                        score,
+                    };
+                }
+            }
+        }
+        let slot = base + (!count as usize & mask);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a position of a meta-block is below 2^32"
+        )]
+        let value = at as u32;
+        self.positions[slot] = value;
+        self.tags[slot] = tag;
+        self.counts[key] = count.wrapping_add(1);
+        if min_score == out.score {
+            self.lookups.search(data, at, max_length, dictionary, 2, out);
+        }
+    }
+}
+
+/// Two match finders: the short one searches the positions of the stream before `from`, and the long one the
+/// positions after it. The long one stores each position from the start, so it finds copies of the whole window.
+/// The switch depends only on the position, so each split of the input gives the same parse.
+pub(super) struct Switch<S, L> {
+    pub(super) short: S,
+    pub(super) long: L,
+    pub(super) from: usize,
+}
+
+impl<S: Finder, L: Finder> Finder for Switch<S, L> {
+    const LAZY_FROM_LENGTH: bool = S::LAZY_FROM_LENGTH;
+
+    fn reach(&self, at: usize) -> usize {
+        if at < self.from {
+            self.short.reach(at)
+        } else {
+            self.long.reach(at)
+        }
+    }
+
+    fn store(&mut self, data: &[u8], at: usize) {
+        if at < self.from {
+            self.short.store(data, at);
+        }
+        self.long.store(data, at);
+    }
+
+    fn find(
+        &mut self,
+        data: &[u8],
+        ring: &[usize; 4],
+        at: usize,
+        max_length: usize,
+        max_backward: usize,
+        dictionary: usize,
+        out: &mut Found,
+    ) {
+        if at < self.from {
+            self.short
+                .find(data, ring, at, max_length, max_backward, dictionary, out);
+            self.long.store(data, at);
+        } else {
+            self.long
+                .find(data, ring, at, max_length, max_backward, dictionary, out);
+        }
+    }
+}
+
+/// The commands of a parse and the literals that they insert.
+pub(super) struct Commands<'a> {
+    pub(super) list: &'a mut [[u32; 4]],
+    pub(super) len: usize,
+    pub(super) literals: usize,
+}
+
+impl Commands<'_> {
+    pub(super) fn push(&mut self, command: Command) {
+        self.list[self.len] = command.pack();
+        self.len += 1;
+    }
+}
+
+/// The state of a parse that continues over calls.
+pub(super) struct Parse {
+    /// The last four distances.
+    pub(super) ring: [usize; 4],
+    /// The literals after the last command.
+    pub(super) insert: usize,
+}
+
+/// Parses `data[start..end]` into commands, and gives the position where it stopped: `end`, or earlier when the
+/// list of commands has room for only the last. A copy reaches back at most `window` bytes. Copies that a later
+/// position beats by enough are dropped for a literal, up to 4 in a row.
+pub(super) fn parse<F: Finder>(
+    finder: &mut F,
+    data: &[u8],
+    start: usize,
+    end: usize,
+    window: usize,
+    state: &mut Parse,
+    out: &mut Commands<'_>,
+) -> usize {
+    const SPREE: usize = 64;
+    let mut pos = start;
+    let mut random_from = pos + SPREE;
+    while pos + finder.reach(pos) < end {
+        if out.len + 2 > out.list.len() {
+            return pos;
+        }
+        let mut max_length = end - pos;
+        let mut found = Found::none(0);
+        finder.find(
+            data,
+            &state.ring,
+            pos,
+            max_length,
+            pos.min(window),
+            pos.min(window),
+            &mut found,
+        );
+        if found.score > MIN_SCORE {
+            let mut delayed = 0;
+            max_length -= 1;
+            loop {
+                let from = if F::LAZY_FROM_LENGTH {
+                    (found.len - 1).min(max_length)
+                } else {
+                    0
+                };
+                let mut later = Found::none(from);
+                let reach = (pos + 1).min(window);
+                finder.find(data, &state.ring, pos + 1, max_length, reach, reach, &mut later);
+                if later.score >= found.score + 175 {
+                    pos += 1;
+                    state.insert += 1;
+                    found = later;
+                    delayed += 1;
+                    if delayed < 4 && pos + finder.reach(pos) < end {
+                        max_length -= 1;
+                        continue;
+                    }
+                }
+                break;
+            }
+            random_from = pos + 2 * found.len + SPREE;
+            let reach = pos.min(window);
+            let code = distance_code(found.distance, reach, &state.ring);
+            if found.distance <= reach && code > 0 {
+                state.ring = [found.distance, state.ring[0], state.ring[1], state.ring[2]];
+            }
+            out.push(Command::new(state.insert, found.len, found.code_len, code));
+            out.literals += state.insert;
+            state.insert = 0;
+            // A run copied from close by stores only its last positions, which keeps the hash useful.
+            let range_end = pos + found.len;
+            let mut range_start = pos + 2;
+            if found.distance < found.len >> 2 {
+                range_start = range_end.min(range_start.max(pos + found.len - (found.distance << 2)));
+            }
+            for at in range_start..range_end {
+                if at + finder.reach(at) <= end {
+                    finder.store(data, at);
+                }
+            }
+            pos += found.len;
+        } else {
+            state.insert += 1;
+            pos += 1;
+            // Long runs of literals store fewer positions and search fewer: such data rarely has copies.
+            if pos > random_from {
+                let (step, span) = if pos > random_from + 4 * SPREE { (4, 16) } else { (2, 8) };
+                let margin = (finder.reach(pos) - 1).max(step);
+                let jump = (pos + span).min(end - margin);
+                while pos < jump {
+                    finder.store(data, pos);
+                    state.insert += step;
+                    pos += step;
+                }
+            }
+        }
+    }
+    state.insert += end - pos;
+    end
+}
