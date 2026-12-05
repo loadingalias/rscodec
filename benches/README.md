@@ -775,4 +775,28 @@ The decoder now fills the destination from the preceding byte when a distance-on
 
 On the native Xeon, the decoder before the fill at `5c57af1` took 6,964.80 ns on the repeated chunk. The fill at `47e8e21` took 2,564.41 ns, a 63.18% reduction.
 The new command builder took 2,617.89 ns. This was 2.09% longer than the fill alone and 0.52% longer than `burli`. Their eight-position ranges overlapped.
-The Graviton4 result for the fill remains open. [Same-run timings](results/c306-brotli-command-runs-xeon.csv)
+The full comparison below measures the combined decoder on both hosts. [Native Xeon timings for the individual changes](results/c306-brotli-command-runs-xeon.csv)
+
+## Brotli Release Comparison at `d311e85`
+
+The corrected decoder passed on Xeon 6975P-C and Graviton4. Each build decoded 290 rotating inputs in one call and in sessions.
+The release requires at least 522 wins in these 580 cases. No mean may exceed the fastest rival by more than 5%.
+A win requires all eight rscodec medians to beat all eight medians of both rivals, `mbrotli` and `burli`.
+The gap compares the mean of the eight medians with the lower rival mean. A negative gap means less time.
+
+| Host | Build and raw timings | Rotating wins / ties / losses | Largest rotating gap | Repeated wins / ties / losses | Repeated gaps over 5% |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C | [shipped](results/c306-brotli-release-d311e85-xeon-shipped.csv) | 566 / 11 / 3 | +3.36% | 246 / 22 / 27 | 6 |
+| Xeon 6975P-C | [native](results/c306-brotli-release-d311e85-xeon-native.csv) | 567 / 10 / 3 | +2.59% | 265 / 10 / 20 | 4 |
+| Graviton4 | [shipped](results/c306-brotli-release-d311e85-graviton4-shipped.csv) | 579 / 1 / 0 | −0.68% | 295 / 0 / 0 | 0 |
+| Graviton4 | [native](results/c306-brotli-release-d311e85-graviton4-native.csv) | 579 / 1 / 0 | −0.05% | 295 / 0 / 0 | 0 |
+
+The same inputs, stack offsets, decoder order, and Criterion settings ran at both revisions. The shipped build used the repository bench profile.
+The native build added `-C target-cpu=native`. Each decoder reproduced the expected bytes. All 28,000 rscodec rows recorded zero heap allocations after setup. [All 3,500 case scores](results/c306-brotli-release-d311e85-scores.csv)
+
+All ten Xeon cases that exceeded 5% at `487550e` met the limit at `d311e85`. Shipped one-call 512 B `sao` beat the fastest rival by 38.61% at quality 0 and 38.76% at quality 2.
+The native 1 MiB quality-2 `mozilla` session went from 6.28% slower to 0.45% slower. [Earlier release comparison](#brotli-release-comparison-at-487550e)
+
+The 295 repeated-input cases per build measure the same chunk on every call. The largest remaining Xeon gaps were 8.99% on shipped 512 B `samba` and 8.36% on native 512 B `webster`.
+For repeated 4 KiB `ooffice` at quality 8, the shipped and native Xeon builds took 1.56% and 0.91% longer than `burli`.
+The Graviton4 builds took 8.23% and 9.08% less time than `burli`. The earlier shipped Graviton4 decoder took 2.94 times as long. [Distance-one match at the output limit](#brotli-copies-at-the-end-of-the-output)

@@ -3,7 +3,7 @@
 rscodec 0.1.0 requires Rust 1.101. The tested toolchain is `nightly-2026-11-02`.
 The lib uses no unstable Rust features. Before v1.0, minor releases can change (likely, will change) the API.
 
-`base64`, `deflate`, `hex`, and `json` are independent. `gzip` and `zlib` each turn on `deflate`. The default enables only `std`.
+`base64`, `brotli`, `deflate`, `hex`, and `json` are independent. `gzip` and `zlib` each turn on `deflate`. The default enables only `std`.
 With default features disabled, the library uses only `core`. All codecs use caller-owned storage.
 
 | Target        | Run evidence                                                                                                                                                                   |
@@ -25,9 +25,9 @@ Only M1 Pro ran the `gzip` and `zlib` tests. Their checksums come from rscrypto 
 The JSON reader selects SWAR (word-at-a-time scalar code), AVX2, AVX-512, Neon, Neon w/ polynomial multiply, or SIMD128.
 The base64 and hex guide lists the kernels and hardware limits for secret data. [Base64 and hex](base64-and-hex.md#timing-evidence)
 
-## Experimental Brotli Decoder
+## Brotli Decoder
 
-The independent `brotli` feature runs with or without `std` on the local development branch.
+The source checkout provides the `brotli` feature with or without `std`.
 The decoder uses portable Rust. On x86-64, a build with `std` selects the BMI2 command loop when the CPU supports it.
 Without `std`, the build target selects that loop. [Decoder guide](brotli.md)
 
@@ -35,11 +35,9 @@ Without `std`, the build target selects that loop. [Decoder guide](brotli.md)
 | --- | --- |
 | macOS AArch64 | M1 Pro passed all 18 Brotli tests with and without `std`, including the work limit on a stored stream. |
 | macOS x86-64 under Rosetta | At `999711f`, all 135 decodes of the 45 Google vectors matched the expected bytes. Progress matched `d035b60` across 163,695 calls. |
-| Linux x86-64 | Xeon 6975P-C matched 37,914 fragmented calls on 45 Google vectors and 6,570 stored-stream boundary checks. The corrected decoder won 13 of 16 focused cases. Three tied. |
-| Linux AArch64 | Graviton4 passed all 18 Brotli tests with and without `std`. It won all 16 focused cases at eight stack positions. |
+| Linux x86-64 | Xeon 6975P-C matched 37,914 fragmented calls on 45 Google vectors and 6,570 stored-stream boundary checks. At `d311e85`, all 18 Brotli tests passed with and without `std`. |
+| Linux AArch64 | At `d311e85`, Graviton4 passed all 18 Brotli tests with and without `std`. |
 | Windows x64 | Xeon passed the 14 Brotli tests at `92f4224` and decoded the rotating benchmark streams in one call and in sessions. |
 
-At `487550e`, the shipped Xeon decoder exceeded the 5% limit on 3 of 580 rotating cases. The native build exceeded it on 7.
-Both Graviton4 builds met the speed requirement. [Eight-position release comparison](../../benches/README.md#brotli-release-comparison-at-487550e)
-
-The decoder with the direct copy still needs the full release comparison. [Direct copy measurements on both hosts](../../benches/README.md#direct-copy-of-stored-brotli-streams) · [Comparison by host](../../benches/README.md#brotli-prefix-tables) · [30 selected Xeon cases](../../benches/README.md#brotli-decoder-timings-on-xeon) · [Literal context measurements on Xeon and Graviton4](../../benches/README.md#brotli-literal-contexts-in-prefix-entries) · [All 1,160 Linux cases at one stack position](../../benches/README.md#brotli-decoder-across-the-full-corpus) · [Closest cases at eight positions](../../benches/README.md#brotli-cases-closest-to-the-fastest-rival)
+At `d311e85`, the shipped and native Xeon builds won 566 and 567 of the 580 rotating cases. Both Graviton4 builds won 579.
+Every rotating mean stayed within the 5% limit. On repeated inputs, six shipped and four native Xeon cases exceeded 5%. Both Graviton4 builds won all 295 repeated cases. [Full comparison and raw measurements](../../benches/README.md#brotli-release-comparison-at-d311e85)

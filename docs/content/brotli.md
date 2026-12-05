@@ -1,7 +1,7 @@
 # Decode Brotli Streams
 
-The experimental `brotli` feature decodes RFC 7932 streams with window bits from 10 to 24. It uses caller-owned storage and allocates nothing.
-The decoder is on the local `blocked/C306` branch. Its release depends on the speed comparison. [30 selected Xeon cases](../../benches/README.md#brotli-decoder-timings-on-xeon) · [Literal context measurements on Xeon and Graviton4](../../benches/README.md#brotli-literal-contexts-in-prefix-entries) · [All 1,160 Linux cases at one stack position](../../benches/README.md#brotli-decoder-across-the-full-corpus) · [Closest cases at eight positions](../../benches/README.md#brotli-cases-closest-to-the-fastest-rival)
+The `brotli` feature decodes RFC 7932 streams with window bits from 10 to 24. The decoder uses caller-owned storage and allocates nothing.
+Use the source checkout for this feature. The shipped and native builds passed the Linux speed comparison on Xeon and Graviton4. [Release comparison](../../benches/README.md#brotli-release-comparison-at-d311e85)
 
 Use Rust 1.101 or later in the sibling Cargo project. Add the local decoder as a path dependency.
 
@@ -77,4 +77,4 @@ A table that exceeds the arena or work limit reports the byte where its prefix c
 Discard the incomplete result and call `reset` before starting another stream.
 For `ErrorKind::Buffer`, restore the expected offset and history, then continue. That call preserves the decoder state.
 
-The decoder uses the RFC static dictionary. Brotli streams carry no checksum. [Platform evidence](support.md#experimental-brotli-decoder)
+The decoder uses the RFC static dictionary. Brotli streams carry no checksum. [Platform evidence](support.md#brotli-decoder)

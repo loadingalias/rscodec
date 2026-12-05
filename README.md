@@ -1,6 +1,6 @@
 # rscodec
 
-Encode and decode base64, base64url, and lowercase hex. Read and write JSON. Encode and decode raw DEFLATE, gzip, and zlib. All codecs use caller-owned buffers.
+Encode and decode base64, base64url, and lowercase hex. Read and write JSON. Decode Brotli. Encode and decode raw DEFLATE, gzip, and zlib. All codecs use caller-owned buffers.
 The library allocates no memory. Only `gzip` and `zlib` have a dependency: rscrypto, for their checksums.
 
 ```toml
@@ -25,7 +25,7 @@ The repository tests `nightly-2026-11-02`.
 | Feature   | Operations                                                                         |
 | --------- | ---------------------------------------------------------------------------------- |
 | `base64`  | Padded base64 and unpadded base64url.                                              |
-| `brotli`  | Decode RFC 7932 streams with caller-owned storage. Experimental on the local `blocked/C306` branch. [Decoder guide](docs/content/brotli.md) |
+| `brotli`  | Decode RFC 7932 streams with caller-owned storage. Available in the source checkout. [Decoder guide](docs/content/brotli.md) |
 | `deflate` | Encode raw DEFLATE at levels 1, 6, and 9. Decode it in one call, in pieces through a short output, or into one buffer that holds the history. Not in 0.1.0. |
 | `gzip`    | The same operations for gzip members, with their CRC-32 and length checks. Not in 0.1.0. |
 | `hex`     | Lowercase hex.                                                                     |
