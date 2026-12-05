@@ -690,7 +690,7 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
 }
 
 /// The slots of `tags` that hold `tag`, as bits in slot order, eight slots to a word.
-#[inline]
+#[inline(always)]
 fn tag_matches(tags: &[u8], tag: u8) -> u64 {
     const LOW: u64 = 0x0101_0101_0101_0101;
     const HIGH: u64 = 0x8080_8080_8080_8080;
