@@ -27,6 +27,10 @@ const FEW: usize = 512;
 const MAPS: [Option<&[u8; 64]>; 3] = [None, Some(&UTF8_SIMPLE), Some(&UTF8_COMPLEX)];
 const CONTEXTS: [usize; 3] = [1, 2, 13];
 
+/// Google's rule takes the map of 13 contexts only for a meta-block of the longest length, so its splitter starts
+/// when the meta-block passes this offset, and first takes the literals before it.
+const COMPLEX_FROM: usize = 1 << 16;
+
 const fn literal_histograms(contexts: usize) -> usize {
     (256 / contexts + 1) * contexts
 }
@@ -209,6 +213,10 @@ pub(super) struct Builder {
     /// The extra bits of the insert and copy lengths.
     extra: u64,
     maps: usize,
+    /// The maps whose splitters run.
+    active: usize,
+    /// The two bytes before the meta-block.
+    before: (u8, u8),
     command: Splitter,
     literal: [Splitter; 3],
     distance: [Splitter; 6],
@@ -235,6 +243,8 @@ impl Builder {
         literals: 0,
         extra: 0,
         maps: 1,
+        active: 1,
+        before: (0, 0),
         command: Splitter::EMPTY,
         literal: [Splitter::EMPTY; 3],
         distance: [Splitter::EMPTY; 6],
@@ -253,16 +263,19 @@ impl Builder {
 
     /// A meta-block from the stream position `start`, after the bytes `p1` and `p2`.
     pub(super) fn new(areas: &mut Areas<'_>, maps: usize, start: usize, p1: u8, p2: u8) -> Self {
+        let active = maps.min(2);
         let mut b = Self {
             start,
             maps,
+            active,
+            before: (p1, p2),
             at: start,
             p1,
             p2,
             ..Self::EMPTY
         };
         b.command = Splitter::new(&mut areas.command, 1, ALPHABET_MAX, 1024, bits(500));
-        for c in 0..maps {
+        for c in 0..active {
             b.literal[c] = Splitter::new(&mut areas.literal[c], CONTEXTS[c], 256, 512, bits(400));
         }
         for (k, params) in CANDIDATES.iter().enumerate() {
@@ -283,7 +296,7 @@ impl Builder {
             let (mut p1, mut p2) = (self.p1, self.p2);
             for &b in &data[self.at - base..self.at - base + insert] {
                 let context = utf8_context(p1, p2);
-                for c in 0..self.maps {
+                for c in 0..self.active {
                     let map = MAPS[c].map_or(0, |m| usize::from(m[context]));
                     self.literal[c].add(&mut areas.literal[c], usize::from(b), map);
                 }
@@ -308,9 +321,39 @@ impl Builder {
                 }
             }
             (self.p1, self.p2) = (p1, p2);
+            if self.active < self.maps && self.at - self.start > COMPLEX_FROM {
+                self.start_complex(areas, data, base, i + 1);
+            }
         }
         self.commands = to;
         self.sample_to(data, base, parsed);
+    }
+
+    /// Starts the splitter of the map of 13 contexts, and gives it the literals of the first `commands` commands.
+    fn start_complex(&mut self, areas: &mut Areas<'_>, data: &[u8], base: usize, commands: usize) {
+        let c = 2;
+        let mut splitter = Splitter::new(&mut areas.literal[c], CONTEXTS[c], 256, 512, bits(400));
+        let (mut p1, mut p2) = self.before;
+        let mut at = self.start;
+        for &packed in &areas.commands[..commands] {
+            let cmd = Command::unpack(packed);
+            for &b in &data[at - base..at - base + cmd.insert as usize] {
+                splitter.add(
+                    &mut areas.literal[c],
+                    usize::from(b),
+                    usize::from(UTF8_COMPLEX[utf8_context(p1, p2)]),
+                );
+                p2 = p1;
+                p1 = b;
+            }
+            at += cmd.insert as usize + cmd.copy as usize;
+            if cmd.copy != 0 {
+                p2 = data[at - 2 - base];
+                p1 = data[at - 1 - base];
+            }
+        }
+        self.literal[c] = splitter;
+        self.active = self.maps;
     }
 
     /// Takes the samples of the bytes of the meta-block before the stream position `parsed`.
@@ -434,6 +477,7 @@ impl Builder {
         }
         let command_count = self.command.finish(&mut areas.command);
         let map = self.map(len);
+        assert!(map < self.active, "the splitter of the chosen map runs");
         let literal_count = self.literal[map].finish(&mut areas.literal[map]);
         let (params, source, extra) = self.distances(areas, scratch);
         let shape = |s: &Splitter| Shape {
