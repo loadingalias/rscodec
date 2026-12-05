@@ -267,16 +267,19 @@ fn match_len(x: &[u8], y: &[u8], limit: usize) -> usize {
     i
 }
 
-/// The hash of the first 4 bytes of a dictionary word, and of the data that the search compares with it.
+/// The hash of the first 4 bytes of a dictionary word, and of the data that the search compares with it: the slot of
+/// the word, and 16 more bits that tell its first 4 bytes from those of other data in the slot.
 #[inline]
-const fn hash14(word: u32) -> usize {
-    (word.wrapping_mul(0x1E35_A7BD) >> 18) as usize
+const fn hash14(word: u32) -> (usize, u32) {
+    let product = word.wrapping_mul(0x1E35_A7BD);
+    ((product >> 18) as usize, (product >> 2) & 0xFFFF)
 }
 
 /// For each hash of the first 4 bytes of a word, two words with that hash: the shortest and the longest, each the
-/// first of its length. One slot holds words of 8 bytes or more, and one shorter words. Each entry holds the word
-/// index above its length, or 0. Two words find more matches than one: on text cut at 512 B to 64 KiB, 0.8% to 1.6%
-/// fewer bytes than the shortest word alone.
+/// first of its length. One slot holds words of 8 bytes or more, and one shorter words. Each entry holds the length
+/// of the word in its low 5 bits, the word index above them, and the 16 more bits of its hash above bit 16. An
+/// empty entry is 0. Two words find more matches than one: on text cut at 512 B to 64 KiB, 0.8% to 1.6% fewer bytes
+/// than the shortest word alone.
 static WORDS: [[u32; 2]; 1 << 15] = {
     let mut table = [[0_u32; 2]; 1 << 15];
     let mut len = 4;
@@ -291,22 +294,37 @@ static WORDS: [[u32; 2]; 1 << 15] = {
                 DICTIONARY[at + 2],
                 DICTIONARY[at + 3],
             ];
-            let slot = (hash14(u32::from_le_bytes(bytes)) << 1) + if len < 8 { 1 } else { 0 };
+            let (key, more) = hash14(u32::from_le_bytes(bytes));
+            let slot = (key << 1) + if len < 8 { 1 } else { 0 };
             #[expect(
                 clippy::cast_possible_truncation,
                 reason = "a word index is below 2^11, and a length below 25"
             )]
-            let entry = ((word as u32) << 8) | len as u32;
+            let entry = (more << 16) | ((word as u32) << 5) | len as u32;
             // Lengths go up and indexes down, so the last word written is the first of its length: the longest
             // word is the last one, and the shortest the last one of the first length.
             table[slot][1] = entry;
-            if table[slot][0] == 0 || table[slot][0] & 0xFF == entry & 0xFF {
+            if table[slot][0] == 0 || table[slot][0] & 0x1F == entry & 0x1F {
                 table[slot][0] = entry;
             }
         }
         len += 1;
     }
     table
+};
+
+/// A bit for each slot of `WORDS` that holds a word. A search reads these 4 KiB before the table: on data with no
+/// word of the dictionary, two slots in three are empty.
+static USED: [u64; 1 << 9] = {
+    let mut bits = [0_u64; 1 << 9];
+    let mut slot = 0;
+    while slot < 1 << 15 {
+        if WORDS[slot][1] != 0 {
+            bits[slot >> 6] |= 1 << (slot & 63);
+        }
+        slot += 1;
+    }
+    bits
 };
 
 /// The transforms that cut the last 0 to 9 bytes of a word, as cut times 4 plus the low six bits here.
@@ -337,17 +355,42 @@ impl Lookups {
         if self.matches < self.lookups >> 7 {
             return;
         }
-        let key = hash14(load32(data, at)) << 1;
-        for &[shortest, longest] in &WORDS[key..key + slots] {
-            self.lookups += 1;
-            if longest == 0 {
+        // The 24 bytes that the longest word compares, as three words. The zeros after the end of the data stand
+        // past `max_length`, so no match counts them.
+        let rest = &data[at..];
+        let mut padded = [0; WORD_MAX];
+        let head = rest.first_chunk().unwrap_or_else(|| {
+            padded[..rest.len()].copy_from_slice(rest);
+            &padded
+        });
+        let head = words3(head);
+        #[expect(clippy::cast_possible_truncation, reason = "the hash takes the first 4 bytes")]
+        let (key, more) = hash14(head[0] as u32);
+        let key = key << 1;
+        self.lookups += slots;
+        // The key is even, so the bits of both slots are in one word.
+        let used = (USED[key >> 6] >> (key & 63)) & ((1 << slots) - 1);
+        if used == 0 {
+            return;
+        }
+        for (slot, &[shortest, longest]) in WORDS[key..key + slots].iter().enumerate() {
+            if used & (1 << slot) == 0 {
                 continue;
             }
             // The shortest word goes second, so it wins a tie of scores.
             let words = if shortest == longest { 1 } else { 2 };
             for entry in [longest, shortest].into_iter().take(words) {
-                let len = (entry & 0xFF) as usize;
-                if word(data, at, len, (entry >> 8) as usize, max_length, max_backward, out) {
+                // A word with other hash bits differs in its first 4 bytes, and matches nothing.
+                if entry >> 16 == more
+                    && word(
+                        head,
+                        (entry & 0x1F) as usize,
+                        ((entry >> 5) & 0x7FF) as usize,
+                        max_length,
+                        max_backward,
+                        out,
+                    )
+                {
                     self.matches += 1;
                 }
             }
@@ -355,27 +398,50 @@ impl Lookups {
     }
 }
 
-/// Tests the dictionary word `index` of `len` bytes, and its cuts of up to 9 bytes, against `data[at..]`.
+/// The longest word of the dictionary.
+const WORD_MAX: usize = 24;
+
+/// 24 bytes as three words.
 #[inline]
-fn word(
-    data: &[u8],
-    at: usize,
-    len: usize,
-    index: usize,
-    max_length: usize,
-    max_backward: usize,
-    out: &mut Found,
-) -> bool {
+fn words3(bytes: &[u8; WORD_MAX]) -> [u64; 3] {
+    let (chunks, _) = bytes.as_chunks::<8>();
+    [
+        u64::from_le_bytes(chunks[0]),
+        u64::from_le_bytes(chunks[1]),
+        u64::from_le_bytes(chunks[2]),
+    ]
+}
+
+/// Tests the dictionary word `index` of `len` bytes, and its cuts of up to 9 bytes, against the data `head`.
+#[inline]
+fn word(head: [u64; 3], len: usize, index: usize, max_length: usize, max_backward: usize, out: &mut Found) -> bool {
     if len > max_length {
         return false;
     }
     let start = DOFFSET[len] as usize + len * index;
-    // Most words of the slot share only the hash: a word that differs at its first byte matches nothing.
-    if DICTIONARY[start] != data[at] {
+    // The last word of the dictionary has 24 bytes, so each word has 24 bytes from its start.
+    let word = words3(
+        DICTIONARY[start..]
+            .first_chunk()
+            .expect("24 bytes from the start of each word"),
+    );
+    let diff = [head[0] ^ word[0], head[1] ^ word[1], head[2] ^ word[2]];
+    // A match of fewer than 4 bytes scores below each copy that the parse takes: its cut puts the distance past
+    // 2^12, and the score of 3 bytes needs a distance below 2^11.
+    #[expect(clippy::cast_possible_truncation, reason = "the first 4 bytes")]
+    if diff[0] as u32 != 0 {
         return false;
     }
-    let matched = match_len(&DICTIONARY[start..], &data[at..], len);
-    if matched + 10 <= len || matched == 0 {
+    let same = |d: u64| (d.trailing_zeros() / 8) as usize;
+    let matched = if diff[0] != 0 {
+        same(diff[0])
+    } else if diff[1] != 0 {
+        8 + same(diff[1])
+    } else {
+        16 + same(diff[2])
+    };
+    let matched = matched.min(len);
+    if matched + 10 <= len {
         return false;
     }
     let cut = len - matched;
