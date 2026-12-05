@@ -214,8 +214,15 @@ impl Splitter {
 
     #[inline]
     pub(super) fn add(&mut self, area: &mut Area<'_>, symbol: usize, context: usize) {
-        area.histograms[(self.current + context) * area.stride + symbol] += 1;
-        self.size += 1;
+        // An index past the histograms fails its bounds check, and a count stays below the 2^24 bytes of a
+        // meta-block, so the steps wrap without a check.
+        let slot = &mut area.histograms[self
+            .current
+            .wrapping_add(context)
+            .wrapping_mul(area.stride)
+            .wrapping_add(symbol)];
+        *slot = slot.wrapping_add(1);
+        self.size = self.size.wrapping_add(1);
         if self.size == self.target {
             self.finish_block(area);
         }

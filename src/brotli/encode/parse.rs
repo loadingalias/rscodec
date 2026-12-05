@@ -154,22 +154,26 @@ impl Distances {
         SHORT_CODES + self.direct as usize + (48 << self.postfix)
     }
 
-    /// The distance symbol of a distance code, its extra bits, and their count.
+    /// The distance symbol of a distance code, the count of its extra bits, and their value.
     #[expect(clippy::cast_possible_truncation, reason = "a distance code is below 2^27")]
     #[inline]
     pub(super) const fn symbol(self, code: u32) -> (u16, u32, u32) {
         let (direct, postfix) = (self.direct, self.postfix);
-        if code < SHORT_CODES as u32 + direct {
+        let short = SHORT_CODES as u32 + direct;
+        if code < short {
             return (code as u16, 0, 0);
         }
-        let dist = (1 << (postfix + 2)) + (code - SHORT_CODES as u32 - direct);
-        let bucket = dist.ilog2() - 1;
+        // Nothing below overflows: `dist` is at least 2^(postfix + 2) and below 2^28, and `postfix` is at most 3. The
+        // wrapping forms leave out the checks of a loop over each distance.
+        let dist = code.wrapping_sub(short).wrapping_add(1 << (postfix + 2));
+        let bucket = (u32::BITS - 2).wrapping_sub(dist.leading_zeros());
         let postfix_bits = dist & ((1 << postfix) - 1);
-        let prefix = (dist >> bucket) & 1;
-        let offset = (2 + prefix) << bucket;
-        let bits = bucket - postfix;
-        let symbol = SHORT_CODES as u32 + direct + ((2 * (bits - 1) + prefix) << postfix) + postfix_bits;
-        (symbol as u16, bits, (dist - offset) >> postfix)
+        let prefix = dist.wrapping_shr(bucket) & 1;
+        let offset = (2 + prefix).wrapping_shl(bucket);
+        let bits = bucket.wrapping_sub(postfix);
+        let high = (2_u32.wrapping_mul(bits).wrapping_sub(2) + prefix).wrapping_shl(postfix);
+        let symbol = short.wrapping_add(high).wrapping_add(postfix_bits);
+        (symbol as u16, bits, dist.wrapping_sub(offset).wrapping_shr(postfix))
     }
 }
 
@@ -459,14 +463,16 @@ impl<const BITS: u32, const BYTES: u32, const DICTIONARY: bool> Finder for Sweep
         8
     }
 
+    // The arithmetic of a store and a search wraps: positions, lengths, and slots stay far below the limits of their
+    // types, and an index past a table fails its bounds check.
     fn store(&mut self, data: &[u8], at: usize) {
         let key = Self::hash(data, at);
         #[expect(
             clippy::cast_possible_truncation,
             reason = "the origin and a position stay below 2^32"
         )]
-        let value = self.origin + at as u32;
-        self.slots[(key + ((self.base + at) & (3 << 3))) & Self::MASK] = value;
+        let value = self.origin.wrapping_add(at as u32);
+        self.slots[key.wrapping_add(self.base.wrapping_add(at) & (3 << 3)) & Self::MASK] = value;
     }
 
     fn find(
@@ -483,12 +489,12 @@ impl<const BITS: u32, const BYTES: u32, const DICTIONARY: bool> Finder for Sweep
         let min_score = out.score;
         let mut best_score = out.score;
         let mut best_len = out.len;
-        let mut next = data.get(at + best_len).copied();
+        let mut next = data.get(at.wrapping_add(best_len)).copied();
         let cached = ring[0];
         // The window limit is at most the stream position, which `at` is not after the window slides.
         if cached != 0 && cached <= max_backward {
-            let prev = at - cached;
-            if next == Some(data[prev + best_len]) {
+            let prev = at.wrapping_sub(cached);
+            if next == Some(data[prev.wrapping_add(best_len)]) {
                 let len = match_len(&data[prev..], &data[at..], max_length);
                 if len >= 4 {
                     let score = score_last(len);
@@ -501,19 +507,20 @@ impl<const BITS: u32, const BYTES: u32, const DICTIONARY: bool> Finder for Sweep
                         };
                         best_len = len;
                         best_score = score;
-                        next = data.get(at + len).copied();
+                        next = data.get(at.wrapping_add(len)).copied();
                     }
                 }
             }
         }
+        let here = (self.origin as usize).wrapping_add(at);
         for sweep in 0..4 {
-            let stored = self.slots[(key + (sweep << 3)) & Self::MASK] as usize;
-            let backward = (self.origin as usize + at).wrapping_sub(stored);
+            let stored = self.slots[key.wrapping_add(sweep << 3) & Self::MASK] as usize;
+            let backward = here.wrapping_sub(stored);
             if backward == 0 || backward > max_backward {
                 continue;
             }
-            let prev = at - backward;
-            if next.is_none() || next != data.get(prev + best_len).copied() {
+            let prev = at.wrapping_sub(backward);
+            if next.is_none() || next != data.get(prev.wrapping_add(best_len)).copied() {
                 continue;
             }
             let len = match_len(&data[prev..], &data[at..], max_length);
@@ -522,7 +529,7 @@ impl<const BITS: u32, const BYTES: u32, const DICTIONARY: bool> Finder for Sweep
                 if best_score < score {
                     best_len = len;
                     best_score = score;
-                    next = data.get(at + len).copied();
+                    next = data.get(at.wrapping_add(len)).copied();
                     *out = Found {
                         len,
                         code_len: len,
@@ -571,17 +578,19 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
         if BYTES == 4 { 4 } else { 8 }
     }
 
+    // The arithmetic of a store and a search wraps: positions, lengths, and slots stay far below the limits of their
+    // types, and an index past a table fails its bounds check.
     fn store(&mut self, data: &[u8], at: usize) {
         let (key, tag) = Self::hash(data, at);
-        let mask = (1 << self.ring_bits) - 1;
+        let mask = 1_usize.wrapping_shl(self.ring_bits).wrapping_sub(1);
         let count = self.counts[key];
-        let slot = (key << self.ring_bits) + (!count as usize & mask);
+        let slot = key.wrapping_shl(self.ring_bits) | (!count as usize & mask);
         self.counts[key] = count.wrapping_add(1);
         #[expect(
             clippy::cast_possible_truncation,
             reason = "the origin and a position stay below 2^32"
         )]
-        let value = self.origin + at as u32;
+        let value = self.origin.wrapping_add(at as u32);
         self.positions[slot] = value;
         self.tags[slot] = tag;
     }
@@ -607,8 +616,8 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
             if backward == 0 || backward > max_backward {
                 continue;
             }
-            let prev = at - backward;
-            if best_len >= max_length || data[at + best_len] != data[prev + best_len] {
+            let prev = at.wrapping_sub(backward);
+            if best_len >= max_length || data[at.wrapping_add(best_len)] != data[prev.wrapping_add(best_len)] {
                 continue;
             }
             let len = match_len(&data[prev..], &data[at..], max_length);
@@ -616,7 +625,7 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
                 let mut score = score_last(len);
                 if best_score < score {
                     if i != 0 {
-                        score -= 39 + ((0x1CA10 >> (i & 0xE)) & 0xE);
+                        score = score.wrapping_sub(39 + ((0x1CA10 >> (i & 0xE)) & 0xE));
                     }
                     if best_score < score {
                         best_score = score;
@@ -633,30 +642,33 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
         }
         // Copies of at least 4 bytes, so each candidate compares the 4 bytes that end one past the best length.
         best_len = best_len.max(3);
-        let size = 1 << self.ring_bits;
-        let mask = size - 1;
+        let size = 1_u32.wrapping_shl(self.ring_bits);
+        let mask = size.wrapping_sub(1);
         let count = self.counts[key];
-        let base = key << self.ring_bits;
+        let base = key.wrapping_shl(self.ring_bits);
         // The newest position is in the slot after the next one, and the older ones follow it.
-        let head = (count.wrapping_neg() as usize) & mask;
-        let filled = (count as usize).min(size);
+        let head = count.wrapping_neg() & mask;
+        let filled = count.min(size);
         // The slots with the tag, newest first: bit i is the i-th newest slot.
-        let mut matches = tag_matches(&self.tags[base..base + size], tag);
+        let mut matches = tag_matches(&self.tags[base..base.wrapping_add(size as usize)], tag);
         if head != 0 {
-            matches = ((matches >> head) | (matches << (size - head))) & ((1 << size) - 1);
+            let all = 1_u64.wrapping_shl(size).wrapping_sub(1);
+            matches = (matches.wrapping_shr(head) | matches.wrapping_shl(size.wrapping_sub(head))) & all;
         }
         if filled < size {
-            matches &= (1 << filled) - 1;
+            matches &= 1_u64.wrapping_shl(filled).wrapping_sub(1);
         }
+        let here = (self.origin as usize).wrapping_add(at);
         while matches != 0 {
-            let slot = base + ((head + matches.trailing_zeros() as usize) & mask);
-            matches &= matches - 1;
-            let backward = (self.origin as usize + at).wrapping_sub(self.positions[slot] as usize);
+            let slot = base | (head.wrapping_add(matches.trailing_zeros()) & mask) as usize;
+            matches &= matches.wrapping_sub(1);
+            let backward = here.wrapping_sub(self.positions[slot] as usize);
             if backward > max_backward || best_len >= max_length {
                 break;
             }
-            let prev = at - backward;
-            if load32(data, at + best_len - 3) != load32(data, prev + best_len - 3) {
+            let prev = at.wrapping_sub(backward);
+            let last = best_len.wrapping_sub(3);
+            if load32(data, at.wrapping_add(last)) != load32(data, prev.wrapping_add(last)) {
                 continue;
             }
             let len = match_len(&data[prev..], &data[at..], max_length);
@@ -674,12 +686,12 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
                 }
             }
         }
-        let slot = base + (!count as usize & mask);
+        let slot = base | (!count & mask) as usize;
         #[expect(
             clippy::cast_possible_truncation,
             reason = "the origin and a position stay below 2^32"
         )]
-        let value = self.origin + at as u32;
+        let value = here as u32;
         self.positions[slot] = value;
         self.tags[slot] = tag;
         self.counts[key] = count.wrapping_add(1);
