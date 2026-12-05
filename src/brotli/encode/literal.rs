@@ -254,8 +254,9 @@ pub(super) fn cluster(counts: &mut Counts<'_>, mode: Mode) -> Map {
             break;
         }
         let (a, b) = (heads[i], heads[i + 1]);
-        let from = rows[at(b)];
-        for (x, y) in rows[at(a)].iter_mut().zip(from) {
+        // The heads go up, so the row of `b` comes after the row of `a`.
+        let (low, high) = rows.split_at_mut(at(b));
+        for (x, y) in low[at(a)].iter_mut().zip(&high[0]) {
             *x += y;
         }
         masks[at(a)] = [0, 1, 2, 3].map(|k| masks[at(a)][k] | masks[at(b)][k]);
