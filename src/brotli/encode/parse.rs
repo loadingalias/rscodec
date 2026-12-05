@@ -609,6 +609,23 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
         let mut best_score = out.score;
         let mut best_len = out.len;
         let (key, tag) = Self::hash(data, at);
+        // The tags of the ring first, so that their load overlaps the test of the last distances.
+        let size = 1_u32.wrapping_shl(self.ring_bits);
+        let mask = size.wrapping_sub(1);
+        let count = self.counts[key];
+        let base = key.wrapping_shl(self.ring_bits);
+        // The newest position is in the slot after the next one, and the older ones follow it.
+        let head = count.wrapping_neg() & mask;
+        let filled = count.min(size);
+        // The slots with the tag, newest first: bit i is the i-th newest slot.
+        let mut matches = tag_matches(&self.tags[base..base.wrapping_add(size as usize)], tag);
+        if head != 0 {
+            let all = 1_u64.wrapping_shl(size).wrapping_sub(1);
+            matches = (matches.wrapping_shr(head) | matches.wrapping_shl(size.wrapping_sub(head))) & all;
+        }
+        if filled < size {
+            matches &= 1_u64.wrapping_shl(filled).wrapping_sub(1);
+        }
         out.len = 0;
         out.code_len = 0;
         // The last distances first: a copy of one of them takes a short code.
@@ -642,22 +659,6 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
         }
         // Copies of at least 4 bytes, so each candidate compares the 4 bytes that end one past the best length.
         best_len = best_len.max(3);
-        let size = 1_u32.wrapping_shl(self.ring_bits);
-        let mask = size.wrapping_sub(1);
-        let count = self.counts[key];
-        let base = key.wrapping_shl(self.ring_bits);
-        // The newest position is in the slot after the next one, and the older ones follow it.
-        let head = count.wrapping_neg() & mask;
-        let filled = count.min(size);
-        // The slots with the tag, newest first: bit i is the i-th newest slot.
-        let mut matches = tag_matches(&self.tags[base..base.wrapping_add(size as usize)], tag);
-        if head != 0 {
-            let all = 1_u64.wrapping_shl(size).wrapping_sub(1);
-            matches = (matches.wrapping_shr(head) | matches.wrapping_shl(size.wrapping_sub(head))) & all;
-        }
-        if filled < size {
-            matches &= 1_u64.wrapping_shl(filled).wrapping_sub(1);
-        }
         let here = (self.origin as usize).wrapping_add(at);
         while matches != 0 {
             let slot = base | (head.wrapping_add(matches.trailing_zeros()) & mask) as usize;
