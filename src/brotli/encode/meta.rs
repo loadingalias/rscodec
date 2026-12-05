@@ -35,15 +35,11 @@ const fn literal_histograms(contexts: usize) -> usize {
     (256 / contexts + 1) * contexts
 }
 
-/// The distance parameters that the splitters of a meta-block of many distances try.
-pub(super) const CANDIDATES: [Distances; 6] = [
-    Distances { postfix: 0, direct: 0 },
-    Distances { postfix: 0, direct: 2 },
-    Distances { postfix: 0, direct: 4 },
-    Distances { postfix: 1, direct: 0 },
-    Distances { postfix: 2, direct: 0 },
-    Distances { postfix: 3, direct: 0 },
-];
+/// The distance parameters that the splitters of a meta-block of many distances try. Without four more sets, of 2 and
+/// 4 direct codes and of 2 and 3 postfix bits, each C305 encode cell stays no larger than Google's. Those sets took a
+/// fifth of the instructions at 64 KiB.
+pub(super) const CANDIDATES: [Distances; 2] =
+    [Distances { postfix: 0, direct: 0 }, Distances { postfix: 1, direct: 0 }];
 
 /// The words of a meta-block with `maps` literal context maps: the commands, then the areas of the splitters.
 pub(super) const fn words(maps: usize) -> usize {
@@ -66,7 +62,7 @@ pub(super) struct Areas<'a> {
     pub(super) commands: &'a mut [[u32; 4]],
     command: Area<'a>,
     literal: [Area<'a>; 3],
-    distance: [Area<'a>; 6],
+    distance: [Area<'a>; CANDIDATES.len()],
     /// The one distance block of a meta-block of few distances.
     single: Area<'a>,
     few: &'a mut [u32],
@@ -219,8 +215,8 @@ pub(super) struct Builder {
     before: (u8, u8),
     command: Splitter,
     literal: [Splitter; 3],
-    distance: [Splitter; 6],
-    distance_extra: [u64; 6],
+    distance: [Splitter; CANDIDATES.len()],
+    distance_extra: [u64; CANDIDATES.len()],
     distances: usize,
     /// The stream position after the commands that went to the splitters, and the two bytes before it.
     at: usize,
@@ -247,8 +243,8 @@ impl Builder {
         before: (0, 0),
         command: Splitter::EMPTY,
         literal: [Splitter::EMPTY; 3],
-        distance: [Splitter::EMPTY; 6],
-        distance_extra: [0; 6],
+        distance: [Splitter::EMPTY; CANDIDATES.len()],
+        distance_extra: [0; CANDIDATES.len()],
         distances: 0,
         at: 0,
         p1: 0,
