@@ -313,6 +313,9 @@ fn smooth(counts: &mut [u32], raw: &Code, good: &mut [bool; ALPHABET_MAX]) -> bo
 /// Where the code length symbols of a code go: a list to write, or a count for a cost.
 trait LengthOut {
     fn push(&mut self, symbol: u8, extra: u8);
+
+    /// Puts the last `n` symbols in the opposite order.
+    fn reverse(&mut self, n: usize);
 }
 
 /// The code length symbols of a code, and the extra bits of each repeat.
@@ -331,10 +334,17 @@ impl LengthSymbols {
 }
 
 impl LengthOut for LengthSymbols {
+    #[inline]
     fn push(&mut self, symbol: u8, extra: u8) {
         self.symbols[self.len] = symbol;
         self.extra[self.len] = extra;
         self.len += 1;
+    }
+
+    #[inline]
+    fn reverse(&mut self, n: usize) {
+        self.symbols[self.len - n..self.len].reverse();
+        self.extra[self.len - n..self.len].reverse();
     }
 }
 
@@ -342,12 +352,17 @@ impl LengthOut for LengthSymbols {
 struct LengthCounts([u32; CODE_LENGTH_CODES]);
 
 impl LengthOut for LengthCounts {
+    #[inline]
     fn push(&mut self, symbol: u8, _: u8) {
         self.0[usize::from(symbol)] += 1;
     }
+
+    #[inline]
+    fn reverse(&mut self, _: usize) {}
 }
 
 /// Pushes `reps` repeats of `value` after `previous`.
+#[inline]
 fn repeat(out: &mut impl LengthOut, previous: u8, value: u8, mut reps: usize) {
     if previous != value {
         out.push(value, 0);
@@ -366,6 +381,7 @@ fn repeat(out: &mut impl LengthOut, previous: u8, value: u8, mut reps: usize) {
     }
 }
 
+#[inline]
 fn zeros(out: &mut impl LengthOut, mut reps: usize) {
     if reps == 11 {
         out.push(0, 0);
@@ -382,13 +398,13 @@ fn zeros(out: &mut impl LengthOut, mut reps: usize) {
 
 /// Pushes the repeat codes of a run, RFC 7932 Section 3.5: each code multiplies the run of the code before it, so
 /// the code of the highest digits goes first.
+#[inline]
 fn run(out: &mut impl LengthOut, symbol: u8, bits: u32, mut reps: usize) {
-    let mut digits = [0_u8; 12];
     let mut n = 0;
     loop {
         #[expect(clippy::cast_possible_truncation, reason = "the extra bits are at most 3")]
         let digit = (reps & ((1 << bits) - 1)) as u8;
-        digits[n] = digit;
+        out.push(symbol, digit);
         n += 1;
         reps >>= bits;
         if reps == 0 {
@@ -396,67 +412,86 @@ fn run(out: &mut impl LengthOut, symbol: u8, bits: u32, mut reps: usize) {
         }
         reps -= 1;
     }
-    for &digit in digits[..n].iter().rev() {
-        out.push(symbol, digit);
-    }
+    out.reverse(n);
 }
 
-/// The runs of the lengths of `code`, in order: the zeros before each run, then a run of one length over adjacent
+/// The runs of the lengths of a code, in order: the zeros before each run, then a run of one length over adjacent
 /// symbols. The zeros after the last symbol make no run.
-fn runs(code: &Code) -> impl Iterator<Item = (usize, u8, usize)> + '_ {
-    let symbols = &code.symbols[..code.count];
-    let (mut i, mut next) = (0, 0);
-    core::iter::from_fn(move || {
-        let &first = symbols.get(i)?;
-        let first = usize::from(first);
-        let value = code.depth[first];
-        let mut len = 1;
-        while symbols
-            .get(i + len)
-            .is_some_and(|&s| usize::from(s) == first + len && code.depth[first + len] == value)
-        {
-            len += 1;
-        }
-        let zeros = first - next;
-        (i, next) = (i + len, first + len);
-        Some((zeros, value, len))
-    })
+pub(super) struct Runs {
+    zeros: [u16; ALPHABET_MAX],
+    lens: [u16; ALPHABET_MAX],
+    values: [u8; ALPHABET_MAX],
+    count: usize,
+}
+
+impl Runs {
+    pub(super) const NEW: Self = Self {
+        zeros: [0; ALPHABET_MAX],
+        lens: [0; ALPHABET_MAX],
+        values: [0; ALPHABET_MAX],
+        count: 0,
+    };
 }
 
 /// The code length symbols of `code`, a code of at least two symbols over `alphabet`. A code over more than 50
 /// symbols uses repeats where they save.
-fn length_symbols(code: &Code, alphabet: usize, out: &mut impl LengthOut) {
-    let (mut rle_nonzero, mut rle_zero) = (false, false);
-    if alphabet > 50 {
-        let (mut reps_zero, mut reps_nonzero, mut count_zero, mut count_nonzero) = (0, 0, 1, 1);
-        for (zeros, _, len) in runs(code) {
-            if zeros >= 3 {
-                reps_zero += zeros;
-                count_zero += 1;
-            }
-            if len >= 4 {
-                reps_nonzero += len;
-                count_nonzero += 1;
-            }
+fn length_symbols(code: &Code, alphabet: usize, runs: &mut Runs, out: &mut impl LengthOut) {
+    // One pass lists the runs and counts those that a repeat can write.
+    let symbols = &code.symbols[..code.count];
+    let (mut reps_zero, mut reps_nonzero, mut count_zero, mut count_nonzero) = (0, 0, 1, 1);
+    let (mut n, mut next, mut i) = (0, 0, 0);
+    while i < symbols.len() {
+        let first = usize::from(symbols[i]);
+        let value = code.depth[first];
+        let mut len = 1;
+        while i + len < symbols.len()
+            && usize::from(symbols[i + len]) == first + len
+            && code.depth[first + len] == value
+        {
+            len += 1;
         }
-        rle_nonzero = reps_nonzero > count_nonzero * 2;
-        rle_zero = reps_zero > count_zero * 2;
+        let zeros = first - next;
+        if zeros >= 3 {
+            reps_zero += zeros;
+            count_zero += 1;
+        }
+        if len >= 4 {
+            reps_nonzero += len;
+            count_nonzero += 1;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a run is within the alphabet of 704 symbols"
+        )]
+        {
+            runs.zeros[n] = zeros as u16;
+            runs.lens[n] = len as u16;
+        }
+        runs.values[n] = value;
+        n += 1;
+        i += len;
+        next = first + len;
     }
+    runs.count = n;
+    let rle_nonzero = alphabet > 50 && reps_nonzero > count_nonzero * 2;
+    let rle_zero = alphabet > 50 && reps_zero > count_zero * 2;
     let mut previous = INITIAL_REPEATED_LENGTH;
-    for (zero_run, value, len) in runs(code) {
-        if rle_zero && zero_run > 0 {
-            zeros(out, zero_run);
+    for k in 0..n {
+        let (zero_run, value, len) = (usize::from(runs.zeros[k]), runs.values[k], usize::from(runs.lens[k]));
+        if rle_zero {
+            if zero_run > 0 {
+                zeros(out, zero_run);
+            }
         } else {
             for _ in 0..zero_run {
-                zeros(out, 1);
+                out.push(0, 0);
             }
         }
         if rle_nonzero {
             repeat(out, previous, value, len);
         } else {
             for _ in 0..len {
-                repeat(out, previous, value, 1);
-                previous = value;
+                out.push(value, 0);
             }
         }
         previous = value;
@@ -467,6 +502,7 @@ fn length_symbols(code: &Code, alphabet: usize, out: &mut impl LengthOut) {
 pub(super) struct Scratch {
     pub(super) tree: Tree,
     lengths: LengthSymbols,
+    runs: Runs,
     smoothed: [u32; ALPHABET_MAX],
     good: [bool; ALPHABET_MAX],
 }
@@ -475,6 +511,7 @@ impl Scratch {
     pub(super) const NEW: Self = Self {
         tree: Tree::NEW,
         lengths: LengthSymbols::NEW,
+        runs: Runs::NEW,
         smoothed: [0; ALPHABET_MAX],
         good: [false; ALPHABET_MAX],
     };
@@ -487,12 +524,12 @@ fn store_complex<W: Sink>(code: &Code, alphabet: usize, w: &mut W, scratch: &mut
     let symbols = &mut scratch.lengths;
     if W::STREAM {
         symbols.len = 0;
-        length_symbols(code, alphabet, symbols);
+        length_symbols(code, alphabet, &mut scratch.runs, symbols);
         for &s in &symbols.symbols[..symbols.len] {
             histogram.0[usize::from(s)] += 1;
         }
     } else {
-        length_symbols(code, alphabet, &mut histogram);
+        length_symbols(code, alphabet, &mut scratch.runs, &mut histogram);
     }
     let histogram = histogram.0;
     let mut used = 0;
