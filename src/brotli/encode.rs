@@ -68,41 +68,36 @@ pub enum Flush {
 /// The finders of each quality: a short hash for the first `SWITCH_FROM` bytes of a stream, and a long hash
 /// after them.
 const SWITCH_FROM: usize = 1 << 16;
-const Q4_SHORT_BITS: u32 = 17;
-const Q4_LONG_BITS: u32 = 20;
-const TAG_SHORT_BITS: u32 = 14;
-const TAG_LONG_BITS: u32 = 16;
+const Q4_SHORT_KEYS: usize = 1 << 17;
+const Q4_LONG_KEYS: usize = 1 << 20;
+const TAG_SHORT_KEYS: usize = 1 << 14;
+const TAG_LONG_KEYS: usize = 1 << 16;
 
-type Q4Finder<'a> = Switch<Sweep<'a, Q4_SHORT_BITS, 5, true>, Sweep<'a, Q4_LONG_BITS, 7, false>>;
-type TagFinder<'a> = Switch<Tagged<'a, TAG_SHORT_BITS, 4>, Tagged<'a, TAG_LONG_BITS, 5>>;
+type Q4Finder<'a> = Switch<Sweep<'a, Q4_SHORT_KEYS, 5, true>, Sweep<'a, Q4_LONG_KEYS, 7, false>>;
+type TagFinder<'a, const SLOTS: usize> =
+    Switch<Tagged<'a, TAG_SHORT_KEYS, SLOTS, 4>, Tagged<'a, TAG_LONG_KEYS, SLOTS, 5>>;
 
 impl Quality {
     /// The words of the match finder.
     const fn hash_words(self) -> usize {
         match self {
-            Self::Q4 => (1 << Q4_SHORT_BITS) + (1 << Q4_LONG_BITS),
-            Self::Q5 | Self::Q6 => {
-                (1 << TAG_SHORT_BITS)
-                    + (1 << (TAG_SHORT_BITS + self.ring_bits()))
-                    + (1 << TAG_LONG_BITS)
-                    + (1 << (TAG_LONG_BITS + self.ring_bits()))
-            }
+            Self::Q4 => Q4_SHORT_KEYS + Q4_LONG_KEYS,
+            Self::Q5 | Self::Q6 => (TAG_SHORT_KEYS + TAG_LONG_KEYS) * (1 + self.slots()),
         }
     }
 
-    const fn ring_bits(self) -> u32 {
+    /// The positions that the ring of each hash keeps.
+    const fn slots(self) -> usize {
         match self {
-            Self::Q4 | Self::Q5 => 4,
-            Self::Q6 => 5,
+            Self::Q4 | Self::Q5 => 16,
+            Self::Q6 => 32,
         }
     }
 
     const fn tag_bytes(self) -> usize {
         match self {
             Self::Q4 => 0,
-            Self::Q5 | Self::Q6 => {
-                (1 << (TAG_SHORT_BITS + self.ring_bits())) + (1 << (TAG_LONG_BITS + self.ring_bits()))
-            }
+            Self::Q5 | Self::Q6 => (TAG_SHORT_KEYS + TAG_LONG_KEYS) * self.slots(),
         }
     }
 
@@ -449,18 +444,40 @@ where
         let from = SWITCH_FROM.saturating_sub(base);
         let window = (1 << self.window_bits) - 16;
         let scratch = &mut self.scratch;
+        // Each arm runs the parse with the finder of its quality.
+        macro_rules! run {
+            ($finder:expr) => {{
+                let mut finder = $finder;
+                let need = s.run(
+                    &mut finder,
+                    &mut areas,
+                    data,
+                    header,
+                    end,
+                    sync,
+                    window,
+                    maps,
+                    scratch,
+                    output,
+                    written,
+                );
+                s.lookups = [finder.short.lookups, finder.long.lookups];
+                s.long_filled = finder.filled;
+                need
+            }};
+        }
         match quality {
             Quality::Q4 => {
-                let (short, long) = hash.split_at_mut(1 << Q4_SHORT_BITS);
-                let mut finder: Q4Finder<'_> = Switch {
+                let (short, long) = hash.split_at_mut(Q4_SHORT_KEYS);
+                let finder: Q4Finder<'_> = Switch {
                     short: Sweep {
-                        slots: short,
+                        slots: table(short),
                         origin,
                         base,
                         lookups: s.lookups[0],
                     },
                     long: Sweep {
-                        slots: long,
+                        slots: table(long),
                         origin,
                         base,
                         lookups: s.lookups[1],
@@ -469,69 +486,56 @@ where
                     history: window,
                     filled: s.long_filled,
                 };
-                let need = s.run(
-                    &mut finder,
-                    &mut areas,
-                    data,
-                    header,
-                    end,
-                    sync,
-                    window,
-                    maps,
-                    scratch,
-                    output,
-                    written,
-                );
-                s.lookups = [finder.short.lookups, finder.long.lookups];
-                s.long_filled = finder.filled;
-                need
+                run!(finder)
             }
-            Quality::Q5 | Quality::Q6 => {
-                let ring_bits = quality.ring_bits();
-                let (short_counts, rest) = hash.split_at_mut(1 << TAG_SHORT_BITS);
-                let (short_positions, rest) = rest.split_at_mut(1 << (TAG_SHORT_BITS + ring_bits));
-                let (long_counts, long_positions) = rest.split_at_mut(1 << TAG_LONG_BITS);
-                let (short_tags, long_tags) = tags.split_at_mut(1 << (TAG_SHORT_BITS + ring_bits));
-                let mut finder: TagFinder<'_> = Switch {
-                    short: Tagged {
-                        counts: short_counts,
-                        positions: short_positions,
-                        tags: short_tags,
-                        ring_bits,
-                        origin,
-                        lookups: s.lookups[0],
-                    },
-                    long: Tagged {
-                        counts: long_counts,
-                        positions: long_positions,
-                        tags: long_tags,
-                        ring_bits,
-                        origin,
-                        lookups: s.lookups[1],
-                    },
-                    from,
-                    history: window,
-                    filled: s.long_filled,
-                };
-                let need = s.run(
-                    &mut finder,
-                    &mut areas,
-                    data,
-                    header,
-                    end,
-                    sync,
-                    window,
-                    maps,
-                    scratch,
-                    output,
-                    written,
-                );
-                s.lookups = [finder.short.lookups, finder.long.lookups];
-                s.long_filled = finder.filled;
-                need
-            }
+            Quality::Q5 => run!(tag_finder::<16>(hash, tags, origin, from, window, s)),
+            Quality::Q6 => run!(tag_finder::<32>(hash, tags, origin, from, window, s)),
         }
     }
+}
+
+/// The tagged finders of rings of `SLOTS` positions in the tables `hash` and `tags`, for the stream of `s`.
+fn tag_finder<'a, const SLOTS: usize>(
+    hash: &'a mut [u32],
+    tags: &'a mut [u8],
+    origin: u32,
+    from: usize,
+    history: usize,
+    s: &State,
+) -> TagFinder<'a, SLOTS> {
+    let (short_counts, rest) = hash.split_at_mut(TAG_SHORT_KEYS);
+    let (short_positions, rest) = rest.split_at_mut(TAG_SHORT_KEYS * SLOTS);
+    let (long_counts, long_positions) = rest.split_at_mut(TAG_LONG_KEYS);
+    let (short_tags, long_tags) = tags.split_at_mut(TAG_SHORT_KEYS * SLOTS);
+    Switch {
+        short: Tagged {
+            counts: table(short_counts),
+            positions: rows(short_positions),
+            tags: rows(short_tags),
+            origin,
+            lookups: s.lookups[0],
+        },
+        long: Tagged {
+            counts: table(long_counts),
+            positions: rows(long_positions),
+            tags: rows(long_tags),
+            origin,
+            lookups: s.lookups[1],
+        },
+        from,
+        history,
+        filled: s.long_filled,
+    }
+}
+
+/// `slice` as a table of `N` entries. The sizes of the encoder give each table its length.
+fn table<T, const N: usize>(slice: &mut [T]) -> &mut [T; N] {
+    slice.try_into().expect("the encoder sizes each table")
+}
+
+/// `slice` as `N` rows of `SLOTS` entries.
+fn rows<T, const SLOTS: usize, const N: usize>(slice: &mut [T]) -> &mut [[T; SLOTS]; N] {
+    table(slice.as_chunks_mut::<SLOTS>().0)
 }
 
 /// The window size of the stream header, RFC 7932 Section 9.1, as bits and their count.

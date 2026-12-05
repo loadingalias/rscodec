@@ -436,9 +436,9 @@ fn hash_bytes(data: &[u8], at: usize, bytes: u32, bits: u32) -> u32 {
     }
 }
 
-/// A match finder where each hash of `BYTES` bytes has 4 slots, and a position replaces one of them.
-pub(super) struct Sweep<'a, const BITS: u32, const BYTES: u32, const DICTIONARY: bool> {
-    pub(super) slots: &'a mut [u32],
+/// A match finder where each hash of `BYTES` bytes has 4 slots of `KEYS`, and a position replaces one of them.
+pub(super) struct Sweep<'a, const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> {
+    pub(super) slots: &'a mut [u32; KEYS],
     /// The value of the first byte of the data. Each value below the first position of the stream belongs to an
     /// earlier stream.
     pub(super) origin: u32,
@@ -447,16 +447,16 @@ pub(super) struct Sweep<'a, const BITS: u32, const BYTES: u32, const DICTIONARY:
     pub(super) lookups: Lookups,
 }
 
-impl<const BITS: u32, const BYTES: u32, const DICTIONARY: bool> Sweep<'_, BITS, BYTES, DICTIONARY> {
-    const MASK: usize = (1 << BITS) - 1;
+impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Sweep<'_, KEYS, BYTES, DICTIONARY> {
+    const MASK: usize = KEYS - 1;
 
     #[inline]
     fn hash(data: &[u8], at: usize) -> usize {
-        hash_bytes(data, at, BYTES, BITS) as usize
+        hash_bytes(data, at, BYTES, KEYS.trailing_zeros()) as usize
     }
 }
 
-impl<const BITS: u32, const BYTES: u32, const DICTIONARY: bool> Finder for Sweep<'_, BITS, BYTES, DICTIONARY> {
+impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Finder for Sweep<'_, KEYS, BYTES, DICTIONARY> {
     const LAZY_FROM_LENGTH: bool = true;
 
     fn reach(&self, _: usize) -> usize {
@@ -546,32 +546,30 @@ impl<const BITS: u32, const BYTES: u32, const DICTIONARY: bool> Finder for Sweep
     }
 }
 
-/// A match finder where each hash of `BYTES` bytes keeps its last 16 or 32 positions in a ring, with an 8-bit tag
-/// of the hash for each, so a search compares the data only where the tags agree.
-pub(super) struct Tagged<'a, const BITS: u32, const BYTES: u32> {
+/// A match finder where each of `KEYS` hashes of `BYTES` bytes keeps its last `SLOTS` positions in a ring, with an
+/// 8-bit tag of the hash for each, so a search compares the data only where the tags agree.
+pub(super) struct Tagged<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32> {
     /// The positions stored for each hash, which also set the next slot.
-    pub(super) counts: &'a mut [u32],
-    pub(super) positions: &'a mut [u32],
-    pub(super) tags: &'a mut [u8],
-    /// The slots of each hash: 4 for 16, 5 for 32.
-    pub(super) ring_bits: u32,
+    pub(super) counts: &'a mut [u32; KEYS],
+    pub(super) positions: &'a mut [[u32; SLOTS]; KEYS],
+    pub(super) tags: &'a mut [[u8; SLOTS]; KEYS],
     /// The value of the first position of the stream. Each value below it belongs to an earlier stream.
     pub(super) origin: u32,
     pub(super) lookups: Lookups,
 }
 
-impl<const BITS: u32, const BYTES: u32> Tagged<'_, BITS, BYTES> {
+impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Tagged<'_, KEYS, SLOTS, BYTES> {
     /// The key of the ring and the tag of the bytes at `at`.
     #[inline]
     fn hash(data: &[u8], at: usize) -> (usize, u8) {
-        let h = hash_bytes(data, at, BYTES, BITS + 8);
+        let h = hash_bytes(data, at, BYTES, KEYS.trailing_zeros() + 8);
         #[expect(clippy::cast_possible_truncation, reason = "the tag is the low 8 bits")]
         let tag = h as u8;
-        ((h >> 8) as usize, tag)
+        ((h >> 8) as usize & (KEYS - 1), tag)
     }
 }
 
-impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
+impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<'_, KEYS, SLOTS, BYTES> {
     const LAZY_FROM_LENGTH: bool = false;
 
     fn reach(&self, _: usize) -> usize {
@@ -582,17 +580,16 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
     // types, and an index past a table fails its bounds check.
     fn store(&mut self, data: &[u8], at: usize) {
         let (key, tag) = Self::hash(data, at);
-        let mask = 1_usize.wrapping_shl(self.ring_bits).wrapping_sub(1);
         let count = self.counts[key];
-        let slot = key.wrapping_shl(self.ring_bits) | (!count as usize & mask);
+        let slot = !count as usize & (SLOTS - 1);
         self.counts[key] = count.wrapping_add(1);
         #[expect(
             clippy::cast_possible_truncation,
             reason = "the origin and a position stay below 2^32"
         )]
         let value = self.origin.wrapping_add(at as u32);
-        self.positions[slot] = value;
-        self.tags[slot] = tag;
+        self.positions[key][slot] = value;
+        self.tags[key][slot] = tag;
     }
 
     fn find(
@@ -610,15 +607,15 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
         let mut best_len = out.len;
         let (key, tag) = Self::hash(data, at);
         // The tags of the ring first, so that their load overlaps the test of the last distances.
-        let size = 1_u32.wrapping_shl(self.ring_bits);
-        let mask = size.wrapping_sub(1);
+        #[expect(clippy::cast_possible_truncation, reason = "a ring has 16 or 32 slots")]
+        let size = SLOTS as u32;
+        let mask = size - 1;
         let count = self.counts[key];
-        let base = key.wrapping_shl(self.ring_bits);
         // The newest position is in the slot after the next one, and the older ones follow it.
         let head = count.wrapping_neg() & mask;
         let filled = count.min(size);
         // The slots with the tag, newest first: bit i is the i-th newest slot.
-        let mut matches = tag_matches(&self.tags[base..base.wrapping_add(size as usize)], tag);
+        let mut matches = tag_matches(&self.tags[key], tag);
         if head != 0 {
             let all = 1_u64.wrapping_shl(size).wrapping_sub(1);
             matches = (matches.wrapping_shr(head) | matches.wrapping_shl(size.wrapping_sub(head))) & all;
@@ -661,9 +658,9 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
         best_len = best_len.max(3);
         let here = (self.origin as usize).wrapping_add(at);
         while matches != 0 {
-            let slot = base | (head.wrapping_add(matches.trailing_zeros()) & mask) as usize;
+            let slot = (head.wrapping_add(matches.trailing_zeros()) & mask) as usize;
             matches &= matches.wrapping_sub(1);
-            let backward = here.wrapping_sub(self.positions[slot] as usize);
+            let backward = here.wrapping_sub(self.positions[key][slot] as usize);
             if backward > max_backward || best_len >= max_length {
                 break;
             }
@@ -687,14 +684,14 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
                 }
             }
         }
-        let slot = base | (!count & mask) as usize;
+        let slot = (!count & mask) as usize;
         #[expect(
             clippy::cast_possible_truncation,
             reason = "the origin and a position stay below 2^32"
         )]
         let value = here as u32;
-        self.positions[slot] = value;
-        self.tags[slot] = tag;
+        self.positions[key][slot] = value;
+        self.tags[key][slot] = tag;
         self.counts[key] = count.wrapping_add(1);
         if min_score == out.score {
             self.lookups.search(data, at, max_length, dictionary, 2, out);
@@ -704,7 +701,7 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
 
 /// The slots of `tags` that hold `tag`, as bits in slot order, eight slots to a word.
 #[inline(always)]
-fn tag_matches(tags: &[u8], tag: u8) -> u64 {
+fn tag_matches<const SLOTS: usize>(tags: &[u8; SLOTS], tag: u8) -> u64 {
     const LOW: u64 = 0x0101_0101_0101_0101;
     const HIGH: u64 = 0x8080_8080_8080_8080;
     let splat = u64::from(tag) * LOW;
