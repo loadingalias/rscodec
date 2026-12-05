@@ -3,7 +3,7 @@
 
 use super::super::tables::{BLOCK_COUNT, COPY, INSERT};
 use super::bits::Bits;
-use super::code::{ALPHABET_MAX, Count, Scratch, Sink, best_code, build_and_store, store};
+use super::code::{ALPHABET_MAX, Count, Scratch, Sink, best_code, build_and_store, codewords, store};
 use super::parse::{Command, Distances, floor_log2};
 use super::split::{Split, utf8_context};
 
@@ -298,7 +298,8 @@ fn put_codes<const N: usize>(w: &mut Bits<'_>, histograms: &mut [[u32; N]], alph
     let mut depth = [0_u8; ALPHABET_MAX];
     let mut bits = [0_u16; ALPHABET_MAX];
     for h in histograms {
-        let (_, built) = best_code(&h[..alphabet], alphabet, &mut depth, &mut bits, scratch);
+        let (_, built) = best_code(&h[..alphabet], alphabet, &mut depth, scratch);
+        codewords(&depth[..alphabet], &mut bits[..alphabet]);
         store(built, alphabet, &depth, alphabet, w, scratch);
         for (slot, (&d, &b)) in h.iter_mut().zip(depth.iter().zip(&bits)) {
             *slot = u32::from(b) | (u32::from(d) << 16);
@@ -323,9 +324,8 @@ pub(super) fn distance_bits(
     }
     put_trivial_map(&mut count, histograms.len(), DISTANCE_CONTEXT_BITS, scratch);
     let mut depth = [0_u8; ALPHABET_MAX];
-    let mut bits = [0_u16; ALPHABET_MAX];
     for h in histograms {
-        count.0 += best_code(&h[..alphabet], alphabet, &mut depth, &mut bits, scratch).0;
+        count.0 += best_code(&h[..alphabet], alphabet, &mut depth, scratch).0;
     }
     count.0
 }

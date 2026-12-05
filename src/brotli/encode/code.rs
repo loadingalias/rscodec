@@ -42,137 +42,88 @@ const STORAGE_ORDER: [usize; CODE_LENGTH_CODES] = [1, 2, 3, 4, 0, 5, 17, 6, 16, 
 /// The static code of the lengths of the code length codes, as codeword and length for each length 0 to 5.
 const LENGTH_OF_LENGTH: [(u64, u32); 6] = [(0, 2), (7, 4), (3, 3), (2, 2), (1, 2), (15, 4)];
 
-/// A node of a code tree.
-#[derive(Clone, Copy)]
-struct Node {
-    count: u32,
-    /// The left child, or -1 for a leaf.
-    left: i16,
-    /// The right child, or the symbol of a leaf.
-    right: i16,
-}
-
-const SENTINEL: Node = Node {
-    count: u32::MAX,
-    left: -1,
-    right: -1,
-};
-
-/// The nodes of the tree of one code, reused for each code.
+/// The work arrays of the tree of one code, reused for each code.
 pub(super) struct Tree {
-    nodes: [Node; 2 * ALPHABET_MAX + 1],
+    /// Each leaf as its count above the complement of its symbol, so ascending keys put equal counts in descending
+    /// symbol order.
+    keys: [u64; ALPHABET_MAX],
+    /// The count of each inner node, in the order the merge makes them.
+    weights: [u64; ALPHABET_MAX],
+    /// The parent of each leaf, then of each inner node.
+    parents: [u16; 2 * ALPHABET_MAX],
+    /// The depth of each inner node.
+    inner_depth: [u8; ALPHABET_MAX],
 }
 
 impl Tree {
     pub(super) const NEW: Self = Self {
-        nodes: [SENTINEL; 2 * ALPHABET_MAX + 1],
+        keys: [0; ALPHABET_MAX],
+        weights: [0; ALPHABET_MAX],
+        parents: [0; 2 * ALPHABET_MAX],
+        inner_depth: [0; ALPHABET_MAX],
     };
+
+    /// The symbol of the leaf `i`.
+    fn symbol(&self, i: usize) -> usize {
+        0xFFFF - (self.keys[i] & 0xFFFF) as usize
+    }
 }
 
-/// Gives each symbol with a count its codeword length, at most `limit`. A tree that is too deep starts again with
-/// each count raised to at least 2, then 4, and so on. The order of equal counts follows the symbol, so equal
-/// counts give equal lengths.
-pub(super) fn lengths(counts: &[u32], limit: u32, depth: &mut [u8], tree: &mut Tree) {
-    let nodes = &mut tree.nodes;
+/// Gives each symbol with a count its codeword length, at most `limit`, and the count of such symbols. A tree that
+/// is too deep starts again with each count raised to at least 2, then 4, and so on. Two queues merge the leaves,
+/// sorted, and the inner nodes, in the order they are made; a leaf goes first on a tie of counts, as in Google's
+/// encoder.
+pub(super) fn lengths(counts: &[u32], limit: u32, depth: &mut [u8], tree: &mut Tree) -> usize {
     let mut floor = 1;
     loop {
         let mut n = 0;
-        for (symbol, &count) in counts.iter().enumerate().rev() {
+        for (symbol, &count) in counts.iter().enumerate() {
             if count != 0 {
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_possible_wrap,
-                    reason = "a symbol is below 704"
-                )]
-                let right = symbol as i16;
-                nodes[n] = Node {
-                    count: count.max(floor),
-                    left: -1,
-                    right,
-                };
+                tree.keys[n] = (u64::from(count.max(floor)) << 16) | (0xFFFF - symbol as u64);
                 n += 1;
             }
         }
         assert!(n > 0, "a code has a symbol");
         if n == 1 {
-            depth[leaf(nodes[0])] = 1;
-            return;
+            depth[tree.symbol(0)] = 1;
+            return 1;
         }
-        nodes[..n].sort_unstable_by(|a, b| a.count.cmp(&b.count).then(b.right.cmp(&a.right)));
-        nodes[n] = SENTINEL;
-        nodes[n + 1] = SENTINEL;
-        // The leaves are in [0, n), sorted. The parents follow from n + 1, in the order of their counts.
-        let (mut i, mut j) = (0, n + 1);
-        for k in (1..n).rev() {
-            let mut take = || {
-                if nodes[i].count <= nodes[j].count {
+        tree.keys[..n].sort_unstable();
+        let (mut i, mut j) = (0, 0);
+        for k in 0..n - 1 {
+            let mut take = |tree: &Tree| {
+                if i < n && (j >= k || tree.keys[i] >> 16 <= tree.weights[j]) {
                     i += 1;
-                    i - 1
+                    (i - 1, tree.keys[i - 1] >> 16)
                 } else {
                     j += 1;
-                    j - 1
+                    (n + j - 1, tree.weights[j - 1])
                 }
             };
-            let (left, right) = (take(), take());
-            let end = 2 * n - k;
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_possible_wrap,
-                reason = "a node index is below 1,409"
-            )]
-            let node = Node {
-                count: nodes[left].count + nodes[right].count,
-                left: left as i16,
-                right: right as i16,
-            };
-            nodes[end] = node;
-            nodes[end + 1] = SENTINEL;
+            let (a, wa) = take(tree);
+            let (b, wb) = take(tree);
+            tree.weights[k] = wa + wb;
+            #[expect(clippy::cast_possible_truncation, reason = "a node index is below 1,408")]
+            let parent = (n + k) as u16;
+            tree.parents[a] = parent;
+            tree.parents[b] = parent;
         }
-        if set_depth(2 * n - 1, nodes, depth, limit) {
-            return;
+        // The root is the last inner node. Each other inner node is one below its parent, which comes later.
+        tree.inner_depth[n - 2] = 0;
+        for k in (0..n - 2).rev() {
+            tree.inner_depth[k] = tree.inner_depth[usize::from(tree.parents[n + k]) - n] + 1;
+        }
+        let deepest = (0..n)
+            .map(|leaf| tree.inner_depth[usize::from(tree.parents[leaf]) - n] + 1)
+            .max()
+            .unwrap_or(0);
+        if u32::from(deepest) <= limit {
+            for leaf in 0..n {
+                depth[tree.symbol(leaf)] = tree.inner_depth[usize::from(tree.parents[leaf]) - n] + 1;
+            }
+            return n;
         }
         floor *= 2;
-    }
-}
-
-/// The symbol of a leaf.
-const fn leaf(node: Node) -> usize {
-    index(node.right)
-}
-
-#[expect(clippy::cast_sign_loss, reason = "a child or a symbol is not negative")]
-const fn index(i: i16) -> usize {
-    i as usize
-}
-
-/// Gives each leaf below `root` its depth. Fails when a leaf is deeper than `limit`.
-fn set_depth(root: usize, nodes: &[Node], depth: &mut [u8], limit: u32) -> bool {
-    // The right child of each node on the path that is still to visit, or `usize::MAX`.
-    let mut stack = [usize::MAX; 16];
-    let mut level = 0;
-    let mut p = root;
-    loop {
-        let node = nodes[p];
-        if node.left >= 0 {
-            level += 1;
-            if level > limit as usize {
-                return false;
-            }
-            stack[level] = index(node.right);
-            p = index(node.left);
-            continue;
-        }
-        #[expect(clippy::cast_possible_truncation, reason = "a level is at most 15")]
-        let d = level as u8;
-        depth[leaf(node)] = d;
-        while stack[level] == usize::MAX {
-            if level == 0 {
-                return true;
-            }
-            level -= 1;
-        }
-        p = stack[level];
-        stack[level] = usize::MAX;
     }
 }
 
@@ -190,6 +141,7 @@ pub(super) fn codewords(depth: &[u8], bits: &mut [u16]) {
         next[len] = code;
     }
     for (&d, b) in depth.iter().zip(bits) {
+        *b = 0;
         if d != 0 {
             let d = usize::from(d);
             #[expect(
@@ -468,29 +420,31 @@ pub(super) struct Built {
     count: usize,
 }
 
-/// Builds the code of `histogram` into `depth` and `bits`. A code of one symbol takes no bits for it.
-pub(super) fn build(histogram: &[u32], depth: &mut [u8], bits: &mut [u16], scratch: &mut Scratch) -> Built {
+/// Builds the code lengths of `histogram` into `depth`, and gives the bits of the symbols of `costs` with them.
+/// A code of one symbol takes no bits for it.
+fn build(histogram: &[u32], costs: &[u32], depth: &mut [u8], tree: &mut Tree) -> (Built, u64) {
     let mut used = [0_usize; 4];
     let mut count = 0;
     for (symbol, &c) in histogram.iter().enumerate() {
         if c != 0 {
             if count < 4 {
                 used[count] = symbol;
-            } else if count > 4 {
-                break;
             }
             count += 1;
         }
     }
+    depth[..histogram.len()].fill(0);
     if count <= 1 {
-        depth[used[0]] = 0;
-        bits[used[0]] = 0;
-    } else {
-        depth[..histogram.len()].fill(0);
-        lengths(histogram, LENGTH_MAX, depth, &mut scratch.tree);
-        codewords(&depth[..histogram.len()], bits);
+        return (Built { used, count }, 0);
     }
-    Built { used, count }
+    let leaves = lengths(histogram, LENGTH_MAX, depth, tree);
+    let data = (0..leaves)
+        .map(|leaf| {
+            let s = tree.symbol(leaf);
+            u64::from(costs[s]) * u64::from(depth[s])
+        })
+        .sum();
+    (Built { used, count }, data)
 }
 
 /// Writes the code that `build` gave for an alphabet of `alphabet` symbols, of which the first `len` have a depth.
@@ -534,47 +488,54 @@ pub(super) fn build_and_store(
     w: &mut impl Sink,
     scratch: &mut Scratch,
 ) {
-    let built = build(histogram, depth, bits, scratch);
-    store(built, alphabet, depth, histogram.len(), w, scratch);
+    let len = histogram.len();
+    let (built, _) = build(histogram, histogram, &mut depth[..len], &mut scratch.tree);
+    codewords(&depth[..len], &mut bits[..len]);
+    store(built, alphabet, depth, len, w, scratch);
 }
 
-/// Builds the code of `counts` into `depth` and `bits`: from the counts, or from the counts that `smooth` evens out
+/// Builds the code lengths of `counts` into `depth`: from the counts, or from the counts that `smooth` evens out
 /// for longer runs of code lengths, whichever costs fewer bits with the symbols that it codes. Gives that cost.
 pub(super) fn best_code(
     counts: &[u32],
     alphabet: usize,
     depth: &mut [u8; ALPHABET_MAX],
-    bits: &mut [u16; ALPHABET_MAX],
     scratch: &mut Scratch,
 ) -> (u64, Built) {
     let len = counts.len();
+    let (raw, data) = build(counts, counts, &mut depth[..len], &mut scratch.tree);
+    let raw_cost = header_bits(raw, alphabet, &depth[..len], scratch) + data;
+    // `smooth` changes no histogram of fewer than 16 symbols.
+    if raw.count < 16 {
+        return (raw_cost, raw);
+    }
     let mut smoothed = [0_u32; ALPHABET_MAX];
     let smoothed = &mut smoothed[..len];
     smoothed.copy_from_slice(counts);
     smooth(smoothed, &mut scratch.good);
-    let cost = |built: Built, depth: &[u8], scratch: &mut Scratch| {
-        let mut cost = Count(0);
-        store(built, alphabet, depth, len, &mut cost, scratch);
-        cost.0
-            + counts
-                .iter()
-                .zip(depth)
-                .map(|(&c, &d)| u64::from(c) * u64::from(d))
-                .sum::<u64>()
-    };
-    let raw = build(counts, &mut depth[..len], &mut bits[..len], scratch);
-    let raw_cost = cost(raw, &depth[..], scratch);
     if *smoothed == *counts {
         return (raw_cost, raw);
     }
     let mut other_depth = [0_u8; ALPHABET_MAX];
-    let mut other_bits = [0_u16; ALPHABET_MAX];
-    let other = build(smoothed, &mut other_depth[..len], &mut other_bits[..len], scratch);
-    let other_cost = cost(other, &other_depth[..], scratch);
+    let (other, data) = build(smoothed, counts, &mut other_depth[..len], &mut scratch.tree);
+    let other_cost = header_bits(other, alphabet, &other_depth[..len], scratch) + data;
     if other_cost < raw_cost {
-        *depth = other_depth;
-        *bits = other_bits;
+        depth[..len].copy_from_slice(&other_depth[..len]);
         return (other_cost, other);
     }
     (raw_cost, raw)
+}
+
+/// The bits of the code of `counts` without smoothing, with the symbols that it codes.
+pub(super) fn raw_code(counts: &[u32], alphabet: usize, depth: &mut [u8; ALPHABET_MAX], scratch: &mut Scratch) -> u64 {
+    let len = counts.len();
+    let (raw, data) = build(counts, counts, &mut depth[..len], &mut scratch.tree);
+    header_bits(raw, alphabet, &depth[..len], scratch) + data
+}
+
+/// The bits of the header of a code.
+fn header_bits(built: Built, alphabet: usize, depth: &[u8], scratch: &mut Scratch) -> u64 {
+    let mut cost = Count(0);
+    store(built, alphabet, depth, depth.len(), &mut cost, scratch);
+    cost.0
 }

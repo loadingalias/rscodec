@@ -7,7 +7,7 @@ mod split;
 mod store;
 
 use bits::Bits;
-use code::{ALPHABET_MAX, Scratch};
+use code::{ALPHABET_MAX, Scratch, raw_code};
 use parse::{Command, Commands, Distances, Finder, INITIAL_DISTANCES, Lookups, Parse, Sweep, Switch, Tagged};
 use split::{Split, Splitter, bits, entropy, literal_contexts, utf8_context};
 use store::{Category, DISTANCE_SYMBOLS, MetaBlock, distance_bits, put_meta_block, put_uncompressed};
@@ -469,9 +469,39 @@ fn distance_params(
     histograms: &mut [[u32; DISTANCE_SYMBOLS]],
     scratch: &mut Scratch,
 ) -> Distances {
+    // Fewer distances than the shortest block of the splitter form one block with each candidate, so a candidate
+    // costs its one histogram: the switch codes and the context map are the same.
+    const FEW: usize = 512;
+    let mut few = [0_u32; FEW];
+    let mut count = 0;
+    for &packed in commands {
+        let cmd = Command::unpack(packed);
+        if cmd.copy != 0 && cmd.symbol >= 128 {
+            if count < FEW {
+                few[count] = cmd.code;
+            }
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return Distances::default();
+    }
+    let few = (count < FEW).then(|| &few[..count]);
     let mut cost = |params: Distances| {
+        let alphabet = params.alphabet();
+        if let Some(codes) = few {
+            let mut histogram = [0_u32; DISTANCE_SYMBOLS];
+            let mut extra = 0;
+            for &code in codes {
+                let (symbol, bits, _) = params.symbol(code);
+                histogram[usize::from(symbol)] += 1;
+                extra += u64::from(bits);
+            }
+            let mut depth = [0_u8; ALPHABET_MAX];
+            return raw_code(&histogram[..alphabet], alphabet, &mut depth, scratch) + extra;
+        }
         let (split, used, extra) = split_distances(commands, params, blocks, histograms);
-        distance_bits(&split, used, params.alphabet(), extra, scratch)
+        distance_bits(&split, used, alphabet, extra, scratch)
     };
     let mut best = (u64::MAX, Distances::default());
     let mut direct = 0;
