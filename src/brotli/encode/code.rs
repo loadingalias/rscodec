@@ -74,26 +74,49 @@ impl Tree {
     fn symbol(&self, i: usize) -> usize {
         0xFFFF - (self.keys[i] & 0xFFFF) as usize
     }
+
+    /// Makes the leaf `i` of `symbol` with `count`.
+    fn leaf(&mut self, i: usize, symbol: usize, count: u32) {
+        self.keys[i] = (u64::from(count) << 16) | (0xFFFF - symbol as u64);
+    }
 }
 
-/// Gives each symbol with a count its codeword length, at most `limit`, and the count of such symbols. A tree that
-/// is too deep starts again with each count raised to at least 2, then 4, and so on. Two queues merge the leaves,
-/// sorted, and the inner nodes, in the order they are made; a leaf goes first on a tie of counts, as in Google's
-/// encoder.
-pub(super) fn lengths(counts: &[u32], limit: u32, depth: &mut [u8], tree: &mut Tree) -> usize {
-    let mut floor = 1;
-    loop {
-        let mut n = 0;
-        for (symbol, &count) in counts.iter().enumerate() {
-            if count != 0 {
-                tree.keys[n] = (u64::from(count.max(floor)) << 16) | (0xFFFF - symbol as u64);
-                n += 1;
+/// Calls `f` with each symbol of `counts` that has a count, in order, and its count. Eight counts of zero take one
+/// test, so the cost follows the symbols in use more than the alphabet.
+#[inline]
+fn each_counted(counts: &[u32], mut f: impl FnMut(usize, u32)) {
+    let (chunks, rest) = counts.as_chunks::<8>();
+    for (c, chunk) in chunks.iter().enumerate() {
+        if chunk.iter().fold(0, |any, &count| any | count) != 0 {
+            for (k, &count) in chunk.iter().enumerate() {
+                if count != 0 {
+                    f(8 * c + k, count);
+                }
             }
         }
-        assert!(n > 0, "a code has a symbol");
-        if n == 1 {
-            depth[tree.symbol(0)] = 1;
-            return 1;
+    }
+    for (k, &count) in rest.iter().enumerate() {
+        if count != 0 {
+            f(8 * chunks.len() + k, count);
+        }
+    }
+}
+
+/// Gives the `n` leaves of `tree` their codeword lengths, at most `limit`. A tree that is too deep starts again with
+/// each count raised to at least 2, then 4, and so on. Two queues merge the leaves, sorted, and the inner nodes, in
+/// the order they are made; a leaf goes first on a tie of counts, as in Google's encoder.
+fn lengths(n: usize, limit: u32, depth: &mut [u8], tree: &mut Tree) {
+    assert!(n > 0, "a code has a symbol");
+    if n == 1 {
+        depth[tree.symbol(0)] = 1;
+        return;
+    }
+    let mut floor: u64 = 1;
+    loop {
+        if floor > 1 {
+            for key in &mut tree.keys[..n] {
+                *key = (*key).max(floor << 16 | (*key & 0xFFFF));
+            }
         }
         tree.keys[..n].sort_unstable();
         let (mut i, mut j) = (0, 0);
@@ -128,17 +151,18 @@ pub(super) fn lengths(counts: &[u32], limit: u32, depth: &mut [u8], tree: &mut T
             for leaf in 0..n {
                 depth[tree.symbol(leaf)] = tree.inner_depth[usize::from(tree.parents[leaf]) - n] + 1;
             }
-            return n;
+            return;
         }
         floor *= 2;
     }
 }
 
-/// The canonical codeword of each symbol, bit-reversed for the writer, RFC 7932 Section 3.2.
-pub(super) fn codewords(depth: &[u8], bits: &mut [u16]) {
+/// Gives `put` the canonical codeword of each of `symbols` with its length in `depth`, bit-reversed for the writer,
+/// RFC 7932 Section 3.2. `symbols` is in order and holds each symbol with a length. A symbol of length 0 gets 0.
+fn codewords(depth: &[u8], symbols: impl Iterator<Item = usize> + Clone, mut put: impl FnMut(usize, u16)) {
     let mut per_length = [0_u32; 16];
-    for &d in depth {
-        per_length[usize::from(d)] += 1;
+    for s in symbols.clone() {
+        per_length[usize::from(depth[s])] += 1;
     }
     per_length[0] = 0;
     let mut next = [0_u32; 16];
@@ -147,18 +171,44 @@ pub(super) fn codewords(depth: &[u8], bits: &mut [u16]) {
         code = (code + per_length[len - 1]) << 1;
         next[len] = code;
     }
-    for (&d, b) in depth.iter().zip(bits) {
-        *b = 0;
-        if d != 0 {
-            let d = usize::from(d);
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "a codeword of a complete code has its length in bits"
-            )]
-            let reversed = (next[d] as u16).reverse_bits() >> (16 - d);
-            *b = reversed;
-            next[d] += 1;
+    for s in symbols {
+        let d = usize::from(depth[s]);
+        if d == 0 {
+            put(s, 0);
+            continue;
         }
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a codeword of a complete code has its length in bits"
+        )]
+        let reversed = (next[d] as u16).reverse_bits() >> (16 - d);
+        put(s, reversed);
+        next[d] += 1;
+    }
+}
+
+/// The codeword lengths of a code, and its symbols with a count. Only the lengths of those symbols are valid.
+pub(super) struct Code {
+    depth: [u8; ALPHABET_MAX],
+    /// The symbols with a count, in order. With no such symbol, the first is 0.
+    symbols: [u16; ALPHABET_MAX],
+    count: usize,
+}
+
+impl Code {
+    pub(super) const NEW: Self = Self {
+        depth: [0; ALPHABET_MAX],
+        symbols: [0; ALPHABET_MAX],
+        count: 0,
+    };
+
+    fn symbols(&self) -> impl Iterator<Item = usize> + Clone {
+        self.symbols[..self.count].iter().map(|&s| usize::from(s))
+    }
+
+    /// Gives `put` each symbol with a count, its codeword, and its length.
+    pub(super) fn each(&self, mut put: impl FnMut(usize, u16, u8)) {
+        codewords(&self.depth, self.symbols(), |s, bits| put(s, bits, self.depth[s]));
     }
 }
 
@@ -340,21 +390,41 @@ fn run(out: &mut impl LengthOut, symbol: u8, bits: u32, mut reps: usize) {
     }
 }
 
-/// The code length symbols of `depth`. A code of more than 50 symbols uses runs where they save.
-fn length_symbols(depth: &[u8], out: &mut impl LengthOut) {
-    let alphabet = depth.len();
-    let length = depth.iter().rposition(|&d| d != 0).map_or(0, |last| last + 1);
-    let depth = &depth[..length];
+/// The runs of the lengths of `code`, in order: the zeros before each run, then a run of one length over adjacent
+/// symbols. The zeros after the last symbol make no run.
+fn runs(code: &Code) -> impl Iterator<Item = (usize, u8, usize)> + '_ {
+    let symbols = &code.symbols[..code.count];
+    let (mut i, mut next) = (0, 0);
+    core::iter::from_fn(move || {
+        let &first = symbols.get(i)?;
+        let first = usize::from(first);
+        let value = code.depth[first];
+        let mut len = 1;
+        while symbols
+            .get(i + len)
+            .is_some_and(|&s| usize::from(s) == first + len && code.depth[first + len] == value)
+        {
+            len += 1;
+        }
+        let zeros = first - next;
+        (i, next) = (i + len, first + len);
+        Some((zeros, value, len))
+    })
+}
+
+/// The code length symbols of `code`, a code of at least two symbols over `alphabet`. A code over more than 50
+/// symbols uses repeats where they save.
+fn length_symbols(code: &Code, alphabet: usize, out: &mut impl LengthOut) {
     let (mut rle_nonzero, mut rle_zero) = (false, false);
     if alphabet > 50 {
         let (mut reps_zero, mut reps_nonzero, mut count_zero, mut count_nonzero) = (0, 0, 1, 1);
-        for run in depth.chunk_by(|a, b| a == b) {
-            if run.len() >= 3 && run[0] == 0 {
-                reps_zero += run.len();
+        for (zeros, _, len) in runs(code) {
+            if zeros >= 3 {
+                reps_zero += zeros;
                 count_zero += 1;
             }
-            if run.len() >= 4 && run[0] != 0 {
-                reps_nonzero += run.len();
+            if len >= 4 {
+                reps_nonzero += len;
                 count_nonzero += 1;
             }
         }
@@ -362,21 +432,23 @@ fn length_symbols(depth: &[u8], out: &mut impl LengthOut) {
         rle_zero = reps_zero > count_zero * 2;
     }
     let mut previous = INITIAL_REPEATED_LENGTH;
-    let mut i = 0;
-    while i < length {
-        let value = depth[i];
-        let reps = if (value != 0 && rle_nonzero) || (value == 0 && rle_zero) {
-            depth[i..].iter().take_while(|&&d| d == value).count()
+    for (zero_run, value, len) in runs(code) {
+        if rle_zero && zero_run > 0 {
+            zeros(out, zero_run);
         } else {
-            1
-        };
-        if value == 0 {
-            zeros(out, reps);
-        } else {
-            repeat(out, previous, value, reps);
-            previous = value;
+            for _ in 0..zero_run {
+                zeros(out, 1);
+            }
         }
-        i += reps;
+        if rle_nonzero {
+            repeat(out, previous, value, len);
+        } else {
+            for _ in 0..len {
+                repeat(out, previous, value, 1);
+                previous = value;
+            }
+        }
+        previous = value;
     }
 }
 
@@ -395,24 +467,30 @@ impl Scratch {
     };
 }
 
-/// Writes a complex prefix code with the lengths `depth`, RFC 7932 Section 3.5. A cost counts the code length
-/// symbols without listing them.
-fn store_complex<W: Sink>(depth: &[u8], w: &mut W, scratch: &mut Scratch) {
+/// Writes the complex prefix code `code` over `alphabet` symbols, RFC 7932 Section 3.5. A cost counts the code
+/// length symbols without listing them.
+fn store_complex<W: Sink>(code: &Code, alphabet: usize, w: &mut W, scratch: &mut Scratch) {
     let mut histogram = LengthCounts([0; CODE_LENGTH_CODES]);
     let symbols = &mut scratch.lengths;
     if W::STREAM {
         symbols.len = 0;
-        length_symbols(depth, symbols);
+        length_symbols(code, alphabet, symbols);
         for &s in &symbols.symbols[..symbols.len] {
             histogram.0[usize::from(s)] += 1;
         }
     } else {
-        length_symbols(depth, &mut histogram);
+        length_symbols(code, alphabet, &mut histogram);
     }
     let histogram = histogram.0;
-    let used = histogram.iter().filter(|&&c| c != 0).count();
+    let mut used = 0;
+    for (symbol, &count) in histogram.iter().enumerate() {
+        if count != 0 {
+            scratch.tree.leaf(used, symbol, count);
+            used += 1;
+        }
+    }
     let mut lengths = [0_u8; CODE_LENGTH_CODES];
-    self::lengths(&histogram, CODE_LENGTH_MAX, &mut lengths, &mut scratch.tree);
+    self::lengths(used, CODE_LENGTH_MAX, &mut lengths, &mut scratch.tree);
     // The lengths of the code length codes: trailing zeros are left out, and the first two or three when zero.
     let mut stored = CODE_LENGTH_CODES;
     if used > 1 {
@@ -446,7 +524,7 @@ fn store_complex<W: Sink>(depth: &[u8], w: &mut W, scratch: &mut Scratch) {
         return;
     }
     let mut codes = [0_u16; CODE_LENGTH_CODES];
-    codewords(&lengths, &mut codes);
+    codewords(&lengths, 0..CODE_LENGTH_CODES, |s, bits| codes[s] = bits);
     let symbols = &scratch.lengths;
     for (&s, &extra) in symbols.symbols[..symbols.len].iter().zip(&symbols.extra) {
         w.put(u32::from(lengths[usize::from(s)]), u64::from(codes[usize::from(s)]));
@@ -467,55 +545,54 @@ fn put_count(w: &mut impl Sink, mut bits: u64) {
     }
 }
 
-/// The symbols of a code that a simple code lists, and the count of symbols with a count.
-#[derive(Clone, Copy)]
-pub(super) struct Built {
-    used: [usize; 4],
-    count: usize,
-}
-
-/// Builds the code lengths of `histogram` into `depth`, and gives the bits of the symbols of `costs` with them.
-/// A code of one symbol takes no bits for it.
-fn build(histogram: &[u32], costs: &[u32], depth: &mut [u8], tree: &mut Tree) -> (Built, u64) {
-    let mut used = [0_usize; 4];
-    let mut count = 0;
-    for (symbol, &c) in histogram.iter().enumerate() {
-        if c != 0 {
-            if count < 4 {
-                used[count] = symbol;
-            }
-            count += 1;
-        }
+/// Builds `code` from `histogram`, and gives the bits of the symbols of `costs` with it. A code of one symbol takes
+/// no bits for it.
+fn build(histogram: &[u32], costs: &[u32], code: &mut Code, tree: &mut Tree) -> u64 {
+    let mut n = 0;
+    each_counted(histogram, |symbol, count| {
+        #[expect(clippy::cast_possible_truncation, reason = "a symbol is below 704")]
+        let s = symbol as u16;
+        code.symbols[n] = s;
+        tree.leaf(n, symbol, count);
+        n += 1;
+    });
+    code.count = n;
+    if n == 0 {
+        code.symbols[0] = 0;
     }
-    depth[..histogram.len()].fill(0);
-    if count <= 1 {
-        return (Built { used, count }, 0);
+    if n <= 1 {
+        code.depth[usize::from(code.symbols[0])] = 0;
+        return 0;
     }
-    let leaves = lengths(histogram, LENGTH_MAX, depth, tree);
-    let data = (0..leaves)
+    lengths(n, LENGTH_MAX, &mut code.depth, tree);
+    (0..n)
         .map(|leaf| {
             let s = tree.symbol(leaf);
-            u64::from(costs[s]) * u64::from(depth[s])
+            u64::from(costs[s]) * u64::from(code.depth[s])
         })
-        .sum();
-    (Built { used, count }, data)
+        .sum()
 }
 
-/// Writes the code that `build` gave for an alphabet of `alphabet` symbols, of which the first `len` have a depth.
-pub(super) fn store(built: Built, alphabet: usize, depth: &[u8], len: usize, w: &mut impl Sink, scratch: &mut Scratch) {
+/// Writes `code`, a code over `alphabet` symbols.
+pub(super) fn store(code: &Code, alphabet: usize, w: &mut impl Sink, scratch: &mut Scratch) {
     let symbol_bits = usize::BITS - (alphabet - 1).leading_zeros();
-    let Built { mut used, count } = built;
+    let count = code.count;
     if count <= 1 {
         w.put(4, 1);
-        w.put(symbol_bits, used[0] as u64);
+        w.put(symbol_bits, u64::from(code.symbols[0]));
         return;
     }
     if count > 4 {
-        store_complex(&depth[..len], w, scratch);
+        store_complex(code, alphabet, w, scratch);
         return;
     }
     // A simple code lists its symbols by length, RFC 7932 Section 3.4.
+    let mut used = [0_usize; 4];
+    for (u, s) in used.iter_mut().zip(code.symbols()) {
+        *u = s;
+    }
     let used = &mut used[..count];
+    let depth = &code.depth;
     for i in 0..count {
         for j in i + 1..count {
             if depth[used[j]] < depth[used[i]] {
@@ -533,7 +610,8 @@ pub(super) fn store(built: Built, alphabet: usize, depth: &[u8], len: usize, w: 
     }
 }
 
-/// Builds the code of `histogram` into `depth` and `bits`, and writes it.
+/// Builds the code of `histogram` into `depth` and `bits`, and writes it. The other entries of `depth` and `bits`
+/// stay as they are.
 pub(super) fn build_and_store(
     histogram: &[u32],
     alphabet: usize,
@@ -542,55 +620,51 @@ pub(super) fn build_and_store(
     w: &mut impl Sink,
     scratch: &mut Scratch,
 ) {
-    let len = histogram.len();
-    let (built, _) = build(histogram, histogram, &mut depth[..len], &mut scratch.tree);
-    codewords(&depth[..len], &mut bits[..len]);
-    store(built, alphabet, depth, len, w, scratch);
+    let mut code = Code::NEW;
+    build(histogram, histogram, &mut code, &mut scratch.tree);
+    code.each(|s, b, d| {
+        depth[s] = d;
+        bits[s] = b;
+    });
+    store(&code, alphabet, w, scratch);
 }
 
-/// Builds the code lengths of `counts` into `depth`: from the counts, or from the counts that `smooth` evens out
-/// for longer runs of code lengths, whichever costs fewer bits with the symbols that it codes. Gives that cost, and
-/// the bits of the symbols alone.
-pub(super) fn best_code(
-    counts: &[u32],
-    alphabet: usize,
-    depth: &mut [u8; ALPHABET_MAX],
-    scratch: &mut Scratch,
-) -> (u64, u64, Built) {
+/// Builds `code` from `counts`, or from the counts that `smooth` evens out for longer runs of code lengths,
+/// whichever costs fewer bits with the symbols that it codes. Gives that cost, and the bits of the symbols alone.
+pub(super) fn best_code(counts: &[u32], alphabet: usize, code: &mut Code, scratch: &mut Scratch) -> (u64, u64) {
     let len = counts.len();
-    let (raw, data) = build(counts, counts, &mut depth[..len], &mut scratch.tree);
-    let raw_cost = header_bits(raw, alphabet, &depth[..len], scratch) + data;
+    let data = build(counts, counts, code, &mut scratch.tree);
+    let raw_cost = header_bits(code, alphabet, scratch) + data;
     // `smooth` changes no histogram of fewer than 16 symbols.
-    if raw.count < 16 {
-        return (raw_cost, data, raw);
+    if code.count < 16 {
+        return (raw_cost, data);
     }
     let mut smoothed = [0_u32; ALPHABET_MAX];
     let smoothed = &mut smoothed[..len];
     smoothed.copy_from_slice(counts);
     smooth(smoothed, &mut scratch.good);
     if *smoothed == *counts {
-        return (raw_cost, data, raw);
+        return (raw_cost, data);
     }
-    let mut other_depth = [0_u8; ALPHABET_MAX];
-    let (other, other_data) = build(smoothed, counts, &mut other_depth[..len], &mut scratch.tree);
-    let other_cost = header_bits(other, alphabet, &other_depth[..len], scratch) + other_data;
+    let mut other = Code::NEW;
+    let other_data = build(smoothed, counts, &mut other, &mut scratch.tree);
+    let other_cost = header_bits(&other, alphabet, scratch) + other_data;
     if other_cost < raw_cost {
-        depth[..len].copy_from_slice(&other_depth[..len]);
-        return (other_cost, other_data, other);
+        *code = other;
+        return (other_cost, other_data);
     }
-    (raw_cost, data, raw)
+    (raw_cost, data)
 }
 
 /// The bits of the code of `counts` without smoothing, with the symbols that it codes.
-pub(super) fn raw_code(counts: &[u32], alphabet: usize, depth: &mut [u8; ALPHABET_MAX], scratch: &mut Scratch) -> u64 {
-    let len = counts.len();
-    let (raw, data) = build(counts, counts, &mut depth[..len], &mut scratch.tree);
-    header_bits(raw, alphabet, &depth[..len], scratch) + data
+pub(super) fn raw_code(counts: &[u32], alphabet: usize, code: &mut Code, scratch: &mut Scratch) -> u64 {
+    let data = build(counts, counts, code, &mut scratch.tree);
+    header_bits(code, alphabet, scratch) + data
 }
 
 /// The bits of the header of a code.
-fn header_bits(built: Built, alphabet: usize, depth: &[u8], scratch: &mut Scratch) -> u64 {
+fn header_bits(code: &Code, alphabet: usize, scratch: &mut Scratch) -> u64 {
     let mut cost = Count(0);
-    store(built, alphabet, depth, depth.len(), &mut cost, scratch);
+    store(code, alphabet, &mut cost, scratch);
     cost.0
 }

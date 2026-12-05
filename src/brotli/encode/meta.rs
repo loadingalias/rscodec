@@ -3,7 +3,7 @@
 
 use super::super::tables::{COPY, INSERT};
 use super::bits::Bits;
-use super::code::{ALPHABET_MAX, Scratch, raw_code};
+use super::code::{ALPHABET_MAX, Code, Scratch, raw_code};
 use super::parse::{Command, Distances};
 use super::split::{Area, Split, Splitter, UTF8_COMPLEX, UTF8_SIMPLE, bits, entropy, shannon, utf8_context};
 use super::store::{Codes, DISTANCE_SYMBOLS, Header, Switches, distance_bits, put_header};
@@ -545,12 +545,11 @@ impl Builder {
             let params = if codes.is_empty() {
                 Distances::default()
             } else {
+                let (mut h, mut code) = ([0_u32; DISTANCE_SYMBOLS], Code::NEW);
                 walk(|params| {
-                    let mut h = [0_u32; DISTANCE_SYMBOLS];
                     let extra = histogram(params, &mut h);
                     let alphabet = params.alphabet();
-                    let mut depth = [0_u8; ALPHABET_MAX];
-                    raw_code(&h[..alphabet], alphabet, &mut depth, scratch) + extra
+                    raw_code(&h[..alphabet], alphabet, &mut code, scratch) + extra
                 })
             };
             let single = &mut areas.single;

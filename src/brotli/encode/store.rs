@@ -3,7 +3,7 @@
 
 use super::super::tables::BLOCK_COUNT;
 use super::bits::Bits;
-use super::code::{ALPHABET_MAX, Count, Scratch, Sink, best_code, build_and_store, codewords, store};
+use super::code::{ALPHABET_MAX, Code, Count, Scratch, Sink, best_code, build_and_store, store};
 use super::parse::{Distances, floor_log2};
 use super::split::Split;
 
@@ -324,17 +324,14 @@ pub(super) fn put_codes(
     alphabet: usize,
     scratch: &mut Scratch,
 ) -> u64 {
-    let mut depth = [0_u8; ALPHABET_MAX];
-    let mut bits = [0_u16; ALPHABET_MAX];
+    let mut code = Code::NEW;
     let mut data = 0;
     for h in histograms.chunks_exact_mut(stride).take(count) {
-        let (_, symbols, built) = best_code(&h[..alphabet], alphabet, &mut depth, scratch);
+        let (_, symbols) = best_code(&h[..alphabet], alphabet, &mut code, scratch);
         data += symbols;
-        codewords(&depth[..alphabet], &mut bits[..alphabet]);
-        store(built, alphabet, &depth, alphabet, w, scratch);
-        for (slot, (&d, &b)) in h.iter_mut().zip(depth.iter().zip(&bits)).take(alphabet) {
-            *slot = u32::from(b) | (u32::from(d) << 16);
-        }
+        store(&code, alphabet, w, scratch);
+        // Each symbol without a count keeps its count of 0, which is the code of no bits.
+        code.each(|s, bits, depth| h[s] = u32::from(bits) | (u32::from(depth) << 16));
     }
     data
 }
@@ -354,9 +351,9 @@ pub(super) fn distance_bits(
     let switches = Switches::store(split, &mut bits, scratch);
     bits.0 += switches.data_bits(split);
     put_trivial_map(&mut bits, count, DISTANCE_CONTEXT_BITS, scratch);
-    let mut depth = [0_u8; ALPHABET_MAX];
+    let mut code = Code::NEW;
     for h in histograms.chunks_exact(stride).take(count) {
-        bits.0 += best_code(&h[..alphabet], alphabet, &mut depth, scratch).0;
+        bits.0 += best_code(&h[..alphabet], alphabet, &mut code, scratch).0;
     }
     bits.0
 }
