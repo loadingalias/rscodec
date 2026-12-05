@@ -212,53 +212,53 @@ impl Code {
     }
 }
 
-/// Changes the counts so that their lengths form longer runs, which the code length symbols 16 and 17 store in
-/// less. Long runs of equal or zero counts stay, and a stride of similar counts takes their mean.
-fn smooth(counts: &mut [u32], good: &mut [bool; ALPHABET_MAX]) {
+/// Changes `counts`, the counts of the code `raw` up to its last symbol, so that their lengths form longer runs, which
+/// the code length symbols 16 and 17 store in less. Long runs of equal or zero counts stay, and a stride of similar
+/// counts takes their mean. Gives whether a count changed.
+fn smooth(counts: &mut [u32], raw: &Code, good: &mut [bool; ALPHABET_MAX]) -> bool {
     const STREAK_LIMIT: usize = 1240;
-    let nonzeros = counts.iter().filter(|&&c| c != 0).count();
+    let nonzeros = raw.count;
     if nonzeros < 16 {
-        return;
+        return false;
     }
-    let Some(last) = counts.iter().rposition(|&c| c != 0) else {
-        return;
-    };
-    let counts = &mut counts[..=last];
     let length = counts.len();
-    let smallest = counts.iter().copied().filter(|&c| c != 0).min().unwrap_or(0);
+    let mut changed = false;
+    let smallest = raw.symbols().map(|s| counts[s]).min().unwrap_or(0);
     if smallest < 4 && length - nonzeros < 6 {
         for i in 1..length - 1 {
             if counts[i - 1] != 0 && counts[i] == 0 && counts[i + 1] != 0 {
                 counts[i] = 1;
+                changed = true;
             }
         }
     }
     if nonzeros < 28 {
-        return;
+        return changed;
     }
     // Mark each run of at least 5 zeros, or of at least 7 equal counts.
     let good = &mut good[..length];
     good.fill(false);
-    let mut symbol = counts[0];
-    let mut step = 0;
-    for i in 0..=length {
-        if i == length || counts[i] != symbol {
-            if (symbol == 0 && step >= 5) || (symbol != 0 && step >= 7) {
-                good[i - step..i].fill(true);
-            }
-            step = 1;
-            if i != length {
-                symbol = counts[i];
-            }
-        } else {
-            step += 1;
+    let mut start = 0;
+    for run in counts.chunk_by(|a, b| a == b) {
+        let end = start + run.len();
+        if run.len() >= if run[0] == 0 { 5 } else { 7 } {
+            good[start..end].fill(true);
         }
+        start = end;
     }
     // Replace each stride of similar counts with their mean, in 24.8 fixed point.
     let mut stride = 0;
     let mut limit = 256 * (counts[0] as usize + counts[1] as usize + counts[2] as usize) / 3 + 420;
     let mut sum = 0;
-    for i in 0..=length {
+    let mut i = 0;
+    while i <= length {
+        if i < length && i > 0 && good[i] && good[i - 1] {
+            // Each count of a marked run after its first ends a stride of one, which changes nothing, and so does the
+            // count after the run.
+            i = good[i..].iter().position(|&g| !g).map_or(length, |k| i + k);
+            stride = 1;
+            continue;
+        }
         if i == length
             || good[i]
             || (i != 0 && good[i - 1])
@@ -274,7 +274,12 @@ fn smooth(counts: &mut [u32], good: &mut [bool; ALPHABET_MAX]) {
                     ((sum + stride / 2) / stride).max(1)
                 };
                 #[expect(clippy::cast_possible_truncation, reason = "a mean is at most the largest count")]
-                counts[i - stride..i].fill(mean as u32);
+                let mean = mean as u32;
+                let strided = &mut counts[i - stride..i];
+                if strided.iter().any(|&c| c != mean) {
+                    strided.fill(mean);
+                    changed = true;
+                }
             }
             stride = 0;
             sum = 0;
@@ -296,7 +301,9 @@ fn smooth(counts: &mut [u32], good: &mut [bool; ALPHABET_MAX]) {
                 limit += 120;
             }
         }
+        i += 1;
     }
+    changed
 }
 
 /// Where the code length symbols of a code go: a list to write, or a count for a cost.
@@ -456,6 +463,7 @@ fn length_symbols(code: &Code, alphabet: usize, out: &mut impl LengthOut) {
 pub(super) struct Scratch {
     pub(super) tree: Tree,
     lengths: LengthSymbols,
+    smoothed: [u32; ALPHABET_MAX],
     good: [bool; ALPHABET_MAX],
 }
 
@@ -463,6 +471,7 @@ impl Scratch {
     pub(super) const NEW: Self = Self {
         tree: Tree::NEW,
         lengths: LengthSymbols::NEW,
+        smoothed: [0; ALPHABET_MAX],
         good: [false; ALPHABET_MAX],
     };
 }
@@ -632,22 +641,20 @@ pub(super) fn build_and_store(
 /// Builds `code` from `counts`, or from the counts that `smooth` evens out for longer runs of code lengths,
 /// whichever costs fewer bits with the symbols that it codes. Gives that cost, and the bits of the symbols alone.
 pub(super) fn best_code(counts: &[u32], alphabet: usize, code: &mut Code, scratch: &mut Scratch) -> (u64, u64) {
-    let len = counts.len();
     let data = build(counts, counts, code, &mut scratch.tree);
     let raw_cost = header_bits(code, alphabet, scratch) + data;
-    // `smooth` changes no histogram of fewer than 16 symbols.
+    // `smooth` changes no histogram of fewer than 16 symbols, nor a count after the last symbol.
     if code.count < 16 {
         return (raw_cost, data);
     }
-    let mut smoothed = [0_u32; ALPHABET_MAX];
-    let smoothed = &mut smoothed[..len];
-    smoothed.copy_from_slice(counts);
-    smooth(smoothed, &mut scratch.good);
-    if *smoothed == *counts {
+    let length = usize::from(code.symbols[code.count - 1]) + 1;
+    let smoothed = &mut scratch.smoothed[..length];
+    smoothed.copy_from_slice(&counts[..length]);
+    if !smooth(smoothed, code, &mut scratch.good) {
         return (raw_cost, data);
     }
     let mut other = Code::NEW;
-    let other_data = build(smoothed, counts, &mut other, &mut scratch.tree);
+    let other_data = build(&scratch.smoothed[..length], counts, &mut other, &mut scratch.tree);
     let other_cost = header_bits(&other, alphabet, scratch) + other_data;
     if other_cost < raw_cost {
         *code = other;
