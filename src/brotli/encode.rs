@@ -195,6 +195,8 @@ struct State {
     /// The meta-block closed for a flush.
     flushed: bool,
     lookups: [Lookups; 2],
+    /// The long hash holds the positions of the first 64 KiB.
+    long_filled: bool,
 }
 
 /// A Brotli encoder for one stream at a time.
@@ -464,6 +466,8 @@ where
                         lookups: s.lookups[1],
                     },
                     from,
+                    history: window,
+                    filled: s.long_filled,
                 };
                 let need = s.run(
                     &mut finder,
@@ -479,6 +483,7 @@ where
                     written,
                 );
                 s.lookups = [finder.short.lookups, finder.long.lookups];
+                s.long_filled = finder.filled;
                 need
             }
             Quality::Q5 | Quality::Q6 => {
@@ -505,6 +510,8 @@ where
                         lookups: s.lookups[1],
                     },
                     from,
+                    history: window,
+                    filled: s.long_filled,
                 };
                 let need = s.run(
                     &mut finder,
@@ -520,6 +527,7 @@ where
                     written,
                 );
                 s.lookups = [finder.short.lookups, finder.long.lookups];
+                s.long_filled = finder.filled;
                 need
             }
         }
@@ -563,6 +571,7 @@ impl State {
             staged: (0, 0),
             flushed: false,
             lookups: [Lookups::EMPTY; 2],
+            long_filled: false,
         }
     }
 

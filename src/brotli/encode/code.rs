@@ -4,10 +4,15 @@ use super::bits::Bits;
 
 /// A destination of bits: the writer, or a count of the bits that a choice costs.
 pub(super) trait Sink {
+    /// The bits go to the stream, not to a count.
+    const STREAM: bool;
+
     fn put(&mut self, n: u32, value: u64);
 }
 
 impl Sink for Bits<'_> {
+    const STREAM: bool = true;
+
     fn put(&mut self, n: u32, value: u64) {
         Bits::put(self, n, value);
     }
@@ -17,6 +22,8 @@ impl Sink for Bits<'_> {
 pub(super) struct Count(pub(super) u64);
 
 impl Sink for Count {
+    const STREAM: bool = false;
+
     fn put(&mut self, n: u32, _: u64) {
         self.0 += u64::from(n);
     }
@@ -242,6 +249,11 @@ fn smooth(counts: &mut [u32], good: &mut [bool; ALPHABET_MAX]) {
     }
 }
 
+/// Where the code length symbols of a code go: a list to write, or a count for a cost.
+trait LengthOut {
+    fn push(&mut self, symbol: u8, extra: u8);
+}
+
 /// The code length symbols of a code, and the extra bits of each repeat.
 pub(super) struct LengthSymbols {
     symbols: [u8; ALPHABET_MAX],
@@ -255,102 +267,116 @@ impl LengthSymbols {
         extra: [0; ALPHABET_MAX],
         len: 0,
     };
+}
 
+impl LengthOut for LengthSymbols {
     fn push(&mut self, symbol: u8, extra: u8) {
         self.symbols[self.len] = symbol;
         self.extra[self.len] = extra;
         self.len += 1;
     }
+}
 
-    /// Pushes `reps` repeats of `value` after `previous`.
-    fn repeat(&mut self, previous: u8, value: u8, mut reps: usize) {
-        if previous != value {
-            self.push(value, 0);
-            reps -= 1;
+/// The count of each code length symbol of a code.
+struct LengthCounts([u32; CODE_LENGTH_CODES]);
+
+impl LengthOut for LengthCounts {
+    fn push(&mut self, symbol: u8, _: u8) {
+        self.0[usize::from(symbol)] += 1;
+    }
+}
+
+/// Pushes `reps` repeats of `value` after `previous`.
+fn repeat(out: &mut impl LengthOut, previous: u8, value: u8, mut reps: usize) {
+    if previous != value {
+        out.push(value, 0);
+        reps -= 1;
+    }
+    if reps == 7 {
+        out.push(value, 0);
+        reps -= 1;
+    }
+    if reps < 3 {
+        for _ in 0..reps {
+            out.push(value, 0);
         }
-        if reps == 7 {
-            self.push(value, 0);
-            reps -= 1;
+    } else {
+        run(out, REPEAT_PREVIOUS, 2, reps - 3);
+    }
+}
+
+fn zeros(out: &mut impl LengthOut, mut reps: usize) {
+    if reps == 11 {
+        out.push(0, 0);
+        reps -= 1;
+    }
+    if reps < 3 {
+        for _ in 0..reps {
+            out.push(0, 0);
         }
-        if reps < 3 {
-            for _ in 0..reps {
-                self.push(value, 0);
+    } else {
+        run(out, REPEAT_ZERO, 3, reps - 3);
+    }
+}
+
+/// Pushes the repeat codes of a run, RFC 7932 Section 3.5: each code multiplies the run of the code before it, so
+/// the code of the highest digits goes first.
+fn run(out: &mut impl LengthOut, symbol: u8, bits: u32, mut reps: usize) {
+    let mut digits = [0_u8; 12];
+    let mut n = 0;
+    loop {
+        #[expect(clippy::cast_possible_truncation, reason = "the extra bits are at most 3")]
+        let digit = (reps & ((1 << bits) - 1)) as u8;
+        digits[n] = digit;
+        n += 1;
+        reps >>= bits;
+        if reps == 0 {
+            break;
+        }
+        reps -= 1;
+    }
+    for &digit in digits[..n].iter().rev() {
+        out.push(symbol, digit);
+    }
+}
+
+/// The code length symbols of `depth`. A code of more than 50 symbols uses runs where they save.
+fn length_symbols(depth: &[u8], out: &mut impl LengthOut) {
+    let alphabet = depth.len();
+    let length = depth.iter().rposition(|&d| d != 0).map_or(0, |last| last + 1);
+    let depth = &depth[..length];
+    let (mut rle_nonzero, mut rle_zero) = (false, false);
+    if alphabet > 50 {
+        let (mut reps_zero, mut reps_nonzero, mut count_zero, mut count_nonzero) = (0, 0, 1, 1);
+        for run in depth.chunk_by(|a, b| a == b) {
+            if run.len() >= 3 && run[0] == 0 {
+                reps_zero += run.len();
+                count_zero += 1;
             }
+            if run.len() >= 4 && run[0] != 0 {
+                reps_nonzero += run.len();
+                count_nonzero += 1;
+            }
+        }
+        rle_nonzero = reps_nonzero > count_nonzero * 2;
+        rle_zero = reps_zero > count_zero * 2;
+    }
+    let mut previous = INITIAL_REPEATED_LENGTH;
+    let mut i = 0;
+    while i < length {
+        let value = depth[i];
+        let reps = if (value != 0 && rle_nonzero) || (value == 0 && rle_zero) {
+            depth[i..].iter().take_while(|&&d| d == value).count()
         } else {
-            self.run(REPEAT_PREVIOUS, 2, reps - 3);
-        }
-    }
-
-    fn zeros(&mut self, mut reps: usize) {
-        if reps == 11 {
-            self.push(0, 0);
-            reps -= 1;
-        }
-        if reps < 3 {
-            for _ in 0..reps {
-                self.push(0, 0);
-            }
+            1
+        };
+        if value == 0 {
+            zeros(out, reps);
         } else {
-            self.run(REPEAT_ZERO, 3, reps - 3);
+            repeat(out, previous, value, reps);
+            previous = value;
         }
-    }
-
-    /// Pushes the repeat codes of a run, RFC 7932 Section 3.5: each code multiplies the run of the code before it.
-    fn run(&mut self, symbol: u8, bits: u32, mut reps: usize) {
-        let start = self.len;
-        loop {
-            #[expect(clippy::cast_possible_truncation, reason = "the extra bits are at most 3")]
-            let extra = (reps & ((1 << bits) - 1)) as u8;
-            self.push(symbol, extra);
-            reps >>= bits;
-            if reps == 0 {
-                break;
-            }
-            reps -= 1;
-        }
-        self.symbols[start..self.len].reverse();
-        self.extra[start..self.len].reverse();
-    }
-
-    /// The code length symbols of `depth`. A code of more than 50 symbols uses runs where they save.
-    fn build(&mut self, depth: &[u8]) {
-        self.len = 0;
-        let alphabet = depth.len();
-        let length = depth.iter().rposition(|&d| d != 0).map_or(0, |last| last + 1);
-        let depth = &depth[..length];
-        let (mut rle_nonzero, mut rle_zero) = (false, false);
-        if alphabet > 50 {
-            let (mut reps_zero, mut reps_nonzero, mut count_zero, mut count_nonzero) = (0, 0, 1, 1);
-            for run in depth.chunk_by(|a, b| a == b) {
-                if run.len() >= 3 && run[0] == 0 {
-                    reps_zero += run.len();
-                    count_zero += 1;
-                }
-                if run.len() >= 4 && run[0] != 0 {
-                    reps_nonzero += run.len();
-                    count_nonzero += 1;
-                }
-            }
-            rle_nonzero = reps_nonzero > count_nonzero * 2;
-            rle_zero = reps_zero > count_zero * 2;
-        }
-        let mut previous = INITIAL_REPEATED_LENGTH;
-        let mut i = 0;
-        while i < length {
-            let value = depth[i];
-            let reps = if (value != 0 && rle_nonzero) || (value == 0 && rle_zero) {
-                depth[i..].iter().take_while(|&&d| d == value).count()
-            } else {
-                1
-            };
-            if value == 0 {
-                self.zeros(reps);
-            } else {
-                self.repeat(previous, value, reps);
-                previous = value;
-            }
-            i += reps;
-        }
+        i += reps;
     }
 }
 
@@ -369,19 +395,24 @@ impl Scratch {
     };
 }
 
-/// Writes a complex prefix code with the lengths `depth`, RFC 7932 Section 3.5.
-fn store_complex(depth: &[u8], w: &mut impl Sink, scratch: &mut Scratch) {
+/// Writes a complex prefix code with the lengths `depth`, RFC 7932 Section 3.5. A cost counts the code length
+/// symbols without listing them.
+fn store_complex<W: Sink>(depth: &[u8], w: &mut W, scratch: &mut Scratch) {
+    let mut histogram = LengthCounts([0; CODE_LENGTH_CODES]);
     let symbols = &mut scratch.lengths;
-    symbols.build(depth);
-    let mut histogram = [0; CODE_LENGTH_CODES];
-    for &s in &symbols.symbols[..symbols.len] {
-        histogram[usize::from(s)] += 1;
+    if W::STREAM {
+        symbols.len = 0;
+        length_symbols(depth, symbols);
+        for &s in &symbols.symbols[..symbols.len] {
+            histogram.0[usize::from(s)] += 1;
+        }
+    } else {
+        length_symbols(depth, &mut histogram);
     }
+    let histogram = histogram.0;
     let used = histogram.iter().filter(|&&c| c != 0).count();
     let mut lengths = [0_u8; CODE_LENGTH_CODES];
     self::lengths(&histogram, CODE_LENGTH_MAX, &mut lengths, &mut scratch.tree);
-    let mut codes = [0_u16; CODE_LENGTH_CODES];
-    codewords(&lengths, &mut codes);
     // The lengths of the code length codes: trailing zeros are left out, and the first two or three when zero.
     let mut stored = CODE_LENGTH_CODES;
     if used > 1 {
@@ -403,6 +434,20 @@ fn store_complex(depth: &[u8], w: &mut impl Sink, scratch: &mut Scratch) {
         // A code of one code length symbol takes no bits for it.
         lengths.fill(0);
     }
+    if !W::STREAM {
+        let symbols: u64 = histogram
+            .iter()
+            .zip(&lengths)
+            .map(|(&c, &l)| u64::from(c) * u64::from(l))
+            .sum();
+        let extra =
+            2 * u64::from(histogram[usize::from(REPEAT_PREVIOUS)]) + 3 * u64::from(histogram[usize::from(REPEAT_ZERO)]);
+        put_count(w, symbols + extra);
+        return;
+    }
+    let mut codes = [0_u16; CODE_LENGTH_CODES];
+    codewords(&lengths, &mut codes);
+    let symbols = &scratch.lengths;
     for (&s, &extra) in symbols.symbols[..symbols.len].iter().zip(&symbols.extra) {
         w.put(u32::from(lengths[usize::from(s)]), u64::from(codes[usize::from(s)]));
         match s {
@@ -410,6 +455,15 @@ fn store_complex(depth: &[u8], w: &mut impl Sink, scratch: &mut Scratch) {
             REPEAT_ZERO => w.put(3, u64::from(extra)),
             _ => {}
         }
+    }
+}
+
+/// Adds `bits` to a count of bits, in puts of at most 32.
+fn put_count(w: &mut impl Sink, mut bits: u64) {
+    while bits > 0 {
+        let n = u32::try_from(bits).unwrap_or(32).min(32);
+        w.put(n, 0);
+        bits -= u64::from(n);
     }
 }
 

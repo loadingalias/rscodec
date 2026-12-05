@@ -344,6 +344,10 @@ fn word(
         return false;
     }
     let start = DOFFSET[len] as usize + len * index;
+    // Most words of the slot share only the hash: a word that differs at its first byte matches nothing.
+    if DICTIONARY[start] != data[at] {
+        return false;
+    }
     let matched = match_len(&DICTIONARY[start..], &data[at..], len);
     if matched + 10 <= len || matched == 0 {
         return false;
@@ -677,12 +681,28 @@ fn tag_matches(tags: &[u8], tag: u8) -> u64 {
 }
 
 /// Two match finders: the short one searches the positions of the stream before `from`, and the long one the
-/// positions after it. The long one stores each position from the start, so it finds copies of the whole window.
-/// The switch depends only on the position, so each split of the input gives the same parse.
+/// positions after it. The switch depends only on the position, so each split of the input gives the same parse.
+/// The long one stores the positions before `from` in the window of `history` bytes when the parse first reaches
+/// `from`, so a stream that ends before it never fills the long table.
 pub(super) struct Switch<S, L> {
     pub(super) short: S,
     pub(super) long: L,
     pub(super) from: usize,
+    pub(super) history: usize,
+    /// The long finder holds the positions before `from`.
+    pub(super) filled: bool,
+}
+
+impl<S: Finder, L: Finder> Switch<S, L> {
+    /// Stores the positions before `from` in the long finder, once.
+    fn fill(&mut self, data: &[u8]) {
+        if !self.filled {
+            self.filled = true;
+            for at in self.from.saturating_sub(self.history)..self.from {
+                self.long.store(data, at);
+            }
+        }
+    }
 }
 
 impl<S: Finder, L: Finder> Finder for Switch<S, L> {
@@ -699,8 +719,10 @@ impl<S: Finder, L: Finder> Finder for Switch<S, L> {
     fn store(&mut self, data: &[u8], at: usize) {
         if at < self.from {
             self.short.store(data, at);
+        } else {
+            self.fill(data);
+            self.long.store(data, at);
         }
-        self.long.store(data, at);
     }
 
     fn find(
@@ -716,8 +738,8 @@ impl<S: Finder, L: Finder> Finder for Switch<S, L> {
         if at < self.from {
             self.short
                 .find(data, ring, at, max_length, max_backward, dictionary, out);
-            self.long.store(data, at);
         } else {
+            self.fill(data);
             self.long
                 .find(data, ring, at, max_length, max_backward, dictionary, out);
         }
