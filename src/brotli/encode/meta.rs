@@ -97,13 +97,6 @@ fn area<'a>(rest: &mut &'a mut [u32], blocks: usize, histograms: usize, stride: 
     }
 }
 
-impl Areas<'_> {
-    /// The words that hold the counts of the literal contexts of a meta-block of literals.
-    pub(super) fn literal_counts(&mut self) -> &mut [u32] {
-        self.literal[SIGNAL].histograms
-    }
-}
-
 /// Splits the words of a meta-block with `maps` literal context maps, as `words` counts them.
 pub(super) fn areas(words: &mut [u32], maps: usize) -> Areas<'_> {
     let mut rest = words;

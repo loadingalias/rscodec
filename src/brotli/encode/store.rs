@@ -3,7 +3,9 @@
 
 use super::super::tables::BLOCK_COUNT;
 use super::bits::Bits;
-use super::code::{ALPHABET_MAX, Code, Count, Lengths, Scratch, Sink, best_code, build_and_store, store};
+use super::code::{
+    ALPHABET_MAX, Code, Count, Lengths, Scratch, Sink, best_code, build_and_store, smoothed_code, store,
+};
 use super::literal::{Map, Mode};
 use super::parse::{Distances, floor_log2};
 use super::split::Split;
@@ -338,7 +340,11 @@ pub(super) fn put_codes(
     let mut code = Code::NEW;
     let mut data = 0;
     for h in histograms.chunks_exact_mut(stride).take(count) {
-        let (_, symbols) = best_code(&h[..alphabet], alphabet, lengths, &mut code, scratch);
+        // A code of smoothed counts needs no count of its header bits.
+        let symbols = match lengths {
+            Lengths::Best => best_code(&h[..alphabet], alphabet, &mut code, scratch).1,
+            Lengths::Smoothed => smoothed_code(&h[..alphabet], &mut code, scratch),
+        };
         data += symbols;
         store(&code, alphabet, w, scratch);
         // Each symbol without a count keeps its count of 0, which is the code of no bits.
@@ -364,7 +370,7 @@ pub(super) fn distance_bits(
     put_trivial_map(&mut bits, count, DISTANCE_CONTEXT_BITS, scratch);
     let mut code = Code::NEW;
     for h in histograms.chunks_exact(stride).take(count) {
-        bits.0 += best_code(&h[..alphabet], alphabet, Lengths::Best, &mut code, scratch).0;
+        bits.0 += best_code(&h[..alphabet], alphabet, &mut code, scratch).0;
     }
     bits.0
 }

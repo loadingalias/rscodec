@@ -1,7 +1,7 @@
 //! The data of a closed meta-block: each call writes the steps that its output has room for, and the next call goes
 //! on from there. A step is the symbol of a command with its extra bits, one literal, or one distance.
 
-use super::super::tables::{COPY, INSERT};
+use super::super::tables::{COPY, INSERT, LUT2};
 use super::bits::Bits;
 use super::code::ALPHABET_MAX;
 use super::literal::{Mode, context};
@@ -145,9 +145,21 @@ impl Data {
                             }
                         }
                         Mode::Signed => {
-                            for &b in bytes {
-                                write(Mode::Signed, b, p1, p2);
-                                (p2, p1) = (p1, b);
+                            // The signed context of the next literal is the class of this one above the class of
+                            // the one before, so a literal takes one lookup of its class.
+                            let rows = view.literal_codes[first * 256..].as_chunks::<256>().0;
+                            let mut c = (usize::from(LUT2[usize::from(p1)]) << 3) | usize::from(LUT2[usize::from(p2)]);
+                            let mut next = bytes.iter();
+                            w.put_codes(bytes.len(), || {
+                                let b = usize::from(*next.next().expect("a literal for each code"));
+                                let code = rows[usize::from(map.codes[c & 63])][b];
+                                c = (usize::from(LUT2[b]) << 3) | (c >> 3);
+                                code
+                            });
+                            if let [.., x, y] = bytes {
+                                (p2, p1) = (*x, *y);
+                            } else if let [y] = bytes {
+                                (p2, p1) = (p1, *y);
                             }
                         }
                     }

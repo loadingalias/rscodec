@@ -655,40 +655,22 @@ pub(super) fn build_and_store(
 }
 
 /// The counts that a code takes its lengths from.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub(super) enum Lengths {
     /// The counts, or the counts that `smooth` evens out, whichever cost fewer bits.
     Best,
-    /// The counts that `smooth` evens out, as in Google's encoder: one tree in place of two.
+    /// The counts that `smooth` evens out, as in Google's encoder: one tree in place of two, and no count of the
+    /// header bits.
     Smoothed,
 }
 
-/// Builds `code` from `counts`, or with `Lengths::Best` from the counts that `smooth` evens out for longer runs of
-/// code lengths, whichever costs fewer bits with the symbols that it codes. Gives that cost, and the bits of the
-/// symbols alone.
-pub(super) fn best_code(
-    counts: &[u32],
-    alphabet: usize,
-    lengths: Lengths,
-    code: &mut Code,
-    scratch: &mut Scratch,
-) -> (u64, u64) {
-    if lengths == Lengths::Smoothed {
-        symbols_of(counts, code);
-        if code.count >= 16 {
-            let length = usize::from(code.symbols[code.count - 1]) + 1;
-            let smoothed = &mut scratch.smoothed[..length];
-            smoothed.copy_from_slice(&counts[..length]);
-            if smooth(smoothed, code, &mut scratch.good) {
-                let data = build(&scratch.smoothed[..length], counts, code, &mut scratch.tree);
-                return (header_bits(code, alphabet, scratch) + data, data);
-            }
-        }
-    }
+/// Builds `code` from `counts`, or from the counts that `smooth` evens out for longer runs of code lengths,
+/// whichever costs fewer bits with the symbols that it codes. Gives that cost, and the bits of the symbols alone.
+pub(super) fn best_code(counts: &[u32], alphabet: usize, code: &mut Code, scratch: &mut Scratch) -> (u64, u64) {
     let data = build(counts, counts, code, &mut scratch.tree);
     let raw_cost = header_bits(code, alphabet, scratch) + data;
     // `smooth` changes no histogram of fewer than 16 symbols, nor a count after the last symbol.
-    if code.count < 16 || lengths == Lengths::Smoothed {
+    if code.count < 16 {
         return (raw_cost, data);
     }
     let length = usize::from(code.symbols[code.count - 1]) + 1;
@@ -705,6 +687,21 @@ pub(super) fn best_code(
         return (other_cost, other_data);
     }
     (raw_cost, data)
+}
+
+/// Builds `code` from the counts that `smooth` evens out, as Google's encoder does, and gives the bits of the
+/// symbols of `counts` with it.
+pub(super) fn smoothed_code(counts: &[u32], code: &mut Code, scratch: &mut Scratch) -> u64 {
+    symbols_of(counts, code);
+    if code.count >= 16 {
+        let length = usize::from(code.symbols[code.count - 1]) + 1;
+        let smoothed = &mut scratch.smoothed[..length];
+        smoothed.copy_from_slice(&counts[..length]);
+        if smooth(smoothed, code, &mut scratch.good) {
+            return build(&scratch.smoothed[..length], counts, code, &mut scratch.tree);
+        }
+    }
+    build(counts, counts, code, &mut scratch.tree)
 }
 
 /// The bits of the code of `counts` without smoothing, with the symbols that it codes.

@@ -30,19 +30,57 @@ impl<'o> Bits<'o> {
     #[inline]
     pub(super) fn put(&mut self, n: u32, value: u64) {
         debug_assert!(n <= 32 && value >> n == 0, "{n} bits hold {value}");
-        self.acc |= value << self.n;
-        self.n += n;
+        // `self.n` stays below 32 between puts and `self.pos` below the length of the buffer, so the steps wrap
+        // without a check. A write past the buffer still fails its bounds check.
+        self.acc |= value.wrapping_shl(self.n);
+        self.n = self.n.wrapping_add(n);
         if self.n >= 32 {
             #[expect(
                 clippy::cast_possible_truncation,
                 reason = "the low 32 bits of the buffer are written"
             )]
             let word = self.acc as u32;
-            self.out[self.pos..self.pos + 4].copy_from_slice(&word.to_le_bytes());
-            self.pos += 4;
+            let end = self.pos.wrapping_add(4);
+            self.out[self.pos..end].copy_from_slice(&word.to_le_bytes());
+            self.pos = end;
             self.acc >>= 32;
-            self.n -= 32;
+            self.n = self.n.wrapping_sub(32);
         }
+    }
+
+    /// Writes `count` codes that `next` gives, each its length above 16 bits and at most 15 bits below them. Three
+    /// codes and at most 7 bits that wait fill at most 52 bits, so after each three the writer stores 8 bytes and
+    /// moves on by the whole bytes, with no branch on the count. The caller leaves room for 8 bytes after the codes.
+    #[inline]
+    pub(super) fn put_codes(&mut self, count: usize, mut next: impl FnMut() -> u32) {
+        let (mut acc, mut n, mut pos) = (self.acc, self.n, self.pos);
+        // First the whole bytes of the bits that wait, so that at most 7 remain.
+        let end = pos.wrapping_add(8);
+        self.out[pos..end].copy_from_slice(&acc.to_le_bytes());
+        pos = pos.wrapping_add((n >> 3) as usize);
+        acc = acc.wrapping_shr(n & !7);
+        n &= 7;
+        let mut add = |acc: &mut u64, n: &mut u32| {
+            let code = next();
+            *acc |= u64::from(code & 0xFFFF).wrapping_shl(*n);
+            *n = n.wrapping_add(code >> 16);
+        };
+        let mut left = count;
+        while left > 0 {
+            let k = left.min(3);
+            for _ in 0..k {
+                add(&mut acc, &mut n);
+            }
+            left -= k;
+            let end = pos.wrapping_add(8);
+            self.out[pos..end].copy_from_slice(&acc.to_le_bytes());
+            let bytes = n >> 3;
+            pos = pos.wrapping_add(bytes as usize);
+            acc = acc.wrapping_shr(bytes * 8);
+            n &= 7;
+        }
+        // Between calls of `put`, the bits that wait are below 32.
+        (self.acc, self.n, self.pos) = (acc, n, pos);
     }
 
     /// Writes up to 48 bits.

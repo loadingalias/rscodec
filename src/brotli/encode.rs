@@ -12,7 +12,7 @@ mod store;
 use bits::Bits;
 use code::Scratch;
 use emit::{Data, STEP};
-use literal::{Mode, is_signal};
+use literal::{Mode, TEST_WORDS, is_signal};
 use meta::{Areas, Builder, Closed, META_MAX, areas};
 use parse::{Command, Commands, LOOKAHEAD, Lookups, Parse, Stop, Sweep, Switch, Tagged, parse};
 use store::put_uncompressed_header;
@@ -233,7 +233,7 @@ where
     /// The words that an encoder at `quality` needs.
     #[must_use]
     pub const fn words(quality: Quality) -> usize {
-        quality.hash_words() + meta::words(quality.maps())
+        quality.hash_words() + TEST_WORDS + meta::words(quality.maps())
     }
 
     /// The bytes that an encoder at `quality` with `window_bits` needs. A window of more than 24 bits counts as 24.
@@ -265,7 +265,7 @@ where
             return Err(SetupError::Bytes);
         }
         // A table that held other data would give other copies, so two encodes of one input could differ.
-        words.as_mut()[..quality.hash_words()].fill(0);
+        words.as_mut()[..quality.hash_words() + TEST_WORDS].fill(0);
         bytes.as_mut()[..quality.tag_bytes()].fill(0);
         let mut encoder = Self {
             words,
@@ -289,7 +289,7 @@ where
             .filter(|&o| o < u32::MAX / 2);
         let origin = origin.unwrap_or_else(|| {
             let quality = self.quality;
-            self.words.as_mut()[..quality.hash_words()].fill(0);
+            self.words.as_mut()[..quality.hash_words() + TEST_WORDS].fill(0);
             self.bytes.as_mut()[..quality.tag_bytes()].fill(0);
             1
         });
@@ -303,7 +303,7 @@ where
         s.acc = acc;
         s.n = n;
         let maps = self.quality.maps();
-        let words = &mut self.words.as_mut()[self.quality.hash_words()..];
+        let words = &mut self.words.as_mut()[self.quality.hash_words() + TEST_WORDS..];
         s.builder = Builder::new(&mut areas(words, maps), maps, 0, 0, 0);
     }
 
@@ -435,6 +435,7 @@ where
         let quality = self.quality;
         let maps = quality.maps();
         let (hash, rest) = self.words.as_mut().split_at_mut(quality.hash_words());
+        let (test, rest) = rest.split_at_mut(TEST_WORDS);
         let mut areas = areas(rest, maps);
         let bytes = self.bytes.as_mut();
         let (tags, rest) = bytes.split_at_mut(quality.tag_bytes());
@@ -458,6 +459,7 @@ where
                     &mut areas,
                     data,
                     header,
+                    test,
                     end,
                     sync,
                     window,
@@ -612,6 +614,7 @@ impl State {
         areas: &mut Areas<'_>,
         data: &[u8],
         header: &mut [u8],
+        test: &mut [u32],
         end: Option<usize>,
         sync: bool,
         window: usize,
@@ -657,7 +660,7 @@ impl State {
                         }
                         let before = |n: usize| if pos >= n { data[pos - n - base] } else { 0 };
                         let bytes = &data[pos - base..window_end - base];
-                        if is_signal(bytes, before(1), before(2), areas.literal_counts()) {
+                        if is_signal(bytes, before(1), before(2), test) {
                             if pos == start {
                                 self.builder = Builder::literal(start, self.p1, self.p2, Mode::Signed);
                                 meta_end = window_end;

@@ -32,6 +32,9 @@ pub(super) struct Map {
 /// The contexts of a mode.
 pub(super) const CONTEXTS: usize = 64;
 
+/// The words of the counts of the signal test: a row for each context.
+pub(super) const TEST_WORDS: usize = CONTEXTS * 256;
+
 /// The symbols in use of a row of counts, a bit for each.
 fn in_use(row: &[u32; 256]) -> [u64; 4] {
     let mut mask = [0_u64; 4];
@@ -99,28 +102,20 @@ impl Counts<'_> {
                 }
             }
             Mode::Signed => {
+                // The context of the next literal is the class of this one above the class of the one before.
+                let mut c = context(Mode::Signed, p1, p2);
                 for &b in bytes {
-                    count(context(Mode::Signed, p1, p2), b);
-                    (p2, p1) = (p1, b);
+                    count(c, b);
+                    c = (usize::from(LUT2[usize::from(b)]) << 3) | (c >> 3);
+                }
+                if let [.., x, y] = bytes {
+                    (p2, p1) = (*x, *y);
+                } else if let [y] = bytes {
+                    (p2, p1) = (p1, *y);
                 }
             }
         }
         (p1, p2)
-    }
-
-    /// The row of the context `c`.
-    fn row(&self, c: usize) -> &[u32; 256] {
-        self.words[c * 256..c * 256 + 256]
-            .try_into()
-            .expect("a row has 256 words")
-    }
-
-    /// The estimated bits of the literals, with a code for each context in use.
-    fn bits(&self) -> i64 {
-        (0..CONTEXTS)
-            .filter(|&c| self.touched & (1 << c) != 0)
-            .map(|c| cost(self.row(c), None, in_use(self.row(c))))
-            .sum()
     }
 }
 
@@ -141,9 +136,9 @@ const REPEAT_BITS: u32 = 10;
 ///
 /// A run of one value counts as a repeat only in a window of at most 4 KiB. On the C305 inputs, windows of 512 B in
 /// tables of executables pass the second test, and their runs of padding fail the first. In a longer window, a run
-/// is a border or a header of an image, and the contexts code it in almost no bits. `words` holds the counts of the
-/// 64 contexts.
-pub(super) fn is_signal(window: &[u8], p1: u8, p2: u8, words: &mut [u32]) -> bool {
+/// is a border or a header of an image, and the contexts code it in almost no bits. `test` holds `TEST_WORDS` words,
+/// all zero, which stay zero after the test.
+pub(super) fn is_signal(window: &[u8], p1: u8, p2: u8, test: &mut [u32]) -> bool {
     let len = window.len();
     let sample = &window[..len.min(REPEAT_SAMPLE)];
     let mut table = [u16::MAX; 1 << REPEAT_BITS];
@@ -166,25 +161,49 @@ pub(super) fn is_signal(window: &[u8], p1: u8, p2: u8, words: &mut [u32]) -> boo
     if repeats * 100 >= probes {
         return false;
     }
-    let (count, size) = if len <= RUNS * RUN { (1, len) } else { (RUNS, RUN) };
-    let mut cost = |mode| {
-        let mut counts = Counts {
-            words: &mut *words,
-            touched: 0,
-        };
-        for k in 0..count {
-            let at = k * (len / count);
-            let (q1, q2) = match at {
-                0 => (p1, p2),
-                1 => (window[0], p1),
-                _ => (window[at - 1], window[at - 2]),
-            };
-            counts.add(mode, &window[at..at + size], q1, q2);
-        }
-        counts.bits()
-    };
-    let (signed, utf8) = (cost(Mode::Signed), cost(Mode::Utf8));
+    let runs = if len <= RUNS * RUN { (1, len) } else { (RUNS, RUN) };
+    let signed = estimate(Mode::Signed, window, runs, (p1, p2), test);
+    let utf8 = estimate(Mode::Utf8, window, runs, (p1, p2), test);
     signed * 10 < utf8 * 9
+}
+
+/// The estimated bits of `runs` of `window`, after the bytes `before`, with a code for each context of `mode`.
+/// `test` holds 64 rows of counts, all zero, and the counts that the estimate takes become zero again after it.
+fn estimate(mode: Mode, window: &[u8], runs: (usize, usize), before: (u8, u8), test: &mut [u32]) -> i64 {
+    let rows = test.as_chunks_mut::<256>().0;
+    let mut masks = [[0_u64; 4]; CONTEXTS];
+    let mut touched = 0_u64;
+    let (count, size) = runs;
+    let len = window.len();
+    for k in 0..count {
+        let at = k * (len / count);
+        let (mut p1, mut p2) = match at {
+            0 => before,
+            1 => (window[0], before.0),
+            _ => (window[at - 1], window[at - 2]),
+        };
+        for &b in &window[at..at + size] {
+            let c = context(mode, p1, p2);
+            rows[c][usize::from(b)] += 1;
+            masks[c][usize::from(b >> 6)] |= 1 << (b & 63);
+            touched |= 1 << c;
+            (p2, p1) = (p1, b);
+        }
+    }
+    let mut bits = 0;
+    for (c, (row, mask)) in rows.iter_mut().zip(&masks).enumerate().take(CONTEXTS) {
+        if touched & (1 << c) != 0 {
+            bits += cost(row, None, *mask);
+            for (k, &m) in mask.iter().enumerate() {
+                let mut left = m;
+                while left != 0 {
+                    row[k * 64 + left.trailing_zeros() as usize] = 0;
+                    left &= left - 1;
+                }
+            }
+        }
+    }
+    bits
 }
 
 /// Merges the counts of the contexts in use into codes: while merging two neighbors in context order saves bits,
