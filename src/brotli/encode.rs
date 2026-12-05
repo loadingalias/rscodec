@@ -73,6 +73,8 @@ const SWITCH_FROM: usize = 1 << 16;
 /// The bytes after the start of a meta-block that choose its kind, and the most bytes of a meta-block of literals.
 /// Each meta-block of literals has its own codes, so it follows a change of the data within this length.
 const LITERAL_WINDOW: usize = 1 << 16;
+/// The longest stream that a window of 16 bits holds: no copy reaches back more than the window less 16 bytes.
+const SHORT_STREAM_MAX: usize = (1 << 16) - 16;
 const Q4_SHORT_KEYS: usize = 1 << 17;
 const Q4_LONG_KEYS: usize = 1 << 20;
 const TAG_SHORT_KEYS: usize = 1 << 14;
@@ -187,6 +189,8 @@ struct State {
     /// The bits that wait for a whole byte, and their count.
     acc: u64,
     n: u32,
+    /// The window bits that the stream header gives, until the first meta-block writes it.
+    window: Option<u32>,
     /// The end of the header in the header buffer, and the bits after its last whole byte.
     header: (usize, u64, u32),
     /// Bytes written for an output too short for a step, and those not yet copied to the output.
@@ -248,7 +252,8 @@ where
         len + 6 * (len / META_MAX + 1) + 8
     }
 
-    /// An encoder at `quality` whose stream declares a window of `1 << window_bits` bytes.
+    /// An encoder at `quality` whose stream declares a window of at most `1 << window_bits` bytes. A stream of one
+    /// meta-block of at most 65,520 bytes declares a window of at most 16 bits.
     ///
     /// # Errors
     ///
@@ -299,9 +304,7 @@ where
 
     fn start(&mut self) {
         let s = &mut self.s;
-        let (acc, n) = window_header(self.window_bits);
-        s.acc = acc;
-        s.n = n;
+        s.window = Some(self.window_bits);
         let maps = self.quality.maps();
         let words = &mut self.words.as_mut()[self.quality.hash_words() + TEST_WORDS..];
         s.builder = Builder::new(&mut areas(words, maps), maps, 0, 0, 0);
@@ -577,6 +580,7 @@ impl State {
             p2: 0,
             acc: 0,
             n: 0,
+            window: None,
             header: (0, 0, 0),
             stage_bytes: [0; 64],
             staged: (0, 0),
@@ -749,6 +753,7 @@ impl State {
                         }
                         return Need::Input;
                     };
+                    self.put_window(last && close_at <= SHORT_STREAM_MAX);
                     let mut w = Bits::new(header, 0, self.acc, self.n);
                     let mark = w.mark();
                     self.closed = self
@@ -822,6 +827,8 @@ impl State {
                 }
                 Phase::Tail | Phase::Empty => {
                     let empty = self.phase == Phase::Empty;
+                    // Only an empty stream comes here before its first meta-block.
+                    self.put_window(true);
                     let last = empty || self.closed.last;
                     let staged = output.len() - *written < STEP;
                     let raw = !empty && !self.closed.compressed;
@@ -854,6 +861,15 @@ impl State {
                     };
                 }
             }
+        }
+    }
+
+    /// Gives the stream header to the first bits of the stream. A stream of one meta-block that fits a window of 16
+    /// bits declares that window where the caller allows more: the header takes 1 bit, not 4 or 7, and a decoder
+    /// needs less memory. The encoder knows this before it writes the header, in one call and in a session.
+    fn put_window(&mut self, short: bool) {
+        if let Some(bits) = self.window.take() {
+            (self.acc, self.n) = window_header(if short { bits.min(16) } else { bits });
         }
     }
 

@@ -318,7 +318,14 @@ impl Splitter {
 
     /// Ends the last block. Gives the count of histograms in use.
     pub(super) fn finish(&mut self, area: &mut Area<'_>) -> usize {
-        self.finish_block(area);
+        if self.len == 0 {
+            // The one block of the meta-block: no later block compares its cost.
+            area.set(0, 0, self.size.max(self.min));
+            self.len = 1;
+            self.types = 1;
+        } else {
+            self.finish_block(area);
+        }
         self.types * self.contexts
     }
 }

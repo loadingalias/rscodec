@@ -395,8 +395,8 @@ pub(super) struct Header<'a> {
     pub(super) literals: Codes<'a>,
     /// The contexts of the literals, when they have more than one code for each block type.
     pub(super) literal_map: Option<Map>,
-    /// The counts that the literal codes take their lengths from.
-    pub(super) literal_lengths: Lengths,
+    /// The counts that the codes take their lengths from.
+    pub(super) lengths: Lengths,
     pub(super) commands: Codes<'a>,
     pub(super) distances: Codes<'a>,
     pub(super) distance_params: Distances,
@@ -437,10 +437,10 @@ pub(super) fn put_header(w: &mut Bits<'_>, h: Header<'_>, scratch: &mut Scratch)
         }
     }
     put_trivial_map(w, h.distances.count, DISTANCE_CONTEXT_BITS, scratch);
-    for (codes, alphabet, lengths) in [
-        (h.literals, 256, h.literal_lengths),
-        (h.commands, ALPHABET_MAX, Lengths::Best),
-        (h.distances, params.alphabet(), Lengths::Best),
+    for (codes, alphabet) in [
+        (h.literals, 256),
+        (h.commands, ALPHABET_MAX),
+        (h.distances, params.alphabet()),
     ] {
         data += put_codes(
             w,
@@ -448,7 +448,7 @@ pub(super) fn put_header(w: &mut Bits<'_>, h: Header<'_>, scratch: &mut Scratch)
             codes.stride,
             codes.count,
             alphabet,
-            lengths,
+            h.lengths,
             scratch,
         );
     }

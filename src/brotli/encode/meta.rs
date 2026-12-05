@@ -23,6 +23,15 @@ const DISTANCE_HISTOGRAMS: usize = if DISTANCE_BLOCKS < 257 { DISTANCE_BLOCKS } 
 /// closing such a meta-block can try each parameter of Google's walk on them.
 const FEW: usize = 512;
 
+/// The shortest meta-block that builds each prefix code two times, from its counts and from the smoothed counts, and
+/// keeps the one of fewer bits. A shorter one takes the smoothed counts, as Google's encoder does: the second code
+/// costs 8% of the instructions of a stream of 512 B and saves 0.06% of its bytes.
+const BEST_FROM: usize = 1 << 16;
+
+/// The fewest distances of a meta-block that Google's walk chooses parameters for. With fewer, the walk costs a
+/// sixth of the instructions of a stream of 512 B, and saves 0.3% of its bytes.
+const WALK_FROM: usize = 64;
+
 /// The literal context maps of a meta-block: one context, the 2 contexts of a UTF-8 lead byte, and the 13 contexts
 /// of long text. At qualities 5 and 6, each map runs its own splitter, and closing takes the one of Google's rule.
 const MAPS: [Option<&[u8; 64]>; 3] = [None, Some(&UTF8_SIMPLE), Some(&UTF8_COMPLEX)];
@@ -574,7 +583,11 @@ impl Builder {
                 last,
                 literals: codes(literal, closed.literal, literal_count),
                 literal_map: closed.contexts,
-                literal_lengths: Lengths::Best,
+                lengths: if len < BEST_FROM {
+                    Lengths::Smoothed
+                } else {
+                    Lengths::Best
+                },
                 commands: codes(command, closed.command, command_count),
                 distances: codes(distance, closed.distance, distance_count),
                 distance_params: params,
@@ -652,7 +665,7 @@ impl Builder {
                 literals: codes(literal, one, map.count),
                 literal_map: Some(map),
                 // A choice between the counts and the smoothed counts would double the time of each code.
-                literal_lengths: Lengths::Smoothed,
+                lengths: Lengths::Smoothed,
                 commands: codes(commands, one, 1),
                 distances: codes(single, one, 1),
                 distance_params: Distances::default(),
@@ -684,7 +697,7 @@ impl Builder {
                 }
                 extra
             };
-            let params = if codes.is_empty() {
+            let params = if codes.len() < WALK_FROM {
                 Distances::default()
             } else {
                 let (mut h, mut code) = ([0_u32; DISTANCE_SYMBOLS], Code::NEW);
