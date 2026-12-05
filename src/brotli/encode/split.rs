@@ -127,9 +127,9 @@ impl Split<'_> {
 /// The greedy splitter of one category, with `contexts` histograms for each block type. Each run of `min` symbols
 /// starts a new type when its histograms cost `threshold` more merged with each of the last two types, joins the
 /// second last type when that saves more, and joins the last type otherwise.
-pub(super) struct Splitter<'a, const N: usize> {
-    pub(super) split: Split<'a>,
-    pub(super) histograms: &'a mut [[u32; N]],
+pub(super) struct Splitter<'b, 'h, const N: usize> {
+    pub(super) split: Split<'b>,
+    pub(super) histograms: &'h mut [[u32; N]],
     contexts: usize,
     alphabet: usize,
     min: usize,
@@ -144,10 +144,10 @@ pub(super) struct Splitter<'a, const N: usize> {
     merged_last: usize,
 }
 
-impl<'a, const N: usize> Splitter<'a, N> {
+impl<'b, 'h, const N: usize> Splitter<'b, 'h, N> {
     pub(super) fn new(
-        split: Split<'a>,
-        histograms: &'a mut [[u32; N]],
+        split: Split<'b>,
+        histograms: &'h mut [[u32; N]],
         contexts: usize,
         alphabet: usize,
         min: usize,
@@ -267,7 +267,7 @@ impl<'a, const N: usize> Splitter<'a, N> {
     }
 
     /// Ends the last block. Gives the split and the histograms in use.
-    pub(super) fn finish(mut self) -> (Split<'a>, &'a mut [[u32; N]]) {
+    pub(super) fn finish(mut self) -> (Split<'b>, &'h mut [[u32; N]]) {
         self.finish_block();
         let used = self.split.types * self.contexts;
         (self.split, &mut self.histograms[..used])

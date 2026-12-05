@@ -105,6 +105,9 @@ pub struct Encoder<W, B> {
     bytes: B,
     quality: Quality,
     window_bits: u32,
+    /// The value of the first position of the next stream in the match finders: above each value stored before,
+    /// so no stream clears the tables.
+    origin: u32,
 }
 
 impl<W, B> core::fmt::Debug for Encoder<W, B> {
@@ -160,11 +163,15 @@ where
         {
             return None;
         }
+        // A table that held other data would give other copies, so two encodes of one input could differ.
+        words.as_mut()[..quality.hash_words()].fill(0);
+        bytes.as_mut()[..quality.tag_bytes()].fill(0);
         Some(Self {
             words,
             bytes,
             quality,
             window_bits,
+            origin: 1,
         })
     }
 
@@ -206,7 +213,15 @@ where
             w.align();
             return w.parts().0;
         }
-        hash.fill(0);
+        // The values of a stream are the origin plus its positions. Near 2^32 the tables start again.
+        let len = u32::try_from(input.len()).unwrap_or(u32::MAX);
+        if self.origin.checked_add(len).is_none_or(|end| end == u32::MAX) {
+            hash.fill(0);
+            self.bytes.as_mut()[..quality.tag_bytes()].fill(0);
+            self.origin = 1;
+        }
+        let origin = self.origin;
+        self.origin += len;
         let window = (1 << self.window_bits) - 16;
         match quality {
             Quality::Q4 => {
@@ -214,10 +229,12 @@ where
                 let mut finder: Q4Finder<'_> = Switch {
                     short: Sweep {
                         slots: short,
+                        origin,
                         lookups: Lookups::default(),
                     },
                     long: Sweep {
                         slots: long,
+                        origin,
                         lookups: Lookups::default(),
                     },
                     from: SWITCH_FROM,
@@ -230,7 +247,6 @@ where
                 let (short_positions, rest) = rest.split_at_mut(1 << (TAG_SHORT_BITS + ring_bits));
                 let (long_counts, long_positions) = rest.split_at_mut(1 << TAG_LONG_BITS);
                 let tags = &mut self.bytes.as_mut()[..quality.tag_bytes()];
-                tags.fill(0);
                 let (short_tags, long_tags) = tags.split_at_mut(1 << (TAG_SHORT_BITS + ring_bits));
                 let mut finder: TagFinder<'_> = Switch {
                     short: Tagged {
@@ -238,6 +254,7 @@ where
                         positions: short_positions,
                         tags: short_tags,
                         ring_bits,
+                        origin,
                         lookups: Lookups::default(),
                     },
                     long: Tagged {
@@ -245,6 +262,7 @@ where
                         positions: long_positions,
                         tags: long_tags,
                         ring_bits,
+                        origin,
                         lookups: Lookups::default(),
                     },
                     from: SWITCH_FROM,
@@ -476,12 +494,12 @@ fn distance_params(
 }
 
 /// The block split of the distance symbols of `commands` with `params`, its histograms, and the extra bits.
-fn split_distances<'a>(
+fn split_distances<'b, 'h>(
     commands: &[[u32; 4]],
     params: Distances,
-    blocks: &'a mut [u32],
-    histograms: &'a mut [[u32; DISTANCE_SYMBOLS]],
-) -> (Split<'a>, &'a mut [[u32; DISTANCE_SYMBOLS]], u64) {
+    blocks: &'b mut [u32],
+    histograms: &'h mut [[u32; DISTANCE_SYMBOLS]],
+) -> (Split<'b>, &'h mut [[u32; DISTANCE_SYMBOLS]], u64) {
     let split = Split {
         blocks,
         len: 0,

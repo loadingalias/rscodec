@@ -406,6 +406,8 @@ fn hash_bytes(data: &[u8], at: usize, bytes: u32, bits: u32) -> u32 {
 /// A match finder where each hash of `BYTES` bytes has 4 slots, and a position replaces one of them.
 pub(super) struct Sweep<'a, const BITS: u32, const BYTES: u32, const DICTIONARY: bool> {
     pub(super) slots: &'a mut [u32],
+    /// The value of the first position of the stream. Each value below it belongs to an earlier stream.
+    pub(super) origin: u32,
     pub(super) lookups: Lookups,
 }
 
@@ -428,9 +430,9 @@ impl<const BITS: u32, const BYTES: u32, const DICTIONARY: bool> Finder for Sweep
         let key = Self::hash(data, at);
         #[expect(
             clippy::cast_possible_truncation,
-            reason = "a position of a meta-block is below 2^32"
+            reason = "the origin and a position stay below 2^32"
         )]
-        let value = at as u32;
+        let value = self.origin + at as u32;
         self.slots[(key + (at & (3 << 3))) & Self::MASK] = value;
     }
 
@@ -471,12 +473,13 @@ impl<const BITS: u32, const BYTES: u32, const DICTIONARY: bool> Finder for Sweep
             }
         }
         for sweep in 0..4 {
-            let prev = self.slots[(key + (sweep << 3)) & Self::MASK] as usize;
-            let backward = at.wrapping_sub(prev);
-            if next.is_none() || next != data.get(prev + best_len).copied() {
+            let stored = self.slots[(key + (sweep << 3)) & Self::MASK] as usize;
+            let backward = (self.origin as usize + at).wrapping_sub(stored);
+            if backward == 0 || backward > max_backward {
                 continue;
             }
-            if backward == 0 || backward > max_backward {
+            let prev = at - backward;
+            if next.is_none() || next != data.get(prev + best_len).copied() {
                 continue;
             }
             let len = match_len(&data[prev..], &data[at..], max_length);
@@ -511,6 +514,8 @@ pub(super) struct Tagged<'a, const BITS: u32, const BYTES: u32> {
     pub(super) tags: &'a mut [u8],
     /// The slots of each hash: 4 for 16, 5 for 32.
     pub(super) ring_bits: u32,
+    /// The value of the first position of the stream. Each value below it belongs to an earlier stream.
+    pub(super) origin: u32,
     pub(super) lookups: Lookups,
 }
 
@@ -539,9 +544,9 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
         self.counts[key] = count.wrapping_add(1);
         #[expect(
             clippy::cast_possible_truncation,
-            reason = "a position of a meta-block is below 2^32"
+            reason = "the origin and a position stay below 2^32"
         )]
-        let value = at as u32;
+        let value = self.origin + at as u32;
         self.positions[slot] = value;
         self.tags[slot] = tag;
     }
@@ -600,16 +605,22 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
         // The newest position is in the slot after the next one, and the older ones follow it.
         let head = (count.wrapping_neg() as usize) & mask;
         let filled = (count as usize).min(size);
-        for i in 0..filled {
-            let slot = base + ((head + i) & mask);
-            if self.tags[slot] != tag {
-                continue;
-            }
-            let prev = self.positions[slot] as usize;
-            let backward = at - prev;
+        // The slots with the tag, newest first: bit i is the i-th newest slot.
+        let mut matches = tag_matches(&self.tags[base..base + size], tag);
+        if head != 0 {
+            matches = ((matches >> head) | (matches << (size - head))) & ((1 << size) - 1);
+        }
+        if filled < size {
+            matches &= (1 << filled) - 1;
+        }
+        while matches != 0 {
+            let slot = base + ((head + matches.trailing_zeros() as usize) & mask);
+            matches &= matches - 1;
+            let backward = (self.origin as usize + at).wrapping_sub(self.positions[slot] as usize);
             if backward > max_backward || best_len >= max_length {
                 break;
             }
+            let prev = at - backward;
             if load32(data, at + best_len - 3) != load32(data, prev + best_len - 3) {
                 continue;
             }
@@ -631,9 +642,9 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
         let slot = base + (!count as usize & mask);
         #[expect(
             clippy::cast_possible_truncation,
-            reason = "a position of a meta-block is below 2^32"
+            reason = "the origin and a position stay below 2^32"
         )]
-        let value = at as u32;
+        let value = self.origin + at as u32;
         self.positions[slot] = value;
         self.tags[slot] = tag;
         self.counts[key] = count.wrapping_add(1);
@@ -641,6 +652,22 @@ impl<const BITS: u32, const BYTES: u32> Finder for Tagged<'_, BITS, BYTES> {
             self.lookups.search(data, at, max_length, dictionary, 2, out);
         }
     }
+}
+
+/// The slots of `tags` that hold `tag`, as bits in slot order, eight slots to a word.
+fn tag_matches(tags: &[u8], tag: u8) -> u64 {
+    const LOW: u64 = 0x0101_0101_0101_0101;
+    const HIGH: u64 = 0x8080_8080_8080_8080;
+    let splat = u64::from(tag) * LOW;
+    let mut matches = 0;
+    for (i, chunk) in tags.as_chunks::<8>().0.iter().enumerate() {
+        let x = u64::from_le_bytes(*chunk) ^ splat;
+        // The top bit of each byte of x that is zero. No borrow crosses a byte, so the test is exact.
+        let zero = !(((x | HIGH) - LOW) | x) & HIGH;
+        // Gathers the top bit of byte k into bit 56 + k.
+        matches |= ((zero >> 7).wrapping_mul(0x0102_0408_1020_4080) >> 56) << (8 * i);
+    }
+    matches
 }
 
 /// Two match finders: the short one searches the positions of the stream before `from`, and the long one the
