@@ -13,8 +13,8 @@ use std::sync::{LazyLock, OnceLock};
 
 use codecs::{
     BurliDecode, BurliDecodeCold, BurliEncode, BurliEncodeCold, BurliPush, BurliSession, Decode, Encode, GoogleDecode,
-    GoogleEncode, MbrotliDecode, MbrotliDecodeCold, MbrotliEncode, MbrotliEncodeCold, RscodecDecode, RscodecSession,
-    Session,
+    GoogleEncode, MbrotliDecode, MbrotliDecodeCold, MbrotliEncode, MbrotliEncodeCold, RscodecDecode, RscodecEncode,
+    RscodecSession, Session,
 };
 use common::Group;
 use corpus::{Aligned, CHUNKS, Chunks, INPUTS};
@@ -27,6 +27,10 @@ const DECODE_QUALITIES: [u8; 5] = [0, 2, 5, 8, 11];
 const WINDOWS: [u8; 2] = [22, 24];
 /// The encode qualities of N614 (the user, 2026-12-02).
 const ENCODE_QUALITIES: [u8; 3] = [4, 5, 6];
+/// The rival of an encode cell is the fastest configuration at any level whose stream is no longer than rscodec's
+/// (the user, 2026-12-01). rscodec writes fewer bytes than Google at its quality, so mbrotli also runs at qualities 7
+/// and 8.
+const RIVAL_QUALITIES: [u8; 2] = [7, 8];
 /// The window of the encode cells: the default of Google's encoder.
 const ENCODE_WINDOW: u8 = 22;
 /// The input of each session call.
@@ -174,10 +178,12 @@ fn session_decoded<S: Session>(stream: &[u8], len: usize) -> (&'static str, Vec<
 type Encoder = fn(&[u8], u8, u8) -> Option<(&'static str, Vec<u8>)>;
 type Decoder = fn(&[u8], usize) -> (&'static str, Vec<u8>);
 
-const ENCODERS: [Encoder; 6] = [
+const ENCODERS: [Encoder; 8] = [
+    encoded::<RscodecEncode>,
     encoded::<MbrotliEncode>,
     encoded::<BurliEncode>,
     encoded::<GoogleEncode>,
+    session_encoded::<RscodecEncode>,
     session_encoded::<MbrotliEncode>,
     session_encoded::<BurliSession>,
     session_encoded::<GoogleEncode>,
@@ -401,11 +407,15 @@ fn encode_rotation(criterion: &mut Criterion) {
     for chunks in CHUNKS.iter() {
         group.throughput(throughput(chunks.cut));
         for quality in ENCODE_QUALITIES {
+            encode_rotation_row::<RscodecEncode>(&mut group, NAME, chunks, quality);
             encode_rotation_row::<MbrotliEncode>(&mut group, NAME, chunks, quality);
             encode_rotation_row::<MbrotliEncodeCold>(&mut group, NAME, chunks, quality);
             encode_rotation_row::<BurliEncode>(&mut group, NAME, chunks, quality);
             encode_rotation_row::<BurliEncodeCold>(&mut group, NAME, chunks, quality);
             encode_rotation_row::<GoogleEncode>(&mut group, NAME, chunks, quality);
+        }
+        for quality in RIVAL_QUALITIES {
+            encode_rotation_row::<MbrotliEncode>(&mut group, NAME, chunks, quality);
         }
     }
 }
@@ -416,9 +426,13 @@ fn session_encode_rotation(criterion: &mut Criterion) {
     for chunks in CHUNKS.iter() {
         group.throughput(throughput(chunks.cut));
         for quality in ENCODE_QUALITIES {
+            session_encode_rotation_row::<RscodecEncode>(&mut group, NAME, chunks, quality);
             session_encode_rotation_row::<MbrotliEncode>(&mut group, NAME, chunks, quality);
             session_encode_rotation_row::<BurliSession>(&mut group, NAME, chunks, quality);
             session_encode_rotation_row::<GoogleEncode>(&mut group, NAME, chunks, quality);
+        }
+        for quality in RIVAL_QUALITIES {
+            session_encode_rotation_row::<MbrotliEncode>(&mut group, NAME, chunks, quality);
         }
     }
 }
