@@ -130,9 +130,12 @@ const REPEAT_BITS: u32 = 10;
 /// positions of its first 4 KiB start a repeat of 6 bytes, and the signed contexts of its runs, the sign and size
 /// classes of the two bytes before each literal, code them in less than 90% of the estimated bits of the UTF-8
 /// contexts of the parse. Such data gains little from copies, so a meta-block of literals codes it in fewer bytes
-/// than a parse, in a small part of the time. On the C305 inputs, windows of tables in executables pass the second
-/// test, and each of them has runs of a byte that fail the first. Most data fails the first test, which costs less.
-/// `words` holds the counts of the 64 contexts.
+/// than a parse, in a small part of the time. Most data fails the first test, which costs less.
+///
+/// A run of one value counts as a repeat only in a window of at most 4 KiB. On the C305 inputs, windows of 512 B in
+/// tables of executables pass the second test, and their runs of padding fail the first. In a longer window, a run
+/// is a border or a header of an image, and the contexts code it in almost no bits. `words` holds the counts of the
+/// 64 contexts.
 pub(super) fn is_signal(window: &[u8], p1: u8, p2: u8, words: &mut [u32]) -> bool {
     let len = window.len();
     let sample = &window[..len.min(REPEAT_SAMPLE)];
@@ -146,7 +149,10 @@ pub(super) fn is_signal(window: &[u8], p1: u8, p2: u8, words: &mut [u32]) -> boo
         let here = i as u16;
         table[h] = here;
         probes += 1;
-        if earlier != usize::from(u16::MAX) && sample[earlier..earlier + 6] == *six {
+        if earlier != usize::from(u16::MAX)
+            && sample[earlier..earlier + 6] == *six
+            && (len <= REPEAT_SAMPLE || six.iter().any(|&b| b != six[0]))
+        {
             repeats += 1;
         }
     }
