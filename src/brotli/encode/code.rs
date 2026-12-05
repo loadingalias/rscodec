@@ -52,8 +52,8 @@ const LENGTH_OF_LENGTH: [(u64, u32); 6] = [(0, 2), (7, 4), (3, 3), (2, 2), (1, 2
 /// The work arrays of the tree of one code, reused for each code.
 pub(super) struct Tree {
     /// Each leaf as its count above the complement of its symbol, so ascending keys put equal counts in descending
-    /// symbol order.
-    keys: [u64; ALPHABET_MAX],
+    /// symbol order, and an end that no count reaches.
+    keys: [u64; ALPHABET_MAX + 1],
     /// The count of each inner node, in the order the merge makes them.
     weights: [u64; ALPHABET_MAX],
     /// The parent of each leaf, then of each inner node.
@@ -64,7 +64,7 @@ pub(super) struct Tree {
 
 impl Tree {
     pub(super) const NEW: Self = Self {
-        keys: [0; ALPHABET_MAX],
+        keys: [0; ALPHABET_MAX + 1],
         weights: [0; ALPHABET_MAX],
         parents: [0; 2 * ALPHABET_MAX],
         inner_depth: [0; ALPHABET_MAX],
@@ -119,38 +119,42 @@ fn lengths(n: usize, limit: u32, depth: &mut [u8], tree: &mut Tree) {
             }
         }
         tree.keys[..n].sort_unstable();
+        // Each queue ends in a count that no node reaches, so a take tests no end. Counts stay below 2^48, and
+        // indexes below 1,408, so the arithmetic wraps without a check.
+        tree.keys[n] = u64::MAX;
         let (mut i, mut j) = (0, 0);
         for k in 0..n - 1 {
+            tree.weights[k] = u64::MAX;
             let mut take = |tree: &Tree| {
-                if i < n && (j >= k || tree.keys[i] >> 16 <= tree.weights[j]) {
-                    i += 1;
-                    (i - 1, tree.keys[i - 1] >> 16)
+                let (leaf, inner) = (tree.keys[i] >> 16, tree.weights[j]);
+                if leaf <= inner {
+                    i = i.wrapping_add(1);
+                    (i.wrapping_sub(1), leaf)
                 } else {
-                    j += 1;
-                    (n + j - 1, tree.weights[j - 1])
+                    j = j.wrapping_add(1);
+                    (n.wrapping_add(j).wrapping_sub(1), inner)
                 }
             };
             let (a, wa) = take(tree);
             let (b, wb) = take(tree);
-            tree.weights[k] = wa + wb;
+            tree.weights[k] = wa.wrapping_add(wb);
             #[expect(clippy::cast_possible_truncation, reason = "a node index is below 1,408")]
-            let parent = (n + k) as u16;
+            let parent = n.wrapping_add(k) as u16;
             tree.parents[a] = parent;
             tree.parents[b] = parent;
         }
         // The root is the last inner node. Each other inner node is one below its parent, which comes later.
         tree.inner_depth[n - 2] = 0;
         for k in (0..n - 2).rev() {
-            tree.inner_depth[k] = tree.inner_depth[usize::from(tree.parents[n + k]) - n] + 1;
+            tree.inner_depth[k] = tree.inner_depth[usize::from(tree.parents[n.wrapping_add(k)]).wrapping_sub(n)] + 1;
         }
-        let deepest = (0..n)
-            .map(|leaf| tree.inner_depth[usize::from(tree.parents[leaf]) - n] + 1)
-            .max()
-            .unwrap_or(0);
+        let mut deepest = 0;
+        for leaf in 0..n {
+            let d = tree.inner_depth[usize::from(tree.parents[leaf]).wrapping_sub(n)] + 1;
+            depth[tree.symbol(leaf)] = d;
+            deepest = deepest.max(d);
+        }
         if u32::from(deepest) <= limit {
-            for leaf in 0..n {
-                depth[tree.symbol(leaf)] = tree.inner_depth[usize::from(tree.parents[leaf]) - n] + 1;
-            }
             return;
         }
         floor *= 2;
