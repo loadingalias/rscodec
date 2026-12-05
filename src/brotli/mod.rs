@@ -7,7 +7,7 @@ mod encode;
 mod prefix;
 mod tables;
 
-pub use encode::{Encoder, Flush, Quality};
+pub use encode::{Encoder, Flush, Quality, SetupError};
 
 use core::fmt;
 

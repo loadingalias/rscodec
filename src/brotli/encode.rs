@@ -29,6 +29,30 @@ pub enum Quality {
     Q6,
 }
 
+/// Why [`Encoder::new`] refuses its arguments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum SetupError {
+    /// The window has fewer than 10 or more than 24 bits.
+    Window,
+    /// The word buffer is shorter than [`Encoder::words`].
+    Words,
+    /// The byte buffer is shorter than [`Encoder::bytes`].
+    Bytes,
+}
+
+impl core::fmt::Display for SetupError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Window => "a Brotli window outside 10 to 24 bits",
+            Self::Words => "a word buffer shorter than the encoder needs",
+            Self::Bytes => "a byte buffer shorter than the encoder needs",
+        })
+    }
+}
+
+impl core::error::Error for SetupError {}
+
 /// What the input of a call ends with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Flush {
@@ -210,10 +234,10 @@ where
         quality.hash_words() + meta::words(quality.maps())
     }
 
-    /// The bytes that an encoder at `quality` with `window_bits` needs.
+    /// The bytes that an encoder at `quality` with `window_bits` needs. A window of more than 24 bits counts as 24.
     #[must_use]
     pub const fn bytes(quality: Quality, window_bits: u32) -> usize {
-        quality.tag_bytes() + HEADER_MAX + window_bytes(window_bits)
+        quality.tag_bytes() + HEADER_MAX + window_bytes(if window_bits < 24 { window_bits } else { 24 })
     }
 
     /// The most bytes of a stream of `len` input bytes: each meta-block takes at most 6 bytes over its input.
@@ -222,14 +246,21 @@ where
         len + 6 * (len / META_MAX + 1) + 8
     }
 
-    /// An encoder at `quality` whose stream declares a window of `1 << window_bits` bytes, from 10 to 24 bits.
-    /// Gives `None` for another window, or for buffers shorter than [`Encoder::words`] and [`Encoder::bytes`].
-    pub fn new(quality: Quality, window_bits: u32, mut words: W, mut bytes: B) -> Option<Self> {
-        if !(10..=24).contains(&window_bits)
-            || words.as_mut().len() < Self::words(quality)
-            || bytes.as_mut().len() < Self::bytes(quality, window_bits)
-        {
-            return None;
+    /// An encoder at `quality` whose stream declares a window of `1 << window_bits` bytes.
+    ///
+    /// # Errors
+    ///
+    /// The window has fewer than 10 or more than 24 bits, or a buffer is shorter than [`Encoder::words`] or
+    /// [`Encoder::bytes`].
+    pub fn new(quality: Quality, window_bits: u32, mut words: W, mut bytes: B) -> Result<Self, SetupError> {
+        if !(10..=24).contains(&window_bits) {
+            return Err(SetupError::Window);
+        }
+        if words.as_mut().len() < Self::words(quality) {
+            return Err(SetupError::Words);
+        }
+        if bytes.as_mut().len() < Self::bytes(quality, window_bits) {
+            return Err(SetupError::Bytes);
         }
         // A table that held other data would give other copies, so two encodes of one input could differ.
         words.as_mut()[..quality.hash_words()].fill(0);
@@ -243,7 +274,7 @@ where
             scratch: Scratch::NEW,
         };
         encoder.start();
-        Some(encoder)
+        Ok(encoder)
     }
 
     /// Returns to the start of a stream. The tables need no clearing.

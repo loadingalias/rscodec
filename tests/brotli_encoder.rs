@@ -1,0 +1,312 @@
+//! Contracts of the Brotli encoder. Each stream must decode to its input with independent decoders: Google's
+//! library, mbrotli, burli, and the decoder of this crate. A session must give the bytes of one call.
+
+use rscodec::{
+    brotli::{Decoder, Encoder, Flush, Quality, SetupError, TABLES_MAX, WINDOW_MAX},
+    stream::Status,
+};
+
+type Lent = Encoder<Vec<u32>, Vec<u8>>;
+
+const QUALITIES: [Quality; 3] = [Quality::Q4, Quality::Q5, Quality::Q6];
+
+/// The most calls of one session. An encoder that makes no progress fails at this limit.
+const CALLS_MAX: usize = 1 << 24;
+
+fn encoder(quality: Quality, window_bits: u32) -> Lent {
+    Encoder::new(
+        quality,
+        window_bits,
+        vec![0; Lent::words(quality)],
+        vec![0; Lent::bytes(quality, window_bits)],
+    )
+    .expect("buffers of the sizes that the encoder gives")
+}
+
+/// The stream of one call with an output of the bound.
+fn once(encoder: &mut Lent, input: &[u8]) -> Vec<u8> {
+    let mut out = vec![0; Lent::bound(input.len())];
+    let progress = encoder.encode(input, &mut out, Flush::Finish);
+    assert_eq!(
+        (progress.read, progress.status),
+        (input.len(), Status::Done),
+        "one call with an output of the bound reads the whole input and ends the stream"
+    );
+    out.truncate(progress.written);
+    out
+}
+
+/// The stream of a session that gives the input in pieces of `piece` bytes and has outputs of `output` bytes.
+/// Each call after a full output gives the unread input again.
+fn session(encoder: &mut Lent, input: &[u8], piece: usize, output: usize) -> Vec<u8> {
+    let mut stream = Vec::new();
+    let mut buffer = vec![0; output];
+    let (mut at, mut end) = (0, 0);
+    for calls in 1.. {
+        assert!(calls <= CALLS_MAX, "the session passes {CALLS_MAX} calls");
+        if at == end {
+            end = (at + piece).min(input.len());
+        }
+        let flush = if end == input.len() { Flush::Finish } else { Flush::None };
+        let progress = encoder.encode(&input[at..end], &mut buffer, flush);
+        stream.extend_from_slice(&buffer[..progress.written]);
+        at += progress.read;
+        match progress.status {
+            Status::Done => break,
+            Status::Input => assert_eq!(at, end, "a call that needs input reads all of it"),
+            Status::Output => assert_eq!(progress.written, output, "a call that needs output fills it"),
+        }
+    }
+    assert_eq!(at, input.len(), "the session reads the whole input");
+    stream
+}
+
+/// The bytes that the decoder of this crate gives for `stream`.
+fn decode(stream: &[u8], capacity: usize) -> Vec<u8> {
+    let (mut tables, mut window) = (vec![0; TABLES_MAX], vec![0; WINDOW_MAX]);
+    let mut out = vec![0; capacity + 1];
+    let progress = Decoder::new(&mut tables, &mut window)
+        .decode(stream, &mut out, usize::MAX)
+        .expect("the stream follows RFC 7932");
+    assert_eq!((progress.read, progress.status), (stream.len(), Status::Done));
+    out.truncate(progress.written);
+    out
+}
+
+/// English text with the words of the dictionary: the guides of this repository.
+fn text() -> Vec<u8> {
+    [
+        include_str!("../README.md"),
+        include_str!("../docs/content/deflate.md"),
+        include_str!("../docs/content/json.md"),
+        include_str!("../docs/content/base64-and-hex.md"),
+    ]
+    .concat()
+    .into_bytes()
+}
+
+/// Bytes with no structure, from a fixed seed.
+fn random(len: usize, seed: u64) -> Vec<u8> {
+    let mut state = seed;
+    (0..len)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()[0]
+        })
+        .collect()
+}
+
+/// Random bytes that repeat every `period` bytes.
+fn far(len: usize, period: usize) -> Vec<u8> {
+    random(period, 7).into_iter().cycle().take(len).collect()
+}
+
+/// Text, random bytes, and far repeats: past the first 64 KiB of a stream, where the finder changes, and past the
+/// bytes that a session parses ahead.
+fn mixed() -> Vec<u8> {
+    let text = text();
+    [
+        random(5_000, 9),
+        text.clone(),
+        far(100_000, 40_000),
+        random(300, 5),
+        text,
+    ]
+    .concat()
+}
+
+#[test]
+fn a_window_outside_10_to_24_bits_or_a_short_buffer_is_refused() {
+    let quality = Quality::Q5;
+    let words = || vec![0; Lent::words(quality)];
+    let bytes = || vec![0; Lent::bytes(quality, 22)];
+    for window_bits in [0, 9, 25, 32] {
+        let refusal = Encoder::new(quality, window_bits, words(), bytes()).map(drop);
+        assert_eq!(refusal, Err(SetupError::Window), "window bits {window_bits}");
+    }
+    let refusal = Encoder::new(quality, 22, vec![0; Lent::words(quality) - 1], bytes()).map(drop);
+    assert_eq!(refusal, Err(SetupError::Words));
+    let refusal = Encoder::new(quality, 22, words(), vec![0; Lent::bytes(quality, 22) - 1]).map(drop);
+    assert_eq!(refusal, Err(SetupError::Bytes));
+}
+
+#[test]
+fn an_output_of_the_bound_holds_each_stream_of_bytes_with_no_structure() {
+    for quality in QUALITIES {
+        let mut encoder = encoder(quality, 22);
+        for len in [0, 1, 2, 3, 100, (1 << 16) + 1, (1 << 20) + 1] {
+            encoder.reset();
+            let input = random(len, 11);
+            let stream = once(&mut encoder, &input);
+            assert!(stream.len() <= Lent::bound(len), "{quality:?}, {len} bytes");
+            assert_eq!(decode(&stream, len), input, "{quality:?}, {len} bytes");
+        }
+    }
+}
+
+#[test]
+fn two_encodes_of_one_input_give_equal_bytes() {
+    let (text, other) = (mixed(), random(200_000, 4));
+    for quality in QUALITIES {
+        let first = once(&mut encoder(quality, 22), &text);
+        // The tables of an encoder keep the positions of its earlier streams.
+        let mut reused = encoder(quality, 22);
+        for input in [&other, &text, &other] {
+            once(&mut reused, input);
+            reused.reset();
+        }
+        assert!(once(&mut reused, &text) == first, "{quality:?}");
+    }
+}
+
+#[test]
+fn each_split_of_the_input_gives_the_bytes_of_one_call() {
+    let input = mixed();
+    for quality in QUALITIES {
+        let mut encoder = encoder(quality, 22);
+        let one = once(&mut encoder, &input);
+        for piece in [1, 7, 4096, (1 << 16) + 1] {
+            encoder.reset();
+            let stream = session(&mut encoder, &input, piece, 1 << 20);
+            assert!(stream == one, "{quality:?}, pieces of {piece} bytes");
+        }
+    }
+}
+
+#[test]
+fn each_output_from_1_to_64_bytes_gives_the_bytes_of_one_call() {
+    let input = [text(), far(20_000, 3_000)].concat();
+    for quality in QUALITIES {
+        let mut encoder = encoder(quality, 22);
+        let one = once(&mut encoder, &input);
+        for output in 1..=64 {
+            encoder.reset();
+            let stream = session(&mut encoder, &input, 4096, output);
+            assert!(stream == one, "{quality:?}, outputs of {output} bytes");
+        }
+    }
+}
+
+#[test]
+fn an_output_of_zero_bytes_writes_nothing_and_asks_for_output() {
+    let input = text();
+    let mut encoder = encoder(Quality::Q5, 22);
+    let progress = encoder.encode(&input, &mut [], Flush::Finish);
+    assert_eq!((progress.written, progress.status), (0, Status::Output));
+    let mut stream = vec![0; Lent::bound(input.len())];
+    let rest = encoder.encode(&input[progress.read..], &mut stream, Flush::Finish);
+    assert_eq!((progress.read + rest.read, rest.status), (input.len(), Status::Done));
+    stream.truncate(rest.written);
+    assert_eq!(decode(&stream, input.len()), input);
+}
+
+#[test]
+fn a_sliding_window_gives_the_bytes_of_one_call() {
+    // Over 1 MiB with a window of 16 bits, the window of a session slides over the history.
+    let input: Vec<u8> = [text(), far(200_000, 50_000), random(100_000, 2)]
+        .concat()
+        .into_iter()
+        .cycle()
+        .take(1_300_000)
+        .collect();
+    for quality in QUALITIES {
+        let mut encoder = encoder(quality, 16);
+        let one = once(&mut encoder, &input);
+        encoder.reset();
+        assert!(session(&mut encoder, &input, 4096, 1 << 16) == one, "{quality:?}");
+        assert_eq!(decode(&one, input.len()), input, "{quality:?}");
+    }
+}
+
+#[test]
+fn each_sync_flush_gives_the_bytes_so_far_on_a_byte_boundary() {
+    let input = mixed();
+    for quality in QUALITIES {
+        for (piece, output) in [(777, 13), (30_000, 1 << 16)] {
+            let mut encoder = encoder(quality, 22);
+            let mut stream = Vec::new();
+            let mut buffer = vec![0; output];
+            let (mut at, mut end, mut status) = (0, 0, Status::Input);
+            let mut flush = Flush::Sync;
+            for calls in 1.. {
+                assert!(calls <= CALLS_MAX);
+                // A new piece follows a complete flush. Until then, a call gives the unread input again.
+                if status == Status::Input {
+                    end = (at + piece).min(input.len());
+                    flush = if end == input.len() { Flush::Finish } else { Flush::Sync };
+                }
+                let progress = encoder.encode(&input[at..end], &mut buffer, flush);
+                stream.extend_from_slice(&buffer[..progress.written]);
+                at += progress.read;
+                status = progress.status;
+                if status == Status::Done {
+                    break;
+                }
+                if status == Status::Input {
+                    let (mut tables, mut window) = (vec![0; TABLES_MAX], vec![0; WINDOW_MAX]);
+                    let mut out = vec![0; at + 1];
+                    let decoded = Decoder::new(&mut tables, &mut window).decode(&stream, &mut out, usize::MAX);
+                    let decoded = decoded.expect("a flushed stream follows RFC 7932");
+                    assert_eq!(
+                        (decoded.read, decoded.status),
+                        (stream.len(), Status::Input),
+                        "{quality:?}: the decoder reads the flushed stream and waits for more"
+                    );
+                    assert!(
+                        out[..decoded.written] == input[..at],
+                        "{quality:?}: the bytes before {at}"
+                    );
+                }
+            }
+            assert_eq!(
+                decode(&stream, input.len()),
+                input,
+                "{quality:?}, pieces of {piece} bytes"
+            );
+        }
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+mod rivals {
+    use super::{QUALITIES, decode, encoder, far, mixed, once, random, text};
+
+    #[test]
+    fn each_decoder_gives_the_input_of_each_stream() {
+        let text = text();
+        let inputs = [
+            ("empty", Vec::new()),
+            ("one", b"a".to_vec()),
+            ("short", text[..61].to_vec()),
+            ("text", text.clone()),
+            ("random", random(70_000, 3)),
+            ("mixed", mixed()),
+            // Repeats just past the windows of 10 and 16 bits, which no copy may reach.
+            ("past 10 bits", far(30_000, 1_010)),
+            ("past 16 bits", far(200_000, (1 << 16) - 10)),
+        ];
+        for (name, input) in &inputs {
+            for quality in QUALITIES {
+                for window_bits in [10, 16, 22, 24] {
+                    let stream = once(&mut encoder(quality, window_bits), input);
+                    let at = format!("{name}, {quality:?}, window {window_bits}");
+                    assert!(decode(&stream, input.len()) == *input, "this crate: {at}");
+                    let mut out = vec![0; input.len()];
+                    let google = brotlic::decompress(&stream, &mut out).map(|n| &out[..n] == input.as_slice());
+                    assert_eq!(google, Ok(true), "Google: {at}");
+                    let mut mbrotli =
+                        mbrotli::Decompressor::new(mbrotli::DecoderConfig::new().with_window_limit(
+                            mbrotli::WindowLimit::standard(24).expect("24 bits is a standard window"),
+                        ))
+                        .expect("the configuration is valid");
+                    let n = mbrotli.decompress_to_slice(&stream, &mut out);
+                    assert!(n.is_ok_and(|n| &out[..n] == input.as_slice()), "mbrotli: {at}");
+                    let n = burli::Decompressor::new().decompress_into_slice(&stream, &mut out);
+                    assert!(n.is_ok_and(|n| &out[..n] == input.as_slice()), "burli: {at}");
+                }
+            }
+        }
+    }
+}
