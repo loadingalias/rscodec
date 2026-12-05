@@ -81,23 +81,25 @@ impl Tree {
     }
 }
 
-/// Calls `f` with each symbol of `counts` that has a count, in order, and its count. Eight counts of zero take one
-/// test, so the cost follows the symbols in use more than the alphabet.
+/// Calls `f` with each symbol of `counts` that has a count, in order, and its count. Sixteen counts give one mask of
+/// those above zero, so the cost follows the symbols in use more than the alphabet.
 #[inline]
 fn each_counted(counts: &[u32], mut f: impl FnMut(usize, u32)) {
-    let (chunks, rest) = counts.as_chunks::<8>();
+    let (chunks, rest) = counts.as_chunks::<16>();
     for (c, chunk) in chunks.iter().enumerate() {
-        if chunk.iter().fold(0, |any, &count| any | count) != 0 {
-            for (k, &count) in chunk.iter().enumerate() {
-                if count != 0 {
-                    f(8 * c + k, count);
-                }
-            }
+        let mut used = 0_u32;
+        for (k, &count) in chunk.iter().enumerate() {
+            used |= u32::from(count != 0) << k;
+        }
+        while used != 0 {
+            let k = used.trailing_zeros() as usize;
+            used &= used - 1;
+            f(16 * c + k, chunk[k]);
         }
     }
     for (k, &count) in rest.iter().enumerate() {
         if count != 0 {
-            f(8 * chunks.len() + k, count);
+            f(16 * chunks.len() + k, count);
         }
     }
 }
@@ -607,18 +609,10 @@ fn symbols_of(counts: &[u32], code: &mut Code) {
     code.count = n;
 }
 
-/// Builds `code` from `histogram`, and gives the bits of the symbols of `costs` with it. A code of one symbol takes
-/// no bits for it.
+/// Gives the symbols that `code` lists their lengths from their counts in `histogram`, and gives the bits of the
+/// symbols of `costs` with them. A code of one symbol takes no bits for it.
 fn build(histogram: &[u32], costs: &[u32], code: &mut Code, tree: &mut Tree) -> u64 {
-    let mut n = 0;
-    each_counted(histogram, |symbol, count| {
-        #[expect(clippy::cast_possible_truncation, reason = "a symbol is below 704")]
-        let s = symbol as u16;
-        code.symbols[n] = s;
-        tree.leaf(n, symbol, count);
-        n += 1;
-    });
-    code.count = n;
+    let n = code.count;
     if n == 0 {
         code.symbols[0] = 0;
     }
@@ -626,12 +620,13 @@ fn build(histogram: &[u32], costs: &[u32], code: &mut Code, tree: &mut Tree) -> 
         code.depth[usize::from(code.symbols[0])] = 0;
         return 0;
     }
+    for (i, &s) in code.symbols[..n].iter().enumerate() {
+        tree.leaf(i, usize::from(s), histogram[usize::from(s)]);
+    }
     lengths(n, LENGTH_MAX, &mut code.depth, tree);
-    (0..n)
-        .map(|leaf| {
-            let s = tree.symbol(leaf);
-            u64::from(costs[s]) * u64::from(code.depth[s])
-        })
+    code.symbols[..n]
+        .iter()
+        .map(|&s| u64::from(costs[usize::from(s)]) * u64::from(code.depth[usize::from(s)]))
         .sum()
 }
 
@@ -683,6 +678,7 @@ pub(super) fn build_and_store(
     scratch: &mut Scratch,
 ) {
     let mut code = Code::NEW;
+    symbols_of(histogram, &mut code);
     build(histogram, histogram, &mut code, &mut scratch.tree);
     code.each(|s, b, d| {
         depth[s] = d;
@@ -704,6 +700,7 @@ pub(super) enum Lengths {
 /// Builds `code` from `counts`, or from the counts that `smooth` evens out for longer runs of code lengths,
 /// whichever costs fewer bits with the symbols that it codes. Gives that cost, and the bits of the symbols alone.
 pub(super) fn best_code(counts: &[u32], alphabet: usize, code: &mut Code, scratch: &mut Scratch) -> (u64, u64) {
+    symbols_of(counts, code);
     let data = build(counts, counts, code, &mut scratch.tree);
     let raw_cost = header_bits(code, alphabet, scratch) + data;
     // `smooth` changes no histogram of fewer than 16 symbols, nor a count after the last symbol.
@@ -717,6 +714,7 @@ pub(super) fn best_code(counts: &[u32], alphabet: usize, code: &mut Code, scratc
         return (raw_cost, data);
     }
     let mut other = Code::NEW;
+    symbols_of(&scratch.smoothed[..length], &mut other);
     let other_data = build(&scratch.smoothed[..length], counts, &mut other, &mut scratch.tree);
     let other_cost = header_bits(&other, alphabet, scratch) + other_data;
     if other_cost < raw_cost {
@@ -735,6 +733,7 @@ pub(super) fn smoothed_code(counts: &[u32], code: &mut Code, scratch: &mut Scrat
         let smoothed = &mut scratch.smoothed[..length];
         smoothed.copy_from_slice(&counts[..length]);
         if smooth(smoothed, code, &mut scratch.good) {
+            symbols_of(&scratch.smoothed[..length], code);
             return build(&scratch.smoothed[..length], counts, code, &mut scratch.tree);
         }
     }
@@ -743,6 +742,7 @@ pub(super) fn smoothed_code(counts: &[u32], code: &mut Code, scratch: &mut Scrat
 
 /// The bits of the code of `counts` without smoothing, with the symbols that it codes.
 pub(super) fn raw_code(counts: &[u32], alphabet: usize, code: &mut Code, scratch: &mut Scratch) -> u64 {
+    symbols_of(counts, code);
     let data = build(counts, counts, code, &mut scratch.tree);
     header_bits(code, alphabet, scratch) + data
 }

@@ -128,11 +128,31 @@ const RUN: usize = 256;
 const REPEAT_SAMPLE: usize = 1 << 12;
 const REPEAT_BITS: u32 = 10;
 
-/// Whether `window`, after `p1` and `p2`, is a sampled signal with few copies, such as an image: fewer than 1 in 100
-/// positions of its first 4 KiB start a repeat of 6 bytes, and the signed contexts of its runs, the sign and size
-/// classes of the two bytes before each literal, code them in less than 90% of the estimated bits of the UTF-8
-/// contexts of the parse. Such data gains little from copies, so a meta-block of literals codes it in fewer bytes
-/// than a parse, in a small part of the time. Most data fails the first test, which costs less.
+/// The bytes at the start of a window that the test of its changes reads.
+const CHANGE_SAMPLE: usize = 512;
+
+/// Whether the samples of `sample` change slowly: at one of the distances 1 to 4, the size of a sample in bytes, at
+/// least 3 in 10 bytes differ by at most 1 from the byte before. In the first 512 bytes of the windows of the C305
+/// inputs, at least 46 in 100 bytes of each signal do, and at most 20 in 100 of the other windows that have few
+/// repeats. The test reads each byte 4 times with no table, so it comes first.
+fn changes_slowly(sample: &[u8]) -> bool {
+    (1..=4).any(|distance| {
+        let later = sample.get(distance..).unwrap_or_default();
+        // A sum of at most 512 flags. Without a check of its overflow, the compiler turns it into vector code.
+        let mut near = 0_u32;
+        for (&x, &y) in later.iter().zip(sample) {
+            near = near.wrapping_add(u32::from(x.abs_diff(y) <= 1));
+        }
+        !later.is_empty() && near as usize * 10 >= later.len() * 3
+    })
+}
+
+/// Whether `window`, after `p1` and `p2`, is a sampled signal with few copies, such as an image: its bytes change
+/// slowly, fewer than 1 in 100 positions of its first 4 KiB start a repeat of 6 bytes, and the signed contexts of
+/// its runs, the sign and size classes of the two bytes before each literal, code them in less than 90% of the
+/// estimated bits of the UTF-8 contexts of the parse. Such data gains little from copies, so a meta-block of
+/// literals codes it in fewer bytes than a parse, in a small part of the time. Most data fails one of the first
+/// two tests, which cost less.
 ///
 /// A run of one value counts as a repeat only in a window of at most 4 KiB. On the C305 inputs, windows of 512 B in
 /// tables of executables pass the second test, and their runs of padding fail the first. In a longer window, a run
@@ -140,6 +160,9 @@ const REPEAT_BITS: u32 = 10;
 /// all zero, which stay zero after the test.
 pub(super) fn is_signal(window: &[u8], p1: u8, p2: u8, test: &mut [u32]) -> bool {
     let len = window.len();
+    if !changes_slowly(&window[..len.min(CHANGE_SAMPLE)]) {
+        return false;
+    }
     let sample = &window[..len.min(REPEAT_SAMPLE)];
     let mut table = [u16::MAX; 1 << REPEAT_BITS];
     let (mut probes, mut repeats) = (0_usize, 0_usize);
@@ -162,48 +185,90 @@ pub(super) fn is_signal(window: &[u8], p1: u8, p2: u8, test: &mut [u32]) -> bool
         return false;
     }
     let runs = if len <= RUNS * RUN { (1, len) } else { (RUNS, RUN) };
-    let signed = estimate(Mode::Signed, window, runs, (p1, p2), test);
-    let utf8 = estimate(Mode::Utf8, window, runs, (p1, p2), test);
+    let [signed, utf8] = estimates(window, runs, (p1, p2), test);
     signed * 10 < utf8 * 9
 }
 
-/// The estimated bits of `runs` of `window`, after the bytes `before`, with a code for each context of `mode`.
-/// `test` holds 64 rows of counts, all zero, and the counts that the estimate takes become zero again after it.
-fn estimate(mode: Mode, window: &[u8], runs: (usize, usize), before: (u8, u8), test: &mut [u32]) -> i64 {
+/// The symbols of one context in an estimate: the sum of count times log2 of count, the count of the symbols, and
+/// the symbols in use.
+#[derive(Clone, Copy)]
+struct Sum {
+    each: u64,
+    total: u32,
+    used: u32,
+}
+
+/// The estimated bits of `runs` of `window`, after the bytes `before`, with a code for each context of the signed
+/// mode, and of the UTF-8 mode: the Shannon bits of each context, and for its header 4 bits for each symbol in use
+/// and 16 for the code. `test` holds 64 rows of counts, all zero, and they are zero again after the estimates.
+///
+/// One pass counts each byte in a row of each mode: the signed count in the low half of a word, and the UTF-8 count
+/// in the high half. A run holds at most 2,048 bytes, so each half holds its count. A second pass takes each count
+/// when it first meets it, and clears it, so the work follows the bytes of the runs, not the 64 contexts.
+fn estimates(window: &[u8], runs: (usize, usize), before: (u8, u8), test: &mut [u32]) -> [i64; 2] {
+    const HALF: u32 = 0xFFFF;
     let rows = test.as_chunks_mut::<256>().0;
-    let mut masks = [[0_u64; 4]; CONTEXTS];
-    let mut touched = 0_u64;
+    let rows: &mut [[u32; 256]; CONTEXTS] = (&mut rows[..CONTEXTS]).try_into().expect("a row for each context");
     let (count, size) = runs;
-    let len = window.len();
-    for k in 0..count {
-        let at = k * (len / count);
-        let (mut p1, mut p2) = match at {
+    let step = window.len() / count;
+    let start = |k: usize| {
+        let at = k * step;
+        let (p1, p2) = match at {
             0 => before,
             1 => (window[0], before.0),
             _ => (window[at - 1], window[at - 2]),
         };
-        for &b in &window[at..at + size] {
-            let c = context(mode, p1, p2);
-            rows[c][usize::from(b)] += 1;
-            masks[c][usize::from(b >> 6)] |= 1 << (b & 63);
-            touched |= 1 << c;
+        (&window[at..at + size], p1, p2)
+    };
+    for k in 0..count {
+        let (bytes, mut p1, mut p2) = start(k);
+        for &b in bytes {
+            let b_at = usize::from(b);
+            rows[context(Mode::Signed, p1, p2)][b_at] += 1;
+            rows[context(Mode::Utf8, p1, p2)][b_at] += 1 << 16;
             (p2, p1) = (p1, b);
         }
     }
-    let mut bits = 0;
-    for (c, (row, mask)) in rows.iter_mut().zip(&masks).enumerate().take(CONTEXTS) {
-        if touched & (1 << c) != 0 {
-            bits += cost(row, None, *mask);
-            for (k, &m) in mask.iter().enumerate() {
-                let mut left = m;
-                while left != 0 {
-                    row[k * 64 + left.trailing_zeros() as usize] = 0;
-                    left &= left - 1;
-                }
+    let mut sums = [[Sum {
+        each: 0,
+        total: 0,
+        used: 0,
+    }; CONTEXTS]; 2];
+    let take = |sum: &mut Sum, n: u32| {
+        sum.each += u64::from(n) * log2(n);
+        sum.total += n;
+        sum.used += 1;
+    };
+    for k in 0..count {
+        let (bytes, mut p1, mut p2) = start(k);
+        for &b in bytes {
+            let b_at = usize::from(b);
+            let signed = context(Mode::Signed, p1, p2);
+            let word = rows[signed][b_at];
+            if word & HALF != 0 {
+                take(&mut sums[0][signed], word & HALF);
+                rows[signed][b_at] = word & !HALF;
             }
+            let utf8 = context(Mode::Utf8, p1, p2);
+            let word = rows[utf8][b_at];
+            if word >> 16 != 0 {
+                take(&mut sums[1][utf8], word >> 16);
+                rows[utf8][b_at] = word & HALF;
+            }
+            (p2, p1) = (p1, b);
         }
     }
-    bits
+    sums.map(|mode| {
+        mode.iter()
+            .filter(|sum| sum.total != 0)
+            .map(|sum| {
+                let shannon = (u64::from(sum.total) * log2(sum.total)).saturating_sub(sum.each);
+                #[expect(clippy::cast_possible_wrap, reason = "a cost of at most 2^11 symbols is below 2^32")]
+                let shannon = shannon as i64;
+                shannon + bits(16 + 4 * i64::from(sum.used))
+            })
+            .sum()
+    })
 }
 
 /// Merges the counts of the contexts in use into codes: while merging two neighbors in context order saves bits,
