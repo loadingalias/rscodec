@@ -7,7 +7,7 @@ use super::code::{ALPHABET_MAX, Code, Lengths, Scratch, raw_code};
 use super::history::InputBytes;
 use super::literal::{CONTEXTS as CONTEXTS_LITERAL, Counts, Map, Mode, cluster};
 use super::parse::{Command, Distances};
-use super::split::{Area, Split, Splitter, UTF8_COMPLEX, UTF8_SIMPLE, bits, entropy, utf8_context};
+use super::split::{Area, Split, Splitter, UTF8_COMPLEX, UTF8_SIMPLE, bits, entropy, log2, utf8_context};
 use super::store::{Codes, DISTANCE_SYMBOLS, Header, Switches, distance_bits, put_header};
 
 /// The longest input of a meta-block.
@@ -238,32 +238,73 @@ impl Closed {
 pub(super) enum ModelState {
     Comparing,
     Selected,
-    Uniform,
+    Plain,
 }
 
-/// Tests byte pairs within each of the 13 literal contexts on a fixed prefix.
-pub(super) fn uniform_prefix(
-    areas: &mut Areas<'_>,
-    data: impl InputBytes,
-    at: usize,
-    (mut p1, mut p2): (u8, u8),
-) -> bool {
-    let counts = &mut areas.literal[SIGNAL].histograms[..CONTEXTS[2] * 256];
-    counts.fill(0);
-    let mut totals = [0_u32; CONTEXTS[2]];
-    let (mut pairs, mut equal) = (0_u32, 0_u32);
-    for &b in data.parts(at, MODEL_SAMPLE).into_iter().flatten() {
-        let context = usize::from(UTF8_COMPLEX[utf8_context(p1, p2)]);
-        let count = &mut counts[context * 256 + usize::from(b)];
-        equal += *count;
-        pairs += totals[context];
-        *count += 1;
-        totals[context] += 1;
-        (p1, p2) = (b, p1);
+/// One plain histogram and the 13 histograms for the UTF-8 contexts.
+const SAMPLE_ROWS: usize = 1 + CONTEXTS[2];
+
+/// The first half of the sample predicts the cost of literals in the second half.
+struct ContextSample<'a> {
+    counts: &'a mut [[u32; 256]],
+    trained: [u32; SAMPLE_ROWS],
+    tested: [u32; SAMPLE_ROWS],
+    /// The sums of log2(count + 1) for the plain and contextual predictions.
+    weights: [u64; 2],
+}
+
+impl<'a> ContextSample<'a> {
+    fn new(area: &'a mut Area<'_>) -> Self {
+        let counts = &mut area.histograms.as_chunks_mut::<256>().0[..SAMPLE_ROWS];
+        counts.fill([0; 256]);
+        Self {
+            counts,
+            trained: [0; SAMPLE_ROWS],
+            tested: [0; SAMPLE_ROWS],
+            weights: [0; 2],
+        }
     }
-    // Independent uniform bytes agree in one pair out of 256. Allow four square roots of the expected count.
-    let expected = pairs.div_ceil(256);
-    equal <= expected + 4 * expected.isqrt()
+
+    fn observe(&mut self, bytes: &[u8], offset: usize, (mut p1, mut p2): (u8, u8)) -> (u8, u8) {
+        let (train, test) = bytes.split_at((MODEL_SAMPLE / 2).saturating_sub(offset).min(bytes.len()));
+        for &b in train {
+            let row = 1 + usize::from(UTF8_COMPLEX[utf8_context(p1, p2)]);
+            self.counts[0][usize::from(b)] += 1;
+            self.counts[row][usize::from(b)] += 1;
+            self.trained[0] += 1;
+            self.trained[row] += 1;
+            (p1, p2) = (b, p1);
+        }
+        for &b in test {
+            let row = 1 + usize::from(UTF8_COMPLEX[utf8_context(p1, p2)]);
+            self.weights[0] += log2(self.counts[0][usize::from(b)] + 1);
+            self.weights[1] += log2(self.counts[row][usize::from(b)] + 1);
+            self.tested[0] += 1;
+            self.tested[row] += 1;
+            (p1, p2) = (b, p1);
+        }
+        (p1, p2)
+    }
+
+    /// Each symbol starts with a count of one. Its estimated cost is log2((total + 256) / (count + 1)).
+    fn costs(&self) -> (u64, u64, u64) {
+        let total = |row: usize| u64::from(self.tested[row]) * log2(self.trained[row] + 256);
+        let plain = total(0) - self.weights[0];
+        let contextual = (1..SAMPLE_ROWS).map(total).sum::<u64>() - self.weights[1];
+        (plain, contextual, u64::from(self.tested[0]) * bits(8).cast_unsigned())
+    }
+}
+
+/// A later window can start a new block when its predicted savings pay for the context map.
+pub(super) fn prefers_contexts(areas: &mut Areas<'_>, data: impl InputBytes, at: usize, mut before: (u8, u8)) -> bool {
+    let mut sample = ContextSample::new(&mut areas.literal[SIGNAL]);
+    let mut offset = 0;
+    for bytes in data.parts(at, MODEL_SAMPLE) {
+        before = sample.observe(bytes, offset, before);
+        offset += bytes.len();
+    }
+    let (plain, contextual, fixed) = sample.costs();
+    contextual + bits(MAP_BITS[2]).cast_unsigned() < plain.min(fixed)
 }
 
 /// The meta-block that the parse fills, between calls.
@@ -469,11 +510,8 @@ impl Builder {
                 self.at += prefix;
                 self.pending += prefix;
                 self.running = 1 << self.best_map(areas);
-                if self.running == 1
-                    && self.literals >= MODEL_SAMPLE / 2
-                    && uniform_prefix(areas, data, self.start - base, self.before)
-                {
-                    self.model_state = ModelState::Uniform;
+                if self.running == 1 && self.literals >= MODEL_SAMPLE / 2 && self.plain_literals(areas, data, base, i) {
+                    self.model_state = ModelState::Plain;
                 } else {
                     self.start_complex(areas, data, base, i);
                 }
@@ -533,26 +571,60 @@ impl Builder {
         self.literals += bytes.len();
     }
 
-    /// Starts the splitter of the map of 13 contexts, and gives it the literals of the first `commands` commands.
-    fn start_complex(&mut self, areas: &mut Areas<'_>, data: impl InputBytes, base: usize, commands: usize) {
-        let c = 2;
-        let mut splitter = Splitter::new(&mut areas.literal[c], CONTEXTS[c], 256, 512, bits(400));
-        let (mut p1, mut p2) = self.before;
+    /// Visits parsed literals in a prefix. Copies supply the preceding bytes for the next run.
+    fn visit_literals(
+        &self,
+        data: impl InputBytes,
+        base: usize,
+        commands: &[[u32; 4]],
+        end: usize,
+        mut visit: impl FnMut(&[u8], usize, (u8, u8)) -> (u8, u8),
+    ) {
+        let mut before = self.before;
         let mut at = self.start;
-        let runs = areas.commands[..commands].iter().map(|&packed| {
+        let runs = commands.iter().map(|&packed| {
             let cmd = Command::unpack(packed);
             (cmd.insert as usize, cmd.copy as usize)
         });
         for (insert, copy) in runs.chain(core::iter::once((self.pending, 0))) {
-            for bytes in data.parts(at - base, insert) {
-                (p1, p2) = splitter.add_mapped(&mut areas.literal[c], bytes, &UTF8_COMPLEX, (p1, p2));
+            for bytes in data.parts(at - base, insert.min(end - at)) {
+                before = visit(bytes, at - self.start, before);
+                at += bytes.len();
             }
-            at += insert + copy;
+            if copy >= end - at {
+                break;
+            }
+            at += copy;
             if copy != 0 {
-                p2 = data.byte(at - 2 - base);
-                p1 = data.byte(at - 1 - base);
+                before = (data.byte(at - base - 1), data.byte(at - base - 2));
             }
         }
+    }
+
+    /// Keeps the plain model when both predictions cost at least eight bits per tested literal.
+    fn plain_literals(&self, areas: &mut Areas<'_>, data: impl InputBytes, base: usize, commands: usize) -> bool {
+        let mut sample = ContextSample::new(&mut areas.literal[SIGNAL]);
+        self.visit_literals(
+            data,
+            base,
+            &areas.commands[..commands],
+            self.start + MODEL_SAMPLE,
+            |bytes, offset, before| sample.observe(bytes, offset, before),
+        );
+        let (plain, contextual, fixed) = sample.costs();
+        sample.trained[0] as usize >= MODEL_SAMPLE / 4
+            && sample.tested[0] as usize >= MODEL_SAMPLE / 4
+            && plain.min(contextual) >= fixed
+    }
+
+    /// Starts the splitter with 13 contexts and gives it the parsed literals so far.
+    fn start_complex(&mut self, areas: &mut Areas<'_>, data: impl InputBytes, base: usize, commands: usize) {
+        let c = 2;
+        let area = &mut areas.literal[c];
+        let mut splitter = Splitter::new(area, CONTEXTS[c], 256, 512, bits(400));
+        self.visit_literals(data, base, &areas.commands[..commands], self.at, |bytes, _, before| {
+            splitter.add_mapped(area, bytes, &UTF8_COMPLEX, before)
+        });
         self.literal[c] = splitter;
         self.running |= 1 << c;
     }

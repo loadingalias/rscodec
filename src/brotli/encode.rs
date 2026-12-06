@@ -15,7 +15,7 @@ use code::Scratch;
 use emit::{Data, STEP};
 use history::{InputBytes, Wrapped};
 use literal::{CHANGE_SAMPLE, Mode, SIGNAL_PREFIX, TEST_WORDS, changes_slowly, is_signal};
-use meta::{Areas, Builder, Closed, META_MAX, MODEL_SAMPLE, ModelState, areas, uniform_prefix};
+use meta::{Areas, Builder, Closed, META_MAX, MODEL_SAMPLE, ModelState, areas, prefers_contexts};
 use parse::{Command, Commands, LOOKAHEAD, Lookups, Parse, Recent, Stop, Switch, Tagged, parse};
 use store::put_uncompressed_header;
 
@@ -767,7 +767,7 @@ impl State {
                         }
                     } else if !self.parse.extending() && pos >= self.builder.next_check && pos < meta_end {
                         let check_model =
-                            self.builder.model_state == ModelState::Uniform && window_end - pos >= MODEL_SAMPLE;
+                            self.builder.model_state == ModelState::Plain && window_end - pos >= MODEL_SAMPLE;
                         if check_model && pos + MODEL_SAMPLE > buffered {
                             return Need::Input;
                         }
@@ -803,7 +803,7 @@ impl State {
                                 meta_end = pos;
                             }
                         } else if check_model
-                            && !uniform_prefix(
+                            && prefers_contexts(
                                 areas,
                                 data,
                                 pos - base,

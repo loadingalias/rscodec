@@ -1018,7 +1018,7 @@ The rscodec builds used release overflow checks. The mbrotli build used the repo
 | One-call rotation | Bytes | Elapsed ms | Retired instructions |
 | --- | ---: | ---: | ---: |
 | rscodec quality 5 at `ee2e9f3` | 658,793 | 15.98 | 211,356,274 |
-| rscodec quality 5 with the new splitter selection and counting | 658,793 | 11.74 | 158,070,984 |
+| rscodec quality 5 at `c2a4295` | 658,793 | 11.74 | 158,070,984 |
 | mbrotli 0.5.23 quality 6 | 658,665 | 9.45 | 98,436,738 |
 
 Rscodec saved 25.2% of the instructions and 26.5% of the elapsed time. It still took 24.3% longer than the eligible rival in this single rotation.
@@ -1046,3 +1046,31 @@ Chunks 3, 4, 5, and 11 still used 29.66 million instructions to feed their split
 An offline check read the literals from their saved streams. It fitted plain and 13-context Huffman codes to literals in the first 2 KiB.
 Each symbol started with a count of one. The check priced the literals in the next 2 KiB with both sets of codes.
 The 13-context codes saved 27 bits on chunk 3. They added 2, 33, and 5 bits on the other three, before their tree headers.
+
+
+### Price Literal Contexts on Unseen Bytes
+
+The encoder fits a plain model and a 13-context model on literals from the first 2 KiB of input.
+It prices literals in the next 2 KiB with those counts. When neither model beats eight bits per literal, it keeps the plain splitter.
+A later window starts a new block only when its sample predicts enough savings to pay for the context map.
+
+| M1 Pro, one 16-chunk `mozilla` rotation | Bytes | Elapsed ms | Retired instructions |
+| --- | ---: | ---: | ---: |
+| rscodec quality 5 at `ee2e9f3` | 658,793 | 15.98 | 211,356,274 |
+| rscodec quality 5 with the sample of parsed literals | 658,793 | 9.26 | 128,403,798 |
+| mbrotli 0.5.23 quality 6 | 658,665 | 9.45 | 98,436,738 |
+
+Each row took one rotation at a single stack position with the same release caller. The final rscodec build ran separately.
+All 16 rscodec streams matched the original bytes. The final build used 39.2% fewer instructions than `ee2e9f3`.
+The 2.0% time difference between rscodec and mbrotli measures this Mac only. [Previous release-host results](results/c307-brotli-all-qualities-962a134.csv)
+
+Google decoded 518 streams in the 56 affected size cases. Two totals changed. Each stayed below Google and kept the same eligible rivals in both calling modes.
+
+| Two 1 MiB `mozilla` chunks | Previous bytes | Final bytes | Google bytes |
+| --- | ---: | ---: | ---: |
+| Quality 5 | 1,595,946 | 1,595,953 | 1,596,100 |
+| Quality 6 | 1,595,639 | 1,595,655 | 1,595,729 |
+
+Reopening the block on any departure from uniformity wrote 1,595,800 bytes at quality 6. Holding the same model for the entire block restored 1,595,639 bytes.
+A second input joined chunk 7 of `mozilla` to the first 960 KiB of `dickens`. The fixed model wrote 388,683 bytes.
+Reopening on predicted savings restored the earlier 384,914 bytes. Google wrote 392,405 bytes at quality 5.
