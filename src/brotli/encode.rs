@@ -16,7 +16,7 @@ use emit::{Data, STEP};
 use history::{InputBytes, Wrapped};
 use literal::{CHANGE_SAMPLE, Mode, SIGNAL_PREFIX, TEST_WORDS, changes_slowly, is_signal};
 use meta::{Areas, Builder, Closed, META_MAX, areas};
-use parse::{Command, Commands, LOOKAHEAD, Lookups, Parse, Stop, Sweep, Switch, Tagged, parse};
+use parse::{Command, Commands, LOOKAHEAD, Lookups, Parse, Recent, Stop, Switch, Tagged, parse};
 use store::put_uncompressed_header;
 
 use crate::stream::{Progress, Status};
@@ -84,12 +84,12 @@ const fn clock(position: usize) -> u32 {
     position as u32
 }
 
-const Q4_SHORT_KEYS: usize = 1 << 17;
-const Q4_LONG_KEYS: usize = 1 << 20;
+const Q4_SHORT_KEYS: usize = 1 << 15;
+const Q4_LONG_KEYS: usize = 1 << 18;
 const TAG_SHORT_KEYS: usize = 1 << 14;
 const TAG_LONG_KEYS: usize = 1 << 16;
 
-type Q4Finder<'a> = Switch<Sweep<'a, Q4_SHORT_KEYS, 5, true>, Sweep<'a, Q4_LONG_KEYS, 7, false>>;
+type Q4Finder<'a> = Switch<Recent<'a, Q4_SHORT_KEYS, 5, true>, Recent<'a, Q4_LONG_KEYS, 7, false>>;
 type TagFinder<'a, const SLOTS: usize> =
     Switch<Tagged<'a, TAG_SHORT_KEYS, SLOTS, 4>, Tagged<'a, TAG_LONG_KEYS, SLOTS, 5>>;
 
@@ -97,7 +97,7 @@ impl Quality {
     /// The words of the match finder.
     const fn hash_words(self) -> usize {
         match self {
-            Self::Q4 => Q4_SHORT_KEYS + Q4_LONG_KEYS,
+            Self::Q4 => (Q4_SHORT_KEYS + Q4_LONG_KEYS) * 4,
             Self::Q5 | Self::Q6 => (TAG_SHORT_KEYS + TAG_LONG_KEYS) * (1 + self.slots()),
         }
     }
@@ -561,18 +561,16 @@ where
         }
         match quality {
             Quality::Q4 => {
-                let (short, long) = hash.split_at_mut(Q4_SHORT_KEYS);
+                let (short, long) = hash.split_at_mut(Q4_SHORT_KEYS * 4);
                 let finder: Q4Finder<'_> = Switch {
-                    short: Sweep {
-                        slots: table(short),
+                    short: Recent {
+                        slots: rows(short),
                         origin,
-                        base,
                         lookups: s.lookups[0],
                     },
-                    long: Sweep {
-                        slots: table(long),
+                    long: Recent {
+                        slots: rows(long),
                         origin,
-                        base,
                         lookups: s.lookups[1],
                     },
                     from,

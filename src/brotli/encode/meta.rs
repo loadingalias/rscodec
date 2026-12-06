@@ -16,13 +16,13 @@ pub(super) const META_MAX: usize = 1 << 20;
 pub(super) const COMMANDS_MAX: usize = 1 << 17;
 const LITERAL_BLOCKS: usize = META_MAX / 512 + 1;
 const COMMAND_BLOCKS: usize = COMMANDS_MAX / 1024 + 1;
-const DISTANCE_BLOCKS: usize = COMMANDS_MAX / 512 + 1;
+const DISTANCE_BLOCKS: usize = COMMANDS_MAX / DISTANCE_BLOCK_MIN + 1;
 const COMMAND_HISTOGRAMS: usize = if COMMAND_BLOCKS < 257 { COMMAND_BLOCKS } else { 257 };
 const DISTANCE_HISTOGRAMS: usize = if DISTANCE_BLOCKS < 257 { DISTANCE_BLOCKS } else { 257 };
 
 /// Fewer distances than the shortest block of a distance splitter form one block with any parameters, so
 /// closing such a meta-block can try each parameter of Google's walk on them.
-const FEW: usize = 512;
+const DISTANCE_BLOCK_MIN: usize = 512;
 
 /// The shortest meta-block that builds each prefix code two times, from its counts and from the smoothed counts, and
 /// keeps the one of fewer bits. A shorter one takes the smoothed counts, as Google's encoder does: the second code
@@ -68,7 +68,12 @@ pub(super) const CANDIDATES: [Distances; 2] =
 
 /// The words of a meta-block with `maps` literal context maps: the commands, then the areas of the splitters.
 pub(super) const fn words(maps: usize) -> usize {
-    let mut words = 4 * COMMANDS_MAX + COMMAND_BLOCKS + COMMAND_HISTOGRAMS * ALPHABET_MAX + 1 + DISTANCE_SYMBOLS + FEW;
+    let mut words = 4 * COMMANDS_MAX
+        + COMMAND_BLOCKS
+        + COMMAND_HISTOGRAMS * ALPHABET_MAX
+        + 1
+        + DISTANCE_SYMBOLS
+        + DISTANCE_BLOCK_MIN;
     let mut c = 0;
     while c < maps {
         words += LITERAL_BLOCKS + literal_histograms(CONTEXTS[c]) * 256;
@@ -131,7 +136,7 @@ pub(super) fn areas(words: &mut [u32], maps: usize) -> Areas<'_> {
         )
     });
     let single = area(&mut rest, 1, 1, DISTANCE_SYMBOLS);
-    let few = take(&mut rest, FEW);
+    let few = take(&mut rest, DISTANCE_BLOCK_MIN);
     Areas {
         commands,
         command,
@@ -328,7 +333,13 @@ impl Builder {
             b.literal[c] = Splitter::new(&mut areas.literal[c], CONTEXTS[c], 256, 512, bits(400));
         }
         for (k, params) in CANDIDATES.iter().enumerate() {
-            b.distance[k] = Splitter::new(&mut areas.distance[k], 1, params.alphabet(), 512, bits(100));
+            b.distance[k] = Splitter::new(
+                &mut areas.distance[k],
+                1,
+                params.alphabet(),
+                DISTANCE_BLOCK_MIN,
+                bits(100),
+            );
         }
         b
     }
@@ -447,7 +458,7 @@ impl Builder {
                 self.p2 = data.byte(self.at - 2 - base);
                 self.p1 = data.byte(self.at - 1 - base);
                 if cmd.symbol >= 128 {
-                    if self.distances < FEW {
+                    if self.distances < DISTANCE_BLOCK_MIN {
                         areas.few[self.distances] = cmd.code;
                     }
                     self.distances += 1;
@@ -797,9 +808,16 @@ impl Builder {
     /// distances take Google's walk over each parameter with one block. Many take the candidate whose split codes
     /// them in the fewest bits.
     fn distances(&mut self, areas: &mut Areas<'_>, scratch: &mut Scratch) -> (Distances, Source, u64) {
-        if self.distances < FEW {
+        if self.distances < DISTANCE_BLOCK_MIN {
             let codes = &areas.few[..self.distances];
             let histogram = |params: Distances, h: &mut [u32]| {
+                let alphabet = params.alphabet();
+                let h = &mut h[..alphabet];
+                // Before the first split, each candidate has one histogram for the whole block.
+                if let Some(k) = CANDIDATES.iter().position(|&p| p == params) {
+                    h.copy_from_slice(&areas.distance[k].histograms[..alphabet]);
+                    return self.distance_extra[k];
+                }
                 h.fill(0);
                 let mut extra = 0;
                 for &code in codes {
@@ -821,7 +839,7 @@ impl Builder {
             };
             let single = &mut areas.single;
             #[expect(clippy::cast_possible_truncation, reason = "a block of fewer than 512 distances")]
-            let len = self.distances.max(FEW) as u32;
+            let len = self.distances.max(DISTANCE_BLOCK_MIN) as u32;
             single.blocks[0] = len;
             let extra = histogram(params, single.histograms);
             return (params, Source::Single, extra);

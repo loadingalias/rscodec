@@ -495,34 +495,37 @@ fn hash_bytes(data: impl InputBytes, at: usize, bytes: u32, bits: u32) -> u32 {
     }
 }
 
-/// A match finder where each hash of `BYTES` bytes has 4 slots of `KEYS`, and a position replaces one of them.
-pub(super) struct Sweep<'a, const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> {
-    pub(super) slots: &'a mut [u32; KEYS],
+/// The last four positions of each hash, newest first.
+pub(super) struct Recent<'a, const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> {
+    pub(super) slots: &'a mut [[u32; 4]; KEYS],
     /// The value of the first byte of the data. Each value below the first position of the stream belongs to an
     /// earlier stream.
     pub(super) origin: u32,
-    /// The stream position of the first byte of the data, which chooses the slot of a position.
-    pub(super) base: usize,
     pub(super) lookups: Lookups,
 }
 
-impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Sweep<'_, KEYS, BYTES, DICTIONARY> {
-    const MASK: usize = KEYS - 1;
-
+impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Recent<'_, KEYS, BYTES, DICTIONARY> {
     #[inline]
     fn hash(data: impl InputBytes, at: usize) -> usize {
         hash_bytes(data, at, BYTES, KEYS.trailing_zeros()) as usize
     }
+
+    #[inline]
+    fn push(&mut self, key: usize, here: u32) {
+        let slots = &mut self.slots[key];
+        *slots = [here, slots[0], slots[1], slots[2]];
+    }
 }
 
-impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Finder for Sweep<'_, KEYS, BYTES, DICTIONARY> {
+impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Finder for Recent<'_, KEYS, BYTES, DICTIONARY> {
     const LAZY_FROM_LENGTH: bool = true;
     const PROBE_MISSES: bool = BYTES == 5;
 
     fn probe_miss(&mut self, data: impl InputBytes, at: usize, reach: usize, out: &mut Found) {
-        let key = Self::hash(data, at);
+        // After the switch, each slot keeps the newest position of a separate five-byte hash.
+        let key = hash_bytes(data, at, BYTES, KEYS.trailing_zeros() + 2) as usize;
         let here = self.origin.wrapping_add(clock(at));
-        let prev = core::mem::replace(&mut self.slots[key], here);
+        let prev = core::mem::replace(&mut self.slots[key >> 2][key & 3], here);
         let distance = here.wrapping_sub(prev) as usize;
         if distance != 0 && distance <= reach && out.len <= 5 {
             let score = score(5, distance);
@@ -544,17 +547,13 @@ impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Finder for Swe
     fn distances(&self, data: impl InputBytes, at: usize, mut visit: impl FnMut(usize)) {
         let key = Self::hash(data, at);
         let here = self.origin.wrapping_add(clock(at));
-        for sweep in 0..4 {
-            visit(here.wrapping_sub(self.slots[(key + (sweep << 3)) & Self::MASK]) as usize);
+        for &stored in &self.slots[key] {
+            visit(here.wrapping_sub(stored) as usize);
         }
     }
 
-    // The arithmetic of a store and a search wraps: positions, lengths, and slots stay far below the limits of their
-    // types, and an index past a table fails its bounds check.
     fn store(&mut self, data: impl InputBytes, at: usize) {
-        let key = Self::hash(data, at);
-        let value = self.origin.wrapping_add(clock(at));
-        self.slots[key.wrapping_add(self.base.wrapping_add(at) & (3 << 3)) & Self::MASK] = value;
+        self.push(Self::hash(data, at), self.origin.wrapping_add(clock(at)));
     }
 
     fn find(
@@ -595,10 +594,12 @@ impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Finder for Swe
             }
         }
         let here = self.origin.wrapping_add(clock(at));
-        for sweep in 0..4 {
-            let stored = self.slots[key.wrapping_add(sweep << 3) & Self::MASK];
+        for stored in self.slots[key] {
             let backward = here.wrapping_sub(stored) as usize;
-            if backward == 0 || backward > max_backward {
+            if backward > max_backward {
+                break;
+            }
+            if backward == 0 {
                 continue;
             }
             let prev = at.wrapping_sub(backward);
@@ -625,7 +626,7 @@ impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Finder for Swe
             self.lookups.search(data, at, max_length, dictionary, 1, out);
         }
         if !out.long() {
-            self.store(data, at);
+            self.push(key, here);
         }
     }
 }

@@ -936,6 +936,39 @@ In the release disassembly, fixed-size `memcpy` calls in the reset path outside 
 After cancelling a body, a separate Cargo caller reproduced the first `ooffice` chunk's encoded bytes in 9,399 calls.
 The 576,023 bytes had SHA-256 `d37cc06e5365798ce2cf6329a0b04acb005c8015da6235c3ff6110fa6176ee63` at both revisions.
 
+### Four Recent Positions per Hash at Quality 4
+
+On the first 4 KiB of `canada`, 938 of 1,736 searches at `53e4be9` found no live position in any of their four slots.
+The new finder stores four positions together in insertion order. A search stops at the first position outside the window.
+After 64 KiB, the five-byte fallback uses two further hash bits to address every slot separately. Both tables keep their previous workspace sizes.
+
+The M1 Pro counted instructions in one encode per version. Each used release overflow checks, aligned buffers, a reset, and window 22.
+The counters include the work of reading them. Distance selection runs inside block closing.
+The new parse tried eight distance settings on this input. The previous parse tried six, so it needed fewer counter reads.
+[Apple's CPU accounting](https://github.com/apple-oss-distributions/xnu/blob/main/doc/observability/recount.md)
+
+| First 4 KiB of `canada` | Previous finder | Recent positions | Recent positions and reused distance counts |
+| --- | ---: | ---: | ---: |
+| Match search, instructions | 1,744,444 | 1,671,424 | 1,645,074 |
+| Distance selection, instructions | 282,356 | 360,268 | 349,824 |
+| Header and prefix codes, instructions | 130,001 | 127,829 | 127,829 |
+| Whole instrumented encode, instructions | 2,690,042 | 2,689,211 | 2,652,343 |
+| Encoded bytes | 1,303 | 1,284 | 1,284 |
+
+For fewer than 512 explicit distances, each running distance splitter still has a single histogram.
+Reusing its counts and extra bits saved 10,444 instructions in distance selection with the same eight settings.
+The encoder produced identical bytes before and after count reuse at all three qualities on 512 B, 4 KiB, and 64 KiB of `canada`.
+
+A trial that reused the first eight bytes of each comparison saved 0.6% of total instructions and gave the previous stream.
+Using only the first slot for the late five-byte lookup grew the two `ooffice` streams to 1,141,372 bytes.
+Using all four slots independently reduced their total to 1,128,057 bytes. The previous encoder wrote 1,136,119 bytes.
+
+Of the 58 quality-4 size totals, 54 fell and four stayed equal. Google's decoder reproduced all 33,902 inputs.
+On the first 1 MiB of `ooffice`, one call and 9,328 calls with split buffers produced the same 572,381 bytes.
+The 4 KiB `canada` rotation fell from 311,239 to 305,936 bytes. Burli quality 3 wrote 311,048 bytes.
+Burli quality 5 was the fastest remaining eligible rival in the saved first-pass times on both hosts. Host timings for the new encoder remain open.
+[All 58 size totals](results/c307-brotli-q4-recent-sizes.csv) · [Saved host measurements](results/c307-brotli-all-qualities-962a134.csv)
+
 ## Brotli Literal Models on Binary Input
 
 The M1 Pro encoded 16 distinct 64 KiB chunks of `mozilla`. At `962a134`, rscodec quality 5 took 200.22 instructions per input byte.
