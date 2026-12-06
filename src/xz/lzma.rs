@@ -2,7 +2,7 @@
 
 use core::hint::select_unpredictable;
 
-use super::ErrorKind;
+use super::{ErrorKind, LITERAL_CONTEXT_WORDS};
 
 /// A complete LZMA symbol can read at most 21 range-coder bytes.
 pub(super) const LOOKAHEAD: usize = 21;
@@ -34,9 +34,8 @@ struct Length {
     high: [u16; 256],
 }
 
-/// The probabilities of the model. LZMA2 allows at most 4 literal context and position bits, so 16 literal coders.
+/// Match, distance, and length probabilities shared by all literal contexts.
 struct Model {
-    literal: [[u16; 0x300]; 16],
     is_match: [[u16; 16]; STATES],
     is_rep: [u16; STATES],
     is_rep0: [u16; STATES],
@@ -62,7 +61,6 @@ impl Model {
             high: [HALF; 256],
         };
         Self {
-            literal: [[HALF; 0x300]; 16],
             is_match: [[HALF; 16]; STATES],
             is_rep: [HALF; STATES],
             is_rep0: [HALF; STATES],
@@ -198,7 +196,7 @@ impl Range<'_> {
 
     /// A literal byte.
     #[inline]
-    fn literal(&mut self, probabilities: &mut [u16; 0x300]) -> u8 {
+    fn literal(&mut self, probabilities: &mut [u16; LITERAL_CONTEXT_WORDS]) -> u8 {
         let tree = probabilities
             .first_chunk_mut::<256>()
             .expect("the literal model starts with a 256-entry tree");
@@ -207,7 +205,7 @@ impl Range<'_> {
 
     /// A literal byte after a match, whose bits take the probabilities of the bits of `matched` until they differ.
     #[inline]
-    fn matched(&mut self, probabilities: &mut [u16; 0x300], matched: u8) -> u8 {
+    fn matched(&mut self, probabilities: &mut [u16; LITERAL_CONTEXT_WORDS], matched: u8) -> u8 {
         let (mut matched, mut offset, mut symbol) = (usize::from(matched), 0x100, 1);
         for _ in 0..8 {
             matched <<= 1;
@@ -290,10 +288,13 @@ impl Lzma {
         self.needs_properties = true;
     }
 
-    /// A model reset writes one probability per work unit.
-    pub(super) const RESET_WORK: usize = size_of::<Model>() / size_of::<u16>();
-
-    pub(super) fn chunk(&mut self, control: u8, property: u8) -> Result<(), ErrorKind> {
+    pub(super) fn chunk(
+        &mut self,
+        control: u8,
+        property: u8,
+        literals: &mut [u16],
+        work: &mut usize,
+    ) -> Result<(), ErrorKind> {
         if control == 1 || control >= 0xe0 {
             self.at = 0;
             self.full = false;
@@ -314,6 +315,13 @@ impl Lzma {
             return Err(ErrorKind::Data);
         }
         if control >= 0xa0 {
+            let required_words = ((self.lp + 1) << self.lc) * LITERAL_CONTEXT_WORDS;
+            let active = literals
+                .get_mut(..required_words)
+                .ok_or(ErrorKind::LiteralWorkspace { required_words })?;
+            let reset_work = size_of::<Model>() / size_of::<u16>() + required_words;
+            *work = work.checked_sub(reset_work).ok_or(ErrorKind::Work)?;
+            active.fill(ONE / 2);
             self.model = Model::new();
             self.state = 0;
             self.reps = [0; 4];
@@ -374,6 +382,7 @@ impl Lzma {
         at_chunk_end: bool,
         bytes: &mut [u8],
         end: usize,
+        literals: &mut [u16],
     ) -> Result<usize, ErrorKind> {
         let mut range = Range {
             data,
@@ -383,6 +392,7 @@ impl Lzma {
         };
         let (lc, lp, pb, size, full) = (self.lc, self.lp, self.pb, bytes.len(), self.full);
         let model = &mut self.model;
+        let (literals, _) = literals.as_chunks_mut::<LITERAL_CONTEXT_WORDS>();
         let mut at = self.at;
         let mut state = self.state;
         let [mut rep0, mut rep1, mut rep2, mut rep3] = self.reps;
@@ -408,9 +418,9 @@ impl Lzma {
             let offset = self.position_base.wrapping_add(at);
             let position = offset & pb;
             if range.bit(&mut model.is_match[state][position]) == 0 {
-                // A literal. The bits of the context are disjoint, and at most 4 of them, so the mask changes nothing.
+                // The chunk admitted one table for each combination of position and previous-byte bits.
                 let context = (offset & lp).wrapping_shl(lc) | usize::from(previous).wrapping_shr(8 - lc);
-                let coder = &mut model.literal[context & 15];
+                let coder = &mut literals[context];
                 previous = if state < LITERAL_STATES {
                     range.literal(coder)
                 } else {

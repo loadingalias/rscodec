@@ -851,6 +851,11 @@ The rscodec decoder occupied 29,912 bytes plus 65,536 borrowed dictionary bytes.
 `lzma-rust2::XzStream` occupied 4,440 bytes and used 78,920 peak heap bytes. Its total was 83,360 bytes against 95,448 for rscodec.
 These totals exclude temporary stack frames and allocator metadata.
 
+With eight caller-supplied literal contexts, the decoder occupies 5,360 bytes on the M1 Pro.
+The 65,536-byte dictionary and 12,288 literal bytes bring its total to 83,184 bytes. The sixteen-context default totals 95,456 bytes.
+One caller decoded the first CRC-64/XZ `mozilla` chunk and compared all 65,536 output bytes with the original.
+These figures use Rust object sizes with the same workspace accounting as the comparison above. [Workspace options](../docs/content/xz.md#set-a-literal-workspace-limit)
+
 **Cost of a split.** After an input split, the original decoder continued to copy new input through its 21-byte buffer.
 Returning unused lookahead to the caller's slice cut CRC-64/XZ `mozilla` sessions from 288.98 to 119.43 instructions per byte.
 Selecting the range and probability for each bit reduced the one-call cost from 75.94 to 55.58 cycles per byte.

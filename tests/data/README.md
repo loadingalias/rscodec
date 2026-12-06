@@ -67,5 +67,6 @@ XZ Utils 5.8.5 encoded the fixtures in `xz/` with a 4 KiB LZMA2 dictionary. The 
 | `empty.xz` | `--check=crc64` on zero input bytes. The stream has no blocks. |
 | `filters.xz` | The stored input with `--x86` before `--lzma2=dict=4KiB`. |
 | `resets.xz` | Subrosa's `chunks.xz` uses independent XZ Utils 5.8.4 chunks and an 8 MiB dictionary. It exercises every LZMA2 reset mode. |
+| `literal-contexts.xz` | liblzma 5.8.5 encoded one CRC-32 block at preset 6 and a 4 KiB dictionary. A sync flush after 256 `A` bytes changed `lc` from 3 to 4. The second chunk repeats the bytes 0, 17, …, 255 sixteen times. |
 
 For `resets.xz`, `xz -dc` produced 112,882 bytes. Their SHA-256 is `2a2f127d646be806b7c2e73c8f8e50be31246fe8b9a54342bd79ab48a977fc02`.

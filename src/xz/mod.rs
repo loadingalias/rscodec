@@ -16,6 +16,12 @@ use rscrypto::{
 
 use crate::stream::{Progress, Status};
 
+/// The number of 16-bit probability values in one LZMA2 literal context.
+pub const LITERAL_CONTEXT_WORDS: usize = 0x300;
+
+/// The largest number of literal contexts in an LZMA2 chunk.
+pub const LITERAL_CONTEXTS_MAX: usize = 16;
+
 /// The input and expanded output that one stream may consume.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
@@ -46,6 +52,11 @@ pub enum ErrorKind {
     UnsupportedCheck,
     /// The block needs more dictionary storage. The value is its declared dictionary size.
     Dictionary(u32),
+    /// The chunk needs more 16-bit probability values than the caller supplied.
+    LiteralWorkspace {
+        /// Minimum length of the literal workspace for this chunk, in `u16` values.
+        required_words: usize,
+    },
     /// Invalid LZMA2 chunk, symbol, distance, or range-coder termination.
     Data,
     /// A size disagrees with the decoded block or exceeds the XZ format limit.
@@ -174,10 +185,11 @@ impl<'i> Call<'i, '_> {
 
 /// A decoder of one or more consecutive blocks in one XZ stream.
 ///
-/// The decoder owns fixed probability tables and borrows or owns its caller-supplied dictionary.
-/// A block must fit that dictionary before any of its expanded bytes can be written.
-pub struct Decoder<W> {
+/// The caller supplies the dictionary. The decoder holds all sixteen literal contexts by default.
+/// [`Self::with_workspace`] uses the caller's literal workspace instead.
+pub struct Decoder<W, L = [u16; LITERAL_CONTEXTS_MAX * LITERAL_CONTEXT_WORDS]> {
     window: W,
+    literals: L,
     limits: Limits,
     checks: BlockChecks,
     lzma: Lzma,
@@ -207,7 +219,7 @@ pub struct Decoder<W> {
     index_crc: Crc32Ieee,
 }
 
-impl<W> fmt::Debug for Decoder<W> {
+impl<W, L> fmt::Debug for Decoder<W, L> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Decoder")
             .field("step", &self.step)
@@ -227,8 +239,31 @@ impl<W: AsMut<[u8]>> Decoder<W> {
     /// Starts a stream under the selected block check policy. [`Self::reset`] retains the policy.
     #[must_use]
     pub fn with_checks(dictionary: W, limits: Limits, checks: BlockChecks) -> Self {
+        Self::from_parts(
+            dictionary,
+            [0; LITERAL_CONTEXTS_MAX * LITERAL_CONTEXT_WORDS],
+            limits,
+            checks,
+        )
+    }
+}
+
+impl<'a, W: AsMut<[u8]>> Decoder<W, &'a mut [u16]> {
+    /// Starts a stream with caller-supplied literal probabilities. Their initial values do not matter.
+    ///
+    /// Each literal context needs [`LITERAL_CONTEXT_WORDS`] values. Stored chunks need none.
+    /// A chunk that needs more returns [`ErrorKind::LiteralWorkspace`] before it writes output.
+    #[must_use]
+    pub fn with_workspace(dictionary: W, literals: &'a mut [u16], limits: Limits, checks: BlockChecks) -> Self {
+        Self::from_parts(dictionary, literals, limits, checks)
+    }
+}
+
+impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
+    fn from_parts(dictionary: W, literals: L, limits: Limits, checks: BlockChecks) -> Self {
         Self {
             window: dictionary,
+            literals,
             limits,
             checks,
             lzma: Lzma::new(),
@@ -259,7 +294,7 @@ impl<W: AsMut<[u8]>> Decoder<W> {
         }
     }
 
-    /// Starts another stream with the same dictionary. Its first LZMA2 chunk supplies fresh dictionary and model state.
+    /// Starts another stream with the same workspace, limits, and block check policy.
     pub fn reset(&mut self) {
         self.step = Step::Stream;
         self.field_offset = 0;
@@ -519,10 +554,8 @@ impl<W: AsMut<[u8]>> Decoder<W> {
         if control >= 0x80 && packed < 5 {
             return Err(ErrorKind::Data);
         }
-        if control >= 0xa0 {
-            c.charge(Lzma::RESET_WORK)?;
-        }
-        self.lzma.chunk(control, self.header[5])?;
+        self.lzma
+            .chunk(control, self.header[5], self.literals.as_mut(), &mut c.work)?;
         self.packed_left = packed;
         self.output_left = expanded;
         self.have = 0;
@@ -566,7 +599,13 @@ impl<W: AsMut<[u8]>> Decoder<W> {
             let available = saved + n;
             self.prefix[saved..available].copy_from_slice(&fresh[..n]);
             let last = n == self.packed_left;
-            let read = self.lzma.run(&self.prefix[..available], last, window, at + room)?;
+            let read = self.lzma.run(
+                &self.prefix[..available],
+                last,
+                window,
+                at + room,
+                self.literals.as_mut(),
+            )?;
             // Keep a short input tail. Otherwise leave unused lookahead in the caller's slice.
             let consumed = if available < LOOKAHEAD && !last {
                 n
@@ -579,7 +618,13 @@ impl<W: AsMut<[u8]>> Decoder<W> {
             c.read += consumed;
             self.packed_left -= consumed;
         } else {
-            let read = self.lzma.run(fresh, fresh_len == self.packed_left, window, at + room)?;
+            let read = self.lzma.run(
+                fresh,
+                fresh_len == self.packed_left,
+                window,
+                at + room,
+                self.literals.as_mut(),
+            )?;
             self.packed_left -= read;
             c.read += read;
         }

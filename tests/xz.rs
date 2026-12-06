@@ -2,7 +2,7 @@
 
 use rscodec::{
     stream::Status,
-    xz::{BlockChecks, Decoder, Error, ErrorKind, Limits},
+    xz::{BlockChecks, Decoder, Error, ErrorKind, LITERAL_CONTEXT_WORDS, Limits},
 };
 
 const CRC32: &[u8] = include_bytes!("data/xz/crc32.xz");
@@ -25,8 +25,8 @@ fn run(stream: &[u8], source: usize, destination: usize, window: usize) -> Resul
     collect(&mut Decoder::new(vec![0; window], LIMITS), stream, source, destination)
 }
 
-fn collect<W: AsMut<[u8]>>(
-    decoder: &mut Decoder<W>,
+fn collect<W: AsMut<[u8]>, L: AsMut<[u16]>>(
+    decoder: &mut Decoder<W, L>,
     stream: &[u8],
     source: usize,
     destination: usize,
@@ -71,7 +71,13 @@ fn each_checked_stream_resumes_across_short_input_and_output() {
         }
     }
     assert_eq!(
-        run(STORED, 1, 7, 4096).expect("stored chunk"),
+        collect(
+            &mut Decoder::with_workspace([0; 4096], &mut [], LIMITS, BlockChecks::Required),
+            STORED,
+            1,
+            7,
+        )
+        .expect("a stored chunk needs no literal probabilities"),
         (0..73).collect::<Vec<u8>>()
     );
 }
@@ -263,6 +269,40 @@ fn a_larger_dictionary_in_a_later_block_needs_admission_before_its_first_byte() 
     );
     assert_eq!(&output[..err.written], &body()[..4096]);
     assert_eq!(run(&stream, 17, 103, 6144).expect("larger dictionary"), body());
+}
+
+#[test]
+fn a_larger_literal_context_in_the_same_block_needs_admission_before_its_first_byte() {
+    let stream = include_bytes!("data/xz/literal-contexts.xz");
+    let mut output = [0xdb; 512];
+    let mut tables = [u16::MAX; 16 * LITERAL_CONTEXT_WORDS];
+    let mut decoder = Decoder::with_workspace(
+        [0; 4096],
+        &mut tables[..8 * LITERAL_CONTEXT_WORDS],
+        LIMITS,
+        BlockChecks::Required,
+    );
+    let err = decoder
+        .decode(stream, &mut output, usize::MAX)
+        .expect_err("second chunk needs sixteen contexts");
+    assert_eq!(
+        (err.kind, err.offset, err.read, err.written),
+        (ErrorKind::LiteralWorkspace { required_words: 12_288 }, 37, 43, 256)
+    );
+    assert_eq!(output[..256], [b'A'; 256]);
+    assert_eq!(output[256..], [0xdb; 256]);
+
+    let mut expected = vec![b'A'; 256];
+    expected.extend((0..16u8).map(|i| i * 17).cycle().take(256));
+    let mut decoder = Decoder::with_workspace([0; 4096], &mut tables, LIMITS, BlockChecks::Required);
+    assert_eq!(
+        collect(&mut decoder, stream, 1, 31).expect("sixteen borrowed contexts"),
+        expected
+    );
+    assert_eq!(
+        run(stream, stream.len(), 512, 4096).expect("default workspace"),
+        expected
+    );
 }
 
 #[test]

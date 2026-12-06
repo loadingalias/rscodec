@@ -14,6 +14,16 @@ The caller supplies the dictionary and output buffers. The decoder allocates no 
 Each later block must fit the supplied dictionary. `ErrorKind::Dictionary(bytes)` reports the size that the block requires.
 `Limits::input_bytes` includes framing. `Limits::output_bytes` bounds expanded data across all blocks.
 
+### Set a Literal Workspace Limit
+
+`Decoder::new` holds all sixteen LZMA2 literal contexts. Each context uses 768 `u16` values, or 1,536 bytes.
+To set a smaller limit, lend a slice to `Decoder::with_workspace(dictionary, &mut literals, limits, checks)`.
+For eight contexts, declare `let mut literals = [0u16; 8 * xz::LITERAL_CONTEXT_WORDS];`.
+The decoder initializes the values it needs. A stream with only stored chunks needs zero values.
+
+The required size can change within a block. A short slice returns `ErrorKind::LiteralWorkspace { required_words }` before that chunk writes output.
+Discard the staged output. To admit that stream, restart from its beginning with at least `required_words` values.
+
 ## Read an Archive With No Block Check
 
 Some Rust distribution archives omit the XZ block check. Use `BlockChecks::AllowNone` when your caller verifies the archive against its trusted digest.
