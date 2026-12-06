@@ -1,0 +1,81 @@
+corpus,check,mode,decoder,version,entry_point,change,streams,expanded_bytes,copy_instructions,retired_instructions,copy_cycles,elapsed_cycles,instructions_per_byte,cycles_per_byte,max_decode_allocations,extra_peak_heap_bytes
+dickens,CRC-32,one-call,rscodec,,Decoder::decode,Initial decoder,128,8388608,33526563,815905445,12552441,423228727,93.267,48.956,,
+dickens,CRC-32,one-call,lzma-turbo,0.12.1,XzReader,Reference,128,8388608,33526563,620122743,12552441,300546941,69.928,34.332,6,160024
+dickens,CRC-32,one-call,lzma-turbo,0.12.1,XzAdaptiveDecoder,Reference,128,8388608,33526563,622368356,12552441,303082472,70.195,34.634,8,185303
+dickens,CRC-32,one-call,lzma-rust2,0.26.0,XzReader,Reference,128,8388608,33526563,960850544,12552441,477052071,110.546,55.373,11,147380
+dickens,CRC-32,one-call,lzma-rust2,0.26.0,XzStream,Reference,128,8388608,33526563,965080293,12552441,474765185,111.05,55.1,5,78920
+dickens,CRC-32,one-call,liblzma,5.8.5,lzma_stream_buffer_decode,Reference,128,8388608,33526563,760945879,12552441,372482245,86.715,42.907,8,101032
+dickens,CRC-32,4 KiB session,rscodec,,Decoder::decode,Initial decoder,128,8388608,28642390,1357081574,11879085,532969832,158.362,62.119,,
+dickens,CRC-32,4 KiB session,lzma-turbo,0.12.1,XzReader,Reference,128,8388608,28642390,625751432,11879085,302983725,71.181,34.702,6,160024
+dickens,CRC-32,4 KiB session,lzma-turbo,0.12.1,XzAdaptiveDecoder,Reference,128,8388608,28642390,627783890,11879085,302842107,71.423,34.685,8,102687
+dickens,CRC-32,4 KiB session,lzma-rust2,0.26.0,XzReader,Reference,128,8388608,28642390,967626714,11879085,479385110,111.936,55.731,101,147380
+dickens,CRC-32,4 KiB session,lzma-rust2,0.26.0,XzStream,Reference,128,8388608,28642390,966239954,11879085,476122925,111.77,55.342,5,78920
+dickens,CRC-32,4 KiB session,liblzma,5.8.5,lzma_stream_decoder,Reference,128,8388608,28642390,763964623,11879085,373353142,87.657,43.091,9,101136
+mozilla,CRC-64/XZ,one-call,rscodec,,Decoder::decode,Initial decoder,128,8388608,33276537,1021301320,13769696,667103125,117.782,77.883,,
+mozilla,CRC-64/XZ,one-call,lzma-turbo,0.12.1,XzReader,Reference,128,8388608,33276537,821324686,13769696,389948431,93.943,44.844,6,160024
+mozilla,CRC-64/XZ,one-call,lzma-turbo,0.12.1,XzAdaptiveDecoder,Reference,128,8388608,33276537,821173781,13769696,389743951,93.925,44.82,8,225633
+mozilla,CRC-64/XZ,one-call,lzma-rust2,0.26.0,XzReader,Reference,128,8388608,33276537,1208587461,13769696,672963927,140.108,78.582,17,147380
+mozilla,CRC-64/XZ,one-call,lzma-rust2,0.26.0,XzStream,Reference,128,8388608,33276537,1214524428,13769696,667329352,140.816,77.91,5,78920
+mozilla,CRC-64/XZ,one-call,liblzma,5.8.5,lzma_stream_buffer_decode,Reference,128,8388608,33276537,979820705,13769696,529210374,112.837,61.445,8,101032
+mozilla,CRC-64/XZ,4 KiB session,rscodec,,Decoder::decode,Initial decoder,128,8388608,34063581,2458217821,12545891,898002837,288.982,105.555,,
+mozilla,CRC-64/XZ,4 KiB session,lzma-turbo,0.12.1,XzReader,Reference,128,8388608,34063581,831085874,12545891,393460124,95.012,45.409,6,160024
+mozilla,CRC-64/XZ,4 KiB session,lzma-turbo,0.12.1,XzAdaptiveDecoder,Reference,128,8388608,34063581,838087097,12545891,391492328,95.847,45.174,8,102691
+mozilla,CRC-64/XZ,4 KiB session,lzma-rust2,0.26.0,XzReader,Reference,128,8388608,34063581,1220106990,12545891,676933331,141.387,79.201,107,147380
+mozilla,CRC-64/XZ,4 KiB session,lzma-rust2,0.26.0,XzStream,Reference,128,8388608,34063581,1217138175,12545891,669351485,141.033,78.297,5,78920
+mozilla,CRC-64/XZ,4 KiB session,liblzma,5.8.5,lzma_stream_decoder,Reference,128,8388608,34063581,986012508,12545891,529798782,113.481,61.661,9,101136
+ooffice,SHA-256,one-call,rscodec,,Decoder::decode,Initial decoder,128,8388608,33422717,1101314905,13595197,632075178,127.303,73.729,,
+ooffice,SHA-256,one-call,lzma-turbo,0.12.1,XzReader,Reference,128,8388608,33422717,828180454,13595197,450457688,94.743,52.078,4,159616
+ooffice,SHA-256,one-call,lzma-turbo,0.12.1,XzAdaptiveDecoder,Reference,128,8388608,33422717,830338079,13595197,451712175,95.0,52.228,6,195313
+ooffice,SHA-256,one-call,lzma-rust2,0.26.0,XzReader,Reference,128,8388608,33422717,1254827563,13595197,626605730,145.603,73.077,11,147380
+ooffice,SHA-256,one-call,lzma-rust2,0.26.0,XzStream,Reference,128,8388608,33422717,1261980410,13595197,625136024,146.455,72.901,5,78920
+ooffice,SHA-256,one-call,liblzma,5.8.5,lzma_stream_buffer_decode,Reference,128,8388608,33422717,1271273362,13595197,626861755,147.563,73.107,8,101032
+ooffice,SHA-256,4 KiB session,rscodec,,Decoder::decode,Initial decoder,128,8388608,28846470,2166360937,12670335,855221861,254.812,100.44,,
+ooffice,SHA-256,4 KiB session,lzma-turbo,0.12.1,XzReader,Reference,128,8388608,28846470,838429224,12670335,456799523,96.51,52.944,4,159616
+ooffice,SHA-256,4 KiB session,lzma-turbo,0.12.1,XzAdaptiveDecoder,Reference,128,8388608,28846470,840535263,12670335,456581127,96.761,52.918,6,102307
+ooffice,SHA-256,4 KiB session,lzma-rust2,0.26.0,XzReader,Reference,128,8388608,28846470,1261163488,12670335,625097717,146.904,73.007,101,147380
+ooffice,SHA-256,4 KiB session,lzma-rust2,0.26.0,XzStream,Reference,128,8388608,28846470,1263419585,12670335,626645185,147.173,73.192,5,78920
+ooffice,SHA-256,4 KiB session,liblzma,5.8.5,lzma_stream_decoder,Reference,128,8388608,28846470,1276945485,12670335,630972921,148.785,73.707,9,101136
+mozilla,None,one-call,rscodec,,Decoder::decode,Initial decoder,128,8388608,33296631,1017822541,13085525,660814892,117.365,77.215,,
+mozilla,None,one-call,lzma-turbo,0.12.1,XzReader,Reference,128,8388608,33296631,816386799,13085525,385538333,93.352,44.4,4,159616
+mozilla,None,one-call,lzma-turbo,0.12.1,XzAdaptiveDecoder,Reference,128,8388608,33296631,818459371,13085525,389256008,93.599,44.843,6,225209
+mozilla,None,one-call,lzma-rust2,0.26.0,XzReader,Reference,128,8388608,33296631,1149425825,13085525,602723585,133.053,70.29,17,147380
+mozilla,None,one-call,lzma-rust2,0.26.0,XzStream,Reference,128,8388608,33296631,1156962974,13085525,599465651,133.951,69.902,5,78920
+mozilla,None,one-call,liblzma,5.8.5,lzma_stream_buffer_decode,Reference,128,8388608,33296631,939692846,13085525,500348961,108.051,58.086,8,101032
+mozilla,None,4 KiB session,rscodec,,Decoder::decode,Initial decoder,128,8388608,28877292,2369518944,11821088,878137294,279.026,103.273,,
+mozilla,None,4 KiB session,lzma-turbo,0.12.1,XzReader,Reference,128,8388608,28877292,826954387,11821088,388723718,95.138,44.93,4,159616
+mozilla,None,4 KiB session,lzma-turbo,0.12.1,XzAdaptiveDecoder,Reference,128,8388608,28877292,829991828,11821088,390418169,95.5,45.132,6,102275
+mozilla,None,4 KiB session,lzma-rust2,0.26.0,XzReader,Reference,128,8388608,28877292,1156444036,11821088,607305054,134.416,70.987,107,147380
+mozilla,None,4 KiB session,lzma-rust2,0.26.0,XzStream,Reference,128,8388608,28877292,1158709428,11821088,604529343,134.686,70.656,5,78920
+mozilla,None,4 KiB session,liblzma,5.8.5,lzma_stream_decoder,Reference,128,8388608,28877292,949143002,11821088,518264442,109.704,60.373,9,101136
+dickens,CRC-32,one-call,rscodec,,Decoder::decode,Resume from caller input,128,8388608,38877317,814898195,16391339,418682995,92.509,47.957,,
+dickens,CRC-32,4 KiB session,rscodec,,Decoder::decode,Resume from caller input,128,8388608,28801138,820640289,12399855,425489175,94.395,49.244,,
+mozilla,CRC-64/XZ,one-call,rscodec,,Decoder::decode,Resume from caller input,128,8388608,35290100,1021405475,16710083,653760231,117.554,75.942,,
+mozilla,CRC-64/XZ,4 KiB session,rscodec,,Decoder::decode,Resume from caller input,128,8388608,28931546,1030781824,13143467,657382389,119.43,76.799,,
+ooffice,SHA-256,one-call,rscodec,,Decoder::decode,Resume from caller input,128,8388608,34828586,1101810528,15726129,630891322,127.194,73.333,,
+ooffice,SHA-256,4 KiB session,rscodec,,Decoder::decode,Resume from caller input,128,8388608,29132985,1109322372,12874660,632692615,128.769,73.888,,
+mozilla,None,one-call,rscodec,,Decoder::decode,Resume from caller input,128,8388608,34712736,1018315179,13591881,652462578,117.255,76.159,,
+mozilla,None,4 KiB session,rscodec,,Decoder::decode,Resume from caller input,128,8388608,28852298,1027624933,11762453,656103056,119.063,76.811,,
+dickens,CRC-32,one-call,rscodec,,Decoder::decode,Select the bit outcome,128,8388608,28982112,1009725435,14239475,386598334,116.914,44.389,,
+dickens,CRC-32,4 KiB session,rscodec,,Decoder::decode,Select the bit outcome,128,8388608,28621702,1015333086,11635722,391030039,117.625,45.227,,
+mozilla,CRC-64/XZ,one-call,rscodec,,Decoder::decode,Select the bit outcome,128,8388608,29129893,1325608576,12312113,478551429,154.552,55.58,,
+mozilla,CRC-64/XZ,4 KiB session,rscodec,,Decoder::decode,Select the bit outcome,128,8388608,29103843,1334741691,11274803,479925459,155.644,55.868,,
+ooffice,SHA-256,one-call,rscodec,,Decoder::decode,Select the bit outcome,128,8388608,28846238,1353695878,11403767,578041825,157.934,67.549,,
+ooffice,SHA-256,4 KiB session,rscodec,,Decoder::decode,Select the bit outcome,128,8388608,29094837,1361684817,11925289,579643704,158.857,67.677,,
+mozilla,None,one-call,rscodec,,Decoder::decode,Select the bit outcome,128,8388608,33716301,1321686920,12557945,474419789,153.538,55.058,,
+mozilla,None,4 KiB session,rscodec,,Decoder::decode,Select the bit outcome,128,8388608,28947926,1331570719,11746520,478618708,155.285,55.656,,
+dickens,CRC-32,one-call,rscodec,,Decoder::decode,One probability target (rejected),128,8388608,28703798,982196459,10757016,392630112,113.665,45.523,,
+dickens,CRC-32,4 KiB session,rscodec,,Decoder::decode,One probability target (rejected),128,8388608,28611403,987351495,12122132,395076307,114.291,45.652,,
+mozilla,CRC-64/XZ,one-call,rscodec,,Decoder::decode,One probability target (rejected),128,8388608,28811190,1279009856,11353177,493150171,149.035,57.435,,
+mozilla,CRC-64/XZ,4 KiB session,rscodec,,Decoder::decode,One probability target (rejected),128,8388608,28902052,1288445494,11328818,493224990,150.149,57.447,,
+ooffice,SHA-256,one-call,rscodec,,Decoder::decode,One probability target (rejected),128,8388608,28770101,1313487571,11056755,584147065,153.15,68.318,,
+ooffice,SHA-256,4 KiB session,rscodec,,Decoder::decode,One probability target (rejected),128,8388608,28768642,1322143511,10784533,590194705,154.182,69.071,,
+mozilla,None,one-call,rscodec,,Decoder::decode,One probability target (rejected),128,8388608,28840845,1276080392,11451976,490278798,148.683,57.081,,
+mozilla,None,4 KiB session,rscodec,,Decoder::decode,One probability target (rejected),128,8388608,28921263,1285902028,10927785,493620751,149.844,57.541,,
+dickens,CRC-32,one-call,rscodec,7d91c1c,Decoder::decode,Final decoder,128,8388608,28718609,984547530,10899131,382490206,113.944,44.297,0,0
+dickens,CRC-32,4 KiB session,rscodec,7d91c1c,Decoder::decode,Final decoder,128,8388608,28618737,989748862,12871879,385358711,114.576,44.404,0,0
+mozilla,CRC-64/XZ,one-call,rscodec,7d91c1c,Decoder::decode,Final decoder,128,8388608,33717601,1293570112,12638370,473238478,150.186,54.908,0,0
+mozilla,CRC-64/XZ,4 KiB session,rscodec,7d91c1c,Decoder::decode,Final decoder,128,8388608,28832863,1303933326,10995029,475857647,152.004,55.416,0,0
+ooffice,SHA-256,one-call,rscodec,7d91c1c,Decoder::decode,Final decoder,128,8388608,33207712,1327030487,12781304,572190270,154.236,66.687,0,0
+ooffice,SHA-256,4 KiB session,rscodec,7d91c1c,Decoder::decode,Final decoder,128,8388608,28793254,1335630050,10558240,574478177,155.787,67.224,0,0
+mozilla,None,one-call,rscodec,7d91c1c,Decoder::decode,Final decoder,128,8388608,33245212,1291471581,12319700,471895938,149.992,54.786,0,0
+mozilla,None,4 KiB session,rscodec,7d91c1c,Decoder::decode,Final decoder,128,8388608,28839549,1301461975,11759628,475249398,151.708,55.252,0,0

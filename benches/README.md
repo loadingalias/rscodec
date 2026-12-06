@@ -816,3 +816,43 @@ The Rust release build enabled overflow checks. The rscodec decoder reused its w
 `/usr/bin/time -l` counted retired instructions for each process. The last two columns subtract the copy baseline and divide by expanded bytes.
 The measured decoder and dictionary occupied 95,456 bytes. The Rust allocator recorded zero calls during decoding after setup.
 The two streams establish the effect of the tree change on M1 Pro. Release qualification measures elapsed time on Xeon and Graviton4.
+
+## Restricted XZ Comparison at `7d91c1c`
+
+On M1 Pro, `lzma-turbo` used the fewest cycles in all eight workloads. The final rscodec decoder used 22.5% to 29.0% more cycles.
+It used fewer cycles than `lzma-rust2` in all eight and fewer than liblzma in six. The table gives cycles per expanded byte.
+Each Rust rival column takes the lower count of its two entry points. [Counters and heap measurements](results/c303-xz-m1.csv)
+
+| Silesia input and check | Mode | rscodec | lzma-turbo | lzma-rust2 | liblzma |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `dickens`, CRC-32 | One call | 44.30 | 34.33 | 55.10 | 42.91 |
+| `dickens`, CRC-32 | 4 KiB session | 44.40 | 34.69 | 55.34 | 43.09 |
+| `mozilla`, CRC-64/XZ | One call | 54.91 | 44.82 | 77.91 | 61.45 |
+| `mozilla`, CRC-64/XZ | 4 KiB session | 55.42 | 45.17 | 78.30 | 61.66 |
+| `ooffice`, SHA-256 | One call | 66.69 | 52.08 | 72.90 | 73.11 |
+| `ooffice`, SHA-256 | 4 KiB session | 67.22 | 52.92 | 73.01 | 73.71 |
+| `mozilla`, no block check | One call | 54.79 | 44.40 | 69.90 | 58.09 |
+| `mozilla`, no block check | 4 KiB session | 55.25 | 44.93 | 70.66 | 60.37 |
+
+**Inputs and builds.** XZ Utils 5.8.5 encoded the first sixteen consecutive 64 KiB chunks of each file.
+The command used `-T1 --lzma2=preset=6,dict=64KiB` and the specified check. Each stream has one block.
+The unchecked and CRC-64/XZ rows use the same `mozilla` input. Every decoder verified the checks present, consumed the whole stream, and reproduced the input.
+The cross-check covered all 768 combinations of stream, entry point, and calling mode. [Silesia inputs](data/README.md#silesia-corpus)
+
+The comparison used the repository toolchain and its benchmark overflow settings. `lzma-turbo` 0.12.1 enabled `std,asm,xz,native-crypto`.
+`lzma-rust2` 0.26.0 enabled `std,optimization,xz`. Both used one thread. The liblzma reference used the installed XZ Utils 5.8.5 library.
+Rscodec reset its supplied decoder between streams. Each rival opened one stream at a time. Session input and output pieces had a 4 KiB limit.
+The rivals were dependencies of an isolated measurement program. [lzma-turbo features](https://github.com/scryer-media/lzma-turbo/blob/v0.12.1/README.md#features) · [lzma-rust2 release](https://crates.io/crates/lzma-rust2/0.26.0)
+
+**Counters and memory.** Each row decoded 128 streams in eight rotations, for 8 MiB of output. Inputs, destinations, and the rscodec dictionary were 64-byte aligned.
+`/usr/bin/time -l` counted each process. The calculation subtracted a process that loaded the same corpus and copied the original bytes.
+Separate calls measured maximum allocations and peak heap across all sixteen streams. These counts exclude the caller's input and destination.
+The rscodec decoder occupied 29,912 bytes plus 65,536 borrowed dictionary bytes. It made zero allocations during decoding.
+`lzma-rust2::XzStream` occupied 4,440 bytes and used 78,920 peak heap bytes. Its total was 83,360 bytes against 95,448 for rscodec.
+These totals exclude temporary stack frames and allocator metadata.
+
+**Cost of a split.** After an input split, the original decoder continued to copy new input through its 21-byte buffer.
+Returning unused lookahead to the caller's slice cut CRC-64/XZ `mozilla` sessions from 288.98 to 119.43 instructions per byte.
+Selecting the range and probability for each bit reduced the one-call cost from 75.94 to 55.58 cycles per byte.
+A single-target probability formula reduced instructions but increased cycles on all eight workloads. The decoder kept the two probability updates.
+The bounded input index brought the final one-call cost to 54.91 cycles per byte. The final literal tree held 570 of 769 CPU samples on this input.
