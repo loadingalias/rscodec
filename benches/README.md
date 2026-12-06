@@ -835,3 +835,81 @@ The table gives median milliseconds per two-chunk rotation in the shipped build,
 | --- | ---: | ---: | ---: |
 | One call | 11.363 ms | 14.014 ms | 18.9% |
 | 4 KiB session | 12.168 ms | 14.755 ms | 17.5% |
+
+## Brotli Session History at `962a134`
+
+The M1 Pro encoded 4,260,159 copies of the byte `Z` at quality 5 with a 22-bit window.
+Each following call supplied one more byte, zero output space, and `Flush::None`.
+Every call read its byte and wrote zero bytes. The table gives the difference between process instruction counts before and after each call.
+
+| Input offset | Sliding history at `fe6c106` | Circular history at `962a134` |
+| ---: | ---: | ---: |
+| 4,260,159 | 6,334 | 9,520 |
+| 4,260,160 | 792,783 | 9,750 |
+| 4,260,161 | 6,332 | 6,355 |
+| 4,260,162 | 6,332 | 6,408 |
+
+The circular history writes new input into available slots. The caller supplies the same number of workspace bytes at both revisions.
+On the Mac, Google's decoder checked every byte of a 4 GiB plus 8 MiB stream at each of qualities 4, 5, and 6.
+Run the long-stream check with the release profile.
+
+```sh
+cargo test --locked --release --test brotli_encoder a_session_past_four_gibibytes_preserves_every_byte -- --ignored
+```
+
+## Brotli Encoder Comparison at `962a134`
+
+Xeon and Graviton4 completed all 174 cells in both operations. Xeon used 614 seconds of benchmark time and Graviton4 used 654 seconds.
+Both hosts used the shipped build at one stack position. The release gate also requires the native build and eight stack positions.
+The screen used all supported rival qualities. Each median covers three rotations of distinct chunks. [Method](#brotli-encoder-comparison-at-8bb7278) · [All 4,872 timing rows](results/c307-brotli-all-qualities-962a134.csv)
+
+| Host | Operation | Faster than eligible rival | Losses over 5% | Median time / rival time |
+| --- | --- | ---: | ---: | ---: |
+| Xeon 6975P-C | One call | 85/174 | 85 | 1.019 |
+| Xeon 6975P-C | 4 KiB session | 88/174 | 79 | 0.994 |
+| Graviton4 | One call | 86/174 | 78 | 1.004 |
+| Graviton4 | 4 KiB session | 95/174 | 71 | 0.961 |
+
+Quality 4 won 16 of its 58 one-call cells on Xeon and 14 on Graviton4. It won 23 session cells on each.
+At 1 MiB on `ooffice`, quality 4 took 65.71 ms per two-chunk Xeon rotation and wrote 1,208,148 bytes.
+Burli quality 2 took 16.72 ms and wrote 1,182,934 bytes. On Graviton4, rscodec took 4.05 times the eligible rival time in this cell.
+Quality 4 on 1 MiB `sao` beat mbrotli quality 2 in all four comparisons. Its one-call ratios were 0.844 on Xeon and 0.867 on Graviton4.
+
+## Short Copies in `ooffice`
+
+Both encoders received the same two 1 MiB chunks as the host comparison. Google's decoder reproduced each chunk.
+A separate decoder counted literal symbols, commands, distances, and their bits. The remaining bits cover framing, tree descriptions, block switches, and padding.
+The copy lengths count decoded bytes, including the result of a dictionary transformation. [Counts for each chunk](results/c307-brotli-ooffice-commands.csv)
+
+| Two-chunk total | rscodec quality 4 | burli quality 2 |
+| --- | ---: | ---: |
+| Bytes written | 1,208,148 | 1,182,934 |
+| Bytes encoded as literals | 1,086,720 | 857,041 |
+| Bits per literal | 6.734 | 7.006 |
+| Backward copies of at most five bytes | 9,809 | 75,416 |
+| Bytes in those short copies | 45,306 | 373,037 |
+
+Burli used 1,313,655 fewer literal bits. It spent 1,104,349 more bits on commands and distances, and 7,594 more on structure and padding.
+This accounts for the 25,214-byte difference.
+
+After 64 KiB, rscodec quality 4 indexes a string by its first seven bytes. Burli quality 2 hashes its first five bytes.
+Burli made 71,579 short copies after that switch. In each one, the source and destination gave different seven-byte hash keys in rscodec.
+Rscodec emitted 221,134 literal bytes at those positions. A five-byte index is a candidate for this workload. Its effect on speed remains unmeasured.
+[rscodec finder](../src/brotli/encode.rs) · [burli finder](https://github.com/paddor/burli/blob/5f4526a714f7a7e5d8e432526aa581875f864c74/crates/encode/src/encode/q2.rs)
+
+## Brotli Literal Models on Binary Input
+
+The M1 Pro encoded 16 distinct 64 KiB chunks of `mozilla`. At `962a134`, rscodec quality 5 took 200.22 instructions per input byte.
+The eligible mbrotli quality 6 took 91.37. The two encoders wrote 658,793 and 658,665 bytes per rotation. Google quality 5 wrote 658,797 bytes.
+In a separate run, samply attributed 40.9% of weighted samples to match parsing and 37.3% to feeding the block splitters. Closing the block accounted for 15.3%.
+
+With one literal model for every input, rscodec wrote the same number of bytes on `mozilla` and used 114.41 instructions per byte.
+Fourteen other cells exceeded Google's size. Choosing the richer model from the first 512 bytes reduced that count to two.
+The first 512 bytes of the `xml` file contain a header and padding. Text accounts for 16% of that sample and 90% of its first 4 KiB.
+Eight 64-byte samples across that prefix passed all 174 size limits. The candidate used 121.29 instructions per byte on `mozilla` in the paired driver.
+Six cells grew. At 1 MiB, the two `ooffice` rotations grew by 15,237 bytes at quality 5 and 14,701 bytes at quality 6.
+This admitted mbrotli quality 6 in both session comparisons. On the M1 Pro, the time ratios went from 0.681 to 1.106 and from 0.888 to 1.389.
+The encoder keeps the existing model selection. [Paired `ooffice` timing samples](results/c307-brotli-context-ooffice-m1.csv)
+
+A separate experiment moved the existing cost estimate to the 4 KiB decision point.
+It passed all 174 size limits and kept the smaller `ooffice` output. It took 204.48 instructions per byte on `mozilla`.

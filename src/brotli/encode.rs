@@ -301,7 +301,7 @@ where
         Ok(encoder)
     }
 
-    /// Returns to the start of a stream. The tables need no clearing.
+    /// Starts another stream. Reset clears the finder tables when the next stream needs a fresh range of positions.
     pub fn reset(&mut self) {
         // The values of the next stream start above the last position of this one.
         let origin = u32::try_from(self.s.read)
