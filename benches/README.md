@@ -6,10 +6,18 @@ For Brotli encoder development, run one operation on one file range from the rep
 cargo bench --locked --bench brotli -- --once encode rscodec 4 benches/data/fetched/canada.json 4096
 ```
 
-The command reads the requested bytes and accepts an optional byte offset after the length. The largest input is 1 MiB.
+The command accepts an optional byte offset after the length. The largest chunk is 1 MiB.
 Use `encode` for one call or `session` for 4 KiB buffers. Select `rscodec`, `mbrotli`, `burli`, or `google` and a supported quality.
-Each run uses window 22. It prints elapsed nanoseconds and the encoded size after Google reproduces the input.
-Setup and verification happen outside the timer. The operation runs once.
+
+Use `rotation` after the chunk length to measure one complete corpus case.
+
+```sh
+cargo bench --locked --bench brotli -- --once session rscodec 5 benches/data/fetched/silesia/mozilla 65536 rotation
+```
+
+The rotation uses the corpus chunk count for the selected file and length. The encoder processes each chunk once with window 22.
+One timer covers the selected range or rotation. Google decodes each output after the timer stops.
+The command prints elapsed nanoseconds, total input and output bytes, and the number of chunks.
 
 For statistical qualification, select the operation, library, and input with a Criterion filter.
 
@@ -999,3 +1007,42 @@ The release caller used 64-byte-aligned buffers and window 22. Google's decoder 
 
 The output bytes matched in all three cases. Moving the model check saved 0.21% and required a second input pass when two models ran.
 Skipping the duplicate merge estimate saved 0.13% and added a branch to the symbol loop. The encoder keeps the original splitter.
+
+
+### Quality-5 Splitter Cost Across the Rotation
+
+The M1 Pro encoded the 16 distinct 64 KiB chunks of Silesia `mozilla` once per release build.
+Each encoder reused its workspace and received 64-byte-aligned buffers and window 22. Google reproduced each input outside the timer.
+The rscodec builds used release overflow checks. The mbrotli build used the repository's rival profile.
+
+| One-call rotation | Bytes | Elapsed ms | Retired instructions |
+| --- | ---: | ---: | ---: |
+| rscodec quality 5 at `ee2e9f3` | 658,793 | 15.98 | 211,356,274 |
+| rscodec quality 5 with the new splitter selection and counting | 658,793 | 11.74 | 158,070,984 |
+| mbrotli 0.5.23 quality 6 | 658,665 | 9.45 | 98,436,738 |
+
+Rscodec saved 25.2% of the instructions and 26.5% of the elapsed time. It still took 24.3% longer than the eligible rival in this single rotation.
+The previous and revised encoders produced identical streams on all 16 chunks. Google quality 5 wrote 658,797 bytes.
+
+A separate trace counted 140,653 match searches for rscodec and 140,560 for mbrotli.
+The encoders extended 34,119 and 34,003 matches at recent distances. Rscodec fed its splitters while parsing. Mbrotli fed them when closing a block.
+Rscodec spent 98.51 million instrumented instructions feeding splitters. The first chunk accounted for 2.53 million. Nine later chunks each exceeded 8 million.
+Fifteen rscodec streams used a single literal context. One stored the input as a raw block. A single context can still use several block types.
+[Counts for each chunk](results/c307-brotli-mozilla-splitters.csv) · [mbrotli's greedy encoder](https://m-compressors.github.io/mbrotli/architecture/greedy-encoder.html)
+
+After 4 KiB, the encoder can skip the 13-context model when the plain model leads and the sample has few equal byte pairs.
+Each splitter also counts a run up to its next split position. Together these changes reduced splitter feeding to 51.52 million instrumented instructions.
+Mbrotli used 6.86 million for this step. The trace adds counter reads and event counts inside the encoder. The table measures the release code without these probes.
+[Literal contexts in RFC 7932](https://www.rfc-editor.org/rfc/rfc7932.html#section-7.1) · [Paninski on testing uniformity with equal pairs](https://sites.stat.columbia.edu/liam/research/pubs/sparse-unif-test.pdf)
+
+The model selection preserved the previous size totals in all 56 affected corpus cases. Google decoded all 518 streams.
+Both 1 MiB `ooffice` chunks matched the previous encoder byte for byte at all three qualities after both changes.
+The 4 KiB quality-4 `canada` control also matched. It used 1,168,670 instructions, against 1,170,941 before.
+
+Two alternatives cost compression. Increasing the minimum literal block length for all inputs added 5,243 bytes to the quality-5 `ooffice` rotation.
+This admitted a faster rival. Starting new blocks on changes in both directions exceeded Google's quality-5 size by 181 bytes on 1 MiB `mozilla`.
+
+Chunks 3, 4, 5, and 11 still used 29.66 million instructions to feed their splitters. Each ultimately selected one literal context.
+An offline check read the literals from their saved streams. It fitted plain and 13-context Huffman codes to literals in the first 2 KiB.
+Each symbol started with a count of one. The check priced the literals in the next 2 KiB with both sets of codes.
+The 13-context codes saved 27 bits on chunk 3. They added 2, 33, and 5 bits on the other three, before their tree headers.

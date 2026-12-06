@@ -268,19 +268,48 @@ impl Splitter {
     }
 
     #[inline]
-    pub(super) fn add(&mut self, area: &mut Area<'_>, symbol: usize, context: usize) {
+    pub(super) fn add(&mut self, area: &mut Area<'_>, symbol: usize) {
         // An index past the histograms fails its bounds check, and a count stays below the 2^24 bytes of a
         // meta-block, so the steps wrap without a check.
-        let slot = &mut area.histograms[self
-            .current
-            .wrapping_add(context)
-            .wrapping_mul(area.stride)
-            .wrapping_add(symbol)];
+        let slot = &mut area.histograms[self.current.wrapping_mul(area.stride).wrapping_add(symbol)];
         *slot = slot.wrapping_add(1);
         self.size = self.size.wrapping_add(1);
         if self.size == self.target {
             self.finish_block(area);
         }
+    }
+
+    /// Counts a run in the current literal histograms. Only a split can change those histograms.
+    pub(super) fn add_literals(&mut self, area: &mut Area<'_>, mut bytes: &[u8], mut context: impl FnMut(u8) -> usize) {
+        while !bytes.is_empty() {
+            let (run, rest) = bytes.split_at(bytes.len().min(self.target - self.size));
+            let rows = &mut area.histograms.as_chunks_mut::<256>().0[self.current..self.current + self.contexts];
+            for &b in run {
+                let count = &mut rows[context(b)][usize::from(b)];
+                *count = count.wrapping_add(1);
+            }
+            self.size += run.len();
+            if self.size == self.target {
+                self.finish_block(area);
+            }
+            bytes = rest;
+        }
+    }
+
+    /// Counts a run with a UTF-8 context map. Returns the two bytes before the next run.
+    pub(super) fn add_mapped(
+        &mut self,
+        area: &mut Area<'_>,
+        bytes: &[u8],
+        map: &[u8; 64],
+        (mut p1, mut p2): (u8, u8),
+    ) -> (u8, u8) {
+        self.add_literals(area, bytes, |b| {
+            let context = usize::from(map[utf8_context(p1, p2)]);
+            (p1, p2) = (b, p1);
+            context
+        });
+        (p1, p2)
     }
 
     fn clear_current(&mut self, area: &mut Area<'_>) {

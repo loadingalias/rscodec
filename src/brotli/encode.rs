@@ -15,7 +15,7 @@ use code::Scratch;
 use emit::{Data, STEP};
 use history::{InputBytes, Wrapped};
 use literal::{CHANGE_SAMPLE, Mode, SIGNAL_PREFIX, TEST_WORDS, changes_slowly, is_signal};
-use meta::{Areas, Builder, Closed, META_MAX, areas};
+use meta::{Areas, Builder, Closed, META_MAX, MODEL_SAMPLE, ModelState, areas, uniform_prefix};
 use parse::{Command, Commands, LOOKAHEAD, Lookups, Parse, Recent, Stop, Switch, Tagged, parse};
 use store::put_uncompressed_header;
 
@@ -766,6 +766,11 @@ impl State {
                             meta_end = (start + LITERAL_WINDOW).min(meta_end);
                         }
                     } else if !self.parse.extending() && pos >= self.builder.next_check && pos < meta_end {
+                        let check_model =
+                            self.builder.model_state == ModelState::Uniform && window_end - pos >= MODEL_SAMPLE;
+                        if check_model && pos + MODEL_SAMPLE > buffered {
+                            return Need::Input;
+                        }
                         if !self.builder.slow {
                             let change_end = (pos + CHANGE_SAMPLE).min(window_end);
                             if change_end > buffered {
@@ -790,20 +795,28 @@ impl State {
                             false
                         };
                         self.builder.slow = false;
-                        if !signal
-                            && pos > start
-                            && window_end - pos >= CHANGE_SAMPLE
-                            && self.builder.prefer_msb(areas, data, start - base, pos - base, test)
-                        {
-                            self.next_mode = Some(Mode::Msb6);
-                            meta_end = pos;
-                        } else if signal {
+                        if signal {
                             if pos == start {
                                 self.builder = Builder::literal(start, self.p1, self.p2, Mode::Signed);
                                 meta_end = window_end;
                             } else {
                                 meta_end = pos;
                             }
+                        } else if check_model
+                            && !uniform_prefix(
+                                areas,
+                                data,
+                                pos - base,
+                                (data.byte(pos - base - 1), data.byte(pos - base - 2)),
+                            )
+                        {
+                            meta_end = pos;
+                        } else if pos > start
+                            && window_end - pos >= CHANGE_SAMPLE
+                            && self.builder.prefer_msb(areas, data, start - base, pos - base, test)
+                        {
+                            self.next_mode = Some(Mode::Msb6);
+                            meta_end = pos;
                         } else {
                             self.builder.next_check = pos + LITERAL_WINDOW;
                             if pos > start {

@@ -49,9 +49,8 @@ fn utf8_map(map: usize) -> Option<Map> {
     })
 }
 
-/// The splitter of the map of 13 contexts starts when the meta-block passes this offset, and first takes the literals
-/// before it: a shorter meta-block has too few literals for 13 codes.
-const COMPLEX_FROM: usize = 1 << 12;
+/// The prefix that determines whether to start the splitter with 13 contexts.
+pub(super) const MODEL_SAMPLE: usize = 1 << 12;
 
 /// The estimated bits of the context map of each literal map, for each block type.
 const MAP_BITS: [i64; 3] = [0, 24, 80];
@@ -235,6 +234,38 @@ impl Closed {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ModelState {
+    Comparing,
+    Selected,
+    Uniform,
+}
+
+/// Tests byte pairs within each of the 13 literal contexts on a fixed prefix.
+pub(super) fn uniform_prefix(
+    areas: &mut Areas<'_>,
+    data: impl InputBytes,
+    at: usize,
+    (mut p1, mut p2): (u8, u8),
+) -> bool {
+    let counts = &mut areas.literal[SIGNAL].histograms[..CONTEXTS[2] * 256];
+    counts.fill(0);
+    let mut totals = [0_u32; CONTEXTS[2]];
+    let (mut pairs, mut equal) = (0_u32, 0_u32);
+    for &b in data.parts(at, MODEL_SAMPLE).into_iter().flatten() {
+        let context = usize::from(UTF8_COMPLEX[utf8_context(p1, p2)]);
+        let count = &mut counts[context * 256 + usize::from(b)];
+        equal += *count;
+        pairs += totals[context];
+        *count += 1;
+        totals[context] += 1;
+        (p1, p2) = (b, p1);
+    }
+    // Independent uniform bytes agree in one pair out of 256. Allow four square roots of the expected count.
+    let expected = pairs.div_ceil(256);
+    equal <= expected + 4 * expected.isqrt()
+}
+
 /// The meta-block that the parse fills, between calls.
 #[derive(Clone, Copy)]
 pub(super) struct Builder {
@@ -250,8 +281,7 @@ pub(super) struct Builder {
     maps: usize,
     /// The maps whose splitters run, a bit for each.
     running: u8,
-    /// The first window determined which maps run to the end.
-    decided: bool,
+    pub(super) model_state: ModelState,
     /// The two bytes before the meta-block.
     before: (u8, u8),
     command: Splitter,
@@ -286,7 +316,7 @@ impl Builder {
         extra: 0,
         maps: 1,
         running: 1,
-        decided: false,
+        model_state: ModelState::Comparing,
         before: (0, 0),
         command: Splitter::EMPTY,
         literal: [Splitter::EMPTY; 3],
@@ -430,7 +460,7 @@ impl Builder {
             let command = (i < to).then(|| Command::unpack(areas.commands[i]));
             let insert = command.map_or(pending, |cmd| cmd.insert as usize);
             let end = self.at + (insert - self.pending);
-            let promote = self.start + COMPLEX_FROM + 1;
+            let promote = self.start + MODEL_SAMPLE + 1;
             if self.running == 0b011 && self.maps > 2 && end >= promote {
                 let prefix = promote.saturating_sub(self.at);
                 for bytes in data.parts(self.at - base, prefix) {
@@ -439,7 +469,14 @@ impl Builder {
                 self.at += prefix;
                 self.pending += prefix;
                 self.running = 1 << self.best_map(areas);
-                self.start_complex(areas, data, base, i);
+                if self.running == 1
+                    && self.literals >= MODEL_SAMPLE / 2
+                    && uniform_prefix(areas, data, self.start - base, self.before)
+                {
+                    self.model_state = ModelState::Uniform;
+                } else {
+                    self.start_complex(areas, data, base, i);
+                }
             }
             for bytes in data.parts(self.at - base, end - self.at) {
                 self.add_literals(areas, bytes);
@@ -450,7 +487,7 @@ impl Builder {
                 break;
             };
             self.pending = 0;
-            self.command.add(&mut areas.command, usize::from(cmd.symbol), 0);
+            self.command.add(&mut areas.command, usize::from(cmd.symbol));
             let (insert_code, copy_code) = cmd.codes();
             self.extra += u64::from(INSERT[insert_code].1 + COPY[copy_code].1);
             self.at += cmd.copy as usize;
@@ -464,7 +501,7 @@ impl Builder {
                     self.distances += 1;
                     for (k, params) in CANDIDATES.iter().enumerate() {
                         let (symbol, bits, _) = params.symbol(cmd.code);
-                        self.distance[k].add(&mut areas.distance[k], usize::from(symbol), 0);
+                        self.distance[k].add(&mut areas.distance[k], usize::from(symbol));
                         self.distance_extra[k] += u64::from(bits);
                     }
                 }
@@ -476,31 +513,23 @@ impl Builder {
 
     /// Counts these literals once, including literals whose command will end in a later call.
     fn add_literals(&mut self, areas: &mut Areas<'_>, bytes: &[u8]) {
-        if bytes.is_empty() {
+        let Some((&last, prefix)) = bytes.split_last() else {
             return;
-        }
-        if self.running == 1 {
-            for &b in bytes {
-                self.literal[0].add(&mut areas.literal[0], usize::from(b), 0);
+        };
+        for (c, map) in MAPS.iter().enumerate() {
+            if self.running & (1 << c) == 0 {
+                continue;
             }
-            self.p2 = bytes.get(bytes.len().wrapping_sub(2)).copied().unwrap_or(self.p1);
-            self.p1 = bytes[bytes.len() - 1];
-            self.literals += bytes.len();
-            return;
-        }
-        let (mut p1, mut p2) = (self.p1, self.p2);
-        for &b in bytes {
-            let context = utf8_context(p1, p2);
-            for (c, map) in MAPS.iter().enumerate() {
-                if self.running & (1 << c) != 0 {
-                    let map = map.map_or(0, |m| usize::from(m[context]));
-                    self.literal[c].add(&mut areas.literal[c], usize::from(b), map);
-                }
+            let splitter = &mut self.literal[c];
+            let area = &mut areas.literal[c];
+            if let Some(map) = map {
+                splitter.add_mapped(area, bytes, map, (self.p1, self.p2));
+            } else {
+                splitter.add_literals(area, bytes, |_| 0);
             }
-            p2 = p1;
-            p1 = b;
         }
-        (self.p1, self.p2) = (p1, p2);
+        self.p2 = prefix.last().copied().unwrap_or(self.p1);
+        self.p1 = last;
         self.literals += bytes.len();
     }
 
@@ -515,14 +544,8 @@ impl Builder {
             (cmd.insert as usize, cmd.copy as usize)
         });
         for (insert, copy) in runs.chain(core::iter::once((self.pending, 0))) {
-            for &b in data.parts(at - base, insert).into_iter().flatten() {
-                splitter.add(
-                    &mut areas.literal[c],
-                    usize::from(b),
-                    usize::from(UTF8_COMPLEX[utf8_context(p1, p2)]),
-                );
-                p2 = p1;
-                p1 = b;
+            for bytes in data.parts(at - base, insert) {
+                (p1, p2) = splitter.add_mapped(&mut areas.literal[c], bytes, &UTF8_COMPLEX, (p1, p2));
             }
             at += insert + copy;
             if copy != 0 {
@@ -536,10 +559,10 @@ impl Builder {
 
     /// Chooses the maps after the first window. Each running splitter already holds its literals.
     pub(super) fn decide(&mut self, areas: &Areas<'_>, later: usize) {
-        if self.maps < 3 || self.decided {
+        if self.maps < 3 || self.model_state != ModelState::Comparing {
             return;
         }
-        self.decided = true;
+        self.model_state = ModelState::Selected;
         let now = self.map_bits(areas);
         #[expect(clippy::cast_possible_wrap, reason = "a meta-block holds at most 2^24 bytes")]
         let (later, offset) = (later as i64, (self.at - self.start).max(1) as i64);
@@ -575,7 +598,7 @@ impl Builder {
             #[expect(clippy::cast_possible_wrap, reason = "at most 256 block types")]
             let types = self.literal[c].types.max(1) as i64;
             // A meta-block too short for 13 contexts takes the coarse estimate of its codes.
-            let coarse = self.at - self.start <= COMPLEX_FROM;
+            let coarse = self.at - self.start <= MODEL_SAMPLE;
             let (symbols, codes) = self.literal[c].estimate(&areas.literal[c], coarse);
             (symbols, codes + bits(MAP_BITS[c]) * types)
         })

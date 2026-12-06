@@ -252,6 +252,22 @@ fn each_split_of_the_input_gives_the_bytes_of_one_call() {
 }
 
 #[test]
+fn finishing_at_a_change_in_literal_context_preserves_the_stream() {
+    let prefix = random(1 << 16, 9);
+    let input = [prefix.as_slice(), &text()[..4_097]].concat();
+    let mut encoder = encoder(Quality::Q5, 22);
+    for suffix in [4_095, 4_096, 4_097] {
+        let body = &input[..prefix.len() + suffix];
+        let one = once(&mut encoder, body);
+        encoder.reset();
+        let split = session(&mut encoder, body, 4_095, 63);
+        assert!(split == one, "a final text piece of {suffix} bytes");
+        assert_eq!(decode(&split, body.len()).as_slice(), body);
+        encoder.reset();
+    }
+}
+
+#[test]
 fn a_split_inside_a_shared_prefix_keeps_the_longer_copy() {
     let original = random(3_000, 23);
     let other = random(1_000, 31);
