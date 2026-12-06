@@ -1,5 +1,7 @@
 //! LZMA2 probability trees, range decoding, and dictionary copies.
 
+use core::hint::select_unpredictable;
+
 use super::ErrorKind;
 
 /// A complete LZMA symbol can read at most 21 range-coder bytes.
@@ -124,7 +126,8 @@ impl Range<'_> {
         if self.range < TOP {
             self.range <<= 8;
             self.code = (self.code << 8) | u32::from(self.data.get(self.at).copied().unwrap_or(0));
-            self.at += 1;
+            // One pass reads at most a 64 KiB chunk plus one symbol before it checks the input count.
+            self.at = self.at.wrapping_add(1);
         }
     }
 
@@ -133,14 +136,15 @@ impl Range<'_> {
     fn decide(&mut self, zero: u16) -> (usize, u16) {
         self.normalize();
         let bound = (self.range >> 11).wrapping_mul(u32::from(zero));
-        if self.code < bound {
-            self.range = bound;
-            (0, zero.wrapping_add(ONE.wrapping_sub(zero) >> 5))
-        } else {
-            self.range = self.range.wrapping_sub(bound);
-            self.code = self.code.wrapping_sub(bound);
-            (1, zero.wrapping_sub(zero >> 5))
-        }
+        let (difference, is_zero) = self.code.overflowing_sub(bound);
+        self.code = select_unpredictable(is_zero, self.code, difference);
+        self.range = select_unpredictable(is_zero, bound, self.range.wrapping_sub(bound));
+        let toward_zero = zero.wrapping_add(ONE.wrapping_sub(zero) >> 5);
+        let toward_one = zero.wrapping_sub(zero >> 5);
+        (
+            usize::from(!is_zero),
+            select_unpredictable(is_zero, toward_zero, toward_one),
+        )
     }
 
     /// The next bit, with its `probability` of a zero, which moves toward the bit.
@@ -161,7 +165,7 @@ impl Range<'_> {
             let bit;
             (bit, probabilities[symbol]) = self.decide(zero);
             symbol = (symbol << 1) | bit;
-            zero = if bit == 1 { children.1 } else { children.0 };
+            zero = select_unpredictable(bit == 1, children.1, children.0);
         }
         let bit;
         (bit, probabilities[symbol]) = self.decide(zero);

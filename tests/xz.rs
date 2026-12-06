@@ -2,7 +2,7 @@
 
 use rscodec::{
     stream::Status,
-    xz::{Decoder, Error, ErrorKind, Limits},
+    xz::{BlockChecks, Decoder, Error, ErrorKind, Limits},
 };
 
 const CRC32: &[u8] = include_bytes!("data/xz/crc32.xz");
@@ -22,7 +22,15 @@ fn body() -> Vec<u8> {
 }
 
 fn run(stream: &[u8], source: usize, destination: usize, window: usize) -> Result<Vec<u8>, Error> {
-    let mut decoder = Decoder::new(vec![0; window], LIMITS);
+    collect(&mut Decoder::new(vec![0; window], LIMITS), stream, source, destination)
+}
+
+fn collect<W: AsMut<[u8]>>(
+    decoder: &mut Decoder<W>,
+    stream: &[u8],
+    source: usize,
+    destination: usize,
+) -> Result<Vec<u8>, Error> {
     let mut input = stream.to_vec();
     input.extend(b"next field");
     let mut buffer = vec![0; destination];
@@ -158,6 +166,59 @@ fn the_checked_profile_refuses_a_stream_without_a_block_check() {
     assert_eq!(rscodec::xz::dictionary_bytes(stream), Err(ErrorKind::UnsupportedCheck));
     let err = run(stream, 1, 17, 4096).expect_err("unchecked stream");
     assert_eq!((err.kind, err.offset, err.written), (ErrorKind::UnsupportedCheck, 0, 0));
+}
+
+#[test]
+fn an_explicit_opt_in_admits_an_unchecked_archive_and_survives_reset() {
+    let stream = include_bytes!("data/xz/none.xz");
+    let checks = BlockChecks::AllowNone;
+    assert_eq!(checks.dictionary_bytes(&stream[..11]), Ok(None));
+    assert_eq!(checks.dictionary_bytes(stream), Ok(Some(4096)));
+    let mut decoder = Decoder::with_checks([0; 4096], LIMITS, checks);
+    for (input, output) in [(1, 1), (4096, 4096)] {
+        assert_eq!(
+            collect(&mut decoder, stream, input, output).expect("unchecked stream"),
+            body()
+        );
+        decoder.reset();
+    }
+}
+
+#[test]
+fn allowing_an_absent_check_still_verifies_present_checks_and_the_container() {
+    use rscrypto::checksum::{Checksum, Crc32Ieee};
+
+    let checks = BlockChecks::AllowNone;
+    let mut decoder = Decoder::with_checks([0; 4096], LIMITS, checks);
+    let stream = include_bytes!("data/xz/none.xz");
+    for (bytes, offset, expected) in [
+        (stream.as_slice(), 8, ErrorKind::Header),
+        (stream.as_slice(), stream.len() - 16, ErrorKind::Index),
+        (stream.as_slice(), stream.len() - 1, ErrorKind::Footer),
+        (CRC64, 516, ErrorKind::BlockCheck),
+    ] {
+        let mut damaged = bytes.to_vec();
+        damaged[offset] ^= 1;
+        assert_eq!(
+            collect(&mut decoder, &damaged, 31, 257)
+                .expect_err("invalid stream")
+                .kind,
+            expected
+        );
+        decoder.reset();
+    }
+    let mut unknown = stream[..12].to_vec();
+    unknown[7] = 2;
+    let crc = Crc32Ieee::checksum(&unknown[6..8]).to_le_bytes();
+    unknown[8..].copy_from_slice(&crc);
+    assert_eq!(checks.dictionary_bytes(&unknown), Err(ErrorKind::UnsupportedCheck));
+    let err = decoder
+        .decode(&unknown, &mut [], usize::MAX)
+        .expect_err("reserved check");
+    assert_eq!(
+        (err.kind, err.offset, err.read, err.written),
+        (ErrorKind::UnsupportedCheck, 0, 12, 0)
+    );
 }
 
 #[test]

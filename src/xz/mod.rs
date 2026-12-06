@@ -25,6 +25,16 @@ pub struct Limits {
     pub output_bytes: u64,
 }
 
+/// The XZ block checks the caller admits. Every present check is verified.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BlockChecks {
+    /// Require CRC-32, CRC-64/XZ, or SHA-256.
+    #[default]
+    Required,
+    /// Also accept check ID zero when the caller verifies the archive separately.
+    AllowNone,
+}
+
 /// The reason a restricted XZ stream stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErrorKind {
@@ -86,19 +96,30 @@ impl core::error::Error for Error {}
 ///
 /// Returns the cause of an invalid header, unsupported check, or unsupported filter.
 pub fn dictionary_bytes(prefix: &[u8]) -> Result<Option<u32>, ErrorKind> {
-    let Some(stream) = prefix.first_chunk::<12>() else {
-        return Ok(None);
-    };
-    frame::stream_header(stream)?;
-    let Some(&size) = prefix.get(12) else { return Ok(None) };
-    if size == 0 {
-        return Ok(Some(0));
+    BlockChecks::Required.dictionary_bytes(prefix)
+}
+
+impl BlockChecks {
+    /// Reads the first dictionary size under this policy. See [`dictionary_bytes`] for the prefix and result.
+    ///
+    /// # Errors
+    ///
+    /// Returns the cause of an invalid header, unsupported check, or unsupported filter.
+    pub fn dictionary_bytes(self, prefix: &[u8]) -> Result<Option<u32>, ErrorKind> {
+        let Some(stream) = prefix.first_chunk::<12>() else {
+            return Ok(None);
+        };
+        frame::stream_header(stream, self)?;
+        let Some(&size) = prefix.get(12) else { return Ok(None) };
+        if size == 0 {
+            return Ok(Some(0));
+        }
+        let need = (usize::from(size) + 1) * 4;
+        let Some(header) = prefix[12..].get(..need) else {
+            return Ok(None);
+        };
+        Ok(Some(frame::block_header(header)?.dictionary))
     }
-    let need = (usize::from(size) + 1) * 4;
-    let Some(header) = prefix[12..].get(..need) else {
-        return Ok(None);
-    };
-    Ok(Some(frame::block_header(header)?.dictionary))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,6 +179,7 @@ impl<'i> Call<'i, '_> {
 pub struct Decoder<W> {
     window: W,
     limits: Limits,
+    checks: BlockChecks,
     lzma: Lzma,
     step: Step,
     field_offset: u64,
@@ -196,12 +218,19 @@ impl<W> fmt::Debug for Decoder<W> {
 }
 
 impl<W: AsMut<[u8]>> Decoder<W> {
-    /// Starts a stream with the supplied dictionary, compressed input limit, and expanded output limit.
+    /// Starts a stream that requires a block check, with the supplied dictionary and byte limits.
     #[must_use]
     pub fn new(dictionary: W, limits: Limits) -> Self {
+        Self::with_checks(dictionary, limits, BlockChecks::Required)
+    }
+
+    /// Starts a stream under the selected block check policy. [`Self::reset`] retains the policy.
+    #[must_use]
+    pub fn with_checks(dictionary: W, limits: Limits, checks: BlockChecks) -> Self {
         Self {
             window: dictionary,
             limits,
+            checks,
             lzma: Lzma::new(),
             step: Step::Stream,
             field_offset: 0,
@@ -332,7 +361,7 @@ impl<W: AsMut<[u8]>> Decoder<W> {
                     if !self.fill(c, 12)? {
                         return Ok(Status::Input);
                     }
-                    self.method = frame::stream_header(&self.header[..12])?;
+                    self.method = frame::stream_header(&self.header[..12], self.checks)?;
                     self.flags = self.header[7];
                     self.field(Step::Block, c.offset());
                 }
@@ -532,19 +561,23 @@ impl<W: AsMut<[u8]>> Decoder<W> {
             c.read += n;
             self.packed_left -= n;
         } else if self.prefix_len != 0 || (fresh_len < LOOKAHEAD && fresh_len < self.packed_left) {
-            let n = (LOOKAHEAD - self.prefix_len).min(fresh_len);
-            self.prefix[self.prefix_len..self.prefix_len + n].copy_from_slice(&fresh[..n]);
-            c.read += n;
-            self.packed_left -= n;
-            self.prefix_len += n;
-            let read = self.lzma.run(
-                &self.prefix[..self.prefix_len],
-                self.packed_left == 0,
-                window,
-                at + room,
-            )?;
-            self.prefix.copy_within(read..self.prefix_len, 0);
-            self.prefix_len -= read;
+            let saved = self.prefix_len;
+            let n = (LOOKAHEAD - saved).min(fresh_len);
+            let available = saved + n;
+            self.prefix[saved..available].copy_from_slice(&fresh[..n]);
+            let last = n == self.packed_left;
+            let read = self.lzma.run(&self.prefix[..available], last, window, at + room)?;
+            // Keep a short input tail. Otherwise leave unused lookahead in the caller's slice.
+            let consumed = if available < LOOKAHEAD && !last {
+                n
+            } else {
+                read.saturating_sub(saved)
+            };
+            let keep = saved + consumed;
+            self.prefix.copy_within(read..keep, 0);
+            self.prefix_len = keep - read;
+            c.read += consumed;
+            self.packed_left -= consumed;
         } else {
             let read = self.lzma.run(fresh, fresh_len == self.packed_left, window, at + room)?;
             self.packed_left -= read;

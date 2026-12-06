@@ -5,7 +5,7 @@ use rscrypto::{
     checksum::{Checksum, Crc32Ieee, Crc64Xz},
 };
 
-use super::ErrorKind;
+use super::{BlockChecks, ErrorKind};
 
 /// XZ represents sizes with at most 63 bits.
 pub(super) const SIZE_MAX: u64 = (1 << 63) - 1;
@@ -69,7 +69,7 @@ impl BlockCheck {
     }
 }
 
-pub(super) fn stream_header(bytes: &[u8]) -> Result<Method, ErrorKind> {
+pub(super) fn stream_header(bytes: &[u8], checks: BlockChecks) -> Result<Method, ErrorKind> {
     if bytes[..6] != *b"\xfd7zXZ\0" || bytes[8..] != Crc32Ieee::checksum(&bytes[6..8]).to_le_bytes() {
         return Err(ErrorKind::Header);
     }
@@ -77,6 +77,7 @@ pub(super) fn stream_header(bytes: &[u8]) -> Result<Method, ErrorKind> {
         return Err(ErrorKind::Header);
     }
     match bytes[7] {
+        0 if checks == BlockChecks::AllowNone => Ok(Method::None),
         1 => Ok(Method::Crc32),
         4 => Ok(Method::Crc64),
         10 => Ok(Method::Sha256),
