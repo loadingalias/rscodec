@@ -453,6 +453,11 @@ pub(super) trait Finder {
     /// Copies of a quality below 5 start the search after a later position at the length of the copy before.
     const LAZY_FROM_LENGTH: bool;
 
+    /// A quality-4 search can use the short table after a miss in the long table.
+    const PROBE_MISSES: bool = false;
+
+    fn probe_miss(&mut self, _data: impl InputBytes, _at: usize, _reach: usize, _out: &mut Found) {}
+
     /// The bytes from `at` that the hash of `at` reads.
     fn reach(&self, at: usize) -> usize;
 
@@ -512,6 +517,25 @@ impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Sweep<'_, KEYS
 
 impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Finder for Sweep<'_, KEYS, BYTES, DICTIONARY> {
     const LAZY_FROM_LENGTH: bool = true;
+    const PROBE_MISSES: bool = BYTES == 5;
+
+    fn probe_miss(&mut self, data: impl InputBytes, at: usize, reach: usize, out: &mut Found) {
+        let key = Self::hash(data, at);
+        let here = self.origin.wrapping_add(clock(at));
+        let prev = core::mem::replace(&mut self.slots[key], here);
+        let distance = here.wrapping_sub(prev) as usize;
+        if distance != 0 && distance <= reach && out.len <= 5 {
+            let score = score(5, distance);
+            if score > out.score && data.matching(at.wrapping_sub(distance), at, 5) == 5 {
+                *out = Found {
+                    len: 5,
+                    code_len: 5,
+                    distance,
+                    score,
+                };
+            }
+        }
+    }
 
     fn reach(&self, _: usize) -> usize {
         8
@@ -793,6 +817,7 @@ pub(super) struct Switch<S, L> {
     pub(super) long: L,
     pub(super) from: usize,
     pub(super) history: usize,
+    pub(super) short_copies: bool,
     /// Positions below this offset have entered the long table or are outside the window.
     pub(super) indexed: usize,
 }
@@ -853,6 +878,9 @@ impl<S: Finder, L: Finder> Finder for Switch<S, L> {
             self.index_to(data, self.from);
             self.long
                 .find(data, ring, at, max_length, max_backward, dictionary, out);
+            if S::PROBE_MISSES && self.short_copies && out.distance == 0 {
+                self.short.probe_miss(data, at, max_backward, out);
+            }
         }
     }
 }
@@ -1059,7 +1087,10 @@ pub(super) fn parse<S: Finder, L: Finder>(
         }
         let stop = if end - base <= finder.from {
             parse_with(&mut finder.short, data, base, frontier, end, window, state, out)
-        } else if finder.indexed >= finder.from && state.pos - base >= finder.from {
+        } else if !(S::PROBE_MISSES && finder.short_copies)
+            && finder.indexed >= finder.from
+            && state.pos - base >= finder.from
+        {
             parse_with(&mut finder.long, data, base, frontier, end, window, state, out)
         } else {
             parse_with(finder, data, base, frontier, end, window, state, out)

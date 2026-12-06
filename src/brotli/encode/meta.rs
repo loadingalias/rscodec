@@ -266,6 +266,8 @@ pub(super) struct Builder {
     pub(super) next_check: usize,
     /// The first sample passed the test for slowly changing bytes.
     pub(super) slow: bool,
+    /// Five literal bytes cost more than another command and a distance in the next window.
+    pub(super) short_copies: bool,
     literal_mode: Option<Mode>,
     /// The contexts whose literals have counts.
     touched: u64,
@@ -294,6 +296,7 @@ impl Builder {
         samples: 0,
         next_check: 0,
         slow: false,
+        short_copies: false,
         literal_mode: None,
         touched: 0,
     };
@@ -348,6 +351,21 @@ impl Builder {
     /// The context mode of a literal-only meta-block.
     pub(super) const fn mode(&self) -> Option<Mode> {
         self.literal_mode
+    }
+
+    /// Prices five literals against a command and an explicit distance. The distance can reach the end of the window.
+    #[expect(clippy::cast_possible_wrap, reason = "one meta-block has at most 2^20 bytes")]
+    pub(super) fn price_short_copies(&mut self, areas: &Areas<'_>, reach: usize) {
+        if self.literals == 0 || self.commands == 0 || self.distances == 0 {
+            self.short_copies = false;
+            return;
+        }
+        let literal = self.literal[0].estimate(&areas.literal[0], true).0 / self.literals as i64;
+        let command = (self.command.estimate(&areas.command, true).0 + bits(self.extra as i64)) / self.commands as i64;
+        let distance = self.distance[0].estimate(&areas.distance[0], true).0 / self.distances as i64;
+        // With no postfix or direct codes, the payload of distance d takes floor(log2(d + 3)) - 1 bits.
+        let extra = i64::from((reach + 3).ilog2() - 1);
+        self.short_copies = 5 * literal > command + distance + bits(extra);
     }
 
     /// Tests a literal-only block after a quality 4 parse with more literals than copied bytes.

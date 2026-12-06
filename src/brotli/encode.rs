@@ -25,7 +25,7 @@ use crate::stream::{Progress, Status};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Quality {
-    /// Quality 4: a hash of 5 bytes with 4 slots.
+    /// Quality 4 searches five-byte strings. After 64 KiB it tries a seven-byte key first.
     Q4,
     /// Quality 5: the last 16 positions of each hash of 4 bytes, and a literal context map.
     Q5,
@@ -69,8 +69,7 @@ pub enum Flush {
     Finish,
 }
 
-/// The finders of each quality: a short hash for the first `SWITCH_FROM` bytes of a stream, and a long hash
-/// after them.
+/// The stream position where the match finder changes to its larger table.
 const SWITCH_FROM: usize = 1 << 16;
 /// The bytes after the start of a meta-block that choose its kind, and the most bytes of a meta-block of literals.
 /// Each meta-block of literals has its own codes, so it follows a change of the data within this length.
@@ -460,13 +459,13 @@ where
         let last = end >> 8;
         let hash = &mut self.words.as_mut()[..self.quality.hash_words()];
         let positions = match self.quality {
-            Quality::Q4 => &mut hash[Q4_SHORT_KEYS..],
+            Quality::Q4 => hash,
             q => &mut hash[TAG_SHORT_KEYS * (1 + q.slots()) + TAG_LONG_KEYS..],
         };
         let now = s.origin.wrapping_add(clock(local));
-        let mask = positions.len() - 1;
+        let count = positions.len() as u64;
         for tick in first..last {
-            let index = usize::try_from(tick & mask as u64).expect("an index in the position table");
+            let index = usize::try_from(tick % count).expect("an index in the position table");
             let entry = &mut positions[index];
             if now.wrapping_sub(*entry) > EXPIRED {
                 *entry = now.wrapping_sub(EXPIRED);
@@ -580,6 +579,7 @@ where
                     },
                     from,
                     history: window,
+                    short_copies: false,
                     indexed: s.long_indexed.saturating_sub(s.base),
                 };
                 run!(finder)
@@ -620,6 +620,7 @@ fn tag_finder<'a, const SLOTS: usize>(
         },
         from,
         history,
+        short_copies: false,
         indexed: s.long_indexed.saturating_sub(s.base),
     }
 }
@@ -810,6 +811,10 @@ impl State {
                         } else {
                             self.builder.next_check = pos + LITERAL_WINDOW;
                             if pos > start {
+                                if S::PROBE_MISSES {
+                                    self.builder
+                                        .price_short_copies(areas, self.builder.next_check.min(window));
+                                }
                                 self.builder.decide(areas, META_MAX.saturating_sub(pos - start));
                             }
                         }
@@ -845,6 +850,7 @@ impl State {
                         self.parse.pos = to;
                         if known { Stop::End } else { Stop::Frontier }
                     } else if self.parse.extending() || self.parse.pos < frontier || known {
+                        finder.short_copies = self.builder.short_copies;
                         parse(
                             finder,
                             data,

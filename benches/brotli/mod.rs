@@ -8,6 +8,7 @@ mod codecs;
 mod common;
 #[path = "../common/corpus.rs"]
 mod corpus;
+mod once;
 
 use std::sync::{LazyLock, OnceLock};
 
@@ -438,8 +439,22 @@ fn session_encode_rotation(criterion: &mut Criterion) {
     }
 }
 
-pub(super) fn main() {
-    cross_check();
+pub(super) fn main() -> Result<(), Box<dyn core::error::Error>> {
+    let mut args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.last().is_some_and(|arg| arg == "--bench") {
+        args.pop();
+    }
+    if let Some((action, args)) = args.split_first()
+        && action == "--once"
+    {
+        return once::run(args);
+    }
+    if args.is_empty() {
+        return Err(once::USAGE.into());
+    }
+    if !args.iter().any(|arg| arg == "--help" || arg == "-h" || arg == "--list") {
+        cross_check();
+    }
     common::run(&[
         decode,
         decode_rotation,
@@ -447,4 +462,5 @@ pub(super) fn main() {
         encode_rotation,
         session_encode_rotation,
     ]);
+    Ok(())
 }

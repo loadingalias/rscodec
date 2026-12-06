@@ -1,6 +1,17 @@
 # Run the Benchmarks
 
-Run these commands from the repository root. The last argument selects the operation, library, and input.
+For Brotli encoder development, run one operation on one file range from the repository root.
+
+```sh
+cargo bench --locked --bench brotli -- --once encode rscodec 4 benches/data/fetched/canada.json 4096
+```
+
+The command reads the requested bytes and accepts an optional byte offset after the length. The largest input is 1 MiB.
+Use `encode` for one call or `session` for 4 KiB buffers. Select `rscodec`, `mbrotli`, `burli`, or `google` and a supported quality.
+Each run uses window 22. It prints elapsed nanoseconds and the encoded size after Google reproduces the input.
+Setup and verification happen outside the timer. The operation runs once.
+
+For statistical qualification, select the operation, library, and input with a Criterion filter.
 
 ```sh
 cargo bench --locked --bench base_n -- 'base64-decode/.*/url-32$'
@@ -892,10 +903,26 @@ The copy lengths count decoded bytes, including the result of a dictionary trans
 Burli used 1,313,655 fewer literal bits. It spent 1,104,349 more bits on commands and distances, and 7,594 more on structure and padding.
 This accounts for the 25,214-byte difference.
 
-After 64 KiB, rscodec quality 4 indexes a string by its first seven bytes. Burli quality 2 hashes its first five bytes.
+After 64 KiB, quality 4 at `962a134` indexed a string by its first seven bytes. Burli quality 2 hashes its first five bytes.
 Burli made 71,579 short copies after that switch. In each one, the source and destination gave different seven-byte hash keys in rscodec.
 Rscodec emitted 221,134 literal bytes at those positions. A five-byte index is a candidate for this workload. Its effect on speed remains unmeasured.
 [rscodec finder](../src/brotli/encode.rs) · [burli finder](https://github.com/paddor/burli/blob/5f4526a714f7a7e5d8e432526aa581875f864c74/crates/encode/src/encode/q2.rs)
+
+### Price Five-Byte Copies
+
+One five-byte lookup on large inputs reduced the first 1 MiB `ooffice` stream from 611,420 to 568,603 bytes.
+The same change wrote 326,313 bytes across the two `xml` chunks. Google's limit was 287,111 bytes.
+Keeping the seven-byte search and probing for five bytes on a miss passed `xml`. It exceeded Google's `canada` limit by 12,528 bytes.
+
+The retained encoder uses the short table after a miss when five literals cost more than a command and an explicit distance.
+It estimates those costs from the preceding parse at existing 64 KiB decision points.
+All thirteen affected size cases passed. Seven totals fell and six held their previous sizes.
+The other 161 cases use the previous search at their quality and input size. [One-pass size results](results/c307-brotli-q4-short-copy-sizes.csv)
+
+The two `ooffice` streams total 1,136,119 bytes. Burli quality 2 wrote 1,182,934 bytes.
+Google's decoder reproduced the first chunk. It contained 39,909 backward copies of at most five bytes, up from 4,763.
+A session with 4 KiB input and 63-byte output buffers produced the same 576,023 encoded bytes in 9,399 calls.
+These measurements establish output size. The recorded host timings apply to the earlier encoder.
 
 ## Brotli Literal Models on Binary Input
 
