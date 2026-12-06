@@ -3,7 +3,7 @@
 rscodec 0.1.0 requires Rust 1.101. The tested toolchain is `nightly-2026-11-02`.
 The lib uses no unstable Rust features. Before v1.0, minor releases can change (likely, will change) the API.
 
-`base64`, `brotli`, `deflate`, `hex`, and `json` are independent. `gzip` and `zlib` each turn on `deflate`. The default enables only `std`.
+`base64`, `brotli`, `deflate`, `hex`, `json`, and `xz` are independent features. `gzip` and `zlib` each turn on `deflate`. The default enables only `std`.
 With default features disabled, the library uses only `core`. All codecs use caller-owned storage.
 
 | Target        | Run evidence                                                                                                                                                                   |
@@ -21,6 +21,8 @@ At `38bc624`, M1 Pro ran the `deflate` tests. Xeon 6975P-C, on the BMI2 copy, an
 The Linux hosts last ran the `deflate` tests at `a9c187f`, before the main loop without bounds checks.
 At `f90bdad`, Xeon 6975P-C, on the BMI2 copies, and Graviton4 encoded the rotating chunks of the DEFLATE benchmarks at levels 1, 6, and 9, in one call and in 4 KiB pieces, and libdeflate decoded each stream to its input. M1 Pro ran the `deflate` tests at `f90bdad`.
 Only M1 Pro ran the `gzip` and `zlib` tests. Their checksums come from rscrypto 0.13.0. With `std`, rscrypto selects the kernel for the CPU at run time. Without `std`, it uses only the target features of the build.
+
+The restricted XZ decoder ran on M1 Pro and on 32-bit WebAssembly under Wasmtime. Its CRC-32, CRC-64/XZ, and SHA-256 checks use rscrypto. [XZ guide](xz.md)
 
 The JSON reader selects SWAR (word-at-a-time scalar code), AVX2, AVX-512, Neon, Neon w/ polynomial multiply, or SIMD128.
 The base64 and hex guide lists the kernels and hardware limits for secret data. [Base64 and hex](base64-and-hex.md#timing-evidence)

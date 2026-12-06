@@ -29,6 +29,7 @@ deflate = []
 # Each wrapper enables one rscrypto checksum: CRC-32 for gzip, Adler-32 for zlib.
 gzip = ["deflate", "dep:rscrypto", "rscrypto/crc32"]
 zlib = ["deflate", "dep:rscrypto", "rscrypto/adler32"]
+xz = ["dep:rscrypto", "rscrypto/crc32", "rscrypto/crc64", "rscrypto/sha2"]
 
 [lints]
 workspace = true
@@ -37,7 +38,7 @@ workspace = true
 rscrypto = { version = "0.13.0", default-features = false, optional = true }
 
 [dev-dependencies]
-rscodec = { path = ".", default-features = false, features = ["base64", "brotli", "deflate", "gzip", "hex", "json", "zlib"] }
+rscodec = { path = ".", default-features = false, features = ["base64", "brotli", "deflate", "gzip", "hex", "json", "xz", "zlib"] }
 criterion = { version = "=0.8.2", default-features = false }
 base16ct = "=1.0.0"
 # `simd-unsafe`, a default feature, gives the `Simd` engine.
@@ -107,6 +108,10 @@ required-features = ["deflate"]
 [[example]]
 name = "gzip_body"
 required-features = ["gzip"]
+
+[[example]]
+name = "xz_stream"
+required-features = ["xz"]
 
 [[bench]]
 name = "base_n"

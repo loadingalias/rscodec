@@ -800,3 +800,19 @@ The native 1 MiB quality-2 `mozilla` session went from 6.28% slower to 0.45% slo
 The 295 repeated-input cases per build measure the same chunk on every call. The largest remaining Xeon gaps were 8.99% on shipped 512 B `samba` and 8.36% on native 512 B `webster`.
 For repeated 4 KiB `ooffice` at quality 8, the shipped and native Xeon builds took 1.56% and 0.91% longer than `burli`.
 The Graviton4 builds took 8.23% and 9.08% less time than `burli`. The earlier shipped Graviton4 decoder took 2.94 times as long. [Distance-one match at the output limit](#brotli-copies-at-the-end-of-the-output)
+
+## Restricted XZ Decoder on M1 Pro
+
+The local comparison used the first two 64 KiB chunks of Silesia `mozilla`. XZ Utils 5.8.5 compressed each chunk with CRC-64/XZ and a 64 KiB dictionary.
+The command `xz -T1 --stdout --check=crc64 --lzma2=preset=6,dict=64KiB` produced streams of 12,084 and 6,460 bytes.
+Each decoder alternated the two streams 33 times, producing 4,325,376 bytes. Both reproduced the original chunks and consumed both streams through their footers.
+The Rust release build enabled overflow checks. The rscodec decoder reused its workspace. liblzma 5.8.5 used its one-call buffer API.
+
+| Probability tree | Copy baseline instructions | rscodec instructions | liblzma instructions | rscodec instructions/output byte | liblzma instructions/output byte |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Depth at run time | 19,900,354 | 238,854,238 | 198,923,731 | 50.62 | 41.39 |
+| Fixed-size tree | 20,057,892 | 199,678,561 | 198,722,800 | 41.53 | 41.31 |
+
+`/usr/bin/time -l` counted retired instructions for each process. The last two columns subtract the copy baseline and divide by expanded bytes.
+The measured decoder and dictionary occupied 95,456 bytes. The Rust allocator recorded zero calls during decoding after setup.
+The two streams establish the effect of the tree change on M1 Pro. Release qualification measures elapsed time on Xeon and Graviton4.
