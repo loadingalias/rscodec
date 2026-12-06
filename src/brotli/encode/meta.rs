@@ -150,7 +150,6 @@ pub(super) enum Source {
 }
 
 /// A closed meta-block, as its emission reads it.
-#[derive(Clone, Copy)]
 pub(super) struct Closed {
     pub(super) start: usize,
     pub(super) len: usize,
@@ -274,7 +273,7 @@ pub(super) struct Builder {
 }
 
 impl Builder {
-    pub(super) const EMPTY: Self = Self {
+    const EMPTY: Self = Self {
         start: 0,
         commands: 0,
         literals: 0,

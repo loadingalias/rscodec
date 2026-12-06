@@ -120,6 +120,7 @@ Consume only `read` bytes and keep each output prefix of `written` bytes.
 | `Output` | Supply more output space, the unread input, and the same flush. |
 | `Done` | Use the completed stream. Call `reset` to reuse the workspace for another body. |
 
+If you cancel a body, discard its incomplete output. Call `reset` before you start the next body.
 Use `Flush::Sync` when a decoder needs all bytes supplied so far. It ends the current meta-block on a byte boundary.
 At a fixed encoder version, quality, and window, input and output splits preserve the encoded bytes when the flush positions stay the same.
 An experimental encoder update can change those bytes. Recompute any strong ETag from the encoded body when you update the encoder.

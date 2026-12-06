@@ -862,10 +862,10 @@ Every call read its byte and wrote zero bytes. The table gives the difference be
 
 The circular history writes new input into available slots. The caller supplies the same number of workspace bytes at both revisions.
 On the Mac, Google's decoder checked every byte of a 4 GiB plus 8 MiB stream at each of qualities 4, 5, and 6.
-Run the long-stream check with the release profile.
+Select the changed quality when you check the position wrap. This command checks quality 4 once.
 
 ```sh
-cargo test --locked --release --test brotli_encoder a_session_past_four_gibibytes_preserves_every_byte -- --ignored
+cargo test --locked --release --test brotli_encoder a_session_past_four_gibibytes_preserves_every_byte_at_quality_4 -- --ignored
 ```
 
 ## Brotli Encoder Comparison at `962a134`
@@ -923,6 +923,18 @@ The two `ooffice` streams total 1,136,119 bytes. Burli quality 2 wrote 1,182,934
 Google's decoder reproduced the first chunk. It contained 39,909 backward copies of at most five bytes, up from 4,763.
 A session with 4 KiB input and 63-byte output buffers produced the same 576,023 encoded bytes in 9,399 calls.
 These measurements establish output size. The recorded host timings apply to the earlier encoder.
+
+### Reset Between Small Bodies
+
+At 4 KiB, each host lost 26 of 45 one-call comparisons at `962a134`. On `canada`, all three qualities lost in both operations on both hosts.
+These columns include the reset of a reused encoder. [Host measurements](results/c307-brotli-all-qualities-962a134.csv)
+
+The M1 Pro release build at `5ace241` copied an empty 4,264-byte block builder and then replaced it during reset.
+Initializing it once still left a 10,480-byte copy of stream state. The retained encoder keeps the closed block and its output cursor across calls.
+Each block sets both before it writes compressed data. The output loop now borrows both directly.
+In the release disassembly, fixed-size `memcpy` calls in the reset path outside `Builder::new` fell from 17,704 to 5,312 bytes.
+After cancelling a body, a separate Cargo caller reproduced the first `ooffice` chunk's encoded bytes in 9,399 calls.
+The 576,023 bytes had SHA-256 `d37cc06e5365798ce2cf6329a0b04acb005c8015da6235c3ff6110fa6176ee63` at both revisions.
 
 ## Brotli Literal Models on Binary Input
 

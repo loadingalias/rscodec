@@ -194,6 +194,24 @@ fn two_encodes_of_one_input_give_equal_bytes() {
 }
 
 #[test]
+fn reset_discards_the_unwritten_bytes_of_a_cancelled_stream() {
+    let mut enc = encoder(Quality::Q4, 16);
+    let prior = far(4096, 64);
+    let body = b"The next response has its own body.\n".repeat(32);
+    for next in [&[][..], body.as_slice()] {
+        let progress = enc.encode(&prior, &mut [0; 1], Flush::Sync);
+        assert_eq!(
+            (progress.read, progress.written, progress.status),
+            (prior.len(), 1, Status::Output)
+        );
+        enc.reset();
+        let stream = session(&mut enc, next, 17, 3);
+        assert_eq!(decode(&stream, next.len()), next);
+        enc.reset();
+    }
+}
+
+#[test]
 fn reusing_a_workspace_preserves_tied_long_copies() {
     let prefix = random(700, 15);
     let suffix = random(64, 65);
@@ -350,9 +368,7 @@ mod rivals {
     use super::{QUALITIES, decode, encoder, far, mixed, once, random, related_bytes, signal, text};
 
     /// The finder clock crosses 4 GiB with recent copies and infrequent binary data on both sides.
-    #[test]
-    #[ignore = "reads and independently decodes more than 4 GiB per quality"]
-    fn a_session_past_four_gibibytes_preserves_every_byte() {
+    fn check_rollover(quality: super::Quality) {
         use std::io::Read as _;
 
         use super::{Flush, Status};
@@ -361,40 +377,56 @@ mod rivals {
         let records = random(1 << 16, 71);
         let piece = |i: usize| if i.is_multiple_of(257) { &records } else { &zeros };
         let mut out = vec![0; 1 << 16];
-        for quality in QUALITIES {
-            let mut enc = encoder(quality, 22);
-            let mut stream = Vec::new();
-            for i in 0..PIECES {
-                let mut input = piece(i).as_slice();
-                let flush = if i + 1 == PIECES { Flush::Finish } else { Flush::None };
-                loop {
-                    let p = enc.encode(input, &mut out, flush);
-                    stream.extend_from_slice(&out[..p.written]);
-                    input = &input[p.read..];
-                    if p.status != Status::Output {
-                        assert!(input.is_empty());
-                        assert_eq!(
-                            p.status,
-                            if flush == Flush::Finish {
-                                Status::Done
-                            } else {
-                                Status::Input
-                            }
-                        );
-                        break;
-                    }
-                    assert_eq!(p.written, out.len());
+        let mut enc = encoder(quality, 22);
+        let mut stream = Vec::new();
+        for i in 0..PIECES {
+            let mut input = piece(i).as_slice();
+            let flush = if i + 1 == PIECES { Flush::Finish } else { Flush::None };
+            loop {
+                let p = enc.encode(input, &mut out, flush);
+                stream.extend_from_slice(&out[..p.written]);
+                input = &input[p.read..];
+                if p.status != Status::Output {
+                    assert!(input.is_empty());
+                    assert_eq!(
+                        p.status,
+                        if flush == Flush::Finish {
+                            Status::Done
+                        } else {
+                            Status::Input
+                        }
+                    );
+                    break;
                 }
+                assert_eq!(p.written, out.len());
             }
-            let mut decoder = brotlic::DecompressorReader::new(&stream[..]);
-            for i in 0..PIECES {
-                decoder.read_exact(&mut out).expect("a complete decoded input piece");
-                assert_eq!(out, *piece(i), "{quality:?} at piece {i}");
-            }
-            assert_eq!(decoder.read(&mut out).expect("the input stream ends"), 0);
-            enc.reset();
-            assert!(once(&mut enc, &records) == once(&mut encoder(quality, 22), &records));
         }
+        let mut decoder = brotlic::DecompressorReader::new(&stream[..]);
+        for i in 0..PIECES {
+            decoder.read_exact(&mut out).expect("a complete decoded input piece");
+            assert_eq!(out, *piece(i), "{quality:?} at piece {i}");
+        }
+        assert_eq!(decoder.read(&mut out).expect("the input stream ends"), 0);
+        enc.reset();
+        assert!(once(&mut enc, &records) == once(&mut encoder(quality, 22), &records));
+    }
+
+    #[test]
+    #[ignore = "reads and independently decodes more than 4 GiB"]
+    fn a_session_past_four_gibibytes_preserves_every_byte_at_quality_4() {
+        check_rollover(super::Quality::Q4);
+    }
+
+    #[test]
+    #[ignore = "reads and independently decodes more than 4 GiB"]
+    fn a_session_past_four_gibibytes_preserves_every_byte_at_quality_5() {
+        check_rollover(super::Quality::Q5);
+    }
+
+    #[test]
+    #[ignore = "reads and independently decodes more than 4 GiB"]
+    fn a_session_past_four_gibibytes_preserves_every_byte_at_quality_6() {
+        check_rollover(super::Quality::Q6);
     }
 
     #[test]

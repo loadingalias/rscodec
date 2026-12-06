@@ -171,8 +171,7 @@ enum Need {
     Done,
 }
 
-/// The state of a stream: each part of the encoder apart from the buffers that the caller lends.
-#[derive(Clone, Copy)]
+/// The state that starts fresh for each stream.
 struct State {
     stage: Stage,
     phase: Phase,
@@ -192,8 +191,6 @@ struct State {
     /// The commands of the open meta-block.
     commands: usize,
     builder: Builder,
-    closed: Closed,
-    data: Data,
     /// The last distances before the open meta-block, which a meta-block stored as it is keeps.
     saved_ring: [usize; 4],
     /// The two bytes before the open meta-block.
@@ -218,6 +215,13 @@ struct State {
     next_mode: Option<Mode>,
 }
 
+/// Closing a meta-block sets its description and the cursor that writes its compressed data.
+struct BlockOutput {
+    closed: Closed,
+    cursor: Data,
+    codes: Scratch,
+}
+
 /// A Brotli encoder for one stream at a time.
 ///
 /// The caller lends two buffers: [`Encoder::words`] words and [`Encoder::bytes`] bytes for the quality and the
@@ -230,7 +234,7 @@ pub struct Encoder<W, B> {
     quality: Quality,
     window_bits: u32,
     s: State,
-    scratch: Scratch,
+    block: BlockOutput,
 }
 
 impl<W, B> core::fmt::Debug for Encoder<W, B> {
@@ -288,16 +292,19 @@ where
         // A table that held other data would give other copies, so two encodes of one input could differ.
         words.as_mut()[..quality.hash_words() + TEST_WORDS].fill(0);
         bytes.as_mut()[..quality.tag_bytes()].fill(0);
-        let mut encoder = Self {
+        let s = State::start(words.as_mut(), quality, window_bits, 1);
+        Ok(Self {
             words,
             bytes,
             quality,
             window_bits,
-            s: State::start(1),
-            scratch: Scratch::NEW,
-        };
-        encoder.start();
-        Ok(encoder)
+            s,
+            block: BlockOutput {
+                closed: Closed::EMPTY,
+                cursor: Data::EMPTY,
+                codes: Scratch::NEW,
+            },
+        })
     }
 
     /// Starts another stream. Reset clears the finder tables when the next stream needs a fresh range of positions.
@@ -313,16 +320,7 @@ where
             self.bytes.as_mut()[..quality.tag_bytes()].fill(0);
             1
         });
-        self.s = State::start(origin);
-        self.start();
-    }
-
-    fn start(&mut self) {
-        let s = &mut self.s;
-        s.window = Some(self.window_bits);
-        let maps = self.quality.maps();
-        let words = &mut self.words.as_mut()[self.quality.hash_words() + TEST_WORDS..];
-        s.builder = Builder::new(&mut areas(words, maps), maps, 0, 0, 0);
+        self.s = State::start(self.words.as_mut(), self.quality, self.window_bits, origin);
     }
 
     /// Encodes `input` into `output`. `flush` tells what the input ends with.
@@ -515,7 +513,7 @@ where
         let origin = s.origin.wrapping_add(clock(base));
         let from = SWITCH_FROM.saturating_sub(base);
         let window = (1 << self.window_bits) - 16;
-        let scratch = &mut self.scratch;
+        let block = &mut self.block;
         // Each arm runs the parse with the finder of its quality.
         macro_rules! run {
             ($finder:expr) => {{
@@ -536,7 +534,7 @@ where
                         sync,
                         window,
                         maps,
-                        scratch,
+                        block,
                         output,
                         written,
                     )
@@ -551,7 +549,7 @@ where
                         sync,
                         window,
                         maps,
-                        scratch,
+                        block,
                         output,
                         written,
                     )
@@ -647,7 +645,9 @@ fn window_header(window_bits: u32) -> (u64, u32) {
 }
 
 impl State {
-    const fn start(origin: u32) -> Self {
+    fn start(words: &mut [u32], quality: Quality, window_bits: u32, origin: u32) -> Self {
+        let maps = quality.maps();
+        let words = &mut words[quality.hash_words() + TEST_WORDS..];
         Self {
             stage: Stage::Open,
             phase: Phase::Parse,
@@ -661,15 +661,13 @@ impl State {
             epoch: 0,
             parse: Parse::START,
             commands: 0,
-            builder: Builder::EMPTY,
-            closed: Closed::EMPTY,
-            data: Data::EMPTY,
+            builder: Builder::new(&mut areas(words, maps), maps, 0, 0, 0),
             saved_ring: Parse::START.ring,
             p1: 0,
             p2: 0,
             acc: 0,
             n: 0,
-            window: None,
+            window: Some(window_bits),
             header: (0, 0, 0),
             stage_bytes: [0; 64],
             staged: (0, 0),
@@ -732,7 +730,7 @@ impl State {
         sync: bool,
         window: usize,
         maps: usize,
-        scratch: &mut Scratch,
+        block: &mut BlockOutput,
         output: &mut [u8],
         written: &mut usize,
     ) -> Need {
@@ -905,13 +903,13 @@ impl State {
                     self.put_window(last && close_at <= SHORT_STREAM_MAX);
                     let mut w = Bits::new(header, 0, self.acc, self.n);
                     let mark = w.mark();
-                    self.closed = self
-                        .builder
-                        .close(areas, data, base, close_at, last, &mut w, self.n, scratch);
-                    if self.closed.compressed {
+                    block.closed =
+                        self.builder
+                            .close(areas, data, base, close_at, last, &mut w, self.n, &mut block.codes);
+                    if block.closed.compressed {
                         let (pos, acc, n) = w.parts();
                         self.header = (pos, acc, n);
-                        self.data = Data::new(&self.closed, self.p1, self.p2);
+                        block.cursor = Data::new(&block.closed, self.p1, self.p2);
                         self.phase = Phase::Header(0);
                     } else {
                         w.reset(mark);
@@ -935,13 +933,10 @@ impl State {
                 }
                 Phase::Data => {
                     let staged = output.len() - *written < STEP;
-                    let closed = self.closed;
-                    let mut data_state = self.data;
-                    let view = closed.view(areas);
+                    let view = block.closed.view(areas);
                     let mut w = self.writer(output, *written);
-                    let done = data_state.emit(&view, data, base, &closed, &mut w);
+                    let done = block.cursor.emit(&view, data, base, &block.closed, &mut w);
                     let parts = w.parts();
-                    self.data = data_state;
                     self.keep(parts, staged, written);
                     if done {
                         self.phase = Phase::Tail;
@@ -951,7 +946,7 @@ impl State {
                     }
                 }
                 Phase::Raw(at) => {
-                    let closed = self.closed;
+                    let closed = &block.closed;
                     match at {
                         None => {
                             let staged = output.len() - *written < STEP;
@@ -978,9 +973,9 @@ impl State {
                     let empty = self.phase == Phase::Empty;
                     // Only an empty stream comes here before its first meta-block.
                     self.put_window(true);
-                    let last = empty || self.closed.last;
+                    let last = empty || block.closed.last;
                     let staged = output.len() - *written < STEP;
-                    let raw = !empty && !self.closed.compressed;
+                    let raw = !empty && !block.closed.compressed;
                     let pad = self.flushed && !last && self.n != 0;
                     let mut w = self.writer(output, *written);
                     if last && (raw || empty) {

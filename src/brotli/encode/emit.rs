@@ -23,7 +23,6 @@ enum Part {
 }
 
 /// Where the data of a compressed meta-block is.
-#[derive(Clone, Copy)]
 pub(super) struct Data {
     command: usize,
     part: Part,
