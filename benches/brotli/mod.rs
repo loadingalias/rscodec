@@ -27,10 +27,9 @@ const DECODE_QUALITIES: [u8; 5] = [0, 2, 5, 8, 11];
 const WINDOWS: [u8; 2] = [22, 24];
 /// The encode qualities of N614 (the user, 2026-12-02).
 const ENCODE_QUALITIES: [u8; 3] = [4, 5, 6];
-/// The rival of an encode cell is the fastest configuration at any level whose stream is no longer than rscodec's
-/// (the user, 2026-12-01). rscodec writes fewer bytes than Google at its quality, so mbrotli also runs at qualities 7
-/// and 8.
-const RIVAL_QUALITIES: [u8; 2] = [7, 8];
+/// The warm rivals also run at every supported quality outside the N614 profile.
+/// For example, a higher quality can be the first to write as few bytes as rscodec.
+const OTHER_QUALITIES: [u8; 9] = [0, 1, 2, 3, 7, 8, 9, 10, 11];
 /// The window of the encode cells: the default of Google's encoder.
 const ENCODE_WINDOW: u8 = 22;
 /// The input of each session call.
@@ -414,8 +413,9 @@ fn encode_rotation(criterion: &mut Criterion) {
             encode_rotation_row::<BurliEncodeCold>(&mut group, NAME, chunks, quality);
             encode_rotation_row::<GoogleEncode>(&mut group, NAME, chunks, quality);
         }
-        for quality in RIVAL_QUALITIES {
+        for quality in OTHER_QUALITIES {
             encode_rotation_row::<MbrotliEncode>(&mut group, NAME, chunks, quality);
+            encode_rotation_row::<BurliEncode>(&mut group, NAME, chunks, quality);
         }
     }
 }
@@ -431,8 +431,9 @@ fn session_encode_rotation(criterion: &mut Criterion) {
             session_encode_rotation_row::<BurliSession>(&mut group, NAME, chunks, quality);
             session_encode_rotation_row::<GoogleEncode>(&mut group, NAME, chunks, quality);
         }
-        for quality in RIVAL_QUALITIES {
+        for quality in OTHER_QUALITIES {
             session_encode_rotation_row::<MbrotliEncode>(&mut group, NAME, chunks, quality);
+            session_encode_rotation_row::<BurliSession>(&mut group, NAME, chunks, quality);
         }
     }
 }

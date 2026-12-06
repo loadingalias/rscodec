@@ -1,9 +1,9 @@
-# Decode Brotli Streams
+# Brotli Streams
 
 The `brotli` feature decodes RFC 7932 streams with window bits from 10 to 24. The decoder uses caller-owned storage and allocates nothing.
 Use the source checkout for this feature. The shipped and native builds passed the Linux speed comparison on Xeon and Graviton4. [Release comparison](../../benches/README.md#brotli-release-comparison-at-d311e85)
 
-Use Rust 1.101 or later in the sibling Cargo project. Add the local decoder as a path dependency.
+Use Rust 1.101 or later in the sibling Cargo project. Add the local checkout as a path dependency.
 
 ```toml
 [dependencies]
@@ -78,3 +78,46 @@ Discard the incomplete result and call `reset` before starting another stream.
 For `ErrorKind::Buffer`, restore the expected offset and history, then continue. That call preserves the decoder state.
 
 The decoder uses the RFC static dictionary. Brotli streams carry no checksum. [Platform evidence](support.md#brotli-decoder)
+
+## Encode a Stream
+
+The source checkout includes an experimental encoder at qualities 4, 5, and 6.
+Its speed and maximum work per call are still under qualification.
+Choose the quality and window bits before you size the two workspace buffers. Window bits range from 10 to 24.
+
+The caller allocates the workspace once. This example finishes a body in one call.
+
+```rust
+use rscodec::{
+    brotli::{Encoder, Flush, Quality, SetupError},
+    stream::Status,
+};
+
+fn main() -> Result<(), SetupError> {
+    type BodyEncoder = Encoder<Vec<u32>, Vec<u8>>;
+    let quality = Quality::Q5;
+    let window_bits = 22;
+    let words = vec![0; BodyEncoder::words(quality)];
+    let bytes = vec![0; BodyEncoder::bytes(quality, window_bits)];
+    let mut encoder = BodyEncoder::new(quality, window_bits, words, bytes)?;
+
+    let body = b"hello from the server";
+    let mut output = vec![0; BodyEncoder::bound(body.len())];
+    let progress = encoder.encode(body, &mut output, Flush::Finish);
+    assert_eq!((progress.status, progress.read), (Status::Done, body.len()));
+    output.truncate(progress.written);
+    Ok(())
+}
+```
+
+For a session, give each input piece with `Flush::None`. Use `Flush::Finish` when the body ends.
+Consume only `read` bytes and keep each output prefix of `written` bytes.
+
+| Status | Next action |
+| --- | --- |
+| `Input` | Supply more input. A requested `Flush::Sync` has completed. |
+| `Output` | Supply more output space, the unread input, and the same flush. |
+| `Done` | Use the completed stream. Call `reset` to reuse the workspace for another body. |
+
+Use `Flush::Sync` when a decoder needs all bytes supplied so far. It ends the current meta-block on a byte boundary.
+Input and output splits preserve the encoded bytes when the flush positions stay the same.

@@ -129,13 +129,16 @@ const REPEAT_SAMPLE: usize = 1 << 12;
 const REPEAT_BITS: u32 = 10;
 
 /// The bytes at the start of a window that the test of its changes reads.
-const CHANGE_SAMPLE: usize = 512;
+pub(super) const CHANGE_SAMPLE: usize = 512;
+
+/// One byte beyond the repeat sample distinguishes a longer window from a short stream.
+pub(super) const SIGNAL_PREFIX: usize = REPEAT_SAMPLE + 1;
 
 /// Whether the samples of `sample` change slowly: at one of the distances 1 to 4, the size of a sample in bytes, at
 /// least 3 in 10 bytes differ by at most 1 from the byte before. In the first 512 bytes of the windows of the C305
 /// inputs, at least 46 in 100 bytes of each signal do, and at most 20 in 100 of the other windows that have few
 /// repeats. The test reads each byte 4 times with no table, so it comes first.
-fn changes_slowly(sample: &[u8]) -> bool {
+pub(super) fn changes_slowly(sample: &[u8]) -> bool {
     (1..=4).any(|distance| {
         let later = sample.get(distance..).unwrap_or_default();
         // A sum of at most 512 flags. Without a check of its overflow, the compiler turns it into vector code.
@@ -160,9 +163,6 @@ fn changes_slowly(sample: &[u8]) -> bool {
 /// all zero, which stay zero after the test.
 pub(super) fn is_signal(window: &[u8], p1: u8, p2: u8, test: &mut [u32]) -> bool {
     let len = window.len();
-    if !changes_slowly(&window[..len.min(CHANGE_SAMPLE)]) {
-        return false;
-    }
     let sample = &window[..len.min(REPEAT_SAMPLE)];
     let mut table = [u16::MAX; 1 << REPEAT_BITS];
     let (mut probes, mut repeats) = (0_usize, 0_usize);

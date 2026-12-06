@@ -52,15 +52,6 @@ fn utf8_map(map: usize) -> Option<Map> {
 /// before it: a shorter meta-block has too few literals for 13 codes.
 const COMPLEX_FROM: usize = 1 << 12;
 
-/// The offset of a meta-block after which the estimate of each map is kept. The bytes since that estimate give the
-/// bits that each later byte of the first window adds.
-const SKETCH_AT: usize = 1 << 13;
-
-/// The offset of a meta-block after which the map of 13 contexts stops, if it needs 1 part in 32 more bits than the
-/// other map for the first window. On data with few copies, its splitter took 17% to 39% more instructions over a
-/// whole window. A meta-block that passes its first window starts it again.
-const PRUNE_AT: usize = 1 << 14;
-
 /// The estimated bits of the context map of each literal map, for each block type.
 const MAP_BITS: [i64; 3] = [0, 24, 80];
 
@@ -73,9 +64,6 @@ const fn literal_histograms(contexts: usize) -> usize {
 /// fifth of the instructions at 64 KiB.
 pub(super) const CANDIDATES: [Distances; 2] =
     [Distances { postfix: 0, direct: 0 }, Distances { postfix: 1, direct: 0 }];
-
-/// The bytes that the encoder holds at the start of a meta-block: its first window.
-const WINDOW: usize = 1 << 16;
 
 /// The words of a meta-block with `maps` literal context maps: the commands, then the areas of the splitters.
 pub(super) const fn words(maps: usize) -> usize {
@@ -250,16 +238,15 @@ pub(super) struct Builder {
     /// The commands that went to the splitters.
     pub(super) commands: usize,
     literals: usize,
+    /// Literals already counted in the open insert.
+    pending: usize,
     /// The extra bits of the insert and copy lengths.
     extra: u64,
     maps: usize,
     /// The maps whose splitters run, a bit for each.
     running: u8,
-    /// The estimated bits of the literals with each map at the offset `sketched`, or no estimate at 0.
-    sketch: [(i64, i64); 3],
-    sketched: usize,
-    /// The steps of the choice so far: the kept estimate, the early stop, and the choice after the first window.
-    stage: u8,
+    /// The first window determined which maps run to the end.
+    decided: bool,
     /// The two bytes before the meta-block.
     before: (u8, u8),
     command: Splitter,
@@ -267,7 +254,7 @@ pub(super) struct Builder {
     distance: [Splitter; CANDIDATES.len()],
     distance_extra: [u64; CANDIDATES.len()],
     distances: usize,
-    /// The stream position after the commands that went to the splitters, and the two bytes before it.
+    /// The stream position after the last counted literal or copy, and the two bytes before it.
     at: usize,
     p1: u8,
     p2: u8,
@@ -276,6 +263,8 @@ pub(super) struct Builder {
     samples: usize,
     /// The stream position from which the parse tests the next window for a signal, or none for literals.
     pub(super) next_check: usize,
+    /// The first sample passed the test for slowly changing bytes.
+    pub(super) slow: bool,
     literal_mode: Option<Mode>,
     /// The contexts whose literals have counts.
     touched: u64,
@@ -286,12 +275,11 @@ impl Builder {
         start: 0,
         commands: 0,
         literals: 0,
+        pending: 0,
         extra: 0,
         maps: 1,
         running: 1,
-        sketch: [(0, 0); 3],
-        sketched: 0,
-        stage: 0,
+        decided: false,
         before: (0, 0),
         command: Splitter::EMPTY,
         literal: [Splitter::EMPTY; 3],
@@ -304,6 +292,7 @@ impl Builder {
         sample: [0; 256],
         samples: 0,
         next_check: 0,
+        slow: false,
         literal_mode: None,
         touched: 0,
     };
@@ -353,7 +342,15 @@ impl Builder {
 
     /// Gives the commands from `self.commands` to `to` to the splitters. `data` holds the stream from `base`, and
     /// the parse has passed the stream position `parsed`.
-    pub(super) fn feed(&mut self, areas: &mut Areas<'_>, data: &[u8], base: usize, to: usize, parsed: usize) {
+    pub(super) fn feed(
+        &mut self,
+        areas: &mut Areas<'_>,
+        data: &[u8],
+        base: usize,
+        to: usize,
+        parsed: usize,
+        pending: usize,
+    ) {
         if let Some(mode) = self.literal_mode {
             // The command of the literals comes at the close, and its literals are counted as they come.
             let mut counts = Counts {
@@ -367,30 +364,33 @@ impl Builder {
             self.commands = to;
             return;
         }
-        for i in self.commands..to {
-            let cmd = Command::unpack(areas.commands[i]);
+        for i in self.commands..=to {
+            let command = (i < to).then(|| Command::unpack(areas.commands[i]));
+            let insert = command.map_or(pending, |cmd| cmd.insert as usize);
+            let end = self.at + (insert - self.pending);
+            let promote = self.start + COMPLEX_FROM + 1;
+            if self.running == 0b011 && self.maps > 2 && end >= promote {
+                let prefix = promote.saturating_sub(self.at);
+                self.add_literals(areas, &data[self.at - base..self.at - base + prefix]);
+                self.at += prefix;
+                self.pending += prefix;
+                self.running = 1 << self.best_map(areas);
+                self.start_complex(areas, data, base, i);
+            }
+            self.add_literals(areas, &data[self.at - base..end - base]);
+            self.at = end;
+            let Some(cmd) = command else {
+                self.pending = insert;
+                break;
+            };
+            self.pending = 0;
             self.command.add(&mut areas.command, usize::from(cmd.symbol), 0);
             let (insert_code, copy_code) = cmd.codes();
             self.extra += u64::from(INSERT[insert_code].1 + COPY[copy_code].1);
-            let insert = cmd.insert as usize;
-            let (mut p1, mut p2) = (self.p1, self.p2);
-            let running = self.running;
-            for &b in &data[self.at - base..self.at - base + insert] {
-                let context = utf8_context(p1, p2);
-                for (c, map) in MAPS.iter().enumerate() {
-                    if running & (1 << c) != 0 {
-                        let map = map.map_or(0, |m| usize::from(m[context]));
-                        self.literal[c].add(&mut areas.literal[c], usize::from(b), map);
-                    }
-                }
-                p2 = p1;
-                p1 = b;
-            }
-            self.literals += insert;
-            self.at += insert + cmd.copy as usize;
+            self.at += cmd.copy as usize;
             if cmd.copy != 0 {
-                p2 = data[self.at - 2 - base];
-                p1 = data[self.at - 1 - base];
+                self.p2 = data[self.at - 2 - base];
+                self.p1 = data[self.at - 1 - base];
                 if cmd.symbol >= 128 {
                     if self.distances < FEW {
                         areas.few[self.distances] = cmd.code;
@@ -403,40 +403,39 @@ impl Builder {
                     }
                 }
             }
-            (self.p1, self.p2) = (p1, p2);
-            if self.running == 0b011 && self.maps > 2 && self.at - self.start > COMPLEX_FROM {
-                // The better of the first two maps runs on with the map of 13 contexts, so at most two splitters
-                // run: on Xeon, three took up to 20% more time at 64 KiB.
-                let now = self.extended(areas, 0);
-                self.running = 1 << self.least(|c| now[c]);
-                self.start_complex(areas, data, base, i + 1);
-            }
-            if self.running.count_ones() > 1 {
-                let offset = self.at - self.start;
-                match self.stage {
-                    0 if offset > SKETCH_AT => {
-                        self.sketch = self.map_bits(areas);
-                        self.sketched = offset;
-                        self.stage = 1;
-                    }
-                    1 if offset > PRUNE_AT && offset - self.sketched >= PRUNE_AT / 8 => {
-                        let total = self.extended(areas, WINDOW.saturating_sub(offset));
-                        // The first map always runs on: its splitter costs less, and data that changes within the
-                        // window can make it the best one at the end.
-                        if total[2] != i64::MAX {
-                            let first = self.least(|c| if c == 2 { i64::MAX } else { total[c] });
-                            if total[2] > total[first] + total[first] / 32 {
-                                self.running &= !0b100;
-                            }
-                        }
-                        self.stage = 2;
-                    }
-                    _ => {}
-                }
-            }
         }
         self.commands = to;
         self.sample_to(data, base, parsed);
+    }
+
+    /// Counts these literals once, including literals whose command will end in a later call.
+    fn add_literals(&mut self, areas: &mut Areas<'_>, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        if self.running == 1 {
+            for &b in bytes {
+                self.literal[0].add(&mut areas.literal[0], usize::from(b), 0);
+            }
+            self.p2 = bytes.get(bytes.len().wrapping_sub(2)).copied().unwrap_or(self.p1);
+            self.p1 = bytes[bytes.len() - 1];
+            self.literals += bytes.len();
+            return;
+        }
+        let (mut p1, mut p2) = (self.p1, self.p2);
+        for &b in bytes {
+            let context = utf8_context(p1, p2);
+            for (c, map) in MAPS.iter().enumerate() {
+                if self.running & (1 << c) != 0 {
+                    let map = map.map_or(0, |m| usize::from(m[context]));
+                    self.literal[c].add(&mut areas.literal[c], usize::from(b), map);
+                }
+            }
+            p2 = p1;
+            p1 = b;
+        }
+        (self.p1, self.p2) = (p1, p2);
+        self.literals += bytes.len();
     }
 
     /// Starts the splitter of the map of 13 contexts, and gives it the literals of the first `commands` commands.
@@ -445,9 +444,12 @@ impl Builder {
         let mut splitter = Splitter::new(&mut areas.literal[c], CONTEXTS[c], 256, 512, bits(400));
         let (mut p1, mut p2) = self.before;
         let mut at = self.start;
-        for &packed in &areas.commands[..commands] {
+        let runs = areas.commands[..commands].iter().map(|&packed| {
             let cmd = Command::unpack(packed);
-            for &b in &data[at - base..at - base + cmd.insert as usize] {
+            (cmd.insert as usize, cmd.copy as usize)
+        });
+        for (insert, copy) in runs.chain(core::iter::once((self.pending, 0))) {
+            for &b in &data[at - base..at - base + insert] {
                 splitter.add(
                     &mut areas.literal[c],
                     usize::from(b),
@@ -456,8 +458,8 @@ impl Builder {
                 p2 = p1;
                 p1 = b;
             }
-            at += cmd.insert as usize + cmd.copy as usize;
-            if cmd.copy != 0 {
+            at += insert + copy;
+            if copy != 0 {
                 p2 = data[at - 2 - base];
                 p1 = data[at - 1 - base];
             }
@@ -466,19 +468,12 @@ impl Builder {
         self.running |= 1 << c;
     }
 
-    /// Chooses the maps of a meta-block that passes its first window, when `later` more bytes can follow the
-    /// commands so far. In a long meta-block the codes stop growing, so each map takes the bits of its codes now,
-    /// and the bits of its symbols at their rate so far. The map of 13 contexts first takes the literals so far
-    /// again, if it stopped. It then runs on only if it is the best one, with the first map: the first window can
-    /// differ from the rest, and the close takes the better of the two.
-    pub(super) fn decide(&mut self, areas: &mut Areas<'_>, data: &[u8], base: usize, later: usize) {
-        if self.maps < 3 || self.stage == 3 {
+    /// Chooses the maps after the first window. Each running splitter already holds its literals.
+    pub(super) fn decide(&mut self, areas: &Areas<'_>, later: usize) {
+        if self.maps < 3 || self.decided {
             return;
         }
-        self.stage = 3;
-        if self.running & 0b100 == 0 {
-            self.start_complex(areas, data, base, self.commands);
-        }
+        self.decided = true;
         let now = self.map_bits(areas);
         #[expect(clippy::cast_possible_wrap, reason = "a meta-block holds at most 2^24 bytes")]
         let (later, offset) = (later as i64, (self.at - self.start).max(1) as i64);
@@ -498,23 +493,10 @@ impl Builder {
         }
     }
 
-    /// The estimated bits of the literals with each running map when `later` more bytes of the first window follow
-    /// the commands so far: each later byte adds the bits that the bytes since the kept estimate added.
-    fn extended(&self, areas: &Areas<'_>, later: usize) -> [i64; 3] {
-        let now = self.map_bits(areas);
-        #[expect(clippy::cast_possible_wrap, reason = "a meta-block holds at most 2^24 bytes")]
-        let (later, since) = (later as i64, (self.at - self.start - self.sketched) as i64);
-        core::array::from_fn(|c| {
-            let (symbols, codes) = now[c];
-            if symbols == i64::MAX {
-                i64::MAX
-            } else if since == 0 || later == 0 {
-                symbols + codes
-            } else {
-                let (before, codes_before) = self.sketch[c];
-                symbols + codes + (symbols - before + codes - codes_before) / since * later
-            }
-        })
+    /// The running map with the lowest estimated cost for its symbols and codes.
+    fn best_map(&self, areas: &Areas<'_>) -> usize {
+        let costs = self.map_bits(areas);
+        self.least(|c| costs[c].0 + costs[c].1)
     }
 
     /// The estimated bits of the literals so far with each map whose splitter runs: the symbols, their codes, and
@@ -616,8 +598,11 @@ impl Builder {
                 self.literal[c].finish(&mut areas.literal[c]);
             }
         }
-        let now = self.extended(areas, 0);
-        let map = self.least(|c| now[c]);
+        let map = if self.running.is_power_of_two() {
+            self.running.trailing_zeros() as usize
+        } else {
+            self.best_map(areas)
+        };
         let literal_count = self.literal[map].types * CONTEXTS[map];
         let (params, source, extra) = self.distances(areas, scratch);
         let shape = |s: &Splitter| Shape {

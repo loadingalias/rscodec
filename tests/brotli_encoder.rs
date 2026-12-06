@@ -192,6 +192,24 @@ fn each_split_of_the_input_gives_the_bytes_of_one_call() {
 }
 
 #[test]
+fn a_split_inside_a_shared_prefix_keeps_the_longer_copy() {
+    let original = random(3_000, 23);
+    let other = random(1_000, 31);
+    let input = [original.as_slice(), &original[..384], &other, &original].concat();
+    let start = original.len() + 384 + other.len();
+    for quality in QUALITIES {
+        let mut encoder = encoder(quality, 22);
+        let one = once(&mut encoder, &input);
+        for piece in [1, 255, start + 320, start + 383, start + 385] {
+            encoder.reset();
+            let stream = session(&mut encoder, &input, piece, 37);
+            assert!(stream == one, "{quality:?}, pieces of {piece} bytes");
+        }
+        assert_eq!(decode(&one, input.len()), input);
+    }
+}
+
+#[test]
 fn each_output_from_1_to_64_bytes_gives_the_bytes_of_one_call() {
     let input = [text(), far(20_000, 3_000)].concat();
     for quality in QUALITIES {

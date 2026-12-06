@@ -12,7 +12,7 @@ mod store;
 use bits::Bits;
 use code::Scratch;
 use emit::{Data, STEP};
-use literal::{Mode, TEST_WORDS, is_signal};
+use literal::{CHANGE_SAMPLE, Mode, SIGNAL_PREFIX, TEST_WORDS, changes_slowly, is_signal};
 use meta::{Areas, Builder, Closed, META_MAX, areas};
 use parse::{Command, Commands, LOOKAHEAD, Lookups, Parse, Stop, Sweep, Switch, Tagged, parse};
 use store::put_uncompressed_header;
@@ -199,8 +199,8 @@ struct State {
     /// The meta-block closed for a flush.
     flushed: bool,
     lookups: [Lookups; 2],
-    /// The long hash holds the positions of the first 64 KiB.
-    long_filled: bool,
+    /// The end of the input prefix that the long hash has indexed.
+    long_indexed: usize,
 }
 
 /// A Brotli encoder for one stream at a time.
@@ -246,10 +246,11 @@ where
         quality.tag_bytes() + HEADER_MAX + window_bytes(if window_bits < 24 { window_bits } else { 24 })
     }
 
-    /// The most bytes of a stream of `len` input bytes: each meta-block takes at most 6 bytes over its input.
+    /// The output bound for one finished input. Each full signal window can add a meta-block header.
+    /// A bound too large for this target gives `usize::MAX`.
     #[must_use]
     pub const fn bound(len: usize) -> usize {
-        len + 6 * (len / META_MAX + 1) + 8
+        len.saturating_add(6 * (len / LITERAL_WINDOW + 1) + 8)
     }
 
     /// An encoder at `quality` whose stream declares a window of at most `1 << window_bits` bytes. A stream of one
@@ -457,6 +458,11 @@ where
         macro_rules! run {
             ($finder:expr) => {{
                 let mut finder = $finder;
+                if input.is_none() && base == 0 && finder.indexed < finder.from {
+                    // From half the prefix onward, two stores per new byte finish the table at the switch.
+                    let to = data.len().saturating_sub(SWITCH_FROM / 2).min(SWITCH_FROM / 2) * 2;
+                    finder.index_to(data, to.min(data.len().saturating_sub(7)));
+                }
                 let need = s.run(
                     &mut finder,
                     &mut areas,
@@ -472,7 +478,7 @@ where
                     written,
                 );
                 s.lookups = [finder.short.lookups, finder.long.lookups];
-                s.long_filled = finder.filled;
+                s.long_indexed = (base + finder.indexed).min(SWITCH_FROM);
                 need
             }};
         }
@@ -494,7 +500,7 @@ where
                     },
                     from,
                     history: window,
-                    filled: s.long_filled,
+                    indexed: s.long_indexed.saturating_sub(s.base),
                 };
                 run!(finder)
             }
@@ -534,7 +540,7 @@ fn tag_finder<'a, const SLOTS: usize>(
         },
         from,
         history,
-        filled: s.long_filled,
+        indexed: s.long_indexed.saturating_sub(s.base),
     }
 }
 
@@ -586,7 +592,7 @@ impl State {
             staged: (0, 0),
             flushed: false,
             lookups: [Lookups::EMPTY; 2],
-            long_filled: false,
+            long_indexed: 0,
         }
     }
 
@@ -612,9 +618,9 @@ impl State {
     }
 
     #[expect(clippy::too_many_arguments, reason = "the parts of one call")]
-    fn run<F: parse::Finder>(
+    fn run<S: parse::Finder, L: parse::Finder>(
         &mut self,
-        finder: &mut F,
+        finder: &mut Switch<S, L>,
         areas: &mut Areas<'_>,
         data: &[u8],
         header: &mut [u8],
@@ -658,13 +664,26 @@ impl State {
                     let window_end = (pos + LITERAL_WINDOW).min(meta_end);
                     if self.builder.is_literal() {
                         meta_end = (start + LITERAL_WINDOW).min(meta_end);
-                    } else if pos >= self.builder.next_check && pos < meta_end {
-                        if window_end > buffered {
-                            return Need::Input;
+                    } else if !self.parse.extending() && pos >= self.builder.next_check && pos < meta_end {
+                        if !self.builder.slow {
+                            let change_end = (pos + CHANGE_SAMPLE).min(window_end);
+                            if change_end > buffered {
+                                return Need::Input;
+                            }
+                            self.builder.slow = changes_slowly(&data[pos - base..change_end - base]);
                         }
-                        let before = |n: usize| if pos >= n { data[pos - n - base] } else { 0 };
-                        let bytes = &data[pos - base..window_end - base];
-                        if is_signal(bytes, before(1), before(2), test) {
+                        let signal = if self.builder.slow {
+                            let sample_end = (pos + SIGNAL_PREFIX).min(window_end);
+                            if sample_end > buffered {
+                                return Need::Input;
+                            }
+                            let before = |n: usize| if pos >= n { data[pos - n - base] } else { 0 };
+                            is_signal(&data[pos - base..sample_end - base], before(1), before(2), test)
+                        } else {
+                            false
+                        };
+                        self.builder.slow = false;
+                        if signal {
                             if pos == start {
                                 self.builder = Builder::literal(start, self.p1, self.p2, Mode::Signed);
                                 meta_end = window_end;
@@ -674,13 +693,7 @@ impl State {
                         } else {
                             self.builder.next_check = pos + LITERAL_WINDOW;
                             if pos > start {
-                                // A full window after this one stands for a meta-block of the longest length.
-                                let later = if window_end - pos == LITERAL_WINDOW {
-                                    META_MAX.saturating_sub(pos - start)
-                                } else {
-                                    window_end - pos
-                                };
-                                self.builder.decide(areas, data, base, later);
+                                self.builder.decide(areas, META_MAX.saturating_sub(pos - start));
                             }
                         }
                     }
@@ -704,28 +717,23 @@ impl State {
                         buffered.saturating_sub(LOOKAHEAD)
                     };
                     let frontier = frontier.min(self.builder.next_check.max(self.parse.pos));
-                    let limit = if known { meta_end } else { buffered };
                     let mut commands = Commands {
                         list: areas.commands,
                         len: self.commands,
                     };
                     let stop = if self.builder.is_literal() {
                         // A meta-block of literals takes the bytes up to the frontier as literals, with no search.
-                        let to = if known {
-                            meta_end
-                        } else {
-                            frontier.clamp(self.parse.pos, meta_end)
-                        };
+                        let to = buffered.min(meta_end);
                         self.parse.insert += to - self.parse.pos;
                         self.parse.pos = to;
                         if known { Stop::End } else { Stop::Frontier }
-                    } else if self.parse.pos < frontier || known {
+                    } else if self.parse.extending() || self.parse.pos < frontier || known {
                         parse(
                             finder,
                             data,
                             base,
                             frontier.max(self.parse.pos),
-                            limit,
+                            meta_end,
                             window,
                             &mut self.parse,
                             &mut commands,
@@ -753,10 +761,19 @@ impl State {
                         self.parse.insert = 0;
                     }
                     self.commands = commands.len;
-                    self.builder
-                        .feed(areas, data, base, self.commands, self.parse.pos.min(meta_end));
+                    self.builder.feed(
+                        areas,
+                        data,
+                        base,
+                        self.commands,
+                        self.parse.pos.min(meta_end),
+                        self.parse.insert,
+                    );
                     let Some((close_at, last)) = close else {
-                        if self.parse.pos >= self.builder.next_check && self.parse.pos < meta_end {
+                        if !self.parse.extending()
+                            && self.parse.pos >= self.builder.next_check
+                            && self.parse.pos < meta_end
+                        {
                             // The parse stopped to test the next window.
                             continue;
                         }
