@@ -4,6 +4,7 @@
 use super::super::tables::{COPY, INSERT};
 use super::bits::Bits;
 use super::code::{ALPHABET_MAX, Code, Lengths, Scratch, raw_code};
+use super::history::InputBytes;
 use super::literal::{CONTEXTS as CONTEXTS_LITERAL, Counts, Map, Mode, cluster};
 use super::parse::{Command, Distances};
 use super::split::{Area, Split, Splitter, UTF8_COMPLEX, UTF8_SIMPLE, bits, entropy, utf8_context};
@@ -297,6 +298,15 @@ impl Builder {
         touched: 0,
     };
 
+    /// Moves live positions to the next range of local offsets.
+    pub(super) fn rebase(&mut self, by: usize) {
+        self.start -= by;
+        self.at -= by;
+        if self.next_check != usize::MAX {
+            self.next_check -= by;
+        }
+    }
+
     /// A meta-block from the stream position `start`, after the bytes `p1` and `p2`.
     pub(super) fn new(areas: &mut Areas<'_>, maps: usize, start: usize, p1: u8, p2: u8) -> Self {
         let active = maps.min(2);
@@ -341,9 +351,16 @@ impl Builder {
     }
 
     /// Tests a literal-only block after a quality 4 parse with more literals than copied bytes.
-    pub(super) fn prefer_msb(&self, areas: &Areas<'_>, history: &[u8], future: &[u8], test: &mut [u32]) -> bool {
-        if self.maps != 1 || self.literals <= history.len() / 2 || !super::literal::predicts_high_bits(history, future)
-        {
+    pub(super) fn prefer_msb(
+        &self,
+        areas: &Areas<'_>,
+        data: impl InputBytes,
+        start: usize,
+        end: usize,
+        test: &mut [u32],
+    ) -> bool {
+        let len = end - start;
+        if self.maps != 1 || self.literals <= len / 2 || !super::literal::predicts_high_bits(data, end) {
             return false;
         }
         let (literals, literal_codes) = self.literal[0].estimate(&areas.literal[0], false);
@@ -352,7 +369,7 @@ impl Builder {
         let cost = literals + literal_codes + commands + command_codes + distances + distance_codes;
         #[expect(clippy::cast_sign_loss, reason = "all six bit costs are nonnegative")]
         let parse = cost as u64 + ((self.extra + self.distance_extra[0]) << 16);
-        super::literal::literal_rate(history, test) * (history.len() as u64) < parse
+        super::literal::literal_rate(data, start, len, test) * (len as u64) < parse
     }
 
     /// Gives the commands from `self.commands` to `to` to the splitters. `data` holds the stream from `base`, and
@@ -360,7 +377,7 @@ impl Builder {
     pub(super) fn feed(
         &mut self,
         areas: &mut Areas<'_>,
-        data: &[u8],
+        data: impl InputBytes,
         base: usize,
         to: usize,
         parsed: usize,
@@ -372,7 +389,9 @@ impl Builder {
                 words: areas.literal[SIGNAL].histograms,
                 touched: self.touched,
             };
-            (self.p1, self.p2) = counts.add(mode, &data[self.at - base..parsed - base], self.p1, self.p2);
+            for bytes in data.parts(self.at - base, parsed - self.at) {
+                (self.p1, self.p2) = counts.add(mode, bytes, self.p1, self.p2);
+            }
             self.touched = counts.touched;
             self.literals += parsed - self.at;
             self.at = parsed;
@@ -386,13 +405,17 @@ impl Builder {
             let promote = self.start + COMPLEX_FROM + 1;
             if self.running == 0b011 && self.maps > 2 && end >= promote {
                 let prefix = promote.saturating_sub(self.at);
-                self.add_literals(areas, &data[self.at - base..self.at - base + prefix]);
+                for bytes in data.parts(self.at - base, prefix) {
+                    self.add_literals(areas, bytes);
+                }
                 self.at += prefix;
                 self.pending += prefix;
                 self.running = 1 << self.best_map(areas);
                 self.start_complex(areas, data, base, i);
             }
-            self.add_literals(areas, &data[self.at - base..end - base]);
+            for bytes in data.parts(self.at - base, end - self.at) {
+                self.add_literals(areas, bytes);
+            }
             self.at = end;
             let Some(cmd) = command else {
                 self.pending = insert;
@@ -404,8 +427,8 @@ impl Builder {
             self.extra += u64::from(INSERT[insert_code].1 + COPY[copy_code].1);
             self.at += cmd.copy as usize;
             if cmd.copy != 0 {
-                self.p2 = data[self.at - 2 - base];
-                self.p1 = data[self.at - 1 - base];
+                self.p2 = data.byte(self.at - 2 - base);
+                self.p1 = data.byte(self.at - 1 - base);
                 if cmd.symbol >= 128 {
                     if self.distances < FEW {
                         areas.few[self.distances] = cmd.code;
@@ -454,7 +477,7 @@ impl Builder {
     }
 
     /// Starts the splitter of the map of 13 contexts, and gives it the literals of the first `commands` commands.
-    fn start_complex(&mut self, areas: &mut Areas<'_>, data: &[u8], base: usize, commands: usize) {
+    fn start_complex(&mut self, areas: &mut Areas<'_>, data: impl InputBytes, base: usize, commands: usize) {
         let c = 2;
         let mut splitter = Splitter::new(&mut areas.literal[c], CONTEXTS[c], 256, 512, bits(400));
         let (mut p1, mut p2) = self.before;
@@ -464,7 +487,7 @@ impl Builder {
             (cmd.insert as usize, cmd.copy as usize)
         });
         for (insert, copy) in runs.chain(core::iter::once((self.pending, 0))) {
-            for &b in &data[at - base..at - base + insert] {
+            for &b in data.parts(at - base, insert).into_iter().flatten() {
                 splitter.add(
                     &mut areas.literal[c],
                     usize::from(b),
@@ -475,8 +498,8 @@ impl Builder {
             }
             at += insert + copy;
             if copy != 0 {
-                p2 = data[at - 2 - base];
-                p1 = data[at - 1 - base];
+                p2 = data.byte(at - 2 - base);
+                p1 = data.byte(at - 1 - base);
             }
         }
         self.literal[c] = splitter;
@@ -542,9 +565,9 @@ impl Builder {
     }
 
     /// Takes the samples of the bytes of the meta-block before the stream position `parsed`.
-    fn sample_to(&mut self, data: &[u8], base: usize, parsed: usize) {
+    fn sample_to(&mut self, data: impl InputBytes, base: usize, parsed: usize) {
         let len = parsed - self.start;
-        let at = |offset: usize| data[self.start + offset - base];
+        let at = |offset: usize| data.byte(self.start + offset - base);
         while self.samples < len {
             self.sample[usize::from(at(self.samples))] += 1;
             self.samples += 13;
@@ -576,7 +599,7 @@ impl Builder {
     pub(super) fn close(
         &mut self,
         areas: &mut Areas<'_>,
-        data: &[u8],
+        data: impl InputBytes,
         base: usize,
         end: usize,
         last: bool,

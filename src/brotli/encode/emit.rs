@@ -4,6 +4,7 @@
 use super::super::tables::{COPY, INSERT, LUT2};
 use super::bits::Bits;
 use super::code::ALPHABET_MAX;
+use super::history::InputBytes;
 use super::literal::{Mode, context};
 use super::meta::{Closed, View};
 use super::parse::Command;
@@ -59,7 +60,7 @@ impl Data {
     pub(super) fn emit(
         &mut self,
         view: &View<'_>,
-        data: &[u8],
+        data: impl InputBytes,
         base: usize,
         closed: &Closed,
         w: &mut Bits<'_>,
@@ -111,61 +112,63 @@ impl Data {
     }
 
     /// Writes the next `n` literals, a block at a time, with the context mode chosen once for each block.
-    fn literals(&mut self, view: &View<'_>, data: &[u8], base: usize, n: u32, w: &mut Bits<'_>) {
+    fn literals(&mut self, view: &View<'_>, data: impl InputBytes, base: usize, n: u32, w: &mut Bits<'_>) {
         let mut left = n;
         while left > 0 {
             let (kind, k) = self.switches[0].span(&view.literal, w, left);
             left -= k;
             let at = self.at - base;
-            let bytes = &data[at..at + k as usize];
             let (mut p1, mut p2) = (self.p1, self.p2);
-            match &view.map {
-                None => {
-                    let codes = &view.literal_codes[kind * 256..kind * 256 + 256];
-                    for &b in bytes {
-                        put_code(w, codes[usize::from(b)]);
-                    }
-                    if let [.., x, y] = bytes {
-                        (p2, p1) = (*x, *y);
-                    } else if let [y] = bytes {
-                        (p2, p1) = (p1, *y);
-                    }
-                }
-                Some(map) => {
-                    let first = kind * map.count;
-                    let mut write = |mode, b: u8, p1: u8, p2: u8| {
-                        let h = first + usize::from(map.codes[context(mode, p1, p2)]);
-                        put_code(w, view.literal_codes[h * 256 + usize::from(b)]);
-                    };
-                    match map.mode {
-                        Mode::Msb6 => {
-                            for &b in bytes {
-                                write(Mode::Msb6, b, p1, p2);
-                                (p2, p1) = (p1, b);
-                            }
+            for bytes in data.parts(at, k as usize) {
+                match &view.map {
+                    None => {
+                        let codes = &view.literal_codes[kind * 256..kind * 256 + 256];
+                        for &b in bytes {
+                            put_code(w, codes[usize::from(b)]);
                         }
-                        Mode::Utf8 => {
-                            for &b in bytes {
-                                write(Mode::Utf8, b, p1, p2);
-                                (p2, p1) = (p1, b);
-                            }
+                        if let [.., x, y] = bytes {
+                            (p2, p1) = (*x, *y);
+                        } else if let [y] = bytes {
+                            (p2, p1) = (p1, *y);
                         }
-                        Mode::Signed => {
-                            // The signed context of the next literal is the class of this one above the class of
-                            // the one before, so a literal takes one lookup of its class.
-                            let rows = view.literal_codes[first * 256..].as_chunks::<256>().0;
-                            let mut c = (usize::from(LUT2[usize::from(p1)]) << 3) | usize::from(LUT2[usize::from(p2)]);
-                            let mut next = bytes.iter();
-                            w.put_codes(bytes.len(), || {
-                                let b = usize::from(*next.next().expect("a literal for each code"));
-                                let code = rows[usize::from(map.codes[c & 63])][b];
-                                c = (usize::from(LUT2[b]) << 3) | (c >> 3);
-                                code
-                            });
-                            if let [.., x, y] = bytes {
-                                (p2, p1) = (*x, *y);
-                            } else if let [y] = bytes {
-                                (p2, p1) = (p1, *y);
+                    }
+                    Some(map) => {
+                        let first = kind * map.count;
+                        let mut write = |mode, b: u8, p1: u8, p2: u8| {
+                            let h = first + usize::from(map.codes[context(mode, p1, p2)]);
+                            put_code(w, view.literal_codes[h * 256 + usize::from(b)]);
+                        };
+                        match map.mode {
+                            Mode::Msb6 => {
+                                for &b in bytes {
+                                    write(Mode::Msb6, b, p1, p2);
+                                    (p2, p1) = (p1, b);
+                                }
+                            }
+                            Mode::Utf8 => {
+                                for &b in bytes {
+                                    write(Mode::Utf8, b, p1, p2);
+                                    (p2, p1) = (p1, b);
+                                }
+                            }
+                            Mode::Signed => {
+                                // The signed context of the next literal is the class of this one above the class of
+                                // the one before, so a literal takes one lookup of its class.
+                                let rows = view.literal_codes[first * 256..].as_chunks::<256>().0;
+                                let mut c =
+                                    (usize::from(LUT2[usize::from(p1)]) << 3) | usize::from(LUT2[usize::from(p2)]);
+                                let mut next = bytes.iter();
+                                w.put_codes(bytes.len(), || {
+                                    let b = usize::from(*next.next().expect("a literal for each code"));
+                                    let code = rows[usize::from(map.codes[c & 63])][b];
+                                    c = (usize::from(LUT2[b]) << 3) | (c >> 3);
+                                    code
+                                });
+                                if let [.., x, y] = bytes {
+                                    (p2, p1) = (*x, *y);
+                                } else if let [y] = bytes {
+                                    (p2, p1) = (p1, *y);
+                                }
                             }
                         }
                     }
@@ -177,13 +180,21 @@ impl Data {
     }
 
     /// Writes the distance of a copy that has one, and moves past the copy.
-    fn copy(&mut self, view: &View<'_>, data: &[u8], base: usize, closed: &Closed, cmd: Command, w: &mut Bits<'_>) {
+    fn copy(
+        &mut self,
+        view: &View<'_>,
+        data: impl InputBytes,
+        base: usize,
+        closed: &Closed,
+        cmd: Command,
+        w: &mut Bits<'_>,
+    ) {
         if cmd.copy == 0 {
             return;
         }
         self.at += cmd.copy as usize;
-        self.p2 = data[self.at - 2 - base];
-        self.p1 = data[self.at - 1 - base];
+        self.p2 = data.byte(self.at - 2 - base);
+        self.p1 = data.byte(self.at - 1 - base);
         if cmd.symbol >= 128 {
             let kind = self.switches[2].next(&view.distance, w);
             let (symbol, bits, extra) = closed.params.symbol(cmd.code);

@@ -3,6 +3,7 @@
 mod bits;
 mod code;
 mod emit;
+mod history;
 mod literal;
 mod meta;
 mod parse;
@@ -12,6 +13,7 @@ mod store;
 use bits::Bits;
 use code::Scratch;
 use emit::{Data, STEP};
+use history::{InputBytes, Wrapped};
 use literal::{CHANGE_SAMPLE, Mode, SIGNAL_PREFIX, TEST_WORDS, changes_slowly, is_signal};
 use meta::{Areas, Builder, Closed, META_MAX, areas};
 use parse::{Command, Commands, LOOKAHEAD, Lookups, Parse, Stop, Sweep, Switch, Tagged, parse};
@@ -75,6 +77,14 @@ const SWITCH_FROM: usize = 1 << 16;
 const LITERAL_WINDOW: usize = 1 << 16;
 /// The longest stream that a window of 16 bits holds: no copy reaches back more than the window less 16 bytes.
 const SHORT_STREAM_MAX: usize = (1 << 16) - 16;
+/// Local offsets move back by this many bytes before they can overflow on a 32-bit target.
+const POSITION_RANGE: usize = 1 << 29;
+/// Finder positions are the low 32 bits of a clock. Subtraction gives the age of a live entry.
+#[expect(clippy::cast_possible_truncation, reason = "the finder clock is modulo 2^32")]
+const fn clock(position: usize) -> u32 {
+    position as u32
+}
+
 const Q4_SHORT_KEYS: usize = 1 << 17;
 const Q4_LONG_KEYS: usize = 1 << 20;
 const TAG_SHORT_KEYS: usize = 1 << 14;
@@ -170,11 +180,15 @@ struct State {
     started: bool,
     read: u64,
     written: u64,
-    /// The finder value of stream position 0. Each value of an earlier stream is below it.
+    /// The finder clock at local position zero.
     origin: u32,
     /// The stream position of the first byte of the window, and the bytes of the window in use.
     base: usize,
     filled: usize,
+    /// The physical slot of the first retained byte.
+    head: usize,
+    /// The stream position of local offset zero.
+    epoch: u64,
     parse: Parse,
     /// The commands of the open meta-block.
     commands: usize,
@@ -290,11 +304,10 @@ where
     /// Returns to the start of a stream. The tables need no clearing.
     pub fn reset(&mut self) {
         // The values of the next stream start above the last position of this one.
-        let end = self.s.base + self.s.filled;
-        let origin = u32::try_from(end)
+        let origin = u32::try_from(self.s.read)
             .ok()
             .and_then(|end| self.s.origin.checked_add(end))
-            .filter(|&o| o < u32::MAX / 2);
+            .filter(|&o| self.s.epoch == 0 && o < u32::MAX / 2);
         let origin = origin.unwrap_or_else(|| {
             let quality = self.quality;
             self.words.as_mut()[..quality.hash_words() + TEST_WORDS].fill(0);
@@ -339,11 +352,26 @@ where
 
     /// Encodes a whole stream from the caller's input, which the parse reads in place.
     fn once(&mut self, input: &[u8], output: &mut [u8]) -> Progress {
-        self.s.filled = input.len();
         self.s.stage = Stage::Ending(Flush::Finish);
         let mut written = 0;
-        let need = self.run(Some(input), Some(input.len()), false, output, &mut written);
-        assert!(matches!(need, Need::Done), "an output of the bound holds the stream");
+        if input.len() <= POSITION_RANGE {
+            self.s.filled = input.len();
+            let need = self.run(Some(input), Some(input.len()), false, output, &mut written);
+            assert!(matches!(need, Need::Done), "an output of the bound holds the stream");
+        } else {
+            let mut seen = 0;
+            while seen < input.len() {
+                self.s.discard(self.window_bits);
+                let start = usize::try_from(self.s.epoch).expect("the input fits usize") + self.s.base;
+                let n = META_MAX.min(input.len() - seen);
+                seen += n;
+                self.s.filled = seen - start;
+                self.age_positions(n);
+                let end = (seen == input.len()).then_some(self.s.base + self.s.filled);
+                let need = self.run(Some(&input[start..seen]), end, false, output, &mut written);
+                assert!(matches!((end, need), (None, Need::Input) | (Some(_), Need::Done)));
+            }
+        }
         self.s.stage = Stage::Done;
         Progress {
             read: input.len(),
@@ -402,19 +430,48 @@ where
         let from = self.quality.tag_bytes() + HEADER_MAX;
         let bytes = &mut self.bytes.as_mut()[from..from + window];
         let s = &mut self.s;
-        if s.filled + input.len() > window {
-            // Keep the history of the parse, and the open meta-block with the two bytes before it.
-            let history = s.parse.pos.saturating_sub((1 << self.window_bits) - 16);
-            let keep = history.min(s.builder.start.saturating_sub(2)).max(s.base);
-            let shift = keep - s.base;
-            bytes.copy_within(shift..s.filled, 0);
-            s.base = keep;
-            s.filled -= shift;
+        if input.len() > window - s.filled {
+            s.discard(self.window_bits);
         }
         let n = input.len().min(window - s.filled);
-        bytes[s.filled..s.filled + n].copy_from_slice(&input[..n]);
+        let tail = s.head + s.filled;
+        let tail = if tail >= window { tail - window } else { tail };
+        let left = n.min(window - tail);
+        bytes[tail..tail + left].copy_from_slice(&input[..left]);
+        bytes[..n - left].copy_from_slice(&input[left..n]);
         s.filled += n;
+        self.age_positions(n);
         n
+    }
+
+    /// Refreshes old clock values before they can look recent after 4 GiB. One position per 256
+    /// admitted bytes covers the largest long table in 512 MiB. Live entries keep their positions.
+    fn age_positions(&mut self, n: usize) {
+        const BEGIN: u64 = 1 << 30;
+        // Even a full input buffer cannot put the write clock this far ahead of a live match.
+        const EXPIRED: u32 = 1 << 26;
+        let s = &self.s;
+        let local = s.base + s.filled;
+        let end = s.epoch + local as u64;
+        if end <= BEGIN {
+            return;
+        }
+        let first = (end - n as u64).max(BEGIN) >> 8;
+        let last = end >> 8;
+        let hash = &mut self.words.as_mut()[..self.quality.hash_words()];
+        let positions = match self.quality {
+            Quality::Q4 => &mut hash[Q4_SHORT_KEYS..],
+            q => &mut hash[TAG_SHORT_KEYS * (1 + q.slots()) + TAG_LONG_KEYS..],
+        };
+        let now = s.origin.wrapping_add(clock(local));
+        let mask = positions.len() - 1;
+        for tick in first..last {
+            let index = usize::try_from(tick & mask as u64).expect("an index in the position table");
+            let entry = &mut positions[index];
+            if now.wrapping_sub(*entry) > EXPIRED {
+                *entry = now.wrapping_sub(EXPIRED);
+            }
+        }
     }
 
     /// Copies the staged bytes to the output. Gives whether the output is full with bytes still staged.
@@ -447,12 +504,16 @@ where
         let (tags, rest) = bytes.split_at_mut(quality.tag_bytes());
         let (header, window) = rest.split_at_mut(HEADER_MAX);
         let s = &mut self.s;
-        let data = match input {
-            Some(input) => input,
-            None => &window[..s.filled],
+        let (first, second) = match input {
+            Some(input) => (input, &[][..]),
+            None => {
+                let capacity = window_bytes(self.window_bits);
+                let left = s.filled.min(capacity - s.head);
+                (&window[s.head..s.head + left], &window[..s.filled - left])
+            }
         };
         let base = s.base;
-        let origin = s.origin + u32::try_from(base).unwrap_or(u32::MAX);
+        let origin = s.origin.wrapping_add(clock(base));
         let from = SWITCH_FROM.saturating_sub(base);
         let window = (1 << self.window_bits) - 16;
         let scratch = &mut self.scratch;
@@ -462,23 +523,40 @@ where
                 let mut finder = $finder;
                 if input.is_none() && base == 0 && finder.indexed < finder.from {
                     // From half the prefix onward, two stores per new byte finish the table at the switch.
-                    let to = data.len().saturating_sub(SWITCH_FROM / 2).min(SWITCH_FROM / 2) * 2;
-                    finder.index_to(data, to.min(data.len().saturating_sub(7)));
+                    let to = first.len().saturating_sub(SWITCH_FROM / 2).min(SWITCH_FROM / 2) * 2;
+                    finder.index_to(first, to.min(first.len().saturating_sub(7)));
                 }
-                let need = s.run(
-                    &mut finder,
-                    &mut areas,
-                    data,
-                    header,
-                    test,
-                    end,
-                    sync,
-                    window,
-                    maps,
-                    scratch,
-                    output,
-                    written,
-                );
+                let need = if second.is_empty() {
+                    s.run(
+                        &mut finder,
+                        &mut areas,
+                        first,
+                        header,
+                        test,
+                        end,
+                        sync,
+                        window,
+                        maps,
+                        scratch,
+                        output,
+                        written,
+                    )
+                } else {
+                    s.run(
+                        &mut finder,
+                        &mut areas,
+                        Wrapped(first, second),
+                        header,
+                        test,
+                        end,
+                        sync,
+                        window,
+                        maps,
+                        scratch,
+                        output,
+                        written,
+                    )
+                };
                 s.lookups = [finder.short.lookups, finder.long.lookups];
                 s.long_indexed = (base + finder.indexed).min(SWITCH_FROM);
                 need
@@ -578,6 +656,8 @@ impl State {
             origin,
             base: 0,
             filled: 0,
+            head: 0,
+            epoch: 0,
             parse: Parse::START,
             commands: 0,
             builder: Builder::EMPTY,
@@ -596,6 +676,25 @@ impl State {
             lookups: [Lookups::EMPTY; 2],
             long_indexed: 0,
             next_mode: None,
+        }
+    }
+
+    /// Releases consumed slots and keeps the copy window and the two bytes before the open block.
+    fn discard(&mut self, window_bits: u32) {
+        let history = self.parse.pos.saturating_sub((1 << window_bits) - 16);
+        let keep = history.min(self.builder.start.saturating_sub(2)).max(self.base);
+        let shift = keep - self.base;
+        self.base = keep;
+        self.filled -= shift;
+        self.head = (self.head + shift) % window_bytes(window_bits);
+        if self.base >= 2 * POSITION_RANGE {
+            self.base -= POSITION_RANGE;
+            self.epoch += POSITION_RANGE as u64;
+            self.origin = self.origin.wrapping_add(clock(POSITION_RANGE));
+            self.parse.rebase(POSITION_RANGE);
+            self.builder.rebase(POSITION_RANGE);
+            // Only the long finder runs after this point. The previous block has finished writing.
+            self.long_indexed = 0;
         }
     }
 
@@ -625,7 +724,7 @@ impl State {
         &mut self,
         finder: &mut Switch<S, L>,
         areas: &mut Areas<'_>,
-        data: &[u8],
+        data: impl InputBytes,
         header: &mut [u8],
         test: &mut [u32],
         end: Option<usize>,
@@ -675,15 +774,21 @@ impl State {
                             if change_end > buffered {
                                 return Need::Input;
                             }
-                            self.builder.slow = changes_slowly(&data[pos - base..change_end - base]);
+                            self.builder.slow =
+                                changes_slowly(data.sample(pos - base, change_end - pos, &mut [0; CHANGE_SAMPLE]));
                         }
                         let signal = if self.builder.slow {
                             let sample_end = (pos + SIGNAL_PREFIX).min(window_end);
                             if sample_end > buffered {
                                 return Need::Input;
                             }
-                            let before = |n: usize| if pos >= n { data[pos - n - base] } else { 0 };
-                            is_signal(&data[pos - base..sample_end - base], before(1), before(2), test)
+                            let before = |n: usize| if pos >= n { data.byte(pos - n - base) } else { 0 };
+                            is_signal(
+                                data.sample(pos - base, sample_end - pos, &mut [0; SIGNAL_PREFIX]),
+                                before(1),
+                                before(2),
+                                test,
+                            )
                         } else {
                             false
                         };
@@ -691,12 +796,7 @@ impl State {
                         if !signal
                             && pos > start
                             && window_end - pos >= CHANGE_SAMPLE
-                            && self.builder.prefer_msb(
-                                areas,
-                                &data[start - base..pos - base],
-                                &data[pos - base..pos - base + CHANGE_SAMPLE],
-                                test,
-                            )
+                            && self.builder.prefer_msb(areas, data, start - base, pos - base, test)
                         {
                             self.next_mode = Some(Mode::Msb6);
                             meta_end = pos;
@@ -858,7 +958,7 @@ impl State {
                         Some(offset) => {
                             let from = closed.start + offset - base;
                             let n = (closed.len - offset).min(output.len() - *written);
-                            output[*written..*written + n].copy_from_slice(&data[from..from + n]);
+                            data.copy_to(from, &mut output[*written..*written + n]);
                             *written += n;
                             if offset + n < closed.len {
                                 self.phase = Phase::Raw(Some(offset + n));
@@ -917,9 +1017,15 @@ impl State {
     }
 
     /// Starts the meta-block after the closed one.
-    fn next_meta_block(&mut self, areas: &mut Areas<'_>, data: &[u8], maps: usize) {
+    fn next_meta_block(&mut self, areas: &mut Areas<'_>, data: impl InputBytes, maps: usize) {
         let start = self.parse.pos;
-        let at = |pos: usize| if pos >= self.base { data[pos - self.base] } else { 0 };
+        let at = |pos: usize| {
+            if pos >= self.base {
+                data.byte(pos - self.base)
+            } else {
+                0
+            }
+        };
         self.p1 = if start >= 1 { at(start - 1) } else { 0 };
         self.p2 = if start >= 2 { at(start - 2) } else { 0 };
         self.commands = 0;

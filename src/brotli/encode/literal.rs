@@ -3,6 +3,7 @@
 //! context mode, and a map of the 64 contexts of the mode to a few codes.
 
 use super::super::tables::{LUT0, LUT1, LUT2};
+use super::history::InputBytes;
 use super::split::{bits, log2};
 
 /// The literal context modes of RFC 7932 Section 7.1 that the encoder writes, by their codes in the stream.
@@ -206,9 +207,10 @@ fn repeat_count(window: &[u8]) -> (usize, usize) {
 
 /// Tests the high nibbles of the next 512 bytes against two models trained on the last 2 KiB.
 /// A conditional model must save at least one bit per eight bytes. Frequent copies keep the parse.
-pub(super) fn predicts_high_bits(history: &[u8], future: &[u8]) -> bool {
+pub(super) fn predicts_high_bits(data: impl InputBytes, end: usize) -> bool {
     const TRAIN: usize = 2048;
-    let train = &history[history.len() - TRAIN..];
+    let mut scratch = [0; TRAIN];
+    let train = data.sample(end - TRAIN, TRAIN, &mut scratch);
     if repeat_count(train).0 * 16 > TRAIN {
         return false;
     }
@@ -224,25 +226,26 @@ pub(super) fn predicts_high_bits(history: &[u8], future: &[u8]) -> bool {
     let total = log2(2047 + 16);
     let (mut plain, mut conditional) = (0, 0);
     let mut previous = train[TRAIN - 1];
-    for &b in future {
+    for &b in data.parts(end, CHANGE_SAMPLE).into_iter().flatten() {
         plain += total - log2(after[high(b)]);
         conditional += log2(before[high(previous)]) - log2(pairs[high(previous)][high(b)]);
         previous = b;
     }
-    conditional + future.len() as u64 * (1 << 13) < plain
+    conditional + CHANGE_SAMPLE as u64 * (1 << 13) < plain
 }
 
 /// Estimates bits per byte for literal codes in 16 groups of preceding bytes.
 /// Eight runs of 512 bytes sample the parsed prefix. The counts return to zero.
-pub(super) fn literal_rate(history: &[u8], test: &mut [u32]) -> u64 {
+pub(super) fn literal_rate(data: impl InputBytes, from: usize, len: usize, test: &mut [u32]) -> u64 {
     const GROUPS: usize = 16;
     const BYTES: usize = 512;
     let rows = &mut test[..GROUPS * 256];
     let mut totals = [0_u32; GROUPS];
-    let stride = (history.len() - BYTES - 1) / (RUNS - 1);
+    let stride = (len - BYTES - 1) / (RUNS - 1);
+    let mut scratch = [0; BYTES + 1];
     for k in 0..RUNS {
-        let start = k * stride;
-        for &[previous, byte] in history[start..=start + BYTES].array_windows::<2>() {
+        let sample = data.sample(from + k * stride, BYTES + 1, &mut scratch);
+        for &[previous, byte] in sample.array_windows::<2>() {
             let group = usize::from(previous >> 4);
             rows[group * 256 + usize::from(byte)] += 1;
             totals[group] += 1;

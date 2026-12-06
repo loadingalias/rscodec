@@ -349,6 +349,54 @@ fn each_sync_flush_gives_the_bytes_so_far_on_a_byte_boundary() {
 mod rivals {
     use super::{QUALITIES, decode, encoder, far, mixed, once, random, related_bytes, signal, text};
 
+    /// The finder clock crosses 4 GiB with recent copies and infrequent binary data on both sides.
+    #[test]
+    #[ignore = "reads and independently decodes more than 4 GiB per quality"]
+    fn a_session_past_four_gibibytes_preserves_every_byte() {
+        use std::io::Read as _;
+
+        use super::{Flush, Status};
+        const PIECES: usize = (1 << 16) + 128;
+        let zeros = vec![0; 1 << 16];
+        let records = random(1 << 16, 71);
+        let piece = |i: usize| if i.is_multiple_of(257) { &records } else { &zeros };
+        let mut out = vec![0; 1 << 16];
+        for quality in QUALITIES {
+            let mut enc = encoder(quality, 22);
+            let mut stream = Vec::new();
+            for i in 0..PIECES {
+                let mut input = piece(i).as_slice();
+                let flush = if i + 1 == PIECES { Flush::Finish } else { Flush::None };
+                loop {
+                    let p = enc.encode(input, &mut out, flush);
+                    stream.extend_from_slice(&out[..p.written]);
+                    input = &input[p.read..];
+                    if p.status != Status::Output {
+                        assert!(input.is_empty());
+                        assert_eq!(
+                            p.status,
+                            if flush == Flush::Finish {
+                                Status::Done
+                            } else {
+                                Status::Input
+                            }
+                        );
+                        break;
+                    }
+                    assert_eq!(p.written, out.len());
+                }
+            }
+            let mut decoder = brotlic::DecompressorReader::new(&stream[..]);
+            for i in 0..PIECES {
+                decoder.read_exact(&mut out).expect("a complete decoded input piece");
+                assert_eq!(out, *piece(i), "{quality:?} at piece {i}");
+            }
+            assert_eq!(decoder.read(&mut out).expect("the input stream ends"), 0);
+            enc.reset();
+            assert!(once(&mut enc, &records) == once(&mut encoder(quality, 22), &records));
+        }
+    }
+
     #[test]
     fn each_decoder_gives_the_input_of_each_stream() {
         let text = text();
