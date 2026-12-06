@@ -985,3 +985,17 @@ The encoder keeps the existing model selection. [Paired `ooffice` timing samples
 
 A separate experiment moved the existing cost estimate to the 4 KiB decision point.
 It passed all 174 size limits and kept the smaller `ooffice` output. It took 204.48 instructions per byte on `mozilla`.
+
+### Quality-5 Splitter Trials on One Stream
+
+The M1 Pro encoded the first 64 KiB of `mozilla` once per version. Each instruction count covers reset and encode.
+The release caller used 64-byte-aligned buffers and window 22. Google's decoder reproduced the input for all three streams.
+
+| Splitter | Instructions | Encoded bytes |
+| --- | ---: | ---: |
+| At `64244d9` | 15,826,523 | 13,657 |
+| Check the active literal models once per run | 15,792,691 | 13,657 |
+| Price a merge once while only one block type exists | 15,806,267 | 13,657 |
+
+The output bytes matched in all three cases. Moving the model check saved 0.21% and required a second input pass when two models ran.
+Skipping the duplicate merge estimate saved 0.13% and added a branch to the symbol loop. The encoder keeps the original splitter.
