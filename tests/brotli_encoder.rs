@@ -118,6 +118,21 @@ fn signal(len: usize) -> Vec<u8> {
     out
 }
 
+/// Binary records whose high nibble often persists while the low nibble changes.
+fn related_bytes() -> Vec<u8> {
+    let mut previous = 0;
+    random(160_000, 79)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| {
+            let high = if pair[0] < 192 { previous } else { pair[1] & 0xf0 };
+            previous = high;
+            high | (pair[0] & 0x0f)
+        })
+        .collect()
+}
+
 /// Text, random bytes, far repeats, and a signal: past the first 64 KiB of a stream, where the finder changes, past
 /// the bytes that a session parses ahead, and from a parse to meta-blocks of literals and back.
 fn mixed() -> Vec<u8> {
@@ -129,6 +144,7 @@ fn mixed() -> Vec<u8> {
         signal(100_000),
         random(300, 5),
         text,
+        related_bytes(),
     ]
     .concat()
 }
@@ -174,6 +190,32 @@ fn two_encodes_of_one_input_give_equal_bytes() {
             reused.reset();
         }
         assert!(once(&mut reused, &text) == first, "{quality:?}");
+    }
+}
+
+#[test]
+fn reusing_a_workspace_preserves_tied_long_copies() {
+    let prefix = random(700, 15);
+    let suffix = random(64, 65);
+    let mut input = Vec::new();
+    for (len, tail) in [
+        (350, 1..19),
+        (350, 17..28),
+        (350, 5..34),
+        (700, 2..21),
+        (700, 18..31),
+        (350, 9..38),
+        (700, 10..23),
+    ] {
+        input.extend_from_slice(&prefix[..len]);
+        input.extend_from_slice(&suffix[tail]);
+    }
+    let mut encoder = encoder(Quality::Q5, 22);
+    let first = once(&mut encoder, &input);
+    assert_eq!(decode(&first, input.len()), input);
+    for _ in 0..5 {
+        encoder.reset();
+        assert_eq!(once(&mut encoder, &input), first);
     }
 }
 
@@ -305,7 +347,7 @@ fn each_sync_flush_gives_the_bytes_so_far_on_a_byte_boundary() {
 
 #[cfg(not(target_family = "wasm"))]
 mod rivals {
-    use super::{QUALITIES, decode, encoder, far, mixed, once, random, signal, text};
+    use super::{QUALITIES, decode, encoder, far, mixed, once, random, related_bytes, signal, text};
 
     #[test]
     fn each_decoder_gives_the_input_of_each_stream() {
@@ -318,6 +360,7 @@ mod rivals {
             ("random", random(70_000, 3)),
             ("mixed", mixed()),
             ("signal", signal(70_000)),
+            ("related bytes", related_bytes()),
             // Repeats just past the windows of 10 and 16 bits, which no copy may reach.
             ("past 10 bits", far(30_000, 1_010)),
             ("past 16 bits", far(200_000, (1 << 16) - 10)),

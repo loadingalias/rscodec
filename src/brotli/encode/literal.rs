@@ -8,6 +8,7 @@ use super::split::{bits, log2};
 /// The literal context modes of RFC 7932 Section 7.1 that the encoder writes, by their codes in the stream.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {
+    Msb6 = 1,
     Utf8 = 2,
     Signed = 3,
 }
@@ -16,6 +17,7 @@ pub(super) enum Mode {
 #[inline]
 pub(super) fn context(mode: Mode, p1: u8, p2: u8) -> usize {
     match mode {
+        Mode::Msb6 => usize::from(p1 >> 2),
         Mode::Utf8 => usize::from(LUT0[usize::from(p1)] | LUT1[usize::from(p2)]),
         Mode::Signed => usize::from((LUT2[usize::from(p1)] << 3) | LUT2[usize::from(p2)]),
     }
@@ -95,6 +97,12 @@ impl Counts<'_> {
         // The mode is chosen once for the bytes, so the loop has no branch on it.
         let (mut p1, mut p2) = (p1, p2);
         match mode {
+            Mode::Msb6 => {
+                for &b in bytes {
+                    count(context(Mode::Msb6, p1, p2), b);
+                    (p2, p1) = (p1, b);
+                }
+            }
             Mode::Utf8 => {
                 for &b in bytes {
                     count(context(Mode::Utf8, p1, p2), b);
@@ -163,6 +171,18 @@ pub(super) fn changes_slowly(sample: &[u8]) -> bool {
 /// all zero, which stay zero after the test.
 pub(super) fn is_signal(window: &[u8], p1: u8, p2: u8, test: &mut [u32]) -> bool {
     let len = window.len();
+    let (repeats, probes) = repeat_count(window);
+    if repeats * 100 >= probes {
+        return false;
+    }
+    let runs = if len <= RUNS * RUN { (1, len) } else { (RUNS, RUN) };
+    let [signed, utf8] = estimates(window, runs, (p1, p2), test);
+    signed * 10 < utf8 * 9
+}
+
+/// Counts repeated six-byte strings in the fixed prefix of a window.
+fn repeat_count(window: &[u8]) -> (usize, usize) {
+    let len = window.len();
     let sample = &window[..len.min(REPEAT_SAMPLE)];
     let mut table = [u16::MAX; 1 << REPEAT_BITS];
     let (mut probes, mut repeats) = (0_usize, 0_usize);
@@ -181,12 +201,69 @@ pub(super) fn is_signal(window: &[u8], p1: u8, p2: u8, test: &mut [u32]) -> bool
             repeats += 1;
         }
     }
-    if repeats * 100 >= probes {
+    (repeats, probes)
+}
+
+/// Tests the high nibbles of the next 512 bytes against two models trained on the last 2 KiB.
+/// A conditional model must save at least one bit per eight bytes. Frequent copies keep the parse.
+pub(super) fn predicts_high_bits(history: &[u8], future: &[u8]) -> bool {
+    const TRAIN: usize = 2048;
+    let train = &history[history.len() - TRAIN..];
+    if repeat_count(train).0 * 16 > TRAIN {
         return false;
     }
-    let runs = if len <= RUNS * RUN { (1, len) } else { (RUNS, RUN) };
-    let [signed, utf8] = estimates(window, runs, (p1, p2), test);
-    signed * 10 < utf8 * 9
+    let high = |b: u8| usize::from(b >> 4);
+    // One count per symbol also gives an unseen nibble a price on the held-out input.
+    let mut pairs = [[1_u32; 16]; 16];
+    let (mut before, mut after) = ([16_u32; 16], [1_u32; 16]);
+    for &[a, b] in train.array_windows::<2>() {
+        pairs[high(a)][high(b)] += 1;
+        before[high(a)] += 1;
+        after[high(b)] += 1;
+    }
+    let total = log2(2047 + 16);
+    let (mut plain, mut conditional) = (0, 0);
+    let mut previous = train[TRAIN - 1];
+    for &b in future {
+        plain += total - log2(after[high(b)]);
+        conditional += log2(before[high(previous)]) - log2(pairs[high(previous)][high(b)]);
+        previous = b;
+    }
+    conditional + future.len() as u64 * (1 << 13) < plain
+}
+
+/// Estimates bits per byte for literal codes in 16 groups of preceding bytes.
+/// Eight runs of 512 bytes sample the parsed prefix. The counts return to zero.
+pub(super) fn literal_rate(history: &[u8], test: &mut [u32]) -> u64 {
+    const GROUPS: usize = 16;
+    const BYTES: usize = 512;
+    let rows = &mut test[..GROUPS * 256];
+    let mut totals = [0_u32; GROUPS];
+    let stride = (history.len() - BYTES - 1) / (RUNS - 1);
+    for k in 0..RUNS {
+        let start = k * stride;
+        for &[previous, byte] in history[start..=start + BYTES].array_windows::<2>() {
+            let group = usize::from(previous >> 4);
+            rows[group * 256 + usize::from(byte)] += 1;
+            totals[group] += 1;
+        }
+    }
+    let mut cost = 0;
+    for (bins, total) in rows.as_chunks_mut::<256>().0.iter_mut().zip(totals) {
+        if total == 0 {
+            continue;
+        }
+        let mut used = 0;
+        cost += u64::from(total) * log2(total);
+        for n in bins.iter_mut().filter(|n| **n != 0) {
+            cost -= u64::from(*n) * log2(*n);
+            used += 1;
+            *n = 0;
+        }
+        // Miller's entropy correction adds (used - 1) / (2 ln 2) bits to a sample.
+        cost += (used - 1) * 47_274;
+    }
+    cost / (RUNS * BYTES) as u64
 }
 
 /// The symbols of one context in an estimate: the sum of count times log2 of count, the count of the symbols, and

@@ -800,3 +800,38 @@ The native 1 MiB quality-2 `mozilla` session went from 6.28% slower to 0.45% slo
 The 295 repeated-input cases per build measure the same chunk on every call. The largest remaining Xeon gaps were 8.99% on shipped 512 B `samba` and 8.36% on native 512 B `webster`.
 For repeated 4 KiB `ooffice` at quality 8, the shipped and native Xeon builds took 1.56% and 0.91% longer than `burli`.
 The Graviton4 builds took 8.23% and 9.08% less time than `burli`. The earlier shipped Graviton4 decoder took 2.94 times as long. [Distance-one match at the output limit](#brotli-copies-at-the-end-of-the-output)
+
+## Brotli Encoder Comparison at `8bb7278`
+
+The development comparison covered nine of the 58 file and cut pairs on each host.
+A reused encoder changed the output size on the next pair. Both runs stopped at that check.
+The table gives all completed configurations. Each host used the shipped build at one stack position. [Rotation samples](results/c307-brotli-all-qualities-8bb7278.csv)
+
+Each rotation encoded distinct chunks with aligned buffers and a 22-bit window. Session input and output buffers held 4 KiB.
+The first pass measured each encode and checked every stream with Google's decoder outside the timer.
+It covered mbrotli 0 through 11 and burli 0 through 5. Each operation used its own stream totals.
+
+For each rscodec quality, eligible rivals wrote at most the same total bytes. If none qualified, the smallest total set the limit.
+Rivals within twice the fastest eligible first-pass time entered three further rotations. Each rscodec quality entered all three.
+The rows show elapsed nanoseconds per complete rotation. Empty sample fields identify configurations that ended after the first pass.
+The comparison used the median of the three rotations. This screen cannot establish the eight-position release result.
+
+| Host | One-call wins | Session wins | One-call losses over 5% | Session losses over 5% |
+| --- | ---: | ---: | ---: | ---: |
+| Xeon | 13/27 | 18/27 | 11 | 9 |
+| Graviton4 | 16/27 | 18/27 | 11 | 8 |
+
+On `x-ray` at 64 KiB, mbrotli qualities 10 and 11 qualified. On `sao` at 1 MiB, mbrotli quality 2 qualified against rscodec quality 4.
+The earlier quality-4-to-8 comparison omitted these configurations. The size screen compares each rscodec cell with Google at the same quality. [Size totals](results/c307-brotli-size-screen.csv)
+
+## Brotli Quality 4 on Binary Input
+
+On the M1 Pro, the revised encoder wrote 1,628,599 bytes for two distinct 1 MiB chunks of `sao`.
+Google quality 4 wrote 1,660,124 bytes. In one call, burli quality 5 wrote 1,630,411 bytes.
+The fastest eligible encoder in this screen was mbrotli quality 2. It wrote 1,609,955 bytes in both operations.
+The table gives median milliseconds per two-chunk rotation in the shipped build, at one stack position. [Rotation samples](results/c307-brotli-sao-m1.csv)
+
+| Operation | rscodec quality 4 | mbrotli quality 2 | Time saved |
+| --- | ---: | ---: | ---: |
+| One call | 11.363 ms | 14.014 ms | 18.9% |
+| 4 KiB session | 12.168 ms | 14.755 ms | 17.5% |

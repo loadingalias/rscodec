@@ -662,9 +662,13 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<
     fn distances(&self, data: &[u8], at: usize, mut visit: impl FnMut(usize)) {
         let (key, tag) = Self::hash(data, at);
         let here = self.origin as usize + at;
-        for (&stored, &t) in self.positions[key].iter().zip(&self.tags[key]) {
-            if t == tag {
-                visit(here.wrapping_sub(stored as usize));
+        // A reused row starts at another physical slot. Tied copies keep the same order by age.
+        let count = self.counts[key];
+        let head = count.wrapping_neg() as usize;
+        for age in 0..(count as usize).min(SLOTS) {
+            let slot = head.wrapping_add(age) & (SLOTS - 1);
+            if self.tags[key][slot] == tag {
+                visit(here.wrapping_sub(self.positions[key][slot] as usize));
             }
         }
     }

@@ -201,6 +201,8 @@ struct State {
     lookups: [Lookups; 2],
     /// The end of the input prefix that the long hash has indexed.
     long_indexed: usize,
+    /// The literal mode chosen for the next meta-block.
+    next_mode: Option<Mode>,
 }
 
 /// A Brotli encoder for one stream at a time.
@@ -593,6 +595,7 @@ impl State {
             flushed: false,
             lookups: [Lookups::EMPTY; 2],
             long_indexed: 0,
+            next_mode: None,
         }
     }
 
@@ -662,8 +665,10 @@ impl State {
                     // same choices.
                     let pos = self.parse.pos;
                     let window_end = (pos + LITERAL_WINDOW).min(meta_end);
-                    if self.builder.is_literal() {
-                        meta_end = (start + LITERAL_WINDOW).min(meta_end);
+                    if let Some(mode) = self.builder.mode() {
+                        if mode == Mode::Signed {
+                            meta_end = (start + LITERAL_WINDOW).min(meta_end);
+                        }
                     } else if !self.parse.extending() && pos >= self.builder.next_check && pos < meta_end {
                         if !self.builder.slow {
                             let change_end = (pos + CHANGE_SAMPLE).min(window_end);
@@ -683,7 +688,19 @@ impl State {
                             false
                         };
                         self.builder.slow = false;
-                        if signal {
+                        if !signal
+                            && pos > start
+                            && window_end - pos >= CHANGE_SAMPLE
+                            && self.builder.prefer_msb(
+                                areas,
+                                &data[start - base..pos - base],
+                                &data[pos - base..pos - base + CHANGE_SAMPLE],
+                                test,
+                            )
+                        {
+                            self.next_mode = Some(Mode::Msb6);
+                            meta_end = pos;
+                        } else if signal {
                             if pos == start {
                                 self.builder = Builder::literal(start, self.p1, self.p2, Mode::Signed);
                                 meta_end = window_end;
@@ -721,7 +738,7 @@ impl State {
                         list: areas.commands,
                         len: self.commands,
                     };
-                    let stop = if self.builder.is_literal() {
+                    let stop = if self.builder.mode().is_some() {
                         // A meta-block of literals takes the bytes up to the frontier as literals, with no search.
                         let to = buffered.min(meta_end);
                         self.parse.insert += to - self.parse.pos;
@@ -908,6 +925,9 @@ impl State {
         self.commands = 0;
         self.saved_ring = self.parse.ring;
         self.parse.meta_block();
-        self.builder = Builder::new(areas, maps, start, self.p1, self.p2);
+        self.builder = match self.next_mode.take() {
+            Some(mode) => Builder::literal(start, self.p1, self.p2, mode),
+            None => Builder::new(areas, maps, start, self.p1, self.p2),
+        };
     }
 }

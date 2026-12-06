@@ -138,6 +138,12 @@ impl Data {
                         put_code(w, view.literal_codes[h * 256 + usize::from(b)]);
                     };
                     match map.mode {
+                        Mode::Msb6 => {
+                            for &b in bytes {
+                                write(Mode::Msb6, b, p1, p2);
+                                (p2, p1) = (p1, b);
+                            }
+                        }
                         Mode::Utf8 => {
                             for &b in bytes {
                                 write(Mode::Utf8, b, p1, p2);

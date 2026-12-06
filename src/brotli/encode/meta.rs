@@ -335,9 +335,24 @@ impl Builder {
         }
     }
 
-    /// Whether the meta-block holds literals only.
-    pub(super) const fn is_literal(&self) -> bool {
-        self.literal_mode.is_some()
+    /// The context mode of a literal-only meta-block.
+    pub(super) const fn mode(&self) -> Option<Mode> {
+        self.literal_mode
+    }
+
+    /// Tests a literal-only block after a quality 4 parse with more literals than copied bytes.
+    pub(super) fn prefer_msb(&self, areas: &Areas<'_>, history: &[u8], future: &[u8], test: &mut [u32]) -> bool {
+        if self.maps != 1 || self.literals <= history.len() / 2 || !super::literal::predicts_high_bits(history, future)
+        {
+            return false;
+        }
+        let (literals, literal_codes) = self.literal[0].estimate(&areas.literal[0], false);
+        let (commands, command_codes) = self.command.estimate(&areas.command, false);
+        let (distances, distance_codes) = self.distance[0].estimate(&areas.distance[0], false);
+        let cost = literals + literal_codes + commands + command_codes + distances + distance_codes;
+        #[expect(clippy::cast_sign_loss, reason = "all six bit costs are nonnegative")]
+        let parse = cost as u64 + ((self.extra + self.distance_extra[0]) << 16);
+        super::literal::literal_rate(history, test) * (history.len() as u64) < parse
     }
 
     /// Gives the commands from `self.commands` to `to` to the splitters. `data` holds the stream from `base`, and
