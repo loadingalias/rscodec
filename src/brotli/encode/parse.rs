@@ -133,12 +133,6 @@ impl Command {
             copy_code: 4,
         }
     }
-
-    /// The insert code and the copy code of the symbol.
-    #[inline]
-    pub(super) fn codes(self) -> (usize, usize) {
-        (insert_code(self.insert as usize), copy_code(self.copy_code as usize))
-    }
 }
 
 /// The distance parameters of a meta-block, RFC 7932 Section 4: the postfix bits and the direct distance codes.
@@ -583,7 +577,8 @@ impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Finder for Rec
             let prev = at.wrapping_sub(cached);
             if next == Some(data.byte(prev.wrapping_add(best_len))) {
                 let len = data.matching(prev, at, max_length);
-                if len >= 4 {
+                // A short copy at the last distance can omit the distance symbol.
+                if len >= 4 || (BYTES == 5 && len >= 2) {
                     let score = score_last(len);
                     if best_score < score {
                         *out = Found {

@@ -1201,3 +1201,52 @@ Ye and colleagues found that extra hash bits can reject many history reads in LZ
 On the first 4 KiB of `canada`, 1,720 rscodec searches read 2,337 live positions from the quality-4 table.
 Only 58 positions had different key bytes. Even a perfect check of those bytes could skip at most 2.5% of these reads.
 Testing one byte at the current best match length rejected 1,717 positions. Google decoded the 1,284-byte stream to the input.
+
+### One Quality-4 Rotation on Xeon and Graviton4
+
+At `da34ba8`, rscodec quality 4 took 6.96% longer on Xeon and 15.89% longer on Graviton4 than burli 0.3.8 quality 5.
+Each encoder processed the first 256 four-KiB chunks of Silesia `ooffice` once.
+Rscodec wrote 685,190 bytes. Burli wrote 677,078 bytes and was the fastest eligible rival in the saved comparison. [Rival sizes and times](results/c307-brotli-all-qualities-962a134.csv)
+
+| Host | rscodec time (ns) | burli time (ns) | rscodec / burli |
+| --- | ---: | ---: | ---: |
+| Xeon 6975P-C | 26,287,598 | 24,577,730 | 1.070 |
+| Graviton4 | 26,898,367 | 23,210,635 | 1.159 |
+
+The shipped build ran both encoders in one process on CPU 1 at one stack position. Rscodec ran first.
+Both used window 22 and retained the encoder between chunks. The caller touched the aligned output buffers before each timer started.
+Google decoded all 512 streams to their inputs on each host. Timed encoding took less than 51 ms per host.
+
+### Reuse the Brotli Command Length Fields
+
+The block builder and the output writer read the insert and copy length fields from the decoder's existing command table.
+The previous encoder calculated both length codes again at each stage. A comparison of the packed commands covered all 704 symbols in 5,568 cases.
+It checked both ends of the length ranges, commands ending in literals, and shortened dictionary words.
+
+| M1 Pro, quality 4, one `ooffice` rotation per build | Retired instructions | Cycles |
+| --- | ---: | ---: |
+| Previous length calculations | 283,240,125 | 76,199,026 |
+| Shared command table | 280,338,768 | 73,547,763 |
+
+The two builds ran in one process. Each encoded the same 256 four-KiB chunks in order. Each build ran first in two of the four groups of 64 chunks.
+The shared table saved 1.02% of instructions and 3.48% of cycles. All 256 output streams matched byte for byte and Google decoded each one.
+An earlier check of chunk 253 alone gave a 13% instruction saving with the previous build first. The full rotation measures the change across the file.
+
+### Short Copies at the Last Distance
+
+On the same 4 KiB `ooffice` rotation, burli quality 5 emitted 6,943 two-byte copies and 5,646 three-byte copies.
+Of these 12,589 copies, 10,238 reused the immediately preceding distance. The quality-4 finder checked that distance but required a four-byte match.
+The two encoders wrote 685,190 and 677,078 bytes before the change. A decoder recovered the input from all 512 streams while counting their copies.
+
+The initial quality-4 finder now accepts a two- or three-byte match at the last distance. This uses the history read that it already makes.
+The rotation fell by 8,825 bytes to 676,365. All 58 quality-4 cases passed Google's size limits. Google decoded all 33,902 streams.
+Across those cases, 33 totals fell, three stayed equal, and 22 grew. The largest increase was 2,997 bytes on 512 B `mr`. [All size totals](results/c307-brotli-q4-last-distance-sizes.csv)
+
+Only 4 KiB `ooffice` changed its fastest eligible rival in the saved host results. Both calling modes admit mbrotli quality 6 on Xeon and quality 5 on Graviton4.
+The rivals wrote 672,433 and 672,584 bytes, respectively. [Rival sizes and times](results/c307-brotli-all-qualities-962a134.csv)
+On an M1 Pro, one rotation took 24,582,666 ns for rscodec quality 4 and 27,800,875 ns for mbrotli quality 5.
+The release-host times above cover the previous encoder and its eligible rival.
+
+Rscodec, mbrotli, and burli decoded all 256 revised `ooffice` streams and a 1 MiB `sao` stream.
+On `ooffice` chunk 253, 51 calls with fragmented buffers matched the 3,070 one-call bytes.
+On `sao`, 12,797 calls matched the 773,960 one-call bytes. Each run used a 63-byte output buffer and input pieces of 1, 4,094, 1, and 4,097 bytes in turn.

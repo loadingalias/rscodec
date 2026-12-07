@@ -168,6 +168,12 @@ pub(super) struct Command {
     pub(super) insert_bits: u8,
 }
 
+impl Command {
+    pub(super) fn extra_bits(self) -> u32 {
+        u32::from(self.insert_bits) + self.entry.copy_bits()
+    }
+}
+
 /// The lengths of each of the 704 insert-and-copy symbols, so one load decodes a symbol.
 pub(super) static COMMANDS: [Command; 704] = {
     let mut commands = [Command {

@@ -1,7 +1,7 @@
 //! The data of a closed meta-block: each call writes the steps that its output has room for, and the next call goes
 //! on from there. A step is the symbol of a command with its extra bits, one literal, or one distance.
 
-use super::super::tables::{COPY, INSERT, LUT2};
+use super::super::tables::{COMMANDS, LUT2};
 use super::bits::Bits;
 use super::code::ALPHABET_MAX;
 use super::history::InputBytes;
@@ -103,11 +103,10 @@ impl Data {
     fn symbol(&mut self, view: &View<'_>, cmd: Command, w: &mut Bits<'_>) {
         let kind = self.switches[1].next(&view.command, w);
         put_code(w, view.command_codes[kind * ALPHABET_MAX + usize::from(cmd.symbol)]);
-        let (insert_code, copy_code) = cmd.codes();
-        let (insert_base, insert_bits) = INSERT[insert_code];
-        let (copy_base, copy_bits) = COPY[copy_code];
-        let extra = (u64::from(cmd.copy_code - copy_base) << insert_bits) | u64::from(cmd.insert - insert_base);
-        w.put_wide(insert_bits + copy_bits, extra);
+        let lengths = COMMANDS[usize::from(cmd.symbol)];
+        let extra = (u64::from(cmd.copy_code - lengths.entry.copy_base()) << lengths.insert_bits)
+            | u64::from(cmd.insert - u32::from(lengths.insert_base));
+        w.put_wide(lengths.extra_bits(), extra);
     }
 
     /// Writes the next `n` literals, a block at a time, with the context mode chosen once for each block.

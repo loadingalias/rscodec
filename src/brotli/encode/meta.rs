@@ -1,7 +1,7 @@
 //! The meta-block that the parse fills. Each command goes to the block splitters when the parse makes it, so
 //! closing a meta-block only chooses among the splits, builds the codes, and writes the header.
 
-use super::super::tables::{COPY, INSERT};
+use super::super::tables::COMMANDS;
 use super::bits::Bits;
 use super::code::{ALPHABET_MAX, Code, Lengths, Scratch, raw_code};
 use super::history::InputBytes;
@@ -526,8 +526,7 @@ impl Builder {
             };
             self.pending = 0;
             self.command.add(&mut areas.command, usize::from(cmd.symbol));
-            let (insert_code, copy_code) = cmd.codes();
-            self.extra += u64::from(INSERT[insert_code].1 + COPY[copy_code].1);
+            self.extra += u64::from(COMMANDS[usize::from(cmd.symbol)].extra_bits());
             self.at += cmd.copy as usize;
             if cmd.copy != 0 {
                 self.p2 = data.byte(self.at - 2 - base);
@@ -872,8 +871,7 @@ impl Builder {
         commands.set(0, 0, 1);
         single.histograms[..DISTANCE_SYMBOLS].fill(0);
         single.set(0, 0, 1);
-        let (insert_code, copy_code) = command.codes();
-        let extra = u64::from(INSERT[insert_code].1 + COPY[copy_code].1);
+        let extra = u64::from(COMMANDS[usize::from(command.symbol)].extra_bits());
         let before = w.count();
         let (switches, data_bits) = put_header(
             w,
