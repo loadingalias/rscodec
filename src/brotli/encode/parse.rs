@@ -709,15 +709,9 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<
         // The newest position is in the slot after the next one, and the older ones follow it.
         let head = count.wrapping_neg() & mask;
         let filled = count.min(size);
-        // The slots with the tag, newest first: bit i is the i-th newest slot.
-        let mut matches = tag_matches(&self.tags[key], tag);
-        if head != 0 {
-            let all = 1_u64.wrapping_shl(size).wrapping_sub(1);
-            matches = (matches.wrapping_shr(head) | matches.wrapping_shl(size.wrapping_sub(head))) & all;
-        }
-        if filled < size {
-            matches &= 1_u64.wrapping_shl(filled).wrapping_sub(1);
-        }
+        // Repeat the mask so a shift visits the live slots from newest to oldest across the wrap.
+        let matches = tag_matches(&self.tags[key], tag);
+        let mut matches = ((matches | (matches << size)) >> head) & ((1_u64 << filled) - 1);
         out.len = 0;
         out.code_len = 0;
         // The last distances first: a copy of one of them takes a short code.
@@ -793,19 +787,18 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<
     }
 }
 
-/// The slots of `tags` that hold `tag`, as bits in slot order, eight slots to a word.
-#[inline(always)]
+/// Each bit names a slot whose tag equals `tag`. Each group contains sixteen slots.
+// Inlining made the M1 Pro build load each tag separately.
+#[inline(never)]
 fn tag_matches<const SLOTS: usize>(tags: &[u8; SLOTS], tag: u8) -> u64 {
-    const LOW: u64 = 0x0101_0101_0101_0101;
-    const HIGH: u64 = 0x8080_8080_8080_8080;
-    let splat = u64::from(tag) * LOW;
+    const { assert!(SLOTS == 16 || SLOTS == 32) }
     let mut matches = 0;
-    for (i, chunk) in tags.as_chunks::<8>().0.iter().enumerate() {
-        let x = u64::from_le_bytes(*chunk) ^ splat;
-        // The top bit of each byte of x that is zero. No borrow crosses a byte, so the test is exact.
-        let zero = !(((x | HIGH) - LOW) | x) & HIGH;
-        // Gathers the top bit of byte k into bit 56 + k.
-        matches |= ((zero >> 7).wrapping_mul(0x0102_0408_1020_4080) >> 56) << (8 * i);
+    for (group, tags) in tags.as_chunks::<16>().0.iter().enumerate() {
+        let bits = tags
+            .iter()
+            .enumerate()
+            .fold(0_u16, |mask, (i, &value)| mask | (u16::from(value == tag) << i));
+        matches |= u64::from(bits) << (16 * group);
     }
     matches
 }

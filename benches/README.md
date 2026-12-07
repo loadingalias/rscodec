@@ -1118,3 +1118,36 @@ At byte 2,202, the source 512 bytes back was the second byte of an earlier 393-b
 An untimed trial indexed the second byte of long copies. It recovered the 397-byte match and reduced that chunk from 39,253 to 39,252 bytes.
 The chunk at offset 64 KiB grew from 7,054 to 7,055 bytes. The other fourteen kept their sizes. The total stayed at 658,793 bytes.
 Mbrotli decoded all sixteen trial streams. The trial stayed out of the encoder. [Match search](../src/brotli/encode/parse.rs)
+
+### Which Positions a Full Quality-5 Row Keeps
+
+At byte 64,039 in the second `mozilla` chunk, all sixteen recent positions matched at least 38 bytes. The desired source and the input each had 60 repeated bytes after the first byte.
+WebP's lossless encoder uses the length of a repeated pixel run in its hash. This suggested checking whether repeated byte lengths distinguish older Brotli matches. [WebP match finder](https://chromium.googlesource.com/webm/libwebp/+/b569988d3f631a01546c35a80d549f362792b605/src/enc/backward_references_enc.c#303)
+
+| Positions kept in the 16 slots | Copy length at byte 64,039 | Size across sixteen chunks | Difference from the encoder |
+| --- | ---: | ---: | ---: |
+| Sixteen most recent positions | 54 | 658,793 B | 0 B |
+| Newest position and spaced older positions in crowded rows | 103 | 659,098 B | +305 B |
+| Fifteen newest positions and an older position with a longer run | 61 | 658,787 B | −6 B |
+| Prefer distinct run lengths when replacing a position | 103 | 658,798 B | +5 B |
+
+Google quality 5 wrote 658,797 bytes. The six-byte saving still admitted mbrotli quality 6 at 658,665 bytes.
+Each trial encoded the sixteen chunks once. Google decoded all 48 trial streams to their inputs. The encoder keeps the sixteen most recent positions.
+
+### Search the Existing Tag Row
+
+The encoder compares sixteen one-byte tags at a time. Each matching bit identifies a position for the parser to check.
+Repeating the bit mask before shifting preserves the order across the end of the row. Both qualities use the same helper, with two groups at quality 6.
+
+| M1 Pro, one quality-5 `mozilla` rotation per build | Retired instructions | Cycles | Elapsed time |
+| --- | ---: | ---: | ---: |
+| Previous row search | 127,479,945 | 29,304,702 | 9.598 ms |
+| Tag comparison inlined in the finder | 134,132,161 | 30,105,059 | 9.405 ms |
+| Tag comparison in a separate function | 125,131,842 | 28,771,398 | 9.388 ms |
+
+The previous and inlined builds ran in one process. The separate-function build used the same caller and the saved baseline.
+Each build enabled release overflow checks. The caller touched aligned buffers before timing and retained one encoder across the sixteen chunks.
+All three builds produced identical bytes. Google reproduced all input bytes from the saved streams.
+
+Inlining led to sixteen individual byte loads on Arm. The separate function compiled to one vector comparison per sixteen slots on Arm and x86-64.
+The M1 Pro used 1.84% fewer instructions and 1.82% fewer cycles than the previous search. The release-host measurements above apply to the previous search.
