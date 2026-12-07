@@ -1273,5 +1273,34 @@ Google decoded all 768 trial streams. The production finder keeps its single las
 
 Burli also made 33 four-byte backward copies outside its four recent distances on the first `canada` chunk.
 In all 33, the fifth input byte differed from the fifth source byte. The five-byte text keys therefore differed.
-At 11 of those positions, rscodec used no backward copy for any of the four bytes.
+At 11 of those positions, rscodec wrote all four bytes as literals. Those 44 literals cost 199 bits.
+The matching burli command symbols cost 59 bits, their lengths took four extra bits, and their distances cost 117 bits.
+Only five of the 11 copies individually cost less than the four rscodec literals. Each comparison uses the codes of its own stream.
+Brotli's commands combine the preceding literal count with the copy length. A different copy can also change the following command. [RFC 7932, Section 5](https://www.rfc-editor.org/rfc/rfc7932.html#section-5)
 Using four-byte keys on every input previously exceeded Google's 4 KiB `citm_catalog` limit. [Earlier key-width trial](#four-byte-word-matches-at-quality-4)
+
+### Four-Byte Rows and Literal History on Text
+
+A trial indexed four bytes and divided each row into two pairs of positions. One bit from the fifth byte selected the pair for insertion.
+A search checked that pair first. It could use the other pair for a four-byte match. The caller supplied the same workspace.
+
+| Quality 4, 256 four-KiB chunks | At `caafaeb` | Two pairs per row | Google limit |
+| --- | ---: | ---: | ---: |
+| `canada` | 305,834 | 313,341 | 311,594 |
+| `citm_catalog` | 75,517 | 76,202 | 75,577 |
+| `ooffice` | 676,365 | 675,768 | 716,491 |
+
+Google decoded all 768 trial streams. Two size limits failed, so the trial ended before timing.
+On the first `canada` chunk, the trial made 42 four-byte backward copies. The production encoder made zero.
+Coverage by backward copies of five or more bytes fell from 3,088 bytes to 3,014. The trial saved 366 literal bits and added 538 command and distance bits.
+
+A separate writer trial skipped the two history-byte reads after a copy in a block with one literal context.
+Its plain literal runs also skipped the context update. Both writers kept the same 305,834 bytes on the full `canada` rotation.
+Google decoded all 256 streams. Each build ran first for half of the rotation. [Counter method](#reuse-the-brotli-command-length-fields)
+
+| M1 Pro, one rotation per build | Retired instructions | Cycles |
+| --- | ---: | ---: |
+| Writer at `caafaeb` | 268,530,168 | 83,957,717 |
+| Writer with conditional history reads | 265,226,815 | 84,795,968 |
+
+The trial used 1.23% fewer instructions and 1.00% more cycles. The production writer keeps its previous loop.
