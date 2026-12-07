@@ -1250,3 +1250,28 @@ The release-host times above cover the previous encoder and its eligible rival.
 Rscodec, mbrotli, and burli decoded all 256 revised `ooffice` streams and a 1 MiB `sao` stream.
 On `ooffice` chunk 253, 51 calls with fragmented buffers matched the 3,070 one-call bytes.
 On `sao`, 12,797 calls matched the 773,960 one-call bytes. Each run used a 63-byte output buffer and input pieces of 1, 4,094, 1, and 4,097 bytes in turn.
+
+### Short Explicit Copies on Text
+
+On the first 4 KiB of `canada`, burli quality 5 used its second or third most recent distance for 17 two- or three-byte copies.
+These copies covered 43 bytes. At `caafaeb`, rscodec quality 4 used neither distance for a copy of those lengths.
+Both streams decoded to the same 4,096 input bytes.
+
+| Encoded field | rscodec bits | burli bits | Trial bits |
+| --- | ---: | ---: | ---: |
+| Command symbols | 2,222 | 2,417 | 2,366 |
+| Length extra bits | 100 | 93 | 94 |
+| Literals | 3,865 | 3,229 | 3,643 |
+| Explicit distances, including extra bits | 3,364 | 3,562 | 3,492 |
+| Headers, code descriptions, switches, and padding | 681 | 851 | 669 |
+| **Total bytes** | **1,279** | **1,269** | **1,283** |
+
+The trial checked the two older distances after the initial search found no copy. It skipped the check when the search started at three or more bytes.
+The extra copies saved 222 literal bits. The command and distance fields grew by 272 bits.
+Across the 256 chunks, the trial grew `canada` from 305,834 to 307,699 bytes. It reduced `citm_catalog` from 75,517 to 75,501 and `ooffice` from 676,365 to 675,580.
+Google decoded all 768 trial streams. The production finder keeps its single last-distance check.
+
+Burli also made 33 four-byte backward copies outside its four recent distances on the first `canada` chunk.
+In all 33, the fifth input byte differed from the fifth source byte. The five-byte text keys therefore differed.
+At 11 of those positions, rscodec used no backward copy for any of the four bytes.
+Using four-byte keys on every input previously exceeded Google's 4 KiB `citm_catalog` limit. [Earlier key-width trial](#four-byte-word-matches-at-quality-4)
