@@ -1074,3 +1074,30 @@ Google decoded 518 streams in the 56 affected size cases. Two totals changed. Ea
 Reopening the block on any departure from uniformity wrote 1,595,800 bytes at quality 6. Holding the same model for the entire block restored 1,595,639 bytes.
 A second input joined chunk 7 of `mozilla` to the first 960 KiB of `dickens`. The fixed model wrote 388,683 bytes.
 Reopening on predicted savings restored the earlier 384,914 bytes. Google wrote 392,405 bytes at quality 5.
+
+### One Quality-5 Rotation on Xeon and Graviton4
+
+At `3839c2e`, rscodec quality 5 took 22.0% longer on Xeon and 12.2% longer on Graviton4 than mbrotli 0.5.23 quality 6.
+Each encoder processed the first sixteen 64 KiB chunks of Silesia `mozilla` once. On each host, rscodec wrote 658,793 bytes and mbrotli wrote 658,665 bytes.
+In the saved host comparison, mbrotli quality 6 was the fastest configuration that wrote at most 658,793 bytes. [Rival sizes and times](results/c307-brotli-all-qualities-962a134.csv)
+
+| Host | rscodec time (ns) | mbrotli time (ns) | rscodec / mbrotli |
+| --- | ---: | ---: | ---: |
+| Xeon 6975P-C | 10,644,957 | 8,727,398 | 1.220 |
+| Graviton4 | 11,117,612 | 9,905,080 | 1.122 |
+
+Each host used the shipped build, one process pinned to CPU 1, and one stack position. The rscodec encoder ran first.
+The caller reused each encoder with window 22 and touched the aligned output buffers before timing.
+Google decoded all 32 streams per host outside the timers. This one-call comparison covers one of the 174 cases.
+
+The chunks at offsets 64 KiB and 128 KiB accounted for 126 of the 128 extra bytes in the full rotation.
+A local build of the rscodec decoder counted bits by field. All four streams decoded to the original 65,536-byte chunks. The table gives rscodec bits minus mbrotli bits.
+Command bits include insert and copy lengths. Distance bits include the extra distance bits. The last column includes framing, context maps, block switches, and padding.
+
+| Input offset | Literal bits | Command bits | Distance bits | Literal tree bits | Command tree bits | Distance tree bits | Other bits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 KiB | +285 | +132 | +70 | −107 | −32 | +245 | −17 |
+| 128 KiB | −84 | +161 | +408 | −24 | −22 | −10 | +3 |
+
+Across both chunks, rscodec used 49 more commands and 53 more explicit distances to encode 85 fewer literal bytes.
+The command and distance fields cost 771 of the 1,008 extra bits. These counts identify where to compare individual copy choices in the two streams.
