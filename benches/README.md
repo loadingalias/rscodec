@@ -1100,4 +1100,21 @@ Command bits include insert and copy lengths. Distance bits include the extra di
 | 128 KiB | −84 | +161 | +408 | −24 | −22 | −10 | +3 |
 
 Across both chunks, rscodec used 49 more commands and 53 more explicit distances to encode 85 fewer literal bytes.
-The command and distance fields cost 771 of the 1,008 extra bits. These counts identify where to compare individual copy choices in the two streams.
+The command and distance fields cost 771 of the 1,008 extra bits.
+
+### Two Missed Copies in the Quality-5 Rotation
+
+At these two positions, each encoder started a copy at the same input byte. The original input confirmed each match length and distance.
+All offsets start at zero. Each distance counts bytes back from the start of the copy.
+
+| Chunk offset | Byte in chunk | rscodec length | rscodec distance | mbrotli length | mbrotli distance |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 64 KiB | 64,039 | 54 | 8,185 | 103 | 8,704 |
+| 128 KiB | 2,202 | 392 | 1,536 | 397 | 512 |
+
+At byte 64,039, the rscodec hash table had indexed the source of the 103-byte match. Sixteen more recent positions filled its row and displaced that source.
+At byte 2,202, the source 512 bytes back was the second byte of an earlier 393-byte copy. The long-copy path resumed indexing at the third byte.
+
+An untimed trial indexed the second byte of long copies. It recovered the 397-byte match and reduced that chunk from 39,253 to 39,252 bytes.
+The chunk at offset 64 KiB grew from 7,054 to 7,055 bytes. The other fourteen kept their sizes. The total stayed at 658,793 bytes.
+Mbrotli decoded all sixteen trial streams. The trial stayed out of the encoder. [Match search](../src/brotli/encode/parse.rs)
