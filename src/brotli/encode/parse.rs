@@ -507,7 +507,13 @@ pub(super) struct Recent<'a, const KEYS: usize, const BYTES: u32, const DICTIONA
 impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Recent<'_, KEYS, BYTES, DICTIONARY> {
     #[inline]
     fn hash(data: impl InputBytes, at: usize) -> usize {
-        hash_bytes(data, at, BYTES, KEYS.trailing_zeros()) as usize
+        // A four-byte key can find a binary word even when its fifth byte differs.
+        let bytes = if BYTES == 5 && load32(data, at) & 0x8080_8080 != 0 {
+            4
+        } else {
+            BYTES
+        };
+        hash_bytes(data, at, bytes, KEYS.trailing_zeros()) as usize
     }
 
     #[inline]

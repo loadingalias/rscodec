@@ -25,7 +25,7 @@ use crate::stream::{Progress, Status};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Quality {
-    /// Quality 4 searches five-byte strings. After 64 KiB it tries a seven-byte key first.
+    /// Quality 4 searches four or five bytes. After 64 KiB it tries a seven-byte key first.
     Q4,
     /// Quality 5: the last 16 positions of each hash of 4 bytes, and a literal context map.
     Q5,

@@ -1151,3 +1151,39 @@ All three builds produced identical bytes. Google reproduced all input bytes fro
 
 Inlining led to sixteen individual byte loads on Arm. The separate function compiled to one vector comparison per sixteen slots on Arm and x86-64.
 The M1 Pro used 1.84% fewer instructions and 1.82% fewer cycles than the previous search. The release-host measurements above apply to the previous search.
+
+### Four-Byte Word Matches at Quality 4
+
+Burli quality 1 wrote 13,525 fewer bytes than rscodec quality 4 on the first 256 four-KiB chunks of `ooffice`.
+A decoder counted the fields of all 512 streams and recovered their inputs. The previous rscodec search keyed positions on five bytes.
+
+| Wire field across the rotation | rscodec | burli |
+| --- | ---: | ---: |
+| Four-byte backward copies | 1,890 | 33,518 |
+| Literal bytes | 727,481 | 619,958 |
+| Literal bits | 4,792,960 | 4,143,647 |
+| Command bits | 339,177 | 480,881 |
+| Distance bits | 316,536 | 627,569 |
+
+In each chunk, a scan counted four-byte words whose fifth byte differed from the last occurrence.
+Of 108,454 such positions in `ooffice`, 99,625 had a high bit set in the four-byte word. In `citm_catalog`, three of 96,042 did.
+Using four-byte keys everywhere reduced `ooffice` to 682,713 bytes. It also exceeded Google's 4 KiB `citm_catalog` limit by 134 bytes.
+
+The initial quality-4 search now uses four bytes when any of those bytes has its high bit set. Other words use five bytes.
+After 64 KiB, the fallback for a seven-byte miss still uses five bytes. The caller supplies the same workspace.
+
+| Input and chunk size | Previous bytes | Revised bytes | Google quality 4 bytes |
+| --- | ---: | ---: | ---: |
+| `ooffice`, 4 KiB | 714,941 | 685,190 | 716,491 |
+| `sao`, 4 KiB | 950,832 | 876,268 | 953,065 |
+| `sao`, 1 MiB | 1,627,782 | 1,537,983 | 1,660,124 |
+| `citm_catalog`, 4 KiB | 75,406 | 75,406 | 75,577 |
+
+Google decoded all 33,902 revised streams. All 58 size limits passed. Twenty-three totals fell, 32 stayed equal, and three grew by 1 to 46 bytes. [All quality-4 sizes](results/c307-brotli-q4-word-sizes.csv)
+On the first 1 MiB of `sao`, one call and 12,794 calls with fragmented buffers gave the same 773,809 bytes.
+On chunk 253 of 4 KiB `ooffice`, 52 fragmented calls matched the one-call stream of 3,118 bytes. Google reproduced both bodies.
+
+Four cases changed the fastest eligible rival on both hosts and in both calling modes.
+They were `ooffice` at 512 B and 4 KiB, and `sao` at 4 KiB and 1 MiB.
+At 4 KiB on `ooffice`, burli quality 1 wrote 701,416 bytes. Burli quality 5 wrote 677,078 bytes and became the fastest eligible rival.
+Its saved one-call time was 3.48 times the quality-1 time on Xeon and 3.43 times on Graviton4. [Rival sizes and times](results/c307-brotli-all-qualities-962a134.csv)
