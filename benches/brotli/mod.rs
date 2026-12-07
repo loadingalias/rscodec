@@ -447,6 +447,17 @@ pub(super) fn main() -> Result<(), Box<dyn core::error::Error>> {
     if let Some((action, args)) = args.split_first()
         && action == "--once"
     {
+        if let Some((row, [flag, rival, quality])) = args.split_last_chunk::<3>()
+            && flag == "--vs"
+            && let [mode, _, _, file, bytes, rest @ ..] = row
+        {
+            let other: Vec<_> = [mode, rival, quality, file, bytes]
+                .into_iter()
+                .chain(rest)
+                .cloned()
+                .collect();
+            return [row, &other].into_iter().try_for_each(once::run);
+        }
         return once::run(args);
     }
     if args.is_empty() {

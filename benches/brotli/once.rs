@@ -15,7 +15,7 @@ use super::{
     drive,
 };
 
-pub(super) const USAGE: &str = "use --once <encode|session> <rscodec|mbrotli|burli|google> <quality> <file> <bytes> [offset|rotation], or give a Criterion filter for qualification";
+pub(super) const USAGE: &str = "use --once <encode|session> <rscodec|mbrotli|burli|google> <quality> <file> <bytes> [offset|rotation] [--vs <codec> <quality>], or give a Criterion filter for qualification";
 
 enum Mode {
     Encode,
@@ -27,6 +27,11 @@ fn measure(inputs: &[Aligned], mut encode: impl FnMut(&[u8], &mut [u8]) -> usize
         .iter()
         .map(|input| (Aligned::zeroed(bound(input.len())), 0))
         .collect();
+    // Touch the output pages before the timer starts.
+    for (out, _) in &mut outputs {
+        out.fill(0xa5);
+        core::hint::black_box(out.as_mut());
+    }
     let start = Instant::now();
     for (input, (out, len)) in inputs.iter().zip(&mut outputs) {
         *len = encode(input, out);

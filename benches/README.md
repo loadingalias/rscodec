@@ -19,6 +19,13 @@ The rotation uses the corpus chunk count for the selected file and length. The e
 One timer covers the selected range or rotation. Google decodes each output after the timer stops.
 The command prints elapsed nanoseconds, total input and output bytes, and the number of chunks.
 
+Add `--vs` to measure one rival at the same stack position in the same process.
+Each encoder gets one pass over the same chunks. The command touches the output pages before each timer starts.
+
+```sh
+cargo bench --locked --bench brotli -- --once encode rscodec 4 benches/data/fetched/silesia/ooffice 4096 rotation --vs burli 5
+```
+
 For statistical qualification, select the operation, library, and input with a Criterion filter.
 
 ```sh
@@ -1187,3 +1194,10 @@ Four cases changed the fastest eligible rival on both hosts and in both calling 
 They were `ooffice` at 512 B and 4 KiB, and `sao` at 4 KiB and 1 MiB.
 At 4 KiB on `ooffice`, burli quality 1 wrote 701,416 bytes. Burli quality 5 wrote 677,078 bytes and became the fastest eligible rival.
 Its saved one-call time was 3.48 times the quality-1 time on Xeon and 3.43 times on Graviton4. [Rival sizes and times](results/c307-brotli-all-qualities-962a134.csv)
+
+### What a Hash Tag Can Reject at Quality 4
+
+Ye and colleagues found that extra hash bits can reject many history reads in LZ4 and Zstandard. [DCC 2025 paper](https://doi.org/10.1109/DCC62719.2025.00021)
+On the first 4 KiB of `canada`, 1,720 rscodec searches read 2,337 live positions from the quality-4 table.
+Only 58 positions had different key bytes. Even a perfect check of those bytes could skip at most 2.5% of these reads.
+Testing one byte at the current best match length rejected 1,717 positions. Google decoded the 1,284-byte stream to the input.
