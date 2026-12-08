@@ -1400,3 +1400,20 @@ The revised encoder gave identical one-call and session bytes on all 26 one-MiB 
 All four decoders recovered all 58 inputs. The quality-5 and quality-6 finders still switch at 64 KiB.
 Counters in two local builds recorded 1,048,464 prefix table updates per 64 KiB rotation at `52b522b` and zero at `ca6ff8f`.
 Both builds wrote 281,713 bytes on `canada` and 99,822 on `nci`.
+
+### Quality-4 Sessions After the Table Change
+
+At `ca6ff8f`, rscodec beat the fastest eligible mbrotli quality in all three selected Graviton4 sessions.
+The shipped build ran one rotation per encoder at one stack position on CPU 0. Each session used 4 KiB input pieces and output buffers.
+The times cover one rotation of distinct chunks. [Times, sizes, and chunk counts](results/c307-brotli-q4-ca6ff8f-graviton4-sessions.csv)
+
+| Input | Chunk | mbrotli quality | rscodec time | mbrotli time | Less time with rscodec |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `canada` | 64 KiB | 5 | 18.546 ms | 20.771 ms | 10.71% |
+| `nci` | 64 KiB | 5 | 8.925 ms | 10.037 ms | 11.08% |
+| `reymont` | 1 MiB | 6 | 32.996 ms | 51.487 ms | 35.91% |
+
+In the earlier run, `canada` took 18.96% more time than mbrotli and `nci` took 18.15% more. Both revisions wrote the same bytes for these rotations. [Earlier sessions](#quality-4-on-one-graviton4-core)
+Google decoded all 68 streams outside the timers. Encoding took 0.143 seconds in total under a 60-second limit.
+The single-job build took 3 minutes 18 seconds. The one-vCPU `c8g.medium` ran for 362 seconds at $0.03974 per hour in Ohio.
+Estimated compute cost was $0.0040. The instance and its volume were removed. [AWS EC2 pricing](https://aws.amazon.com/ec2/pricing/on-demand/)
