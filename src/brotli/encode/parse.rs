@@ -1,6 +1,8 @@
 //! The parse: commands of literals and copies, RFC 7932 Section 5. A hash of the data seen finds each copy, and the
 //! static dictionary gives a word where the data has no copy.
 
+use core::ops::Range;
+
 use super::super::tables::{DICTIONARY, DOFFSET, NDBITS};
 use super::{clock, history::InputBytes};
 
@@ -457,6 +459,15 @@ pub(super) trait Finder {
 
     fn store(&mut self, data: impl InputBytes, at: usize);
 
+    /// Indexes the positions of a copy that have enough bytes for their hash.
+    fn store_range(&mut self, data: impl InputBytes, range: Range<usize>, end: usize) {
+        for at in range {
+            if at + self.reach(at) <= end {
+                self.store(data, at);
+            }
+        }
+    }
+
     /// Visits the distances in the hash row. The long search checks each distance against the window.
     fn distances(&self, data: impl InputBytes, at: usize, visit: impl FnMut(usize));
 
@@ -554,6 +565,38 @@ impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Finder for Rec
 
     fn store(&mut self, data: impl InputBytes, at: usize) {
         self.push(Self::hash(data, at), self.origin.wrapping_add(clock(at)));
+    }
+
+    fn store_range(&mut self, data: impl InputBytes, range: Range<usize>, end: usize) {
+        let stop = range.end.min(end.saturating_sub(7));
+        if range.start >= stop {
+            return;
+        }
+        let count = stop - range.start;
+        if BYTES == 5
+            && let Some(bytes) = data.tail(range.start).get(..count + 7)
+        {
+            let origin = self.origin.wrapping_add(clock(range.start));
+            let mut i = 0;
+            while i < count {
+                let word = bytes[i..].first_chunk::<8>().expect("each hash has eight bytes");
+                let key = Self::hash(word.as_slice(), 0);
+                let value = u64::from_le_bytes(*word);
+                if value == value.rotate_left(8) && count - i >= 4 {
+                    // Eight equal bytes give four equal five-byte keys. Only the last four positions survive.
+                    i += 4 + bytes.matching(i + 7, i + 8, count - i - 4);
+                    let last = origin.wrapping_add(clock(i - 1));
+                    self.slots[key] = [last, last.wrapping_sub(1), last.wrapping_sub(2), last.wrapping_sub(3)];
+                } else {
+                    self.push(key, origin.wrapping_add(clock(i)));
+                    i += 1;
+                }
+            }
+        } else {
+            for at in range.start..stop {
+                self.store(data, at);
+            }
+        }
     }
 
     fn find(
@@ -1071,10 +1114,11 @@ pub(super) fn parse<S: Finder, L: Finder>(
                 copy.indexed = copy.indexed.max(state.pos.saturating_sub(4 * copy.period));
             }
             if copy.period == 0 || !waiting {
-                for index in copy.indexed - base..state.pos - base {
-                    if index + finder.reach(index) <= end - base {
-                        finder.store(data, index);
-                    }
+                let range = copy.indexed - base..state.pos - base;
+                if range.end <= finder.from {
+                    finder.short.store_range(data, range, end - base);
+                } else {
+                    finder.store_range(data, range, end - base);
                 }
                 copy.indexed = state.pos;
             }
@@ -1191,11 +1235,7 @@ fn parse_with<F: Finder>(
             if found.distance < found.len >> 2 {
                 range_start = range_end.min(range_start.max(pos + found.len - (found.distance << 2)));
             }
-            for at in range_start..range_end {
-                if at + finder.reach(at) <= end {
-                    finder.store(data, at);
-                }
-            }
+            finder.store_range(data, range_start..range_end, end);
             pos += found.len;
         } else {
             state.insert += 1;

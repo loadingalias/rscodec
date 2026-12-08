@@ -1403,7 +1403,7 @@ Both builds wrote 281,713 bytes on `canada` and 99,822 on `nci`.
 
 ### Quality-4 Sessions After the Table Change
 
-At `ca6ff8f`, rscodec beat the fastest eligible mbrotli quality in all three selected Graviton4 sessions.
+At `ca6ff8f`, rscodec won all three selected Graviton4 sessions against the mbrotli quality from the earlier rival comparison.
 The shipped build ran one rotation per encoder at one stack position on CPU 0. Each session used 4 KiB input pieces and output buffers.
 The times cover one rotation of distinct chunks. [Times, sizes, and chunk counts](results/c307-brotli-q4-ca6ff8f-graviton4-sessions.csv)
 
@@ -1417,3 +1417,44 @@ In the earlier run, `canada` took 18.96% more time than mbrotli and `nci` took 1
 Google decoded all 68 streams outside the timers. Encoding took 0.143 seconds in total under a 60-second limit.
 The single-job build took 3 minutes 18 seconds. The one-vCPU `c8g.medium` ran for 362 seconds at $0.03974 per hour in Ohio.
 Estimated compute cost was $0.0040. The instance and its volume were removed. [AWS EC2 pricing](https://aws.amazon.com/ec2/pricing/on-demand/)
+
+### Repeated Keys in Quality-4 Copies
+
+On 256 four-KiB `citm_catalog` chunks, match search used 56,099,426 M1 Pro instructions at `ca6ff8f`. Closing the blocks used 28,946,250.
+The counters include the instructions that read them. Of 15,751 full comparisons from a hash row, only 14 checked a source twice within one search.
+The encoder also inserted 971,070 positions into its hash tables outside its 70,826 searches.
+
+One trial checked the bounds once per copied range. A second trial also combined writes to the same four-position row.
+Eight equal bytes give four identical five-byte keys. During a copy, the encoder can write the last four positions directly.
+Each pair below encoded 256 distinct chunks once per build. The builds alternated order after each group of 16 chunks. [Instructions, cycles, and sizes](results/c307-brotli-q4-matched-range-m1.csv)
+
+| Input | Change | Instructions versus `ca6ff8f` | Cycles versus `ca6ff8f` |
+| --- | --- | ---: | ---: |
+| `citm_catalog` | Check the range once | −13.66% | +2.74% |
+| `citm_catalog` | Also combine repeated keys | −17.77% | −10.35% |
+| `ooffice` | Also combine repeated keys | −0.36% | +0.41% |
+
+Both builds produced identical bytes for each timed input. Google decoded all 512 distinct streams.
+The production change applies this optimization to contiguous copied ranges in the short quality-4 table.
+Across all 174 size comparisons, its one-call and session outputs matched `ca6ff8f` byte for byte on 101,706 chunks.
+Every total met its Google size limit. [Sizes and counts for all three qualities](results/c307-brotli-matched-range-sizes.csv)
+
+On the same `citm_catalog` rotation, rscodec combined 554,517 position inserts into 30,470 writes. This saved 524,047 table updates.
+Rscodec made 517,119 updates in total. Burli quality 5 made 1,047,808. Google recovered all 256 burli streams. [Searches, copies, literals, and sizes](results/c307-brotli-q4-citm-match-counts.csv)
+
+Burli made 1,414 more copy commands and encoded 7,714 fewer input bytes as literals. Its output totaled 73,583 bytes against rscodec's 75,426.
+A saving of 1,844 bytes would put rscodec below burli quality 5 on this input.
+At that size, the earlier timings select mbrotli quality 5 on Xeon and quality 7 on Graviton4 for both operations. [Rival sizes and timings](results/c307-brotli-all-qualities-962a134.csv)
+
+### What a Short Copy and the Following Command Cost
+
+The decoder read the saved `citm_catalog` streams one compressed byte at a time. It recorded the input bit and output byte at each command start.
+Burli copied 8,441 bytes that rscodec emitted as literals. Rscodec copied 727 bytes that burli emitted as literals.
+Of 1,510 burli copies wholly inside rscodec literal runs, 760 copied four bytes and 636 copied five.
+
+The comparison selected 709 disjoint ranges where burli inserted a two- to seven-byte copy and both encoders resumed copying at the same output byte.
+Each range includes the following command. Both encoders inserted and copied the same lengths in that command.
+The decoder counted the bits between the shared output boundaries in each actual stream. [Offsets and encoded costs for each range](results/c307-brotli-q4-citm-command-bits.csv)
+
+Burli used 68,563 bits across the ranges. Rscodec used 80,332. Burli used fewer bits in 697 ranges, more in seven, and the same in five.
+The 11,769-bit difference uses each stream's own prefix codes. A change to rscodec's parse must rebuild those codes to establish the resulting size.
