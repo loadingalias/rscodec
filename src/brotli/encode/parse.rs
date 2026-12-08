@@ -444,8 +444,8 @@ fn word(head: [u64; 3], len: usize, index: usize, max_length: usize, max_backwar
 
 /// A match finder: a hash of the positions seen, which gives the longest copy at a position.
 pub(super) trait Finder {
-    /// Copies of a quality below 5 start the search after a later position at the length of the copy before.
-    const LAZY_FROM_LENGTH: bool;
+    /// Quality 4 starts a lazy search at the previous length. It checks older recent distances after choosing a copy.
+    const QUALITY_FOUR: bool;
 
     /// A quality-4 search can use the short table after a miss in the long table.
     const PROBE_MISSES: bool = false;
@@ -518,7 +518,7 @@ impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Recent<'_, KEY
 }
 
 impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Finder for Recent<'_, KEYS, BYTES, DICTIONARY> {
-    const LAZY_FROM_LENGTH: bool = true;
+    const QUALITY_FOUR: bool = true;
     const PROBE_MISSES: bool = BYTES == 5;
 
     fn probe_miss(&mut self, data: impl InputBytes, at: usize, reach: usize, out: &mut Found) {
@@ -656,7 +656,7 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Tagged<'_, KEYS, S
 }
 
 impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<'_, KEYS, SLOTS, BYTES> {
-    const LAZY_FROM_LENGTH: bool = false;
+    const QUALITY_FOUR: bool = false;
 
     fn reach(&self, _: usize) -> usize {
         if BYTES == 4 { 4 } else { 8 }
@@ -829,7 +829,7 @@ impl<S: Finder, L: Finder> Switch<S, L> {
 }
 
 impl<S: Finder, L: Finder> Finder for Switch<S, L> {
-    const LAZY_FROM_LENGTH: bool = S::LAZY_FROM_LENGTH;
+    const QUALITY_FOUR: bool = S::QUALITY_FOUR;
 
     fn reach(&self, at: usize) -> usize {
         if at < self.from {
@@ -1013,8 +1013,15 @@ impl Parse {
         self.long.is_some()
     }
 
-    fn command(&mut self, out: &mut Commands<'_>, len: usize, code_len: usize, distance: usize, reach: usize) {
-        let code = distance_code(distance, reach, &self.ring);
+    fn command(
+        &mut self,
+        out: &mut Commands<'_>,
+        len: usize,
+        code_len: usize,
+        distance: usize,
+        reach: usize,
+        code: usize,
+    ) {
         if distance <= reach && code > 0 {
             self.ring = [distance, self.ring[0], self.ring[1], self.ring[2]];
         }
@@ -1076,7 +1083,9 @@ pub(super) fn parse<S: Finder, L: Finder>(
             }
             let start = copy.start;
             let len = state.pos - start;
-            state.command(out, len, len, distance, start.min(window));
+            let reach = start.min(window);
+            let code = distance_code(distance, reach, &state.ring);
+            state.command(out, len, len, distance, reach, code);
             state.random_from = state.pos + len + SPREE;
             state.long = None;
         }
@@ -1128,7 +1137,7 @@ fn parse_with<F: Finder>(
             let mut delayed = 0;
             max_length -= 1;
             while !found.long() {
-                let from = if F::LAZY_FROM_LENGTH {
+                let from = if F::QUALITY_FOUR {
                     (found.len - 1).min(max_length)
                 } else {
                     0
@@ -1164,7 +1173,18 @@ fn parse_with<F: Finder>(
                 break Stop::Frontier;
             }
             random_from = pos + 2 * found.len + SPREE;
-            state.command(out, found.len, found.code_len, found.distance, reach);
+            let mut code = distance_code(found.distance, reach, &state.ring);
+            // An older recent distance can encode the same copy with a short code.
+            if F::QUALITY_FOUR && code >= SHORT_CODES && found.distance <= reach {
+                for &distance in &state.ring[1..] {
+                    if distance <= reach && data.matching(pos.wrapping_sub(distance), pos, found.len) == found.len {
+                        found.distance = distance;
+                        code = distance_code(distance, reach, &state.ring);
+                        break;
+                    }
+                }
+            }
+            state.command(out, found.len, found.code_len, found.distance, reach, code);
             // A run copied from close by stores only its last positions, which keeps the hash useful.
             let range_end = pos + found.len;
             let mut range_start = pos + 2;

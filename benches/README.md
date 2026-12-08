@@ -1304,3 +1304,46 @@ Google decoded all 256 streams. Each build ran first for half of the rotation. [
 | Writer with conditional history reads | 265,226,815 | 84,795,968 |
 
 The trial used 1.23% fewer instructions and 1.00% more cycles. The production writer keeps its previous loop.
+
+### Quality 4 `ooffice` on Smaller Hosts
+
+At `caafaeb`, rscodec took 9.91% less time than mbrotli on Xeon and 13.19% less on Graviton4.
+Each encoder processed the first 256 four-KiB chunks of Silesia `ooffice` once at window 22.
+The shipped build ran both encoders in one process on CPU 1 at one stack position. Rscodec ran first.
+Google decoded all 512 streams on each host. [Rival selection](#short-copies-at-the-last-distance)
+
+| Host | mbrotli quality | rscodec bytes | mbrotli bytes | rscodec time (ns) | mbrotli time (ns) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C, `c8i.large` | 6 | 676,365 | 672,433 | 26,473,082 | 29,384,634 |
+| Graviton4, `c8g.large` | 5 | 676,365 | 672,584 | 27,132,650 | 31,255,423 |
+
+On 2026-12-08 in Ohio, both hosts had two vCPUs and 4 GiB of memory. Each cost half the hourly price of its four-vCPU default.
+Xeon ran for 272 seconds at $0.09371/hour. Graviton4 ran for 211 seconds at $0.07948/hour.
+Estimated compute cost was $0.0117 for both runs together, before disk and network charges. Both instances and their volumes were removed. [AWS EC2 on-demand pricing](https://aws.amazon.com/ec2/pricing/on-demand/)
+
+### Recent Distances for Existing Copies
+
+On 4 KiB `canada`, an offline trial priced two-, three-, and four-byte copies with the original block's prefix codes.
+It included the following command's literal count and recalculated subsequent distance codes until the four recent distances matched the original state.
+On 256 chunks, 510 new copies saved 379 bytes. The total was 305,455 bytes. Burli quality 5 wrote 304,820.
+
+A second trial kept existing copies and checked whether a recent distance could encode the same bytes. It also tried extending a copy backwards by up to four bytes.
+The distance changes saved 9,912 bits on `canada`. The extensions saved 298 bits. Of 2,568 accepted distance changes, 2,214 used an exact older distance.
+The trial wrote 304,551 bytes on `canada` and 75,358 on `citm_catalog`. Four decoders recovered every input from both trials.
+
+The quality-4 encoder now checks the three older distances when a chosen backward copy needs a full distance code.
+It uses the first source that matches the entire copy. Long copies that continue across a search boundary keep their existing search.
+Across 58 cases, 49 totals fell, five stayed equal, and four grew by 1 to 33 bytes. All 174 size limits passed. [All quality-4 sizes](results/c307-brotli-q4-reused-distance-sizes.csv)
+
+| Input | Chunk | Previous bytes | Revised bytes | burli Q5 bytes | mbrotli Q5 bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `canada` | 4 KiB | 305,834 | 304,423 | 304,820 | 302,399 |
+| `canada` | 64 KiB | 282,505 | 281,713 | 282,472 | 277,901 |
+| `nci` | 4 KiB | 158,899 | 158,202 | 158,730 | 157,465 |
+| `nci` | 64 KiB | 101,245 | 99,822 | 99,909 | 96,538 |
+
+In the saved host comparison, mbrotli quality 5 became the fastest eligible rival for these four cases on both hosts and in both calling modes.
+The revised 4 KiB `ooffice` total is 676,247 bytes. The host times above measure the earlier 676,365-byte encoder. [Saved rival sizes and times](results/c307-brotli-all-qualities-962a134.csv)
+
+The decoder check covered all 33,902 quality-4 streams and 518 streams at qualities 5 and 6 with 64 KiB and 1 MiB chunks.
+For all 34,420 streams, sessions with 4 KiB input and output buffers gave the one-call bytes. Rscodec, mbrotli, burli, and Google each recovered the original input.

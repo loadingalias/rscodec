@@ -54,58 +54,6 @@ fn decode_session(stream: &[u8], piece: usize, output: usize, window: usize) -> 
     Ok(out)
 }
 
-/// Decodes `stream` into one buffer with `decode_at`, in pieces of `piece` bytes, and slides when it is full.
-fn decode_at_session(stream: &[u8], piece: usize, capacity: usize) -> Result<Vec<u8>, Error> {
-    let mut tables = vec![0; TABLES_MAX];
-    let mut decoder = Decoder::new(&mut tables, [0u8; 0]);
-    let mut buf = vec![0; capacity];
-    let (mut out, mut at, mut start, mut end) = (Vec::new(), 0, 0, 0);
-    for calls in 1.. {
-        assert!(calls <= CALLS_MAX, "the session passes {CALLS_MAX} calls");
-        let progress = decoder.decode_at(&stream[start..end], &mut buf, at, WORK)?;
-        out.extend_from_slice(&buf[at..at + progress.written]);
-        at += progress.written;
-        start += progress.read;
-        match progress.status {
-            Status::Done => break,
-            Status::Input => end = (end + piece).min(stream.len()),
-            Status::Output => at = decoder.slide(&mut buf),
-        }
-    }
-    Ok(out)
-}
-
-/// English text with the words of the dictionary: the guides of this repository.
-fn text() -> Vec<u8> {
-    [
-        include_str!("../README.md"),
-        include_str!("../docs/content/deflate.md"),
-        include_str!("../docs/content/json.md"),
-        include_str!("../docs/content/base64-and-hex.md"),
-    ]
-    .concat()
-    .into_bytes()
-}
-
-/// Bytes with no structure, from a fixed seed.
-fn random(len: usize, seed: u64) -> Vec<u8> {
-    let mut state = seed;
-    (0..len)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state.to_le_bytes()[0]
-        })
-        .collect()
-}
-
-/// Text with repeats that reach `period` bytes back.
-fn far(len: usize, period: usize) -> Vec<u8> {
-    let block = random(period, 7);
-    block.iter().copied().cycle().take(len).collect()
-}
-
 #[test]
 fn known_streams_of_rfc_7932_decode_to_their_bytes() {
     // An empty stream: window 16, then a last and empty meta-block.
@@ -332,8 +280,61 @@ fn a_window_larger_than_the_lent_window_refuses_before_the_tables() {
 
 #[cfg(not(target_family = "wasm"))]
 mod rivals {
-    use super::{CALLS_MAX, Decoder, ErrorKind, Status, TABLES_MAX, WINDOW_MAX, WORK, decode_at_session, decode_once};
-    use super::{decode_session, far, random, text};
+    use super::{
+        CALLS_MAX, Decoder, Error, ErrorKind, Status, TABLES_MAX, WINDOW_MAX, WORK, decode_once, decode_session,
+    };
+
+    /// Decodes `stream` into one buffer with `decode_at`, in pieces of `piece` bytes, and slides when it is full.
+    fn decode_at_session(stream: &[u8], piece: usize, capacity: usize) -> Result<Vec<u8>, Error> {
+        let mut tables = vec![0; TABLES_MAX];
+        let mut decoder = Decoder::new(&mut tables, [0u8; 0]);
+        let mut buf = vec![0; capacity];
+        let (mut out, mut at, mut start, mut end) = (Vec::new(), 0, 0, 0);
+        for calls in 1.. {
+            assert!(calls <= CALLS_MAX, "the session passes {CALLS_MAX} calls");
+            let progress = decoder.decode_at(&stream[start..end], &mut buf, at, WORK)?;
+            out.extend_from_slice(&buf[at..at + progress.written]);
+            at += progress.written;
+            start += progress.read;
+            match progress.status {
+                Status::Done => break,
+                Status::Input => end = (end + piece).min(stream.len()),
+                Status::Output => at = decoder.slide(&mut buf),
+            }
+        }
+        Ok(out)
+    }
+
+    /// English text with the words of the dictionary: the guides of this repository.
+    fn text() -> Vec<u8> {
+        [
+            include_str!("../README.md"),
+            include_str!("../docs/content/deflate.md"),
+            include_str!("../docs/content/json.md"),
+            include_str!("../docs/content/base64-and-hex.md"),
+        ]
+        .concat()
+        .into_bytes()
+    }
+
+    /// Bytes with no structure, from a fixed seed.
+    fn random(len: usize, seed: u64) -> Vec<u8> {
+        let mut state = seed;
+        (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state.to_le_bytes()[0]
+            })
+            .collect()
+    }
+
+    /// Text with repeats that reach `period` bytes back.
+    fn far(len: usize, period: usize) -> Vec<u8> {
+        let block = random(period, 7);
+        block.iter().copied().cycle().take(len).collect()
+    }
 
     /// Google's stream of `input` at `quality` and window `lgwin`.
     fn google(input: &[u8], quality: u8, lgwin: u8) -> Vec<u8> {
