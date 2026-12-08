@@ -26,7 +26,7 @@ use crate::stream::{Progress, Status};
 #[non_exhaustive]
 pub enum Quality {
     /// Quality 4 hashes four or five bytes and can reuse the last distance for a two-byte copy.
-    /// It can reuse an older distance when the entire copy matches there. After 64 KiB it tries a seven-byte key first.
+    /// It can reuse an older distance when the entire copy matches there. After 128 KiB it tries a seven-byte key first.
     Q4,
     /// Quality 5: the last 16 positions of each hash of 4 bytes, and a literal context map.
     Q5,
@@ -70,8 +70,6 @@ pub enum Flush {
     Finish,
 }
 
-/// The stream position where the match finder changes to its larger table.
-const SWITCH_FROM: usize = 1 << 16;
 /// The bytes after the start of a meta-block that choose its kind, and the most bytes of a meta-block of literals.
 /// Each meta-block of literals has its own codes, so it follows a change of the data within this length.
 const LITERAL_WINDOW: usize = 1 << 16;
@@ -512,7 +510,12 @@ where
         };
         let base = s.base;
         let origin = s.origin.wrapping_add(clock(base));
-        let from = SWITCH_FROM.saturating_sub(base);
+        // Quality 4 can finish a 64 KiB session before it starts filling the larger table.
+        let switch_from: usize = match quality {
+            Quality::Q4 => 1 << 17,
+            Quality::Q5 | Quality::Q6 => 1 << 16,
+        };
+        let from = switch_from.saturating_sub(base);
         let window = (1 << self.window_bits) - 16;
         let block = &mut self.block;
         // Each arm runs the parse with the finder of its quality.
@@ -521,7 +524,8 @@ where
                 let mut finder = $finder;
                 if input.is_none() && base == 0 && finder.indexed < finder.from {
                     // From half the prefix onward, two stores per new byte finish the table at the switch.
-                    let to = first.len().saturating_sub(SWITCH_FROM / 2).min(SWITCH_FROM / 2) * 2;
+                    let half = switch_from / 2;
+                    let to = first.len().saturating_sub(half).min(half) * 2;
                     finder.index_to(first, to.min(first.len().saturating_sub(7)));
                 }
                 let need = if second.is_empty() {
@@ -556,7 +560,7 @@ where
                     )
                 };
                 s.lookups = [finder.short.lookups, finder.long.lookups];
-                s.long_indexed = (base + finder.indexed).min(SWITCH_FROM);
+                s.long_indexed = (base + finder.indexed).min(switch_from);
                 need
             }};
         }

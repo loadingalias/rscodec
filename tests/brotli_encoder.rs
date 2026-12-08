@@ -133,8 +133,8 @@ fn related_bytes() -> Vec<u8> {
         .collect()
 }
 
-/// Text, random bytes, far repeats, and a signal: past the first 64 KiB of a stream, where the finder changes, past
-/// the bytes that a session parses ahead, and from a parse to meta-blocks of literals and back.
+/// Text, random bytes, far repeats, and a signal cross both finder switch positions and the session lookahead.
+/// The encoder changes from a parse to meta-blocks of literals and back.
 fn mixed() -> Vec<u8> {
     let text = text();
     [
@@ -243,7 +243,7 @@ fn each_split_of_the_input_gives_the_bytes_of_one_call() {
     for quality in QUALITIES {
         let mut encoder = encoder(quality, 22);
         let one = once(&mut encoder, &input);
-        for piece in [1, 7, 4096, (1 << 16) + 1] {
+        for piece in [1, 7, 4096, (1 << 16) + 1, (1 << 17) + 1] {
             encoder.reset();
             let stream = session(&mut encoder, &input, piece, 1 << 20);
             assert!(stream == one, "{quality:?}, pieces of {piece} bytes");

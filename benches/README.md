@@ -1347,3 +1347,54 @@ The revised 4 KiB `ooffice` total is 676,247 bytes. The host times above measure
 
 The decoder check covered all 33,902 quality-4 streams and 518 streams at qualities 5 and 6 with 64 KiB and 1 MiB chunks.
 For all 34,420 streams, sessions with 4 KiB input and output buffers gave the one-call bytes. Rscodec, mbrotli, burli, and Google each recovered the original input.
+
+### Quality 4 on One Graviton4 Core
+
+At `52b522b`, all five one-call rotations beat mbrotli quality 5. Three of five sessions beat it.
+Each encoder ran once per case at one stack position. The shipped build used CPU 0. Each session used 4 KiB input pieces and output buffers.
+Negative percentages mean rscodec took less time. [Times, sizes, and chunk counts](results/c307-brotli-q4-52b522b-graviton4.csv)
+
+| Input | Chunk | One-call time difference | Session time difference |
+| --- | ---: | ---: | ---: |
+| `canada` | 4 KiB | −13.11% | −14.26% |
+| `canada` | 64 KiB | −14.92% | +18.96% |
+| `nci` | 4 KiB | −11.09% | −7.06% |
+| `nci` | 64 KiB | −9.64% | +18.15% |
+| `ooffice` | 4 KiB | −12.70% | −12.90% |
+
+Google decoded all 3,200 streams outside the timers. Total timed encoding took 0.443 seconds.
+The single-job build finished in 3 minutes 52 seconds on a one-vCPU, 2 GiB `c8g.medium`.
+The instance ran for 341 seconds at $0.03974/hour in Ohio. Estimated compute cost was $0.0038. The instance and its volume were removed. [AWS EC2 on-demand pricing](https://aws.amazon.com/ec2/pricing/on-demand/)
+
+### Copy Distances and the Final Command at Higher Qualities
+
+Two local trials used the sixteen 64 KiB `mozilla` chunks to check whether smaller streams changed the eligible rival.
+The first checked the six offsets of each of the two most recent distances when a backward copy needed a full distance code.
+The second gave the final literal run an existing command symbol with the same insert length code and zero copy length extra bits.
+When the literals finish a meta-block, the decoder skips the copy. [RFC 7932, Section 5](https://www.rfc-editor.org/rfc/rfc7932.html#section-5)
+
+| Encoder | Quality 5 bytes | Quality 6 bytes |
+| --- | ---: | ---: |
+| `52b522b` | 658,793 | 658,651 |
+| Nearby distances | 658,761 | 658,617 |
+| Final command | 658,788 | 658,645 |
+| Both changes | 658,756 | 658,611 |
+
+The combined quality-6 stream was one byte below mbrotli quality 7. Quality 5 still admitted mbrotli quality 6 at 658,665 bytes.
+All four decoders recovered all 96 trial streams. The two changes remain experimental. [Rival sizes and times](results/c307-brotli-all-qualities-962a134.csv)
+
+### When a Quality-4 Session Fills the Long Match Table
+
+The two 64 KiB session losses above share work that the one-call encoder can skip.
+At `52b522b`, a session started populating the long match table after 32 KiB, at two positions per new byte.
+By the end of each 64 KiB chunk, it had indexed 65,529 positions. All searches in that stream used the short table.
+The sixteen chunks of each rotation therefore required 1,048,464 extra table updates. [Measured one-call and session times](#quality-4-on-one-graviton4-core)
+
+One trial indexed every fourth position in the prefix. Twelve of the thirteen 1 MiB totals grew.
+A second trial kept all positions and moved the quality-4 switch to 128 KiB. Table updates now start after 64 KiB.
+The second trial saved 4,937 bytes across all thirteen totals. Seven fell, one stayed equal, and five grew.
+The largest increase was 1,577 bytes for `reymont`. Its session total of 556,620 bytes admits mbrotli quality 6 at 556,162 bytes.
+Both trials met every size limit. Only the `reymont` session changed its fastest eligible rival on either host. [Thirteen size comparisons](results/c307-brotli-q4-long-table-sizes.csv)
+
+The revised encoder gave identical one-call and session bytes on all 26 one-MiB chunks and 32 additional 64 KiB chunks of `canada` and `nci`.
+All four decoders recovered all 58 inputs. The quality-5 and quality-6 finders still switch at 64 KiB.
