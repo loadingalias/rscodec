@@ -1398,3 +1398,5 @@ Both trials met every size limit. Only the `reymont` session changed its fastest
 
 The revised encoder gave identical one-call and session bytes on all 26 one-MiB chunks and 32 additional 64 KiB chunks of `canada` and `nci`.
 All four decoders recovered all 58 inputs. The quality-5 and quality-6 finders still switch at 64 KiB.
+Counters in two local builds recorded 1,048,464 prefix table updates per 64 KiB rotation at `52b522b` and zero at `ca6ff8f`.
+Both builds wrote 281,713 bytes on `canada` and 99,822 on `nci`.
