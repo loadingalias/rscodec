@@ -1458,3 +1458,37 @@ The decoder counted the bits between the shared output boundaries in each actual
 
 Burli used 68,563 bits across the ranges. Rscodec used 80,332. Burli used fewer bits in 697 ranges, more in seven, and the same in five.
 The 11,769-bit difference uses each stream's own prefix codes. A change to rscodec's parse must rebuild those codes to establish the resulting size.
+
+### Short Dictionary Words at Quality 4
+
+At `3e24f46`, rscodec searched each of the 709 copy positions above and returned no match there.
+Burli took 441 copies from the static Brotli dictionary. Each dictionary word had four to seven bytes.
+Of the 268 backward copies, 82 used an older distance in rscodec's cache.
+The other 186 had different five-byte hash keys at their source and destination. [Sources and bit differences for all 709 ranges](results/c307-brotli-q4-citm-copy-sources.csv)
+
+| Burli copy source | Ranges | Bits saved by burli, including the following command |
+| --- | ---: | ---: |
+| Static dictionary | 441 | 8,791 |
+| Backward copy outside the cache, with different keys | 186 | 2,601 |
+| Second, third, or fourth distance in rscodec's cache | 82 | 377 |
+
+The short quality-4 finder previously checked only the dictionary slot for words of eight bytes or more.
+The first trial also checked the short-word slot. On `canada`, 862 of its 865 copies from that slot encoded four decimal digits.
+The second trial required five copied bytes in the short slot. The third accepted four-byte copies there unless all four bytes were decimal digits.
+All three trials rebuilt the prefix codes. Four decoders recovered all 768 inputs from each trial.
+
+| Quality 4, 256 four-KiB chunks | At `3e24f46` | Both slots | Five-byte minimum in the short slot | Exclude four decimal digits in the short slot | Burli quality 5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `citm_catalog` | 75,426 | 73,265 | 73,972 | 73,165 | 73,583 |
+| `canada` | 304,423 | 305,814 | 304,423 | 304,416 | 304,820 |
+| `ooffice` | 676,247 | 676,237 | 676,241 | 676,237 | 677,078 |
+
+The encoder takes the third rule. Across 58 quality-4 cases, 46 totals fell, nine stayed equal, and three grew by at most 201 bytes.
+All 58 passed their Google size limits. Rscodec, Google, mbrotli, and burli decoded all 33,902 streams to their inputs. [All quality-4 sizes](results/c307-brotli-q4-short-dictionary-sizes.csv)
+With 4 KiB input pieces and output buffers, each session produced the bytes of its one-call stream.
+
+On each release host, the sizes change the fastest eligible rival in 12 one-call cases and 11 session cases in the saved first-pass times.
+For four-KiB `citm_catalog`, that rival becomes mbrotli quality 5 on Xeon and quality 7 on Graviton4 in both calling modes. [Saved rival sizes and times](results/c307-brotli-all-qualities-962a134.csv)
+
+On the M1 Pro, the shipped build encoded that rotation in 8,698,000 ns at quality 4. Mbrotli quality 5 took 11,710,584 ns and wrote 71,527 bytes.
+Rscodec took 25.73% less time. Each encoder ran once in the same process. Google decoded all 512 streams outside the timers.

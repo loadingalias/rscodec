@@ -27,6 +27,7 @@ use crate::stream::{Progress, Status};
 pub enum Quality {
     /// Quality 4 hashes four or five bytes and can reuse the last distance for a two-byte copy.
     /// It can reuse an older distance when the entire copy matches there. After 128 KiB it tries a seven-byte key first.
+    /// The short match finder checks both long and short dictionary words.
     Q4,
     /// Quality 5: the last 16 positions of each hash of 4 bytes, and a literal context map.
     Q5,

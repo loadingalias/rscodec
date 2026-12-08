@@ -321,15 +321,14 @@ pub(super) struct Lookups {
 impl Lookups {
     pub(super) const EMPTY: Self = Self { lookups: 0, matches: 0 };
 
-    /// Looks up the words of the hash of `data[at..]` that can beat `out`, in one or two slots.
+    /// Checks both dictionary slots for a word at `at` that can beat `out`.
     #[inline]
-    fn search(
+    fn search<const FOUR_DIGITS: bool>(
         &mut self,
         data: impl InputBytes,
         at: usize,
         max_length: usize,
         max_backward: usize,
-        slots: usize,
         out: &mut Found,
     ) {
         if self.matches < self.lookups >> 7 {
@@ -348,13 +347,13 @@ impl Lookups {
         #[expect(clippy::cast_possible_truncation, reason = "the hash takes the first 4 bytes")]
         let (key, more) = hash14(head[0] as u32);
         let key = key << 1;
-        self.lookups += slots as u64;
+        self.lookups += 2;
         // The key is even, so the bits of both slots are in one word.
-        let used = (USED[key >> 6] >> (key & 63)) & ((1 << slots) - 1);
+        let used = (USED[key >> 6] >> (key & 63)) & 3;
         if used == 0 {
             return;
         }
-        for (slot, &[shortest, longest]) in WORDS[key..key + slots].iter().enumerate() {
+        for (slot, &[shortest, longest]) in WORDS[key..key + 2].iter().enumerate() {
             if used & (1 << slot) == 0 {
                 continue;
             }
@@ -363,7 +362,7 @@ impl Lookups {
             for entry in [longest, shortest].into_iter().take(words) {
                 // A word with other hash bits differs in its first 4 bytes, and matches nothing.
                 if entry >> 16 == more
-                    && word(
+                    && word::<FOUR_DIGITS>(
                         head,
                         (entry & 0x1F) as usize,
                         ((entry >> 5) & 0x7FF) as usize,
@@ -395,7 +394,14 @@ fn words3(bytes: &[u8; WORD_MAX]) -> [u64; 3] {
 
 /// Tests the dictionary word `index` of `len` bytes, and its cuts of up to 9 bytes, against the data `head`.
 #[inline]
-fn word(head: [u64; 3], len: usize, index: usize, max_length: usize, max_backward: usize, out: &mut Found) -> bool {
+fn word<const FOUR_DIGITS: bool>(
+    head: [u64; 3],
+    len: usize,
+    index: usize,
+    max_length: usize,
+    max_backward: usize,
+    out: &mut Found,
+) -> bool {
     if len > max_length {
         return false;
     }
@@ -423,6 +429,10 @@ fn word(head: [u64; 3], len: usize, index: usize, max_length: usize, max_backwar
     };
     let matched = matched.min(len);
     if matched + 10 <= len {
+        return false;
+    }
+    // In a run of decimal digits, four literals can cost fewer bits than a short dictionary reference.
+    if !FOUR_DIGITS && len < 8 && matched == 4 && head[0].to_le_bytes()[..4].iter().all(u8::is_ascii_digit) {
         return false;
     }
     let cut = len - matched;
@@ -667,7 +677,7 @@ impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Finder for Rec
             }
         }
         if DICTIONARY && min_score == out.score {
-            self.lookups.search(data, at, max_length, dictionary, 1, out);
+            self.lookups.search::<false>(data, at, max_length, dictionary, out);
         }
         if !out.long() {
             self.push(key, here);
@@ -826,7 +836,7 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<
         self.tags[key][slot] = tag;
         self.counts[key] = count.checked_add(1).unwrap_or(clock(SLOTS));
         if min_score == out.score {
-            self.lookups.search(data, at, max_length, dictionary, 2, out);
+            self.lookups.search::<true>(data, at, max_length, dictionary, out);
         }
     }
 }
