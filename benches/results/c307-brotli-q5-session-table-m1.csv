@@ -1,0 +1,11 @@
+comparison,operation,input,chunk_bytes,chunks,codec,quality,output_bytes,instructions,cycles,elapsed_ns
+switch-at-128-kib,session,ooffice,65536,16,2c5fc76,5,583847,412701030,102113570,33151250
+switch-at-128-kib,session,ooffice,65536,16,trial,5,583847,385623688,93220529,29860791
+switch-at-128-kib,session,osdb,65536,16,2c5fc76,5,418120,297700089,72321879,22976292
+switch-at-128-kib,session,osdb,65536,16,trial,5,418120,271440293,62143149,19666584
+switch-vs-mbrotli,session,ooffice,65536,16,mbrotli,6,583250,,,25967208
+switch-vs-mbrotli,session,ooffice,65536,16,rscodec,5,583847,,,31487584
+switch-vs-mbrotli,session,osdb,65536,16,rscodec,5,418120,,,25573083
+switch-vs-mbrotli,session,osdb,65536,16,mbrotli,6,418004,,,16173917
+switch-vs-mbrotli,session,dickens,1048576,2,rscodec,5,703738,,,56702416
+switch-vs-mbrotli,session,dickens,1048576,2,mbrotli,7,703481,,,65922917

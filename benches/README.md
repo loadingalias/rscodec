@@ -1667,3 +1667,31 @@ The two 1 MiB controls from each file use that model. Across parsing, splitter f
 
 The repository benchmark ran each pair in one process at one stack position. Google recovered every input.
 A compiler appeared immediately after the `ooffice` session comparison. The release gate still requires both builds on Xeon and Graviton4 at eight stack positions. [Local counters, sizes, and times](results/c307-brotli-q5-binary-m1.csv)
+
+### When Quality 5 Starts Its Long Match Table
+
+At `2c5fc76`, a 64 KiB quality-5 session filled part of the long match table. Every search in that session used the short table.
+Quality 5 now starts filling the long table at 64 KiB and switches to it at 128 KiB. Each input split makes the same switch.
+The same change at quality 6 exceeded two Google size limits. The `reymont` rotation exceeded its limit by 63 bytes and `xml` by 29 bytes.
+Quality 6 keeps its 64 KiB switch. [Size totals for both trials](results/c307-brotli-128k-switch-sizes.csv)
+
+At quality 5, 24 of the 26 one-MiB streams changed. C306, Google, mbrotli, and burli recovered all 26 inputs.
+Input pieces of 1, 4,094, 1, and 4,097 bytes with 63-byte output buffers reproduced each one-call stream.
+The other 33,876 quality-5 streams matched `2c5fc76` in both calling modes. With the existing quality-4 and quality-6 results, all 174 size limits passed.
+
+On M1 Pro, the two builds alternated after each group of four chunks. Each session used 4 KiB input and output pieces.
+
+| 64 KiB input, 16 chunks | Session at `2c5fc76` | Session with 128 KiB switch | Time saved | Instructions saved |
+| --- | ---: | ---: | ---: | ---: |
+| `ooffice` | 33.151 ms | 29.861 ms | 9.93% | 6.56% |
+| `osdb` | 22.976 ms | 19.667 ms | 14.41% | 8.82% |
+
+The repository benchmark then compared the new encoder directly with mbrotli. Each pair ran once in the same process at one stack position.
+On 1 MiB `dickens`, the new size made mbrotli quality 7 eligible. The rscodec session took 13.99% less time.
+Both 64 KiB cases still exceeded the 5% limit. [Paired session times and counters](results/c307-brotli-q5-session-table-m1.csv)
+
+| Session input | rscodec Q5 | Eligible mbrotli | rscodec time change from mbrotli |
+| --- | ---: | ---: | ---: |
+| `ooffice`, 64 KiB | 31.488 ms | 25.967 ms (Q6) | +21.26% |
+| `osdb`, 64 KiB | 25.573 ms | 16.174 ms (Q6) | +58.11% |
+| `dickens`, 1 MiB | 56.702 ms | 65.923 ms (Q7) | −13.99% |

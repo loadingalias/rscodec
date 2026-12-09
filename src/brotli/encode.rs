@@ -517,10 +517,10 @@ where
         };
         let base = s.base;
         let origin = s.origin.wrapping_add(clock(base));
-        // Quality 4 can finish a 64 KiB session before it starts filling the larger table.
+        // Qualities 4 and 5 can finish a 64 KiB session before they start filling the larger table.
         let switch_from: usize = match quality {
-            Quality::Q4 => 1 << 17,
-            Quality::Q5 | Quality::Q6 => 1 << 16,
+            Quality::Q4 | Quality::Q5 => 1 << 17,
+            Quality::Q6 => 1 << 16,
         };
         let from = switch_from.saturating_sub(base);
         let window = (1 << self.window_bits) - 16;
