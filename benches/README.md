@@ -364,6 +364,17 @@ Libdeflate decoded each rival stream and supplied a C reference time.
 The timings cover one stack position. The monitor observed other processes during the `sao` and `dickens` runs.
 The Xeon and Graviton4 release comparisons remain open. [All timings, sizes, and counters](results/c312-deflate-bounded-lookahead-times-m1.csv)
 
+### Lookups for the Next DEFLATE Match
+
+At level 9, the current encoder took 11.763 ms for sixteen 64 KiB `x-ray` chunks on M1 Pro. Zenflate effort 11 took 11.586 ms.
+The outputs totaled 718,702 and 715,547 bytes. The two-byte difference from rscodec level 6 kept the same eligible rival configurations.
+Libdeflate decoded every output from each encoder to its original input. The run used one stack position. [All encoder times and sizes](results/c312-deflate-next-position-times-m1.csv)
+
+The existing parser loads both hash entries for the next position before it searches for the current match.
+Looking up the next position on demand reduced instructions on `x-ray` by about 8% at both levels. Each level used more than 6% more cycles.
+Loading only the four-byte entry early also used more cycles at both levels. Both trials reproduced the existing encoder’s bytes on the binary and text controls.
+The production parser keeps both early loads. [Paired counters against the existing parser](results/c312-deflate-next-position-counters-m1.csv)
+
 ## Compact DEFLATE Match Positions
 
 The prototype stores binary match positions in 16 bits. Each 32 KiB of input updates the active positions.
