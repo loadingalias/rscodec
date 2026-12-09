@@ -1935,3 +1935,22 @@ Rscodec, Google, mbrotli, and burli decoded all 2,243 changed streams to their o
 On the M1 Pro, the 1 MiB session beat mbrotli quality 6 by 14.61%. The 4 KiB one-call rotation still took 9.20% longer than mbrotli quality 5.
 The trial also admitted faster rivals on 512-byte `reymont`. Against `f3bfd2f`, its one-call time grew by 9.72% and its session time by 11.09%.
 The production candidate keeps its existing match keys and copy score. [Times for both encoders and the rivals](results/c307-brotli-decimal-cost-m1.csv)
+
+### Stop Counting Brotli Repeats at the Model Limit
+
+At quality 4, the repeat counter accounted for 29 of 158 encoder samples on 256 four-KiB `canada` chunks.
+It checked all 1,047,296 six-byte positions. Every chunk had enough repeats to reject the signal model within its first 363 positions.
+Checking the limit every 32 positions reduced the total to 70,528. This also lets the high-bit model stop at its own repeat limit.
+
+| Quality-4 M1 Pro rotation | rscodec (ms) | mbrotli quality 5 (ms) | Difference in time |
+| --- | ---: | ---: | ---: |
+| 4 KiB `canada`, one call | 27.180 | 28.121 | −3.35% |
+| 4 KiB `canada`, session | 27.537 | 28.714 | −4.10% |
+| 64 KiB `canada`, one call | 21.199 | 18.737 | +13.14% |
+| 1 MiB `mozilla`, one call | 21.900 | 13.107 | +67.08% |
+
+Each result covers one rotation at one stack position. The process monitor recorded background CPU activity at the end. [Both trials and rival times](results/c307-brotli-repeat-rivals-m1.csv)
+
+Against `f3bfd2f`, the grouped scan used 16.97% fewer cycles on 4 KiB `canada` and 11.05% fewer on 1 MiB `mozilla`.
+The first trial checked after every match. It reduced cycles on `canada` by 14.74% and increased them on `mozilla` by 10.42%.
+All 174 Google size limits passed with the grouped scan. All 101,706 one-call and fragmented streams matched `f3bfd2f`. [Paired CPU counters](results/c307-brotli-repeat-counters-m1.csv)

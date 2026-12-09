@@ -172,8 +172,8 @@ pub(super) fn changes_slowly(sample: &[u8]) -> bool {
 /// all zero, which stay zero after the test.
 pub(super) fn is_signal(window: &[u8], p1: u8, p2: u8, test: &mut [u32]) -> bool {
     let len = window.len();
-    let (repeats, probes) = repeat_count(window);
-    if repeats * 100 >= probes {
+    let probes = window[..len.min(REPEAT_SAMPLE)].array_windows::<6>().len();
+    if has_repeats(window, probes.div_ceil(100)) {
         return false;
     }
     let runs = if len <= RUNS * RUN { (1, len) } else { (RUNS, RUN) };
@@ -181,28 +181,29 @@ pub(super) fn is_signal(window: &[u8], p1: u8, p2: u8, test: &mut [u32]) -> bool
     signed * 10 < utf8 * 9
 }
 
-/// Counts repeated six-byte strings in the fixed prefix of a window.
-fn repeat_count(window: &[u8]) -> (usize, usize) {
+/// Tests the repeat limit once per 32 positions in the fixed prefix.
+fn has_repeats(window: &[u8], limit: usize) -> bool {
     let len = window.len();
     let sample = &window[..len.min(REPEAT_SAMPLE)];
     let mut table = [u16::MAX; 1 << REPEAT_BITS];
-    let (mut probes, mut repeats) = (0_usize, 0_usize);
-    for (i, six) in sample.array_windows::<6>().enumerate() {
-        let four = u32::from_le_bytes([six[0], six[1], six[2], six[3]]);
-        let h = (four.wrapping_mul(0x1E35_A7BD) >> (32 - REPEAT_BITS)) as usize;
-        let earlier = usize::from(table[h]);
-        #[expect(clippy::cast_possible_truncation, reason = "a position of the sample is below 2^12")]
-        let here = i as u16;
-        table[h] = here;
-        probes += 1;
-        if earlier != usize::from(u16::MAX)
-            && sample[earlier..earlier + 6] == *six
-            && (len <= REPEAT_SAMPLE || six.iter().any(|&b| b != six[0]))
-        {
-            repeats += 1;
+    let mut windows = sample.array_windows::<6>().enumerate();
+    let mut repeats = 0;
+    while repeats < limit && windows.len() != 0 {
+        for (i, six) in windows.by_ref().take(32) {
+            let four = u32::from_le_bytes([six[0], six[1], six[2], six[3]]);
+            let h = (four.wrapping_mul(0x1E35_A7BD) >> (32 - REPEAT_BITS)) as usize;
+            let earlier = usize::from(table[h]);
+            #[expect(clippy::cast_possible_truncation, reason = "a position of the sample is below 2^12")]
+            let here = i as u16;
+            table[h] = here;
+            repeats += usize::from(
+                earlier != usize::from(u16::MAX)
+                    && sample[earlier..earlier + 6] == *six
+                    && (len <= REPEAT_SAMPLE || six.iter().any(|&b| b != six[0])),
+            );
         }
     }
-    (repeats, probes)
+    repeats >= limit
 }
 
 /// Tests the high nibbles of the next 512 bytes against two models trained on the last 2 KiB.
@@ -211,7 +212,7 @@ pub(super) fn predicts_high_bits(data: impl InputBytes, end: usize) -> bool {
     const TRAIN: usize = 2048;
     let mut scratch = [0; TRAIN];
     let train = data.sample(end - TRAIN, TRAIN, &mut scratch);
-    if repeat_count(train).0 * 16 > TRAIN {
+    if has_repeats(train, TRAIN / 16 + 1) {
         return false;
     }
     let high = |b: u8| usize::from(b >> 4);
