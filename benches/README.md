@@ -89,6 +89,27 @@ On Graviton4 the same comparison fell by 4% to 24% at level 1 and by up to 1.6% 
 The four-literal path of `22a4348` is the probable cause on Xeon. A paired comparison of both decoders on that host must confirm it.
 Every rscodec row used zero heap after setup. [Graviton4 rows](results/c311-deflate-screen-23d885f-graviton4.csv) · [Xeon rows](results/c311-deflate-screen-23d885f-xeon.csv)
 
+## Test Four Fixed Literals Before Reversing Their Bits
+
+The four-literal path of `22a4348` reversed the bits of four codewords and then tested their range.
+x86-64 has no bit-reversal instruction, so each refused group cost a byte swap and three mask stages. Binary input refuses most groups.
+The decoder now tests the range on the bits as they arrive and reverses only an accepted group.
+A scratch program compared both tests on all 4,294,967,296 words. They agreed on each word and accepted the same 429,981,696.
+
+Each host timed the 116 level-1 cases again with the settings of the screen above. The table compares the two runs, each at one stack position.
+The binary inputs are `mozilla`, `ooffice`, `sao`, `x-ray`, `samba`, `osdb`, and `mr`.
+
+| Level-1 cases | Median ratio to the fastest rival | Cases over 5% | Median change against sirocco |
+| --- | --- | --- | ---: |
+| Xeon, 56 binary cases | 1.045 to 0.980 | 27 to 10 | −4.3% |
+| Xeon, 60 other cases | 0.960 to 0.934 | 3 to 1 | −2.7% |
+| Graviton4, 56 binary cases | 0.953 to 0.954 | 0 to 0 | 0.0% |
+| Graviton4, 60 other cases | 0.947 to 0.944 | 2 to 1 | +0.2% |
+
+The largest remaining Xeon binary gaps were one-call `ooffice` at 1 MiB and 64 KiB with 8.6% and 8.3%, and one-call 1 MiB `mozilla` with 7.0%.
+The 64 KiB `twitter` session gave 21.6% on Xeon, and one-call 1 MiB `webster` gave 18.2% on Graviton4. Both need a second measurement.
+Each of the 522 rows on each host decoded its chunks. [Xeon rows](results/c311-deflate-fixed-test-xeon.csv) · [Graviton4 rows](results/c311-deflate-fixed-test-graviton4.csv)
+
 ## DEFLATE Buffer Alignment
 
 The DEFLATE benchmarks align caller inputs, outputs, and retained history to 64 bytes.

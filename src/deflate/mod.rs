@@ -277,11 +277,13 @@ impl Reader<'_> {
     #[inline(always)]
     const fn fixed_literals(&self) -> Option<[u8; 4]> {
         let [a, b, c, d, ..] = self.buf.to_le_bytes();
-        let codes = u32::from_le_bytes([a, b, c, d]).reverse_bits().swap_bytes();
-        let literals = codes.wrapping_sub(0x3030_3030);
-        // A code below 0x30 borrows into its high bit. A code above 0xbf has both high bits set.
-        if ((literals & !codes) | (codes & (codes << 1))) & 0x8080_8080 == 0 {
-            Some(literals.to_le_bytes())
+        let raw = u32::from_le_bytes([a, b, c, d]);
+        // Each codeword arrives with its first bit lowest. A code from 0xc0 starts with 11. A code below 0x30 starts
+        // with 00 and then has at most one of its next two bits. The test needs no bit reversal, which x86-64 has no
+        // instruction for, so a refused group of binary bytes costs a few operations.
+        let pair = raw & (raw >> 1);
+        if (pair | !(raw | (raw >> 1) | (pair >> 2))) & 0x0101_0101 == 0 {
+            Some(raw.reverse_bits().swap_bytes().wrapping_sub(0x3030_3030).to_le_bytes())
         } else {
             None
         }
