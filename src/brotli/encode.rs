@@ -88,35 +88,36 @@ const fn clock(position: usize) -> u32 {
 
 const Q4_SHORT_KEYS: usize = 1 << 15;
 const Q4_LONG_KEYS: usize = 1 << 18;
-const TAG_SHORT_KEYS: usize = 1 << 14;
+const Q5_SHORT_KEYS: usize = 1 << 13;
+const Q6_SHORT_KEYS: usize = 1 << 14;
+const TAG_SHORT_SLOTS: usize = 32;
 const TAG_LONG_KEYS: usize = 1 << 16;
 
 type Q4Finder<'a> = Switch<Recent<'a, Q4_SHORT_KEYS, 5, true>, Recent<'a, Q4_LONG_KEYS, 7, false>>;
-type TagFinder<'a, const SLOTS: usize> =
-    Switch<Tagged<'a, TAG_SHORT_KEYS, SLOTS, 4>, Tagged<'a, TAG_LONG_KEYS, SLOTS, 5>>;
+type TagFinder<'a, const SHORT_KEYS: usize, const LONG_SLOTS: usize> =
+    Switch<Tagged<'a, SHORT_KEYS, TAG_SHORT_SLOTS, 4>, Tagged<'a, TAG_LONG_KEYS, LONG_SLOTS, 5>>;
 
 impl Quality {
     /// The words of the match finder.
     const fn hash_words(self) -> usize {
         match self {
             Self::Q4 => (Q4_SHORT_KEYS + Q4_LONG_KEYS) * 4,
-            Self::Q5 | Self::Q6 => (TAG_SHORT_KEYS + TAG_LONG_KEYS) * (1 + self.slots()),
+            Self::Q5 | Self::Q6 => self.tagged_shape().0 + TAG_LONG_KEYS + self.tag_bytes(),
         }
     }
 
-    /// The positions that the ring of each hash keeps.
-    const fn slots(self) -> usize {
+    /// The number of short hash rows and the positions per long hash row.
+    const fn tagged_shape(self) -> (usize, usize) {
         match self {
-            Self::Q4 | Self::Q5 => 16,
-            Self::Q6 => 32,
+            Self::Q4 => (0, 0),
+            Self::Q5 => (Q5_SHORT_KEYS, 16),
+            Self::Q6 => (Q6_SHORT_KEYS, 32),
         }
     }
 
     const fn tag_bytes(self) -> usize {
-        match self {
-            Self::Q4 => 0,
-            Self::Q5 | Self::Q6 => (TAG_SHORT_KEYS + TAG_LONG_KEYS) * self.slots(),
-        }
+        let (short_keys, long_slots) = self.tagged_shape();
+        short_keys * TAG_SHORT_SLOTS + TAG_LONG_KEYS * long_slots
     }
 
     /// The literal context maps that a meta-block tries.
@@ -318,8 +319,9 @@ where
             .filter(|&o| self.s.epoch == 0 && o < u32::MAX / 2);
         let origin = if let Some(origin) = origin {
             // Clear stale short rows when the previous input covered at least as many bytes as their counts.
-            if self.quality != Quality::Q4 && self.s.read >= size_of::<[u32; TAG_SHORT_KEYS]>() as u64 {
-                self.words.as_mut()[..TAG_SHORT_KEYS].fill(0);
+            let (short_keys, _) = self.quality.tagged_shape();
+            if short_keys != 0 && self.s.read >= (short_keys * size_of::<u32>()) as u64 {
+                self.words.as_mut()[..short_keys].fill(0);
             }
             origin
         } else {
@@ -468,7 +470,10 @@ where
         let hash = &mut self.words.as_mut()[..self.quality.hash_words()];
         let positions = match self.quality {
             Quality::Q4 => hash,
-            q => &mut hash[TAG_SHORT_KEYS * (1 + q.slots()) + TAG_LONG_KEYS..],
+            q => {
+                let (short_keys, _) = q.tagged_shape();
+                &mut hash[short_keys * (1 + TAG_SHORT_SLOTS) + TAG_LONG_KEYS..]
+            }
         };
         let now = s.origin.wrapping_add(clock(local));
         let count = positions.len() as u64;
@@ -596,25 +601,25 @@ where
                 };
                 run!(finder)
             }
-            Quality::Q5 => run!(tag_finder::<16>(hash, tags, origin, from, window, s)),
-            Quality::Q6 => run!(tag_finder::<32>(hash, tags, origin, from, window, s)),
+            Quality::Q5 => run!(tag_finder::<Q5_SHORT_KEYS, 16>(hash, tags, origin, from, window, s)),
+            Quality::Q6 => run!(tag_finder::<Q6_SHORT_KEYS, 32>(hash, tags, origin, from, window, s)),
         }
     }
 }
 
-/// The tagged finders of rings of `SLOTS` positions in the tables `hash` and `tags`, for the stream of `s`.
-fn tag_finder<'a, const SLOTS: usize>(
+/// The tagged finders with 32 positions per short row and `LONG_SLOTS` per long row.
+fn tag_finder<'a, const SHORT_KEYS: usize, const LONG_SLOTS: usize>(
     hash: &'a mut [u32],
     tags: &'a mut [u8],
     origin: u32,
     from: usize,
     history: usize,
     s: &State,
-) -> TagFinder<'a, SLOTS> {
-    let (short_counts, rest) = hash.split_at_mut(TAG_SHORT_KEYS);
-    let (short_positions, rest) = rest.split_at_mut(TAG_SHORT_KEYS * SLOTS);
+) -> TagFinder<'a, SHORT_KEYS, LONG_SLOTS> {
+    let (short_counts, rest) = hash.split_at_mut(SHORT_KEYS);
+    let (short_positions, rest) = rest.split_at_mut(SHORT_KEYS * TAG_SHORT_SLOTS);
     let (long_counts, long_positions) = rest.split_at_mut(TAG_LONG_KEYS);
-    let (short_tags, long_tags) = tags.split_at_mut(TAG_SHORT_KEYS * SLOTS);
+    let (short_tags, long_tags) = tags.split_at_mut(SHORT_KEYS * TAG_SHORT_SLOTS);
     Switch {
         short: Tagged {
             counts: table(short_counts),

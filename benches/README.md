@@ -1726,3 +1726,39 @@ On M1 Pro, the encoder retired 12.32% fewer instructions on 64 KiB `ooffice` and
 In sessions it retired 12.33% and 13.64% fewer instructions. The `ooffice` session took 28.682 ms against 33.745 ms at `232e2c0`.
 Each pair alternated after four chunks and verified equal output. The monitor saw system scanning, rustdoc, or a compiler during the other three comparisons.
 Their elapsed times are provisional. [Paired counters and timing conditions](results/c307-brotli-replay-m1.csv)
+
+### Deeper Short Match Rows at Quality 5
+
+Quality 5 previously kept 16 positions in each of 16,384 short hash rows. It now keeps 32 in each of 8,192 rows.
+This keeps 262,144 positions and saves 32 KiB of row counts. The caller lends 2,283,800 words, down from 2,291,992.
+Buffers sized for the previous encoder also produced the same streams at windows 10, 22, and 24.
+
+Across the 58 quality-5 rotations, 47 totals fell, eight stayed equal, and three rose. All 58 met Google's size limit.
+The other 116 size limits also passed. Of 33,902 quality-5 streams, 4,236 changed from the encoder with bounded replay.
+C306, Google, mbrotli, and burli recovered every changed input. Sessions with fragmented input and 63-byte outputs reproduced all 33,902 one-call streams. [Sizes and changed streams](results/c307-brotli-q5-deeper-rows.csv)
+
+| 64 KiB input, 16 chunks | Previous Q5 bytes | Current Q5 bytes | mbrotli Q6 bytes | Fastest eligible mbrotli in saved host times |
+| --- | ---: | ---: | ---: | --- |
+| `ooffice` | 583,847 | 583,244 | 583,250 | Q7 on Graviton4, Q8 on Xeon |
+| `osdb` | 418,120 | 417,771 | 418,004 | Q9 on both hosts |
+
+At these sizes, mbrotli quality 6 exceeds both output totals. Each host and calling mode selects its fastest eligible rival from 18 saved configurations.
+On Graviton4, the selection changed in 12 one-call cases and 13 sessions at quality 5. On Xeon it changed in 13 and 14. [Saved rival sizes and times](results/c307-brotli-all-qualities-962a134.csv)
+
+On M1 Pro, each input and calling mode ran once in one process at one stack position. Google decoded each output outside the timer.
+The table shows the time against the rival selected by the Graviton4 measurements.
+
+| 64 KiB input | Calling mode | rscodec Q5 | mbrotli | Rscodec time change |
+| --- | --- | ---: | ---: | ---: |
+| `ooffice` | One call | 25.895 ms | 31.887 ms (Q7) | −18.79% |
+| `ooffice` | Session | 25.860 ms | 31.110 ms (Q7) | −16.88% |
+| `osdb` | One call | 16.500 ms | 27.145 ms (Q9) | −39.22% |
+| `osdb` | Session | 27.312 ms | 26.658 ms (Q9) | +2.45% |
+
+Another process ran during the one-call `ooffice` comparison. Its elapsed times are provisional. The monitor saw no competing work during the other three comparisons.
+Against the Xeon-selected mbrotli quality 8, the Mac `ooffice` session took 24.43% less time.
+A 512-byte `reymont` rotation took 2.62% longer than mbrotli quality 7 in one call. A compiler overlapped the 1 MiB `ooffice` control. [Raw times and observed processes](results/c307-brotli-q5-deeper-m1.csv)
+
+The Graviton4 comparison list covers all 174 one-call cases and the two 64 KiB quality-5 sessions.
+It requires 291 distinct rotations. Earlier host times put encoding at about 31.45 seconds for one pass.
+Release qualification requires eight stack positions per host and build. [Comparison list](results/c307-brotli-q5-deeper-graviton4-plan.csv)
