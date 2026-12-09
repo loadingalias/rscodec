@@ -1871,3 +1871,23 @@ At 4 KiB, burli quality 5 wrote 304,820 bytes. Only mbrotli quality 5 of the two
 One M1 Pro rotation took 45.954 ms in one call and 47.474 ms in sessions. Mbrotli took 28.263 ms and 28.467 ms.
 The process monitor observed another process during both 4 KiB comparisons.
 At 64 KiB, one call took 27.271 ms against mbrotli's 19.786 ms, with no competing process observed. [Times and encoded sizes](results/c307-brotli-decimal-key-m1.csv)
+
+### Remaining Graviton4 Comparisons at `f48c737`
+
+The last Graviton4 screen at `854e4ed` had 45 one-call cases more than 5% slower than their rivals.
+At the revised sizes, 23 retain the same rival. The selection used the first saved rotation of all 18 rival configurations for each input and operation.
+The other 22 need a different rival. Each current host result remains open.
+
+The comparison list starts with the largest previous loss among the 23. It runs 44 distinct configurations in 13 input groups.
+Their recorded encoding times totaled 1.59 seconds on one Graviton4 core. Building, decoding the output, and process startup take additional time.
+The list works with `benches/brotli/screen.py`. Its timing columns refer to `854e4ed`. [Comparison list](results/c307-brotli-f48c737-graviton4-prior-losses.csv)
+
+The first case compares two 1 MiB `mozilla` chunks at quality 4 with mbrotli quality 5.
+A single M1 Pro profile recorded 191 rscodec encoder samples. Match parsing accounted for 74, block splitting for 42, and prefix codes for 23.
+Literal and command emission accounted for 20. Samply also recorded 152 mbrotli encoder samples. Other processes ran during profiling.
+
+One trial visited histogram counts directly. On `mozilla`, it saved 6.40% of the instructions but used 3.38% more cycles.
+It also used 2.35% more cycles on 512-byte `dickens`. The encoder keeps the existing bit mask. [Paired counters](results/c307-brotli-histogram-visit-m1.csv)
+
+Doubling the minimum block length for the 13-context literal model left `mozilla` unchanged and added 1,213 bytes on `ooffice`.
+Doubling it for the one-context literal model added 123 bytes on `mozilla`. Both comparisons used two 1 MiB chunks at quality 4.
