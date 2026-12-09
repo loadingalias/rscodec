@@ -1826,3 +1826,28 @@ C306, Google, mbrotli, and burli recovered all 13 changed streams. Fragmented in
 
 Five streaming tests passed on 32-bit Wasmtime. Google recovered three streams longer than 4 GiB, one per quality.
 In a separate build, the match finder admitted copies beyond the declared window. Google rejected the quality-4 text stream with a 10-bit window.
+
+### Brotli Match Ranges and Tree Weights
+
+The match finder checks the end of a copied range once. Hash widths stay constant or increase as the stream advances.
+The Huffman builder keeps its two queues. A 32-bit sort key holds a frequency and a ten-bit symbol.
+A meta-block holds at most 1 MiB. Even 704 leaves raised to that weight have a sum below the queue sentinel.
+
+On the M1 Pro, an encoder that owns two vectors fell from 33,824 to 28,192 bytes, excluding their buffers.
+All 101,706 one-call streams and their fragmented encodes matched `0270357`. All 174 size limits passed.
+
+Across two 1 MiB chunks, moving the range check reduced retired instructions by 2.48% on quality-4 `mozilla` and 8.76% on quality-5 `xml`.
+With the smaller tree weights, quality-4 `canada` used 0.57% fewer cycles at 4 KiB. Quality-5 `xml` used 1.45% fewer at 1 MiB.
+Quality-5 `dickens` used 0.19% more at 512 B. Each pair ran once. The CSV identifies other processes observed during each pair.
+
+Three trials shared DEFLATE's in-place Huffman builder. Each reproduced every stream. Sorting small weights into buckets and directly sizing four-symbol trees gave separate controls.
+All three increased cycles on 512 B `dickens` by at least 2%. The encoder keeps the two-queue builder.
+
+On 4 KiB `canada`, 189,369 of 414,130 searches found only positions from a previous stream. Clearing the rows saved 3.99% of cycles there.
+The same trial increased cycles by 4.74% on 64 KiB `osdb`. A stream number in each row increased cycles by 19.74% on 1 MiB `mozilla`.
+The encoder keeps its existing reset policy. [Paired counters, sizes, and elapsed times](results/c307-brotli-match-and-tree-m1.csv)
+
+Four quality-4 one-call comparisons used the new encoder on M1 Pro. Each ran one rotation at one stack position. Google decoded each stream.
+On two 1 MiB chunks, `reymont` took 43.329 ms against mbrotli's 42.833 ms. The difference was 1.16%.
+The larger losses were `dickens` at 51.006 ms against 39.073 ms, and `mozilla` at 26.031 ms against 14.039 ms.
+On 256 chunks of 4 KiB, `canada` took 46.558 ms against burli's 19.764 ms. The process monitor recorded no competing work in these four pairs. [Times and encoded sizes](results/c307-brotli-compact-tree-rivals-m1.csv)

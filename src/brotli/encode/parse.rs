@@ -475,11 +475,13 @@ pub(super) trait Finder {
     fn store(&mut self, data: impl InputBytes, at: usize);
 
     /// Indexes the positions of a copy that have enough bytes for their hash.
-    fn store_range(&mut self, data: impl InputBytes, range: Range<usize>, end: usize) {
+    fn store_range(&mut self, data: impl InputBytes, mut range: Range<usize>, end: usize) {
+        // The hash width can only increase. Each position before the last complete hash also fits.
+        while !range.is_empty() && range.end - 1 + self.reach(range.end - 1) > end {
+            range.end -= 1;
+        }
         for at in range {
-            if at + self.reach(at) <= end {
-                self.store(data, at);
-            }
+            self.store(data, at);
         }
     }
 

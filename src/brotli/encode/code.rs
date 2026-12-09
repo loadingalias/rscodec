@@ -32,6 +32,12 @@ impl Sink for Count {
 /// The largest alphabet: the insert-and-copy symbols.
 pub(super) const ALPHABET_MAX: usize = 704;
 
+/// The low bits of a sort key order tied leaves by descending symbol number.
+const SYMBOL_BITS: u32 = ALPHABET_MAX.next_power_of_two().trailing_zeros();
+const SYMBOL_MASK: u32 = (1 << SYMBOL_BITS) - 1;
+const _: () = assert!(super::meta::META_MAX <= (i32::MAX as usize >> SYMBOL_BITS));
+const _: () = assert!(ALPHABET_MAX * super::meta::META_MAX < u32::MAX as usize);
+
 /// The longest codeword of a symbol, and of a code length symbol.
 const LENGTH_MAX: u32 = 15;
 const CODE_LENGTH_MAX: u32 = 5;
@@ -53,9 +59,9 @@ const LENGTH_OF_LENGTH: [(u64, u32); 6] = [(0, 2), (7, 4), (3, 3), (2, 2), (1, 2
 pub(super) struct Tree {
     /// Each leaf as its count above the complement of its symbol, so ascending keys put equal counts in descending
     /// symbol order, and an end that no count reaches.
-    keys: [u64; ALPHABET_MAX + 1],
+    keys: [u32; ALPHABET_MAX + 1],
     /// The count of each inner node, in the order the merge makes them.
-    weights: [u64; ALPHABET_MAX],
+    weights: [u32; ALPHABET_MAX],
     /// The parent of each leaf, then of each inner node.
     parents: [u16; 2 * ALPHABET_MAX],
     /// The depth of each inner node.
@@ -72,12 +78,13 @@ impl Tree {
 
     /// The symbol of the leaf `i`.
     fn symbol(&self, i: usize) -> usize {
-        0xFFFF - (self.keys[i] & 0xFFFF) as usize
+        (SYMBOL_MASK - (self.keys[i] & SYMBOL_MASK)) as usize
     }
 
     /// Makes the leaf `i` of `symbol` with `count`.
+    #[expect(clippy::cast_possible_truncation, reason = "a symbol is below 704")]
     fn leaf(&mut self, i: usize, symbol: usize, count: u32) {
-        self.keys[i] = (u64::from(count) << 16) | (0xFFFF - symbol as u64);
+        self.keys[i] = (count << SYMBOL_BITS) | (SYMBOL_MASK - symbol as u32);
     }
 }
 
@@ -113,22 +120,24 @@ fn lengths(n: usize, limit: u32, depth: &mut [u8], tree: &mut Tree) {
         depth[tree.symbol(0)] = 1;
         return;
     }
-    let mut floor: u64 = 1;
+    let mut floor: u32 = 1;
     loop {
         if floor > 1 {
             for key in &mut tree.keys[..n] {
-                *key = (*key).max(floor << 16 | (*key & 0xFFFF));
+                *key = (*key).max(floor << SYMBOL_BITS | (*key & SYMBOL_MASK));
             }
         }
         tree.keys[..n].sort_unstable();
-        // Each queue ends in a count that no node reaches, so a take tests no end. Counts stay below 2^48, and
-        // indexes below 1,408, so the arithmetic wraps without a check.
-        tree.keys[n] = u64::MAX;
+        // The floor stops by META_MAX, where all leaves have equal weight. Even then the sum fits u32.
+        // The sentinel exceeds every node weight, and each node index is below 1,408.
+        tree.keys[n] = u32::MAX;
         let (mut i, mut j) = (0, 0);
         for k in 0..n - 1 {
-            tree.weights[k] = u64::MAX;
+            tree.weights[k] = u32::MAX;
             let mut take = |tree: &Tree| {
-                let (leaf, inner) = (tree.keys[i] >> 16, tree.weights[j]);
+                // A real leaf has a clear sign bit. The signed shift keeps the sentinel at u32::MAX.
+                let leaf = (tree.keys[i].cast_signed() >> SYMBOL_BITS).cast_unsigned();
+                let inner = tree.weights[j];
                 if leaf <= inner {
                     i = i.wrapping_add(1);
                     (i.wrapping_sub(1), leaf)
