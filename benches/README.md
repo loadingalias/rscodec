@@ -819,4 +819,26 @@ The shipped Rust release build used a reusable decoder of 9,248 bytes. Both deco
 Each pair ran once. The process monitor reported no competing work.
 In an earlier build, 380 of 943 samples were in byte copies from literals and matches.
 The decoder now copies short ranges in fixed widths and charges each complete sequence before writing it.
-The fastest eligible pure-Rust decoder and both release hosts remain open. [Archive decoder](../docs/content/zstd.md)
+Both release hosts still need the archive speed comparison. [Archive decoder](../docs/content/zstd.md)
+
+### Four Huffman Streams in Zstandard Blocks
+
+The 82 reference frames contained 1,585,370 literals in four-stream Huffman sections and 109 in single-stream sections.
+The decoder now reads one literal from each independent stream before advancing to the next group.
+Each stream checks its own end bit. The reusable decoder occupies 9,248 bytes on the M1 Pro.
+
+Against `afa7c83`, one-call decode took 3.40% fewer cycles on 275,000 bytes of `dickens` and 5.20% fewer on `mozilla`.
+The `dickens` session with 4 KiB buffers used 2.91% fewer cycles. One call on 4,096 bytes of `ooffice` used 1.46% fewer.
+All four cases retired more instructions. A separate trial grouped the sequence fields. It reduced instructions but raised cycles on two controls.
+Each pair ran once. The process monitor observed no competing work. [Paired cycles, instructions, and times](results/c304-zstd-four-huffman-streams-m1.csv)
+
+The same 103,007-byte checksummed `dickens` frame supplied the comparison with ruzstd 0.9.0.
+Both decoders reused state, wrote into caller-owned destinations, and verified the checksum. The session used 4 KiB input and output.
+
+| Operation | rscodec | ruzstd 0.9.0 |
+| --- | ---: | ---: |
+| One call | 1.033 ms | 1.144 ms |
+| Session | 1.099 ms | 1.136 ms |
+
+Both comparisons used one M1 Pro stack position. Release qualification also needs competing Rust decoders on the same frames.
+One candidate publishes AVX2 results for Silesia frames produced by its encoder. [zstd-codec measurements](https://docs.rs/crate/zstd-codec/0.10.1)

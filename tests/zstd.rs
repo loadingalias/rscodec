@@ -60,6 +60,36 @@ fn archive_frames_recover_reference_blocks_and_dictionary_matches() {
 }
 
 #[test]
+fn each_huffman_stream_ends_at_its_own_last_literal() {
+    // Two one-bit codes give four streams of seven, seven, seven, and four literals.
+    let frame = [
+        0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x19, 0x85, 0, 0, 0x96, 1, 3, 0x80, 0x10, 1, 0, 1, 0, 1, 0, 0x96, 0xd3, 0xa4,
+        0x19, 0,
+    ];
+    let expected = [
+        0, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1,
+    ];
+    let mut output = [0xa5; 25];
+    let mut scratch = [0; 25];
+    let mut decoder = Decoder::new();
+    let done = decoder
+        .decode(&frame, &mut output, &mut scratch, Dictionary::None, LIMITS)
+        .expect("four literal streams");
+    assert_eq!(
+        (done.read, done.written, output),
+        (frame.len(), expected.len(), expected)
+    );
+    for i in 20..24 {
+        let mut short = frame;
+        short[i] >>= 1;
+        let error = decoder
+            .decode(&short, &mut output, &mut scratch, Dictionary::None, LIMITS)
+            .expect_err("missing literal bit");
+        assert_eq!(error.kind, ErrorKind::Data);
+    }
+}
+
+#[test]
 fn archive_refuses_the_wrong_dictionary_before_writing_output() {
     let mut decoder = Decoder::new();
     let mut output = [0xa5; 548];

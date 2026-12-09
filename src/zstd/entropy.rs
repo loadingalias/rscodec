@@ -319,19 +319,34 @@ impl Huffman {
         Ok(())
     }
 
-    pub(super) fn decode(&self, input: &[u8], output: &mut [u8]) -> Result<()> {
+    pub(super) fn decode<const N: usize>(&self, mut lanes: [(Bits<'_>, &mut [u8]); N]) -> Result<()> {
+        const { assert!(N == 1 || N == 4) }
         if self.log == 0 {
             return Err(ErrorKind::Data);
         }
-        let mut bits = Bits::new(input)?;
-        for dst in output {
+        let symbol = |bits: &mut Bits<'_>| -> Result<u8> {
             if bits.available < u32::from(self.log) {
                 bits.refill();
             }
-            let (symbol, n) = self.entries[usize::from(((bits.word >> 48) as u16) >> (16 - self.log))];
+            let (value, n) = self.entries[usize::from(((bits.word >> 48) as u16) >> (16 - self.log))];
             bits.consume(n)?;
-            *dst = symbol;
+            Ok(value)
+        };
+        // The last stream has at most as many literals as each preceding stream.
+        let common = lanes[N - 1].1.len();
+        for pos in 0..common {
+            for (bits, out) in &mut lanes {
+                out[pos] = symbol(bits)?;
+            }
         }
-        if bits.left() == 0 { Ok(()) } else { Err(ErrorKind::Data) }
+        for (mut bits, out) in lanes {
+            for byte in &mut out[common..] {
+                *byte = symbol(&mut bits)?;
+            }
+            if bits.left() != 0 {
+                return Err(ErrorKind::Data);
+            }
+        }
+        Ok(())
     }
 }

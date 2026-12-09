@@ -181,18 +181,22 @@ impl Tables {
             self.huff.load(&mut streams, work)?;
         }
         if format == 0 {
-            self.huff.decode(streams, dst)?;
+            self.huff.decode([(Bits::new(streams)?, &mut *dst)])?;
         } else {
-            let jumps = take(&mut streams, 6)?;
-            let len = n.div_ceil(4);
+            let jumps = take(&mut streams, 6)?.as_chunks::<2>().0;
+            let width = n.div_ceil(4);
             let mut tail = &mut *dst;
-            for field in jumps.as_chunks::<2>().0 {
-                let (section, rest) = tail.split_at_mut_checked(len).ok_or(ErrorKind::Data)?;
-                self.huff
-                    .decode(take(&mut streams, usize::from(u16::from_le_bytes(*field)))?, section)?;
-                tail = rest;
-            }
-            self.huff.decode(streams, tail)?;
+            let mut lane = |field: [u8; 2]| -> Result<_> {
+                let bits = Bits::new(take(&mut streams, usize::from(u16::from_le_bytes(field)))?)?;
+                let output = tail.split_off_mut(..width).ok_or(ErrorKind::Data)?;
+                Ok((bits, output))
+            };
+            self.huff.decode([
+                lane(jumps[0])?,
+                lane(jumps[1])?,
+                lane(jumps[2])?,
+                (Bits::new(streams)?, tail),
+            ])?;
         }
         Ok(Literals::Bytes(dst))
     }
