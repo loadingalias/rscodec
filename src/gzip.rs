@@ -79,6 +79,18 @@ impl Encoder {
         Self(wrapper::Encoder::new(level))
     }
 
+    /// Initializes the caller's box at `level`. The match tables and buffers stay off the thread stack.
+    #[cfg(feature = "std")]
+    #[must_use]
+    #[expect(unsafe_code, reason = "the wrapper initializes the only field of the boxed encoder")]
+    pub fn in_box(mut storage: std::boxed::Box<core::mem::MaybeUninit<Self>>, level: Level) -> std::boxed::Box<Self> {
+        // SAFETY: The box owns the whole encoder. Its single field occupies its final address.
+        unsafe {
+            wrapper::Encoder::write_at(&raw mut (*storage.as_mut_ptr()).0, level);
+            storage.assume_init()
+        }
+    }
+
     /// The most bytes that a member of `len` input bytes takes, when no call gives [`Flush::Sync`]: the bound of
     /// [`deflate::Encoder`], the header, and the trailer.
     #[must_use]

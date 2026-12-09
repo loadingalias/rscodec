@@ -369,6 +369,35 @@ impl Encoder {
         }
     }
 
+    /// Initializes the caller's box at `level`. The match tables and buffers stay off the thread stack.
+    #[cfg(feature = "std")]
+    #[must_use]
+    #[expect(unsafe_code, reason = "write_at initializes the entire boxed encoder")]
+    pub fn in_box(mut storage: std::boxed::Box<core::mem::MaybeUninit<Self>>, level: Level) -> std::boxed::Box<Self> {
+        // SAFETY: The box owns aligned space for one encoder.
+        unsafe {
+            Self::write_at(storage.as_mut_ptr(), level);
+            storage.assume_init()
+        }
+    }
+
+    /// Initializes an encoder at its final address.
+    ///
+    /// # Safety
+    /// `dst` must point to aligned, writable storage for one encoder under exclusive access.
+    #[cfg(feature = "std")]
+    #[expect(unsafe_code, reason = "each field is initialized inside the caller's allocation")]
+    pub(crate) unsafe fn write_at(dst: *mut Self, level: Level) {
+        // SAFETY: Each projection addresses a separate field. Both buffers contain bytes.
+        unsafe {
+            Matcher::write_at(&raw mut (*dst).m);
+            (&raw mut (*dst).window).write_bytes(0, 1);
+            (&raw mut (*dst).pending).write_bytes(0, 1);
+            (&raw mut (*dst).s).write(State::new(level));
+            (&raw mut (*dst).w).write(Work::NEW);
+        }
+    }
+
     /// The most bytes that a stream of `len` input bytes takes, when no call gives [`Flush::Sync`]. An output
     /// of this length holds the whole stream in one call.
     #[must_use]

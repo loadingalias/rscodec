@@ -345,24 +345,41 @@ fn choose_min_len(used: usize, depth: u32) -> u32 {
 }
 
 impl Matcher {
-    pub(super) const NEW: Self = Self {
-        head: Heads([[0; 2]; 1 << HASH_BITS]),
-        prev: [FAR; WINDOW],
-        seqs: [Seq {
-            lits: 0,
-            len: 0,
-            dist: 0,
-        }; SEQ_MAX],
-        block: Block::NEW,
-        pos: 0,
-        origin: ORIGIN_MIN,
-        stream: 0,
-        misses: 0,
-        hash_shift: 32 - HASH_BITS,
-        search_mode: SearchMode::Unset,
-        wide_prefix_bits: HASH_BITS.to_le_bytes()[0],
-        short_distance: 0,
+    pub(super) const NEW: Self = {
+        let mut slot = core::mem::MaybeUninit::uninit();
+        // SAFETY: The slot has space for Self. write_at initializes every field.
+        #[expect(unsafe_code, reason = "the complete match finder occupies the local slot")]
+        unsafe {
+            Self::write_at(slot.as_mut_ptr());
+            slot.assume_init()
+        }
     };
+
+    /// Initializes each match table at its final address.
+    ///
+    /// # Safety
+    /// `dst` must point to aligned, writable storage for one match finder under exclusive access.
+    #[expect(
+        unsafe_code,
+        reason = "the caller owns aligned storage for the complete match finder"
+    )]
+    pub(super) const unsafe fn write_at(dst: *mut Self) {
+        // SAFETY: Each projection addresses a separate field. Seq contains three integers.
+        unsafe {
+            (&raw mut (*dst).head).write_bytes(0, 1);
+            (&raw mut (*dst).prev).write_bytes(u8::MAX, 1);
+            (&raw mut (*dst).seqs).write_bytes(0, 1);
+            (&raw mut (*dst).block).write(Block::NEW);
+            (&raw mut (*dst).pos).write(0);
+            (&raw mut (*dst).origin).write(ORIGIN_MIN);
+            (&raw mut (*dst).stream).write(0);
+            (&raw mut (*dst).misses).write(0);
+            (&raw mut (*dst).hash_shift).write(32 - HASH_BITS);
+            (&raw mut (*dst).wide_prefix_bits).write(HASH_BITS.to_le_bytes()[0]);
+            (&raw mut (*dst).search_mode).write(SearchMode::Unset);
+            (&raw mut (*dst).short_distance).write(0);
+        }
+    }
 
     /// Starts a stream without clearing its tables. The first parse selects the index and sizes its active range.
     pub(super) fn reset(&mut self) {

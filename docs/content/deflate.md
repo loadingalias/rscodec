@@ -10,7 +10,8 @@ rscodec = { git = "https://github.com/loadingalias/rscodec", features = ["deflat
 `deflate::Encoder` writes raw DEFLATE streams ([RFC 1951](https://www.rfc-editor.org/rfc/rfc1951.html)), and `deflate::Decoder` reads them. A raw stream has no zlib or gzip header and no checksum.
 For gzip, or for zlib, which is HTTP `deflate`, use the `gzip` and `zlib` features. [gzip and zlib guide](gzip-and-zlib.md)
 
-Neither type allocates. You own the encoder or the decoder, the input, and the output. Keep each one on the heap, for example in a `Box`:
+You own the encoder or decoder, the input, and the output. With `std`, pass `Box::new_uninit()` to `Encoder::in_box` on a worker thread.
+The constructor writes the workspace directly into your allocation. A caller with space for the complete value can use `Encoder::new`.
 
 | Type      | Size          | What it holds                                                         |
 | --------- | ------------- | --------------------------------------------------------------------- |
@@ -32,7 +33,7 @@ use rscodec::deflate::{Decoder, Encoder, Flush, Level, Status};
 
 fn main() -> Result<(), rscodec::deflate::Error> {
     let input = b"hello hello hello hello";
-    let mut encoder = Box::new(Encoder::new(Level::L6));
+    let mut encoder = Encoder::in_box(Box::new_uninit(), Level::L6);
     let mut stream = vec![0; Encoder::bound(input.len())];
     let progress = encoder.encode(input, &mut stream, Flush::Finish);
     assert_eq!((progress.read, progress.status), (input.len(), Status::Done));
@@ -74,7 +75,7 @@ use rscodec::deflate::{Decoder, Encoder, Flush, Level, Status};
 fn main() -> Result<(), rscodec::deflate::Error> {
     // The pieces stand in for the chunks of a response.
     let pieces: [&[u8]; 3] = [b"event: a\n\n", b"event: b\n\n", b"event: c\n\n"];
-    let mut encoder = Box::new(Encoder::new(Level::L1));
+    let mut encoder = Encoder::in_box(Box::new_uninit(), Level::L1);
     let mut window = [0; 64];
     let mut body = Vec::new();
     for (i, piece) in pieces.iter().enumerate() {

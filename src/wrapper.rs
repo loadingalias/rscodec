@@ -184,6 +184,24 @@ impl<C: Check> Encoder<C> {
         }
     }
 
+    /// Initializes the raw encoder and wrapper fields at their final addresses.
+    ///
+    /// # Safety
+    /// `dst` must point to aligned, writable storage for one wrapper under exclusive access.
+    #[cfg(feature = "std")]
+    #[expect(unsafe_code, reason = "the caller owns the complete wrapper storage")]
+    pub(crate) unsafe fn write_at(dst: *mut Self, level: Level) {
+        let header = C::header(level);
+        let check = C::default();
+        // SAFETY: Each projection addresses a separate field. The raw encoder initializes all its fields.
+        unsafe {
+            deflate::Encoder::write_at(&raw mut (*dst).deflate, level);
+            (&raw mut (*dst).frame).write(header);
+            (&raw mut (*dst).check).write(check);
+            (&raw mut (*dst).ended).write(false);
+        }
+    }
+
     pub(crate) fn reset(&mut self, level: Level) {
         self.deflate.reset(level);
         self.check = C::default();

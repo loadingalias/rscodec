@@ -400,6 +400,40 @@ fn each_split_of_the_input_and_the_output_gives_the_bytes_of_one_call() {
 mod independent {
     use super::{Entry, Flush, LEVELS, Level, NonZero, Status, gzip, session, words, zlib};
 
+    #[cfg(feature = "std")]
+    #[test]
+    fn boxed_encoders_preserve_the_input_on_a_two_mib_thread_stack() {
+        std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(|| {
+                let input = words(4096, 1);
+                let mut decoded = vec![0; input.len()];
+                let mut rival = libdeflater::Decompressor::new();
+                macro_rules! check {
+                    ($encoder:ty, $decode:ident, $level:expr) => {{
+                        let mut encoder = <$encoder>::in_box(Box::new_uninit(), $level);
+                        let mut output = vec![0; <$encoder>::bound(input.len())];
+                        let p = encoder.encode(&input, &mut output, Flush::Finish);
+                        assert_eq!((p.read, p.status), (input.len(), Status::Done));
+                        decoded.fill(0xff);
+                        assert_eq!(
+                            rival.$decode(&output[..p.written], &mut decoded),
+                            Ok(input.len())
+                        );
+                        assert_eq!(decoded, input);
+                    }};
+                }
+                for level in LEVELS {
+                    check!(rscodec::deflate::Encoder, deflate_decompress, level);
+                    check!(gzip::Encoder, gzip_decompress, level);
+                    check!(zlib::Encoder, zlib_decompress, level);
+                }
+            })
+            .expect("the worker starts")
+            .join()
+            .expect("the worker encodes each format");
+    }
+
     fn random(len: usize, seed: u64) -> Vec<u8> {
         let mut state = seed | 1;
         (0..len)
