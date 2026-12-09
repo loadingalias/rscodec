@@ -1511,3 +1511,80 @@ The runner checks each output size against the comparison list and writes the ve
 ```sh
 python3 -I benches/brotli/screen.py "$bench" benches/results/c307-brotli-4ff8229-graviton4-screen-plan.csv
 ```
+
+### Graviton4 Results for `4ff8229`
+
+On December 9, 2026 UTC, the shipped build ran once at one stack position on a one-core `c8g.medium`.
+Rscodec took less time in 117 of 174 one-call cases. In 41 cases it took more than 5% longer than the selected rival.
+Quality 4 won 41 of 58 cases, quality 5 won 36, and quality 6 won 40. [Paired sizes and times](results/c307-brotli-4ff8229-graviton4-screen.csv)
+
+| One-call chunk size | Cases | Rscodec faster | Rscodec more than 5% slower |
+| --- | ---: | ---: | ---: |
+| 512 B | 45 | 43 | 2 |
+| 4 KiB | 45 | 30 | 9 |
+| 64 KiB | 45 | 28 | 12 |
+| 1 MiB | 39 | 16 | 18 |
+
+| Quality-4 session | Mbrotli quality | Rscodec time (ms) | Mbrotli time (ms) |
+| --- | ---: | ---: | ---: |
+| `citm_catalog`, 4 KiB | 7 | 8.294 | 10.806 |
+| `canada`, 4 KiB | 5 | 27.808 | 32.603 |
+| `webster`, 64 KiB | 5 | 20.324 | 19.417 |
+
+At quality 4, the two 1 MiB `sao` chunks took 77.680 ms against 51.060 ms for mbrotli quality 5.
+The two `ooffice` chunks took 65.697 ms against 44.316 ms for the same rival. These rotations had the two largest time losses.
+
+All 304 timed rotations matched their expected output sizes. Google decoded all 159,956 streams to their inputs outside the timers.
+Encoding took 31.07 seconds. The full screen took 33.20 seconds of the 60-second allowance.
+The host ran for 340 seconds at $0.03974 per hour in Ohio. Estimated compute cost was $0.0038. The instance terminated and AWS deleted its disk.
+
+### Quality 4 on Large Binary Inputs
+
+A trace compared the two 1 MiB `sao` chunks before and after the four-byte key entered the initial match table.
+At `0db1257`, both chunks switched to literal-only coding after 64 KiB. Their parsed prefixes used 7,307 commands in total.
+At `92285bd`, the extra four-byte matches made the parse cheaper in estimated bits. Both chunks kept the parse to the end.
+At `4ff8229`, they used 132,527 commands. The output fell from 1,627,782 bytes at `0db1257` to 1,535,519 bytes.
+The two `ooffice` chunks used copies throughout at all three revisions.
+
+Two trials tested the literal-only decision. Removing the cost comparison at 64 KiB changed only the two `sao` streams among 26 large streams.
+Their total rose to 1,622,643 bytes. One M1 Pro rotation took 17.808 ms against 14.560 ms for the newly eligible mbrotli quality 2.
+Applying the original cost comparison after 4 KiB exceeded three Google limits. They were 64 KiB `sao` and both large `osdb` cases. [Trial sizes and limits](results/c307-brotli-q4-binary-trials.csv)
+
+A third trial kept the copies. It used the high six bits of the preceding byte to select a code for each remaining literal.
+The encoder collected these counts as input arrived. The total fell to 1,508,351 bytes.
+A four-byte fallback lookup on binary words reduced the total to 1,496,348 bytes. These words have a high bit set in the first four bytes.
+The fallback still considered a fifth byte when it matched. Two of thirteen large size totals grew. The `mr` total grew by 335 bytes and `osdb` by 108.
+All thirteen passed their limits. Rscodec, Google, mbrotli, and burli recovered each of the twelve changed streams.
+Fragmented input and 63-byte output buffers gave the one-call bytes. [All trial sizes](results/c307-brotli-q4-binary-trials.csv)
+
+Each entry below gives milliseconds for one M1 Pro rotation of the two 1 MiB `sao` chunks.
+The comparison uses the fastest eligible rival from the saved Graviton4 first pass at each trial size.
+The first row gives the encoder's own time with the shipped settings. The trials use the same benchmark and settings.
+
+| Quality-4 encoder | Output bytes | One call (ms) | One-call rival (ms) | Session (ms) | Session rival (ms) |
+| --- | ---: | ---: | --- | ---: | --- |
+| `4ff8229` | 1,535,519 | 73.990 | — | 70.513 | — |
+| Copies with high-bit literal contexts | 1,508,351 | 69.384 | mbrotli Q10 · 1,187.717 | 68.079 | mbrotli Q6 · 57.001 |
+| High-bit literal contexts and four-byte fallback | 1,496,348 | 81.364 | mbrotli Q10 · 1,184.112 | 78.388 | mbrotli Q7 · 103.737 |
+
+The combined trial took less time than both eligible rivals. Its own time increased by 9.97% in one call and 11.17% in a session.
+On the `ooffice` control, the combined trial took 65.292 ms against 38.997 ms for mbrotli quality 5. The current encoder took 58.642 ms.
+The trials changed development builds only. An overlapping test suite prevented a timing conclusion for the four-byte primary-key trial.
+
+### Compare the Five-Byte Key in One Word
+
+The quality-4 parser checks a five-byte key after some misses in the long match table.
+On the two 1 MiB `sao` chunks, 79,805 of 1,210,061 such lookups supplied a copy candidate.
+On `ooffice`, 90,924 of 849,433 supplied a candidate. Both positions have eight readable bytes when the finder runs.
+The encoder compares the low five bytes of two words. The lookup already needs the current word to calculate the hash.
+
+| Two 1 MiB chunks on M1 Pro | Instructions saved | Cycles saved | Previous time (ms) | Revised time (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| `sao` | 4.85% | 10.88% | 64.949 | 57.688 |
+| `ooffice` | 3.80% | 4.80% | 56.135 | 53.437 |
+
+Each encoder ran one one-call rotation per input in the same process. The order reversed for `ooffice`.
+Both used the same compiler, overflow checks, 64-byte buffer alignment, and initial output fill. [Counters and times](results/c307-brotli-q4-probe-word-m1.csv)
+All 26 one-MiB streams at quality 4 matched `4ff8229` byte for byte. The other 161 size cases use a different search or finish before the long table starts.
+Input pieces of 1, 4,094, 1, and 4,097 bytes with 63-byte output buffers reproduced all 26 streams.
+Rscodec, Google, mbrotli, and burli decoded each stream to its input.

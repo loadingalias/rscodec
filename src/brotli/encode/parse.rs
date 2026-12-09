@@ -550,7 +550,8 @@ impl<const KEYS: usize, const BYTES: u32, const DICTIONARY: bool> Finder for Rec
         let distance = here.wrapping_sub(prev) as usize;
         if distance != 0 && distance <= reach && out.len <= 5 {
             let score = score(5, distance);
-            if score > out.score && data.matching(at.wrapping_sub(distance), at, 5) == 5 {
+            // Both positions have eight bytes for the hash. Shift out the three bytes after the key.
+            if score > out.score && (load64(data, at.wrapping_sub(distance)) ^ load64(data, at)) << 24 == 0 {
                 *out = Found {
                     len: 5,
                     code_len: 5,
