@@ -230,6 +230,22 @@ Waiting for a second literal reduced that cost. The dynamic controls used 1.33% 
 A Codex process was active during the previous `citm_catalog` run. The other runs reported no competing process.
 These single-position Mac measurements leave the Xeon and Graviton4 release gates open. [Raw counts and elapsed times](results/c311-deflate-fixed-literals-m1.csv)
 
+### Decode the Same Payload Through All Three Formats
+
+The current decoder at `22a4348` decoded sixteen 64 KiB `mr` chunks in one call per stream on the M1 Pro.
+Zlib-rs level 6 produced identical DEFLATE payloads in all three formats. Each decoder reproduced all 1,048,576 source bytes per rotation.
+
+| Format | Compressed bytes | rscodec (ms) | Fastest rival (ms) | Difference in time |
+| --- | ---: | ---: | ---: | ---: |
+| Raw DEFLATE | 349,491 | 1.106 | sirocco · 1.038 | +6.48% |
+| gzip | 349,779 | 1.075 | sirocco · 1.018 | +5.59% |
+| zlib | 349,587 | 0.967 | sirocco · 0.960 | +0.76% |
+
+Each format used one rotation at one stack position. Six decoders supported gzip. Seven supported raw DEFLATE and zlib.
+Libdeflate was the fastest rival on this input in the earlier Xeon comparison. Sirocco led on Graviton4 and in these three Mac comparisons.
+Raw DEFLATE and gzip both exceeded 5% in this Mac comparison. [All decoder sizes, times, and counters](results/c311-deflate-wrapper-rivals-m1.csv)
+
+
 ## Fixed DEFLATE Codes Across Eight Positions
 
 All 2,048 level-1 `citm_catalog` streams at 512 B started with fixed Huffman codes. The two decoder trials kept the literal table at its original width.
