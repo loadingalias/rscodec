@@ -2069,3 +2069,21 @@ The control gave a median ratio of 1.002 on Graviton4 and 1.000 on Xeon. Ninety 
 
 The new sizes changed the fastest eligible rival of some 1 MiB sessions, so the next screen uses new lists.
 [Paired times](results/c307-brotli-q6-switch-paired.csv) · [Graviton4 list](results/c307-brotli-q6-switch-graviton4-screen-plan.csv) · [Xeon list](results/c307-brotli-q6-switch-xeon-screen-plan.csv)
+
+### Host Screen at `cb2bb20`
+
+Both hosts ran the new lists once more at one stack position with the shipped build.
+
+| Host | Calling mode | Rscodec faster | More than 5% slower at `d1e0455` and at `cb2bb20` |
+| --- | --- | ---: | --- |
+| Graviton4 | One call | 136 | 19 and 28 |
+| Graviton4 | Session | 148 | 20 and 20 |
+| Xeon 6975P-C | One call | 136 | 34 and 34 |
+| Xeon 6975P-C | Session | 149 | 32 and 25 |
+| Both | Both | 569 of 696 | 105 and 107 |
+
+No quality-6 case at 64 KiB is over 5%. At `d1e0455`, eleven sessions were. Quality 6 at 1 MiB went from five cases to ten.
+Quality 4 holds 65 of the 107 cases, quality 5 holds 22, and quality 6 holds 20.
+The code of qualities 4 and 5 is the same in both screens. On Xeon, their count went from 51 to 50. On the one-vCPU Graviton4, it went from 31 to 37.
+So one pass at one stack position on Graviton4 does not resolve cases within a few percent of the limit. The paired runs resolve about 1%.
+[Graviton4 times](results/c307-brotli-cb2bb20-graviton4-screen.csv) · [Xeon times](results/c307-brotli-cb2bb20-xeon-screen.csv)
