@@ -880,3 +880,8 @@ The table gives process cycles. Destination setup and byte comparison ran outsid
 
 A separate ARM64 literal kernel beat the inlined tree by 1.36% on `mozilla` and used 0.84% more cycles on `ooffice`.
 The decoder keeps the portable tree. The process monitor recorded no competing work in these pairs. [Counters and elapsed times](results/c303-xz-range-tree-m1.csv)
+
+A later trial kept the range state local while decoding a literal after a match. It cleared the match context when the predicted and decoded bits differed.
+All six independently encoded XZ frames reproduced their source bytes. The trial retired more instructions on all three inputs.
+Cycles rose by 0.64% on `mozilla` and 0.96% on the `ooffice` session. They fell by 0.16% on `dickens`.
+Lzma-turbo 0.12.1 finished first in each comparison. The decoder keeps its existing matched-literal path. [Matched-literal timings and counters](results/c303-xz-matched-literal-m1.csv)
