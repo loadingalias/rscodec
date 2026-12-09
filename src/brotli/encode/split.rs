@@ -253,7 +253,8 @@ impl Splitter {
             min,
             threshold,
             types_max,
-            target: min,
+            // Give the 13-context literal model one minimum block per context to establish its first type.
+            target: if contexts == 13 { min * contexts } else { min },
             ..Self::EMPTY
         }
     }
@@ -332,6 +333,7 @@ impl Splitter {
             }
             self.len = 1;
             self.types = 1;
+            self.target = self.min;
             self.current += n;
             self.clear_current(area);
             self.size = 0;

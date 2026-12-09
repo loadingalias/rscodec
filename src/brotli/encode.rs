@@ -307,19 +307,25 @@ where
         })
     }
 
-    /// Starts another stream. Reset clears the finder tables when the next stream needs a fresh range of positions.
+    /// Starts another stream with the same workspace, quality, and window.
     pub fn reset(&mut self) {
         // The values of the next stream start above the last position of this one.
         let origin = u32::try_from(self.s.read)
             .ok()
             .and_then(|end| self.s.origin.checked_add(end))
             .filter(|&o| self.s.epoch == 0 && o < u32::MAX / 2);
-        let origin = origin.unwrap_or_else(|| {
+        let origin = if let Some(origin) = origin {
+            // Clear stale short rows when the previous input covered at least as many bytes as their counts.
+            if self.quality != Quality::Q4 && self.s.read >= size_of::<[u32; TAG_SHORT_KEYS]>() as u64 {
+                self.words.as_mut()[..TAG_SHORT_KEYS].fill(0);
+            }
+            origin
+        } else {
             let quality = self.quality;
             self.words.as_mut()[..quality.hash_words() + TEST_WORDS].fill(0);
             self.bytes.as_mut()[..quality.tag_bytes()].fill(0);
             1
-        });
+        };
         self.s = State::start(self.words.as_mut(), self.quality, self.window_bits, origin);
     }
 

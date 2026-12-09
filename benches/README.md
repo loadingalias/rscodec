@@ -1588,3 +1588,82 @@ Both used the same compiler, overflow checks, 64-byte buffer alignment, and init
 All 26 one-MiB streams at quality 4 matched `4ff8229` byte for byte. The other 161 size cases use a different search or finish before the long table starts.
 Input pieces of 1, 4,094, 1, and 4,097 bytes with 63-byte output buffers reproduced all 26 streams.
 Rscodec, Google, mbrotli, and burli decoded each stream to its input.
+
+### Quality 5 on 64 KiB Binary Inputs
+
+The two largest quality-5 one-call losses on Graviton4 were `osdb` and `ooffice`.
+Each rotation used a retained encoder and the first sixteen 64 KiB chunks of the file.
+At the same output-size limit, mbrotli quality 6 took 17.119 ms on `osdb` and 25.324 ms on `ooffice`.
+Rscodec took 24.733 ms and 36.297 ms. [Graviton4 measurements](results/c307-brotli-4ff8229-graviton4-screen.csv)
+
+A separate pass counted the work at `4d35e0c`. A recent distance is one of the four copy distances that the encoder remembers.
+A tag identifies a possible match in a hash row. The search stops when it reaches a position from an earlier stream.
+
+| Count per rotation | `ooffice` | `osdb` |
+| --- | ---: | ---: |
+| Match searches | 596,855 | 416,223 |
+| Recent distances in reach | 2,386,686 | 1,664,175 |
+| Recent distances tested before any match | 2,220,525 | 1,557,259 |
+| Tagged searches that reached an earlier stream | 221,792 | 185,867 |
+| Histogram updates with a new count below 512 | 973,579 of 973,910 | 815,187 of 815,261 |
+
+At `4d35e0c`, C306, Google, mbrotli, and burli each recovered all 67,804 quality-5 and quality-6 inputs in the 116 size cases.
+Each case reproduced its saved size and passed its Google limit. [Corpus cases and sizes](results/c307-brotli-4ff8229-graviton4-screen-plan.csv) · [Google limits](results/c307-brotli-matched-range-sizes.csv)
+
+### First Block of the 13-Context Literal Model
+
+All 32 quality-5 `ooffice` and `osdb` chunks at 64 KiB built the plain and 13-context models. Every chunk selected the plain model.
+Both 1 MiB chunks of each file selected 13 contexts. For each file, the first short and long chunks start with the same 4 KiB.
+All sixteen 64 KiB `dickens` chunks selected 13 contexts.
+
+The original splitter starts with 512 literals. A trial raised the minimum to 6,656 literals for every block of the 13-context model.
+This added 5,243 bytes to the two 1 MiB `ooffice` streams at quality 5. A second trial used 6,656 literals only for the first block.
+Each later block used the original split rule. This reduced the increase on `ooffice` to 309 bytes.
+
+| Quality-5 rotation | Previous bytes | Larger blocks throughout | Larger first block |
+| --- | ---: | ---: | ---: |
+| `ooffice`, 64 KiB | 583,847 | 583,847 | 583,847 |
+| `osdb`, 64 KiB | 418,120 | 418,120 | 418,120 |
+| `dickens`, 64 KiB | 393,962 | 393,740 | 393,740 |
+| `ooffice`, 1 MiB | 1,054,371 | 1,059,614 | 1,054,680 |
+| `osdb`, 1 MiB | 679,833 | 682,987 | 679,915 |
+| `xml`, 1 MiB | 257,096 | 257,024 | 257,146 |
+
+The larger first block changed 24 of the 56 size totals that use this model. All 56 passed their Google limits.
+The other 118 cases either use quality 4 or end before the 13-context model starts. Across all three qualities, all 174 limits passed.
+In the saved Xeon and Graviton4 comparisons, three cases selected a slower eligible rival in both calling modes. All other rival selections stayed the same.
+
+Of 518 streams that could change, 35 changed at each quality. C306, Google, mbrotli, and burli recovered every input.
+Input pieces of 1, 4,094, 1, and 4,097 bytes with 63-byte output buffers reproduced all 518 one-call streams. [Size limits and changed stream counts](results/c307-brotli-first-context-block-sizes.csv)
+
+### Combined Quality-5 Results on M1 Pro
+
+The encoder compares four bytes at each recent distance and rejects a mismatch in the first two.
+After an input of at least 64 KiB, reset clears the counts of the short hash rows at qualities 5 and 6.
+This removed all 221,792 searches that reached an earlier stream on `ooffice` and all 185,867 on `osdb`.
+The third change gives the 13-context literal model a larger first block. Both calling modes reproduced the expected bytes for all 101,706 corpus streams.
+
+| One-call change from `4d35e0c` | `ooffice` time saved | `osdb` time saved |
+| --- | ---: | ---: |
+| Compare the prefix at recent distances | 6.17% | 3.32% |
+| Clear the short row counts after a large input | 10.08% | 5.27% |
+| Enlarge the first block of the 13-context model | 2.93% | 4.10% |
+| All three changes | 16.01% | 11.47% |
+
+Each comparison encoded sixteen 64 KiB chunks once per build. The order reversed after each group of four chunks. All target streams matched byte for byte.
+The combined encoder also used 3.46% fewer instructions on `ooffice` and 5.18% fewer on `osdb`.
+The process monitor observed other Codex activity during the combined comparison. It observed no concurrent build or test during its samples.
+
+Precomputed histogram weights increased instructions by 1.33% and 1.56%. The encoder keeps the original calculation.
+In a diagnostic build, omitting the unused 13-context model saved 17.18% and 19.05% of one-call time at the two target sizes.
+The two 1 MiB controls from each file use that model. Across parsing, splitter feeding, block closing, and emission, parsing accounted for 61% and 63% of instructions.
+
+| Calling mode | Input | Combined Q5 (ms) | mbrotli Q6 (ms) | Extra time |
+| --- | --- | ---: | ---: | ---: |
+| One call | `ooffice` | 29.457 | 24.547 | 20.0% |
+| One call | `osdb` | 19.733 | 15.633 | 26.2% |
+| Session | `ooffice` | 32.563 | 24.261 | 34.2% |
+| Session | `osdb` | 24.505 | 16.826 | 45.6% |
+
+The repository benchmark ran each pair in one process at one stack position. Google recovered every input.
+A compiler appeared immediately after the `ooffice` session comparison. The release gate still requires both builds on Xeon and Graviton4 at eight stack positions. [Local counters, sizes, and times](results/c307-brotli-q5-binary-m1.csv)

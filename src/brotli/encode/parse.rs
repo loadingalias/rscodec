@@ -770,16 +770,22 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<
         out.len = 0;
         out.code_len = 0;
         // The last distances first: a copy of one of them takes a short code.
+        // The finder has at least four bytes at both positions, including during a lazy search.
+        let prefix = load32(data, at);
         for (i, &backward) in ring.iter().enumerate() {
             if backward == 0 || backward > max_backward {
                 continue;
             }
             let prev = at.wrapping_sub(backward);
-            if best_len >= max_length || data.byte(at.wrapping_add(best_len)) != data.byte(prev.wrapping_add(best_len))
-            {
+            let diff = prefix ^ load32(data, prev);
+            if diff & 0xFFFF != 0 || best_len >= max_length {
                 continue;
             }
-            let len = data.matching(prev, at, max_length);
+            let len = if diff == 0 {
+                4 + data.matching(prev + 4, at + 4, max_length - 4)
+            } else {
+                (diff.trailing_zeros() / 8) as usize
+            };
             if len >= 3 || (len == 2 && i < 2) {
                 let mut score = score_last(len);
                 if best_score < score {
