@@ -1762,3 +1762,28 @@ A 512-byte `reymont` rotation took 2.62% longer than mbrotli quality 7 in one ca
 The Graviton4 comparison list covers all 174 one-call cases and the two 64 KiB quality-5 sessions.
 It requires 291 distinct rotations. Earlier host times put encoding at about 31.45 seconds for one pass.
 Release qualification requires eight stack positions per host and build. [Comparison list](results/c307-brotli-q5-deeper-graviton4-plan.csv)
+
+### Graviton4 Results for `854e4ed`
+
+On December 9, 2026 UTC, the shipped build ran once at one stack position on a one-core `c8g.medium` in Ohio.
+It won 123 of 174 one-call cases. In 45 cases, it took more than 5% longer than the selected rival.
+Quality 4 won 36 of 58, quality 5 won 44, and quality 6 won 43. [All paired results](results/c307-brotli-854e4ed-graviton4-screen.csv)
+
+| One-call chunk size | Cases | Rscodec faster | Rscodec more than 5% slower |
+| --- | ---: | ---: | ---: |
+| 512 B | 45 | 42 | 2 |
+| 4 KiB | 45 | 32 | 9 |
+| 64 KiB | 45 | 37 | 7 |
+| 1 MiB | 39 | 12 | 27 |
+
+| Quality-5 session, 64 KiB | rscodec | Eligible mbrotli | Rscodec time saved |
+| --- | ---: | ---: | ---: |
+| `ooffice` | 30.523 ms | 37.213 ms (Q7) | 17.98% |
+| `osdb` | 19.868 ms | 26.020 ms (Q9) | 23.65% |
+
+Both binary cases also won in one call. The largest losses came at quality 4 with 1 MiB chunks.
+The two `sao` chunks took 118.269 ms against 51.956 ms for mbrotli quality 5. The two `ooffice` chunks took 100.967 ms against 46.004 ms.
+
+All 291 timed rotations matched the planned sizes. Google recovered all 158,308 streams. Encoding took 32.72 seconds. The screen finished in 34.87 seconds.
+The single-job build took 3 minutes 49 seconds. AWS recorded 359 seconds from launch to shutdown at $0.03974 per hour.
+Estimated compute cost was $0.00396. The runner confirmed removal of the instance and its disk.
