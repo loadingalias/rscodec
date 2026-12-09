@@ -228,12 +228,14 @@ fn reusing_a_workspace_preserves_tied_long_copies() {
         input.extend_from_slice(&prefix[..len]);
         input.extend_from_slice(&suffix[tail]);
     }
-    let mut encoder = encoder(Quality::Q5, 22);
-    let first = once(&mut encoder, &input);
-    assert_eq!(decode(&first, input.len()), input);
-    for _ in 0..5 {
-        encoder.reset();
-        assert_eq!(once(&mut encoder, &input), first);
+    for quality in QUALITIES {
+        let mut encoder = encoder(quality, 22);
+        let first = once(&mut encoder, &input);
+        assert_eq!(decode(&first, input.len()), input);
+        for _ in 0..5 {
+            encoder.reset();
+            assert_eq!(once(&mut encoder, &input), first, "{quality:?}");
+        }
     }
 }
 

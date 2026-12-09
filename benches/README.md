@@ -1787,3 +1787,29 @@ The two `sao` chunks took 118.269 ms against 51.956 ms for mbrotli quality 5. Th
 All 291 timed rotations matched the planned sizes. Google recovered all 158,308 streams. Encoding took 32.72 seconds. The screen finished in 34.87 seconds.
 The single-job build took 3 minutes 49 seconds. AWS recorded 359 seconds from launch to shutdown at $0.03974 per hour.
 Estimated compute cost was $0.00396. The runner confirmed removal of the instance and its disk.
+
+### One Match Table at Quality 4
+
+Quality 4 uses one tagged table with 32,768 rows and 16 positions per row. A search checks the last distance before the table.
+A block over 64 KiB can use the existing 13-context literal model. New input pays for replay of the earlier commands and literals.
+The word workspace fell from 1,942,294 to 1,519,383 words. At window 22, both builds use 4,592,696 workspace bytes in the separate byte buffer.
+
+Qualities 5 and 6 use six-byte long keys on prefixes of printable ASCII where letters and spaces outnumber digits.
+Other prefixes use five-byte long keys. Both qualities keep four-digit dictionary words as literals on printable prefixes.
+All 174 size limits passed. The total fell by 432,573 bytes across 101,706 streams from the same inputs at `854e4ed`.
+C306, Google, mbrotli, and burli recovered all 33,292 changed streams. Input pieces of 1, 4,094, 1, and 4,097 bytes with 63-byte output buffers reproduced them. [Size limits and changed stream counts](results/c307-brotli-tagged-table-sizes.csv)
+
+The M1 Pro ran one rotation per encoder in each pair at one stack position. Google decoded each stream outside the timer.
+The rivals come from the saved Graviton4 comparison at the revised sizes. Sessions used 4 KiB input and output buffers.
+
+| Operation | Input | Chunk | Quality | rscodec | Rival | Rival time |
+| --- | --- | ---: | ---: | ---: | --- | ---: |
+| Session | `osdb` | 1 MiB | 4 | 37.816 ms | mbrotli 7 | 51.918 ms |
+| Session | `sao` | 1 MiB | 4 | 56.268 ms | mbrotli 9 | 154.130 ms |
+| Session | `ooffice` | 1 MiB | 4 | 65.997 ms | mbrotli 7 | 91.414 ms |
+| One call | `twitter` | 4 KiB | 4 | 15.474 ms | mbrotli 7 | 15.492 ms |
+| One call | `dickens` | 1 MiB | 5 | 52.301 ms | mbrotli 7 | 57.120 ms |
+| One call | `reymont` | 1 MiB | 4 | 48.214 ms | burli 5 | 30.831 ms |
+
+The monitor observed Python activity in four pairs. The `twitter` times differed by 0.12%.
+On `reymont`, burli wrote 561,690 bytes and rscodec wrote 562,567. The release comparison remains open on Xeon and Graviton4. [Times and output sizes](results/c307-brotli-tagged-table-m1.csv)

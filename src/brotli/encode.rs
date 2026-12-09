@@ -16,7 +16,7 @@ use emit::{Data, STEP};
 use history::{InputBytes, Wrapped};
 use literal::{CHANGE_SAMPLE, Mode, SIGNAL_PREFIX, TEST_WORDS, changes_slowly, is_signal};
 use meta::{Areas, Builder, Closed, META_MAX, MODEL_SAMPLE, ModelState, areas, prefers_contexts};
-use parse::{Command, Commands, LOOKAHEAD, Lookups, Parse, Recent, Stop, Switch, Tagged, parse};
+use parse::{Command, Commands, LOOKAHEAD, Lookups, Parse, Prefix, Stop, Switch, Tagged, parse};
 use store::put_uncompressed_header;
 
 use crate::stream::{Progress, Status};
@@ -25,13 +25,11 @@ use crate::stream::{Progress, Status};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Quality {
-    /// Quality 4 hashes four or five bytes and can reuse the last distance for a two-byte copy.
-    /// It can reuse an older distance when the entire copy matches there. After 128 KiB it tries a seven-byte key first.
-    /// The short match finder checks both long and short dictionary words.
+    /// Quality 4 searches 16 positions per four-byte hash. A long block can use 13 literal contexts.
     Q4,
-    /// Quality 5: the last 16 positions of each hash of 4 bytes, and a literal context map.
+    /// Quality 5 searches 32 positions per short hash and 16 per long hash.
     Q5,
-    /// Quality 6: the last 32 positions of each hash of 4 bytes.
+    /// Quality 6 searches 32 positions per hash in both tables.
     Q6,
 }
 
@@ -86,22 +84,19 @@ const fn clock(position: usize) -> u32 {
     position as u32
 }
 
-const Q4_SHORT_KEYS: usize = 1 << 15;
-const Q4_LONG_KEYS: usize = 1 << 18;
+const Q4_KEYS: usize = 1 << 15;
+const Q4_SLOTS: usize = 16;
+const Q4_TABLE_WORDS: usize = Q4_KEYS * (1 + Q4_SLOTS);
 const Q5_SHORT_KEYS: usize = 1 << 13;
 const Q6_SHORT_KEYS: usize = 1 << 14;
 const TAG_SHORT_SLOTS: usize = 32;
 const TAG_LONG_KEYS: usize = 1 << 16;
 
-type Q4Finder<'a> = Switch<Recent<'a, Q4_SHORT_KEYS, 5, true>, Recent<'a, Q4_LONG_KEYS, 7, false>>;
-type TagFinder<'a, const SHORT_KEYS: usize, const LONG_SLOTS: usize> =
-    Switch<Tagged<'a, SHORT_KEYS, TAG_SHORT_SLOTS, 4>, Tagged<'a, TAG_LONG_KEYS, LONG_SLOTS, 5>>;
-
 impl Quality {
     /// The words of the match finder.
     const fn hash_words(self) -> usize {
         match self {
-            Self::Q4 => (Q4_SHORT_KEYS + Q4_LONG_KEYS) * 4,
+            Self::Q4 => Q4_TABLE_WORDS + Q4_KEYS * Q4_SLOTS / size_of::<u32>(),
             Self::Q5 | Self::Q6 => self.tagged_shape().0 + TAG_LONG_KEYS + self.tag_bytes(),
         }
     }
@@ -120,7 +115,7 @@ impl Quality {
         short_keys * TAG_SHORT_SLOTS + TAG_LONG_KEYS * long_slots
     }
 
-    /// The literal context maps that a meta-block tries.
+    /// The number of initial literal maps. Each quality can add the 13-context map to a long block.
     const fn maps(self) -> usize {
         match self {
             Self::Q4 => 1,
@@ -214,6 +209,7 @@ struct State {
     lookups: [Lookups; 2],
     /// The end of the input prefix that the long hash has indexed.
     long_indexed: usize,
+    prefix: Option<Prefix>,
     /// The literal mode chosen for the next meta-block.
     next_mode: Option<Mode>,
 }
@@ -469,7 +465,7 @@ where
         let last = end >> 8;
         let hash = &mut self.words.as_mut()[..self.quality.hash_words()];
         let positions = match self.quality {
-            Quality::Q4 => hash,
+            Quality::Q4 => &mut hash[Q4_KEYS..Q4_TABLE_WORDS],
             q => {
                 let (short_keys, _) = q.tagged_shape();
                 &mut hash[short_keys * (1 + TAG_SHORT_SLOTS) + TAG_LONG_KEYS..]
@@ -525,131 +521,83 @@ where
             }
         };
         let base = s.base;
+        // The parser already waits for this prefix or its first flush. The minimum window holds it in one slice.
+        if quality != Quality::Q4
+            && s.prefix.is_none()
+            && base == 0
+            && !first.is_empty()
+            && (first.len() >= CHANGE_SAMPLE || end.is_some() || sync)
+        {
+            s.prefix = Some(Prefix::classify(&first[..first.len().min(CHANGE_SAMPLE)]));
+        }
+        let prefix = s.prefix.unwrap_or(Prefix::Binary);
         let origin = s.origin.wrapping_add(clock(base));
-        // Qualities 4 and 5 can finish a 64 KiB session before they start filling the larger table.
-        let switch_from: usize = match quality {
-            Quality::Q4 | Quality::Q5 => 1 << 17,
-            Quality::Q6 => 1 << 16,
-        };
-        let from = switch_from.saturating_sub(base);
         let window = (1 << self.window_bits) - 16;
         let block = &mut self.block;
-        // Each arm runs the parse with the finder of its quality.
         macro_rules! run {
-            ($finder:expr) => {{
-                let mut finder = $finder;
+            ($finder:ident, $data:expr) => {
+                s.run(
+                    &mut $finder,
+                    &mut areas,
+                    $data,
+                    header,
+                    test,
+                    end,
+                    sync,
+                    window,
+                    maps,
+                    block,
+                    output,
+                    written,
+                )
+            };
+            ($finder:ident) => {
+                if second.is_empty() {
+                    run!($finder, first)
+                } else {
+                    run!($finder, Wrapped(first, second))
+                }
+            };
+            (switch $keys:ident, $slots:literal, $threshold:expr) => {{
+                let switch_at: usize = $threshold;
+                let (short, long) = hash.split_at_mut($keys * (1 + TAG_SHORT_SLOTS));
+                let (short_tags, long_tags) = tags.split_at_mut($keys * TAG_SHORT_SLOTS);
+                let mut finder = Switch {
+                    short: Tagged::<$keys, TAG_SHORT_SLOTS, 4>::new(short, short_tags, origin, s.lookups[0], prefix),
+                    long: Tagged::<TAG_LONG_KEYS, $slots, 5>::new(long, long_tags, origin, s.lookups[1], prefix),
+                    from: switch_at.saturating_sub(base),
+                    history: window,
+                    indexed: s.long_indexed.saturating_sub(base),
+                };
                 if input.is_none() && base == 0 && finder.indexed < finder.from {
-                    // From half the prefix onward, two stores per new byte finish the table at the switch.
-                    let half = switch_from / 2;
+                    // Two stores per new byte from halfway through the prefix finish the table at the switch.
+                    let half = switch_at / 2;
                     let to = first.len().saturating_sub(half).min(half) * 2;
                     finder.index_to(first, to.min(first.len().saturating_sub(7)));
                 }
-                let need = if second.is_empty() {
-                    s.run(
-                        &mut finder,
-                        &mut areas,
-                        first,
-                        header,
-                        test,
-                        end,
-                        sync,
-                        window,
-                        maps,
-                        block,
-                        output,
-                        written,
-                    )
-                } else {
-                    s.run(
-                        &mut finder,
-                        &mut areas,
-                        Wrapped(first, second),
-                        header,
-                        test,
-                        end,
-                        sync,
-                        window,
-                        maps,
-                        block,
-                        output,
-                        written,
-                    )
-                };
+                let need = run!(finder);
                 s.lookups = [finder.short.lookups, finder.long.lookups];
-                s.long_indexed = (base + finder.indexed).min(switch_from);
+                s.long_indexed = (base + finder.indexed).min(switch_at);
                 need
             }};
         }
         match quality {
             Quality::Q4 => {
-                let (short, long) = hash.split_at_mut(Q4_SHORT_KEYS * 4);
-                let finder: Q4Finder<'_> = Switch {
-                    short: Recent {
-                        slots: rows(short),
-                        origin,
-                        lookups: s.lookups[0],
-                    },
-                    long: Recent {
-                        slots: rows(long),
-                        origin,
-                        lookups: s.lookups[1],
-                    },
-                    from,
-                    history: window,
-                    short_copies: false,
-                    indexed: s.long_indexed.saturating_sub(s.base),
-                };
-                run!(finder)
+                let (table, tag_words) = hash.split_at_mut(Q4_TABLE_WORDS);
+                // SAFETY: All bytes of u32 are initialized. Every bit pattern is valid for u32 and u8.
+                // Byte alignment is one, so the middle slice covers the full exclusive borrow.
+                #[expect(unsafe_code, reason = "the byte view of the caller's tag storage")]
+                let tags = unsafe { tag_words.align_to_mut::<u8>().1 };
+                let mut finder =
+                    Tagged::<Q4_KEYS, Q4_SLOTS, 4, true>::new(table, tags, origin, s.lookups[0], Prefix::Binary);
+                let need = run!(finder);
+                s.lookups[0] = finder.lookups;
+                need
             }
-            Quality::Q5 => run!(tag_finder::<Q5_SHORT_KEYS, 16>(hash, tags, origin, from, window, s)),
-            Quality::Q6 => run!(tag_finder::<Q6_SHORT_KEYS, 32>(hash, tags, origin, from, window, s)),
+            Quality::Q5 => run!(switch Q5_SHORT_KEYS, 16, 1 << 17),
+            Quality::Q6 => run!(switch Q6_SHORT_KEYS, 32, 1 << 16),
         }
     }
-}
-
-/// The tagged finders with 32 positions per short row and `LONG_SLOTS` per long row.
-fn tag_finder<'a, const SHORT_KEYS: usize, const LONG_SLOTS: usize>(
-    hash: &'a mut [u32],
-    tags: &'a mut [u8],
-    origin: u32,
-    from: usize,
-    history: usize,
-    s: &State,
-) -> TagFinder<'a, SHORT_KEYS, LONG_SLOTS> {
-    let (short_counts, rest) = hash.split_at_mut(SHORT_KEYS);
-    let (short_positions, rest) = rest.split_at_mut(SHORT_KEYS * TAG_SHORT_SLOTS);
-    let (long_counts, long_positions) = rest.split_at_mut(TAG_LONG_KEYS);
-    let (short_tags, long_tags) = tags.split_at_mut(SHORT_KEYS * TAG_SHORT_SLOTS);
-    Switch {
-        short: Tagged {
-            counts: table(short_counts),
-            positions: rows(short_positions),
-            tags: rows(short_tags),
-            origin,
-            lookups: s.lookups[0],
-        },
-        long: Tagged {
-            counts: table(long_counts),
-            positions: rows(long_positions),
-            tags: rows(long_tags),
-            origin,
-            lookups: s.lookups[1],
-        },
-        from,
-        history,
-        short_copies: false,
-        indexed: s.long_indexed.saturating_sub(s.base),
-    }
-}
-
-/// `slice` as a table of `N` entries. The sizes of the encoder give each table its length.
-fn table<T, const N: usize>(slice: &mut [T]) -> &mut [T; N] {
-    slice.try_into().expect("the encoder sizes each table")
-}
-
-/// `slice` as `N` rows of `SLOTS` entries.
-fn rows<T, const SLOTS: usize, const N: usize>(slice: &mut [T]) -> &mut [[T; SLOTS]; N] {
-    table(slice.as_chunks_mut::<SLOTS>().0)
 }
 
 /// The window size of the stream header, RFC 7932 Section 9.1, as bits and their count.
@@ -693,6 +641,7 @@ impl State {
             flushed: false,
             lookups: [Lookups::EMPTY; 2],
             long_indexed: 0,
+            prefix: None,
             next_mode: None,
         }
     }
@@ -738,9 +687,9 @@ impl State {
     }
 
     #[expect(clippy::too_many_arguments, reason = "the parts of one call")]
-    fn run<S: parse::Finder, L: parse::Finder>(
+    fn run(
         &mut self,
-        finder: &mut Switch<S, L>,
+        finder: &mut impl parse::Finder,
         areas: &mut Areas<'_>,
         data: impl InputBytes,
         header: &mut [u8],
@@ -841,10 +790,6 @@ impl State {
                         } else {
                             self.builder.next_check = pos + LITERAL_WINDOW;
                             if pos > start {
-                                if S::PROBE_MISSES {
-                                    self.builder
-                                        .price_short_copies(areas, self.builder.next_check.min(window));
-                                }
                                 self.builder.decide(areas, META_MAX.saturating_sub(pos - start));
                             }
                         }
@@ -880,7 +825,6 @@ impl State {
                         self.parse.pos = to;
                         if known { Stop::End } else { Stop::Frontier }
                     } else if self.parse.extending() || self.parse.pos < frontier || known {
-                        finder.short_copies = self.builder.short_copies;
                         parse(
                             finder,
                             data,

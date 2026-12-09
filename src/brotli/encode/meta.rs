@@ -74,8 +74,10 @@ pub(super) const fn words(maps: usize) -> usize {
         + DISTANCE_SYMBOLS
         + DISTANCE_BLOCK_MIN;
     let mut c = 0;
-    while c < maps {
-        words += LITERAL_BLOCKS + literal_histograms(CONTEXTS[c]) * 256;
+    while c < CONTEXTS.len() {
+        if c < maps || c == 2 {
+            words += LITERAL_BLOCKS + literal_histograms(CONTEXTS[c]) * 256;
+        }
         c += 1;
     }
     let mut k = 0;
@@ -123,7 +125,7 @@ pub(super) fn areas(words: &mut [u32], maps: usize) -> Areas<'_> {
     let command = area(&mut rest, COMMAND_BLOCKS, COMMAND_HISTOGRAMS, ALPHABET_MAX);
     let literal = core::array::from_fn(|c| match c {
         SIGNAL => area(&mut rest, 1, CONTEXTS_LITERAL, 256),
-        _ if c < maps => area(&mut rest, LITERAL_BLOCKS, literal_histograms(CONTEXTS[c]), 256),
+        _ if c < maps || c == 2 => area(&mut rest, LITERAL_BLOCKS, literal_histograms(CONTEXTS[c]), 256),
         _ => area(&mut rest, 0, 0, 256),
     });
     let distance = core::array::from_fn(|k| {
@@ -402,8 +404,6 @@ pub(super) struct Builder {
     pub(super) next_check: usize,
     /// The first sample passed the test for slowly changing bytes.
     pub(super) slow: bool,
-    /// Five literal bytes cost more than another command and a distance in the next window.
-    pub(super) short_copies: bool,
     literal_mode: Option<Mode>,
     /// The contexts whose literals have counts.
     touched: u64,
@@ -432,7 +432,6 @@ impl Builder {
         samples: 0,
         next_check: 0,
         slow: false,
-        short_copies: false,
         literal_mode: None,
         touched: 0,
     };
@@ -454,6 +453,11 @@ impl Builder {
             next_check: start,
             maps,
             running: (1 << active) - 1,
+            model_state: if maps == 1 {
+                ModelState::Deferred
+            } else {
+                ModelState::Comparing
+            },
             before: (p1, p2),
             at: start,
             p1,
@@ -493,21 +497,6 @@ impl Builder {
     /// The context mode of a literal-only meta-block.
     pub(super) const fn mode(&self) -> Option<Mode> {
         self.literal_mode
-    }
-
-    /// Prices five literals against a command and an explicit distance. The distance can reach the end of the window.
-    #[expect(clippy::cast_possible_wrap, reason = "one meta-block has at most 2^20 bytes")]
-    pub(super) fn price_short_copies(&mut self, areas: &Areas<'_>, reach: usize) {
-        if self.literals == 0 || self.commands == 0 || self.distances == 0 {
-            self.short_copies = false;
-            return;
-        }
-        let literal = self.literal[0].estimate(&areas.literal[0], true).0 / self.literals as i64;
-        let command = (self.command.estimate(&areas.command, true).0 + bits(self.extra as i64)) / self.commands as i64;
-        let distance = self.distance[0].estimate(&areas.distance[0], true).0 / self.distances as i64;
-        // With no postfix or direct codes, the payload of distance d takes floor(log2(d + 3)) - 1 bits.
-        let extra = i64::from((reach + 3).ilog2() - 1);
-        self.short_copies = 5 * literal > command + distance + bits(extra);
     }
 
     /// Tests a literal-only block after a quality 4 parse with more literals than copied bytes.
@@ -753,13 +742,10 @@ impl Builder {
 
     /// The running map of the fewest bits. An equal count takes the map of fewer contexts.
     fn least(&self, bits: impl Fn(usize) -> i64) -> usize {
-        let mut best = (i64::MAX, 0);
-        for c in 0..3 {
-            if self.running & (1 << c) != 0 && bits(c) < best.0 {
-                best = (bits(c), c);
-            }
-        }
-        best.1
+        (0..CONTEXTS.len())
+            .filter(|&c| self.running & (1 << c) != 0)
+            .min_by_key(|&c| bits(c))
+            .expect("the block has a running literal model")
     }
 
     /// Takes the samples of the bytes of the meta-block before the stream position `parsed`.

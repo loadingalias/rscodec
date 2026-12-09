@@ -12,11 +12,6 @@ pub(super) trait InputBytes: Copy {
         self.tail(at)[0]
     }
 
-    #[inline]
-    fn get_byte(&self, at: usize) -> Option<u8> {
-        (at < self.len()).then(|| self.byte(at))
-    }
-
     /// The two parts of a range in stream order.
     #[inline]
     fn parts(&self, at: usize, len: usize) -> [&[u8]; 2] {
@@ -96,11 +91,6 @@ impl InputBytes for &[u8] {
     #[inline]
     fn sample<'a, const N: usize>(&'a self, at: usize, len: usize, _: &'a mut [u8; N]) -> &'a [u8] {
         &self[at..at + len]
-    }
-
-    #[inline]
-    fn get_byte(&self, at: usize) -> Option<u8> {
-        self.get(at).copied()
     }
 
     #[inline]

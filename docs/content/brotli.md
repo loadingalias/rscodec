@@ -84,7 +84,7 @@ The decoder uses the RFC static dictionary. Brotli streams carry no checksum. [P
 The source checkout includes an experimental encoder at qualities 4, 5, and 6.
 Its speed and maximum work per call are still under qualification.
 A session can pass 4 GiB using the same workspace. Its history buffer reuses slots as old bytes leave the window.
-Choose the quality and window bits before you size the two workspace buffers. Window bits range from 10 to 24.
+Quality 4 needs the least workspace. Choose the quality and window bits before sizing both buffers. Window bits range from 10 to 24.
 
 The caller allocates the workspace once. This example finishes a body in one call.
 
