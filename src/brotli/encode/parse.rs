@@ -494,6 +494,10 @@ pub(super) trait Finder {
     /// Visits the distances in the hash row. The long search checks each distance against the window.
     fn distances(&self, data: impl InputBytes, at: usize, visit: impl FnMut(usize));
 
+    /// Starts the loads of the hash row that a search at `at` reads. The tables of a long stream are larger than
+    /// the nearest caches, and the row of a search is known one search before it.
+    fn prefetch(&self, data: impl InputBytes, at: usize);
+
     /// Finds the best copy at `at`. A long search reads the row before it stores `at`.
     fn find(
         &mut self,
@@ -503,6 +507,32 @@ pub(super) trait Finder {
         max_length: usize,
         max_backward: usize,
     ) -> Found;
+}
+
+/// Starts the load of the cache line of `target`. The instruction reads no value and accepts each address.
+#[inline(always)]
+fn prefetch<T>(target: &T) {
+    let line = core::ptr::from_ref(target);
+    #[cfg(target_arch = "x86_64")]
+    #[expect(
+        unsafe_code,
+        reason = "PREFETCHT0 is in the x86_64 baseline, reads no value, and faults on no address"
+    )]
+    // SAFETY: the pointer comes from a reference, and the instruction only hints at a load.
+    unsafe {
+        core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(line.cast());
+    }
+    #[cfg(target_arch = "aarch64")]
+    #[expect(
+        unsafe_code,
+        reason = "PRFM reads no value, faults on no address, and changes no register or flag"
+    )]
+    // SAFETY: the pointer comes from a reference, and the instruction only hints at a load.
+    unsafe {
+        core::arch::asm!("prfm pldl1keep, [{line}]", line = in(reg) line, options(nostack, preserves_flags, readonly));
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    let _ = line;
 }
 
 const MUL32: u32 = 0x1E35_A7BD;
@@ -621,6 +651,13 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_FOUR
                 visit(here.wrapping_sub(self.positions[key][slot]) as usize);
             }
         }
+    }
+
+    #[inline]
+    fn prefetch(&self, data: impl InputBytes, at: usize) {
+        let (key, _) = self.hash(data, at);
+        prefetch(&self.tags[key]);
+        prefetch(&self.positions[key]);
     }
 
     // The arithmetic of a store and a search wraps: positions, lengths, and slots stay far below the limits of their
@@ -804,6 +841,15 @@ impl<S: Finder, L: Finder> Finder for Switch<S, L> {
             self.short.distances(data, at, visit);
         } else {
             self.long.distances(data, at, visit);
+        }
+    }
+
+    #[inline]
+    fn prefetch(&self, data: impl InputBytes, at: usize) {
+        if at < self.from {
+            self.short.prefetch(data, at);
+        } else {
+            self.long.prefetch(data, at);
         }
     }
 
@@ -1079,12 +1125,15 @@ fn parse_with(
         }
         let mut max_length = (end - pos).min(SEARCH_BYTES);
         let reach = (base + pos).min(window);
+        // The next search is at the next byte, unless this one finds a copy.
+        finder.prefetch(data, pos + 1);
         let mut found = finder.find(data, &state.ring, pos, max_length, reach);
         if found.score > MIN_SCORE {
             let mut delayed = 0;
             max_length -= 1;
             while !found.long() {
                 let reach = (base + pos + 1).min(window);
+                finder.prefetch(data, pos + 2);
                 let later = finder.find(data, &state.ring, pos + 1, max_length, reach);
                 if later.long() || later.score >= found.score + 175 {
                     pos += 1;
@@ -1114,6 +1163,7 @@ fn parse_with(
                 break Stop::Frontier;
             }
             random_from = pos + 2 * found.len + SPREE;
+            finder.prefetch(data, pos + found.len);
             let code = distance_code(found.distance, reach, &state.ring);
             state.command(out, found.len, found.code_len, found.distance, reach, code);
             // A run copied from close by stores only its last positions, which keeps the hash useful.

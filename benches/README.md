@@ -1959,3 +1959,68 @@ A separate size trial used one sync flush in each 1 MiB chunk. It chose the four
 Both sides had at least 64 KiB. Splitting saved 438 bytes on `mozilla`, leaving 793 bytes above mbrotli quality 5. It added 4,585 bytes on `ooffice`.
 Google decoded all eight original and split streams. Continuous encoding across the same offsets reproduced the original bytes.
 The encoder keeps its existing block boundaries. [Split positions and encoded sizes](results/c307-brotli-split-costs-m1.csv)
+
+### Host Screen at `6aa423f`
+
+On December 9, 2026 UTC, one `c8g.medium` and one `c8i.large` each ran all 174 cases in one call and in sessions.
+The screen used the shipped build on CPU 0 at one stack position, and each configuration encoded its rotation once.
+Each list selects the rival with the fastest saved first pass among the configurations eligible at the current rscodec size.
+It also times a second eligible rival within 15% of the first, and mbrotli at the quality of rscodec.
+Each of the 868 Graviton4 rows and 865 Xeon rows matched its expected output size. The screen took 78 seconds on each host.
+
+| Host | Calling mode | Cases | Rscodec faster | More than 5% slower |
+| --- | --- | ---: | ---: | ---: |
+| Graviton4 | One call | 174 | 134 | 34 |
+| Graviton4 | Session | 174 | 137 | 29 |
+| Xeon 6975P-C | One call | 174 | 131 | 38 |
+| Xeon 6975P-C | Session | 174 | 135 | 33 |
+
+Of the 134 cases over 5%, quality 4 at 64 KiB held 45, one call at 1 MiB held 36, and quality-6 sessions at 64 KiB held 14.
+At 64 KiB and 1 MiB, rscodec took a median 1.2 to 2.1 times the time of mbrotli at the same quality.
+[Graviton4 list](results/c307-brotli-6aa423f-graviton4-screen-plan.csv) · [Graviton4 times](results/c307-brotli-6aa423f-graviton4-screen.csv) · [Xeon list](results/c307-brotli-6aa423f-xeon-screen-plan.csv) · [Xeon times](results/c307-brotli-6aa423f-xeon-screen.csv)
+
+`perf stat` then counted one process for each encoder on eight cases. Each count includes the benchmark's output check.
+The Graviton4 guest counted each event for 24% to 38% of the run, so its counts are estimates. The Xeon guest counted each event for the whole run.
+
+| 1 MiB `dickens` on Xeon | Instructions per byte | Cycles per byte | Branch misses per KiB | L1 data misses per KiB |
+| --- | ---: | ---: | ---: | ---: |
+| rscodec quality 5 | 326.9 | 123.5 | 941.5 | 2,960.0 |
+| mbrotli quality 5 | 256.1 | 89.6 | 871.1 | 2,933.9 |
+
+Both encoders miss about the same number of branches, so branch misses do not explain the gap.
+`perf record` gave the long `Tagged::find` 44% of the rscodec cycles on Graviton4 and 45% on Xeon for this case.
+On Graviton4, 42% of the samples of `find` were at the instruction after the load of the position row, and 18% after the first candidate load.
+In `tag_matches`, 98% of the samples were at the instruction after the load of the tag row. The Xeon shares in `find` were 19% and 27%.
+Each search waits for three loads in a chain: the tag row, the position row, and the candidate bytes.
+The quality-5 tables hold 5 MiB after 128 KiB of input, and each host core has a 2 MiB second-level cache. [Counters for all eight cases](results/c307-brotli-6aa423f-counters.csv)
+
+### Prefetch the Hash Row of the Next Search
+
+The parse loop now starts the loads of the tag row and the position row one search early.
+Before each search it names the row of the next byte. When it takes a copy, it names the row at the end of the copy before it stores the copy's positions.
+The change keeps each stream byte. On both hosts, all 174 one-call totals and stream hashes matched `6aa423f`. On the Mac, fragmented sessions with 63-byte output also matched.
+
+One process linked the baseline and each changed build. Each build encoded the rotation of a cell in turn for nine rounds, with the order rotated.
+The ratio divides the shortest round of the changed build by the shortest round of the baseline. Both hosts ran two trials on new instances.
+
+| Row prefetch against `6aa423f`, median ratio | Graviton4 trial 1 | Graviton4 trial 2 | Xeon trial 1 | Xeon trial 2 |
+| --- | ---: | ---: | ---: | ---: |
+| 512 B, qualities 4, 5, 6 | 0.994, 1.002, 0.998 | 1.010, 1.005, 1.001 | 0.997, 1.000, 0.993 | 1.003, 1.005, 0.995 |
+| 4 KiB, qualities 4, 5, 6 | 0.976, 0.999, 0.981 | 0.998, 1.000, 0.992 | 0.987, 0.988, 0.979 | 0.989, 0.993, 0.987 |
+| 64 KiB, qualities 4, 5, 6 | 0.942, 0.981, 0.965 | 0.979, 0.988, 0.979 | 0.947, 0.982, 0.959 | 0.940, 0.977, 0.961 |
+| 1 MiB, qualities 4, 5, 6 | 0.933, 0.881, 0.860 | 0.968, 0.914, 0.912 | 0.941, 0.913, 0.891 | 0.943, 0.898, 0.900 |
+
+In trial 1, the four text inputs at 1 MiB and qualities 5 and 6 gave 0.805 to 0.860 on Graviton4 and 0.837 to 0.880 on Xeon.
+On Graviton4, trial 1 had no cell above 1.017. Trial 2 had three above 1.03, and the largest was 64 KiB `sao` at quality 4 with 1.129.
+On Xeon, 64 KiB `citm_catalog` at quality 6 gave 2.370 in trial 1 at both the shortest and the median round. The same cell gave 0.982 in trial 2.
+The cause of that one result is unknown. The next largest Xeon ratios were 1.009 and 1.036.
+On encoder-only counters for 1 MiB `dickens` at quality 5, the row prefetch used 18.4% fewer cycles on Graviton4 and 15.1% fewer on Xeon.
+It retired 3.1% and 3.8% more instructions. [Paired times](results/c307-brotli-row-prefetch-paired.csv) · [Encoder counters](results/c307-brotli-row-prefetch-counters.csv)
+
+Two further steps stayed out of the encoder. A prefetch of the two newest candidates took a median 2.7% longer than the row prefetch on Graviton4 and 2.0% longer on Xeon.
+Naming the row at the end of a copy before the lazy step gave 0.995 on Graviton4 and 1.000 on Xeon, and 1.037 on Xeon at 1 MiB and quality 4.
+
+Each screen ratio, multiplied by the trial 1 one-call ratio of its cell, gives a projection. It leaves about 100 of the 134 cases over 5%.
+Quality 4 holds 61 of them. At 64 KiB, quality 5 took a median 9% to 11% longer than quality 4 and wrote 1.0% fewer bytes.
+On 64 KiB `dickens` on Graviton4, quality 4 wrote 397,077 bytes in 32.5 ms. Mbrotli quality 6 wrote 397,051 bytes in 27.3 ms, so it is the rival.
+Quality 5 wrote 390,935 bytes in 34.8 ms, which no mbrotli quality below 10 reaches. A projection is not a measurement: the next screen gives the counts.
