@@ -71,6 +71,22 @@ fn known_streams_of_rfc_1951_and_zlib_decode_to_their_bytes() {
 }
 
 #[test]
+fn fixed_literals_keep_their_value_across_eight_and_nine_bit_codes() {
+    // RFC 1951 fixed codewords in wire order. Symbols 143 and 144 have different widths.
+    let stream = [
+        99, 96, 100, 98, 238, 159, 208, 223, 215, 219, 243, 191, 161, 190, 174, 150, 129, 129, 145, 137, 185, 127, 66,
+        127, 95, 111, 207, 255, 134, 250, 186, 90, 6, 0,
+    ];
+    let expected = [0, 1, 2, 3, 143, 144, 143, 142, 141, 140, 255, 128, 127, 126, 125, 0].repeat(2);
+    for capacity in [expected.len(), 512] {
+        assert_eq!(decode_once(&stream, capacity).unwrap(), expected);
+    }
+    for window in [1, 3, 4, 5, 15, 31] {
+        assert_eq!(decode_session(&stream, stream.len(), window).unwrap(), expected);
+    }
+}
+
+#[test]
 fn each_malformed_stream_gives_its_kind_at_the_offset_of_its_unit() {
     let refusal = |stream: &[u8]| {
         let error = Decoder::new()

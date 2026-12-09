@@ -273,6 +273,20 @@ impl Reader<'_> {
         self.n |= 56;
     }
 
+    /// Decodes four fixed eight-bit codewords when all four are literals in 0..=143.
+    #[inline(always)]
+    const fn fixed_literals(&self) -> Option<[u8; 4]> {
+        let [a, b, c, d, ..] = self.buf.to_le_bytes();
+        let codes = u32::from_le_bytes([a, b, c, d]).reverse_bits().swap_bytes();
+        let literals = codes.wrapping_sub(0x3030_3030);
+        // A code below 0x30 borrows into its high bit. A code above 0xbf has both high bits set.
+        if ((literals & !codes) | (codes & (codes << 1))) & 0x8080_8080 == 0 {
+            Some(literals.to_le_bytes())
+        } else {
+            None
+        }
+    }
+
     /// Consumes the codeword of `entry` in the fast loop. The whole entry leaves its consume field in
     /// the low byte of `n`, and wrapping in the bytes above it is the contract.
     #[inline(always)]
@@ -711,7 +725,12 @@ impl Decoder {
                     {
                         self.litlen_bits = table::widen(&mut self.tables.litlen, self.litlen_bits);
                     }
-                    match self.block(r, out, pos)? {
+                    let flow = if self.state == State::Fixed {
+                        self.block::<true>(r, out, pos)
+                    } else {
+                        self.block::<false>(r, out, pos)
+                    };
+                    match flow? {
                         Flow::End => self.state = self.after_block(),
                         Flow::Input => return Ok(Status::Input),
                         Flow::Output(len, dist) => {
@@ -787,27 +806,32 @@ impl Decoder {
     }
 
     /// Decodes the symbols of a block with the copy of the loop for this CPU.
-    fn block(&self, r: &mut Reader<'_>, out: &mut [u8], pos: &mut usize) -> Result<Flow, Refusal> {
+    fn block<const FIXED_CODES: bool>(
+        &self,
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+    ) -> Result<Flow, Refusal> {
         #[cfg(target_arch = "x86_64")]
-        if let Some(flow) = bmi2::block(self, r, out, pos) {
+        if let Some(flow) = bmi2::block::<FIXED_CODES>(self, r, out, pos) {
             return flow;
         }
-        self.symbols(r, out, pos, |r, out, pos, codes| {
-            main::portable(self, r, out, pos, codes)
+        self.symbols::<FIXED_CODES>(r, out, pos, |r, out, pos, codes| {
+            main::portable::<FIXED_CODES>(self, r, out, pos, codes)
         })
     }
 
     /// Decodes the symbols of a block: the copy `main` of the main loop for this CPU while the input and
     /// output are far from their ends, then the checked loops.
     #[inline(always)]
-    fn symbols(
+    fn symbols<const FIXED_CODES: bool>(
         &self,
         r: &mut Reader<'_>,
         out: &mut [u8],
         pos: &mut usize,
         main: impl Fn(&mut Reader<'_>, &mut [u8], &mut usize, Codes<'_>) -> Option<Result<Flow, Refusal>>,
     ) -> Result<Flow, Refusal> {
-        let codes = if self.state == State::Fixed {
+        let codes = if FIXED_CODES {
             Codes {
                 tables: &FIXED,
                 litlen_bits: LITLEN_BITS,
@@ -821,7 +845,7 @@ impl Decoder {
         if let Some(stop) = main(r, out, pos, codes) {
             return stop;
         }
-        if let Some(stop) = self.fast(r, out, pos, codes) {
+        if let Some(stop) = self.fast::<FIXED_CODES>(r, out, pos, codes) {
             return stop;
         }
         // The input and output can only get shorter within this call.
@@ -861,12 +885,13 @@ impl Decoder {
 
     /// Decodes while [`FAST_INPUT`] bytes of input remain and the output holds the next symbol, as
     /// libdeflate does. Each iteration starts with at least 56 valid bits and the entry of its first
-    /// codeword. It decodes three literals of at most 11 bits, or up to two and then a match of at most
-    /// 20 + 28 bits with a refill between them. It looks up the next entry before it refills and copies,
+    /// codeword. After one literal, four fixed eight-bit literals can share one read. The other paths
+    /// decode three literals or up to two literals followed by a match. A match needs at most 20 + 28 bits
+    /// with a refill between its length and distance. It looks up the next entry before it refills and copies,
     /// so the lookup does not wait for either. A match with [`OVERRUN`] bytes of room after it copies in
     /// passes, and else exactly. `None` means the end of that room, at the start of a symbol.
     #[inline(always)]
-    fn fast(
+    fn fast<const FIXED_CODES: bool>(
         &self,
         r: &mut Reader<'_>,
         out: &mut [u8],
@@ -887,13 +912,25 @@ impl Decoder {
             if b.rest.len() < FAST_INPUT || op > out_end {
                 break None;
             }
-            let literals = &mut out[op..op + 3];
             let mut k = 0;
             while entry & LITERAL != 0 {
                 b.consume_fast(entry);
-                literals[k] = literal(entry);
+                out[op + k] = literal(entry);
                 k += 1;
                 entry = codes.tables.litlen[low(b.buf, litlen_mask)];
+                if FIXED_CODES
+                    && k == 1
+                    && entry & LITERAL != 0
+                    && let Some(bytes) = b.fixed_literals()
+                    && let Some(dst) = out[op + 1..].first_chunk_mut::<4>()
+                {
+                    *dst = bytes;
+                    op += 5;
+                    b.consume_fast(32);
+                    entry = codes.tables.litlen[low(b.buf, litlen_mask)];
+                    b.refill_fast();
+                    continue 'fast;
+                }
                 if k == 3 {
                     op += k;
                     b.refill_fast();
@@ -1037,7 +1074,7 @@ mod bmi2 {
 
     /// Decodes the symbols of a block, or gives `None` if the CPU does not have BMI2.
     #[inline(always)]
-    pub(super) fn block(
+    pub(super) fn block<const FIXED_CODES: bool>(
         decoder: &Decoder,
         r: &mut Reader<'_>,
         out: &mut [u8],
@@ -1049,14 +1086,21 @@ mod bmi2 {
             _ => cfg!(target_feature = "bmi2"),
         };
         // SAFETY: the CPU has BMI2.
-        bmi2.then(|| unsafe { symbols(decoder, r, out, pos) })
+        bmi2.then(|| unsafe { symbols::<FIXED_CODES>(decoder, r, out, pos) })
     }
 
     /// # Safety
     /// The CPU must support BMI2.
     #[target_feature(enable = "bmi2")]
-    fn symbols(decoder: &Decoder, r: &mut Reader<'_>, out: &mut [u8], pos: &mut usize) -> Result<Flow, Refusal> {
-        decoder.symbols(r, out, pos, |r, out, pos, codes| main_loop(decoder, r, out, pos, codes))
+    fn symbols<const FIXED_CODES: bool>(
+        decoder: &Decoder,
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+    ) -> Result<Flow, Refusal> {
+        decoder.symbols::<FIXED_CODES>(r, out, pos, |r, out, pos, codes| {
+            main_loop::<FIXED_CODES>(decoder, r, out, pos, codes)
+        })
     }
 
     /// The main loop compiled for BMI2, apart from the block loop, so that its registers serve the hot loop.
@@ -1066,14 +1110,14 @@ mod bmi2 {
     /// The CPU must support BMI2.
     #[target_feature(enable = "bmi2")]
     #[inline(never)]
-    fn main_loop(
+    fn main_loop<const FIXED_CODES: bool>(
         decoder: &Decoder,
         r: &mut Reader<'_>,
         out: &mut [u8],
         pos: &mut usize,
         codes: Codes<'_>,
     ) -> Option<Result<Flow, Refusal>> {
-        main::run(decoder, r, out, pos, codes)
+        main::run::<FIXED_CODES>(decoder, r, out, pos, codes)
     }
 }
 
@@ -1096,21 +1140,21 @@ mod main {
 
     /// The main loop compiled for any CPU, apart from the block loop, so that its registers serve the hot loop.
     #[inline(never)]
-    pub(super) fn portable(
+    pub(super) fn portable<const FIXED_CODES: bool>(
         decoder: &Decoder,
         r: &mut Reader<'_>,
         out: &mut [u8],
         pos: &mut usize,
         codes: Codes<'_>,
     ) -> Option<Result<Flow, Refusal>> {
-        run(decoder, r, out, pos, codes)
+        run::<FIXED_CODES>(decoder, r, out, pos, codes)
     }
 
     /// Decodes while [`FAST_INPUT`] bytes of input remain and the output holds [`ROOM`] bytes. The literal and
     /// length table must have [`LITLEN_BITS`] main bits. `None` means the end of that room, at the start of a
     /// symbol.
     #[inline(always)]
-    pub(super) fn run(
+    pub(super) fn run<const FIXED_CODES: bool>(
         decoder: &Decoder,
         r: &mut Reader<'_>,
         out: &mut [u8],
@@ -1183,6 +1227,15 @@ mod main {
                 if entry & LITERAL == 0 {
                     advance!(1);
                 } else {
+                    if FIXED_CODES && let Some(bytes) = b.fixed_literals() {
+                        // SAFETY: bytes one through four are within the ROOM bytes of this iteration.
+                        unsafe { op.add(1).cast::<[u8; 4]>().write(bytes) };
+                        advance!(5);
+                        b.consume_fast(32);
+                        entry = litlen[low(b.buf, mask)];
+                        refill!();
+                        continue;
+                    }
                     b.consume_fast(entry);
                     store!(1, entry);
                     entry = litlen[low(b.buf, mask)];

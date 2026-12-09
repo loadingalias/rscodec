@@ -208,6 +208,28 @@ The trial retired 1.29% fewer instructions and used 1.55% more cycles. The decod
 Both versions agreed on 2,340 output checks from 156 streams near copy boundaries. They also agreed on all 131,502 calls in 7,056 streaming traces.
 [Matched copy measurements](results/c311-deflate-disjoint-copy-graviton4.csv)
 
+## Four Fixed Literals In Short DEFLATE Streams
+
+RFC 1951 assigns eight-bit codes 48 through 191 to literal bytes 0 through 143.
+After two consecutive literals start a run, the decoder checks whether four codes from the second literal have that width.
+A match, an end code, or a nine-bit literal takes the existing symbol path.
+
+One M1 Pro run compared the previous decoder with three ways to enter the four-literal path.
+Each executable decoded one rotation in one call per chunk. zlib-rs 0.6.8 supplied the streams.
+Libdeflate 1.26.1 and rscodec both reproduced every source chunk. Eight input and output splits also reproduced all 2,624 streams.
+
+| Input | Chunk | Level | Chunks | Previous cycles | Final cycles | Libdeflate cycles in final run |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| citm_catalog | 512 B | 1 | 2,048 | 2,520,738 | 2,096,144 | 2,297,612 |
+| ooffice | 512 B | 1 | 256 | 875,316 | 860,285 | 952,405 |
+| dickens | 512 B | 6 | 256 | 1,574,416 | 1,595,431 | 2,387,198 |
+| mr | 4 KiB | 6 | 64 | 1,178,682 | 1,188,902 | 1,406,200 |
+
+The compiler selects the fixed or dynamic loop at block entry. Testing each first literal used 959,235 cycles on the mixed office streams.
+Waiting for a second literal reduced that cost. The dynamic controls used 1.33% and 0.87% more cycles than the previous decoder.
+A Codex process was active during the previous `citm_catalog` run. The other runs reported no competing process.
+These single-position Mac measurements leave the Xeon and Graviton4 release gates open. [Raw counts and elapsed times](results/c311-deflate-fixed-literals-m1.csv)
+
 ## Fixed DEFLATE Codes Across Eight Positions
 
 All 2,048 level-1 `citm_catalog` streams at 512 B started with fixed Huffman codes. The two decoder trials kept the literal table at its original width.
