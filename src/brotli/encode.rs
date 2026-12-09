@@ -522,19 +522,28 @@ where
             }
         };
         let base = s.base;
-        // Every window holds the first 128 KiB in one slice. Quality 4 samples just before its key changes.
-        let sample_end = if quality == Quality::Q4 {
-            Q4_LONG_START
-        } else {
-            CHANGE_SAMPLE
-        };
-        if s.prefix.is_none()
-            && base == 0
-            && (first.len() >= sample_end || quality != Quality::Q4 && !first.is_empty() && (end.is_some() || sync))
+        // Every window retains both samples until quality 4 selects its hash width.
+        if base == 0 && quality == Quality::Q4 {
+            if s.prefix.is_none() && first.len() > CHANGE_SAMPLE {
+                s.prefix = Some(if Prefix::classify(&first[..CHANGE_SAMPLE]) == Prefix::Numbers {
+                    Prefix::Numbers
+                } else {
+                    Prefix::AwaitLong
+                });
+            }
+            if s.prefix == Some(Prefix::AwaitLong) && first.len() >= Q4_LONG_START {
+                let sample = &first[Q4_LONG_START - CHANGE_SAMPLE..Q4_LONG_START];
+                s.prefix = Some(if Prefix::classify(sample) == Prefix::Words {
+                    Prefix::Words
+                } else {
+                    Prefix::Binary
+                });
+            }
+        } else if base == 0
+            && s.prefix.is_none()
+            && (first.len() >= CHANGE_SAMPLE || !first.is_empty() && (end.is_some() || sync))
         {
-            s.prefix = Some(Prefix::classify(
-                &first[sample_end - CHANGE_SAMPLE..sample_end.min(first.len())],
-            ));
+            s.prefix = Some(Prefix::classify(&first[..CHANGE_SAMPLE.min(first.len())]));
         }
         let prefix = s.prefix.unwrap_or(Prefix::Binary);
         let origin = s.origin.wrapping_add(clock(base));
@@ -595,7 +604,12 @@ where
                 #[expect(unsafe_code, reason = "the byte view of the caller's tag storage")]
                 let tags = unsafe { tag_words.align_to_mut::<u8>().1 };
                 let mut finder = Tagged::<Q4_KEYS, Q4_SLOTS, 4, true>::new(table, tags, origin, s.lookups[0], prefix);
-                finder.six_byte_start = Q4_LONG_START.saturating_sub(base);
+                finder.wide_key_start = if prefix == Prefix::Numbers {
+                    CHANGE_SAMPLE
+                } else {
+                    Q4_LONG_START
+                }
+                .saturating_sub(base);
                 let need = run!(finder);
                 s.lookups[0] = finder.lookups;
                 need

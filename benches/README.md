@@ -1851,3 +1851,23 @@ Four quality-4 one-call comparisons used the new encoder on M1 Pro. Each ran one
 On two 1 MiB chunks, `reymont` took 43.329 ms against mbrotli's 42.833 ms. The difference was 1.16%.
 The larger losses were `dickens` at 51.006 ms against 39.073 ms, and `mozilla` at 26.031 ms against 14.039 ms.
 On 256 chunks of 4 KiB, `canada` took 46.558 ms against burli's 19.764 ms. The process monitor recorded no competing work in these four pairs. [Times and encoded sizes](results/c307-brotli-compact-tree-rivals-m1.csv)
+
+### Five-Byte Keys in Decimal Brotli Input
+
+Quality 4 hashes the first 512 bytes with four-byte keys. A decimal sample selects five-byte keys for later positions.
+Other inputs can select six-byte keys at 128 KiB. Early classification of all printable text increased the 1 MiB XML total by 4,221 bytes.
+
+| Input | Chunk size | Bytes at `fb2136a` | Revised bytes | Changed streams |
+| --- | ---: | ---: | ---: | ---: |
+| `canada` | 4 KiB | 307,298 | 304,271 | 256 |
+| `canada` | 64 KiB | 281,905 | 278,597 | 16 |
+| `canada` | 1 MiB | 492,223 | 492,002 | 2 |
+| `samba` | 4 KiB | 381,533 | 381,459 | 5 |
+
+All 174 size limits passed. Fragmented sessions reproduced all 101,706 one-call streams.
+The C306 decoder, Google, mbrotli, and burli recovered the original bytes from all 279 changed streams.
+
+At 4 KiB, burli quality 5 wrote 304,820 bytes. Only mbrotli quality 5 of the two measured rivals met the revised size.
+One M1 Pro rotation took 45.954 ms in one call and 47.474 ms in sessions. Mbrotli took 28.263 ms and 28.467 ms.
+The process monitor observed another process during both 4 KiB comparisons.
+At 64 KiB, one call took 27.271 ms against mbrotli's 19.786 ms, with no competing process observed. [Times and encoded sizes](results/c307-brotli-decimal-key-m1.csv)

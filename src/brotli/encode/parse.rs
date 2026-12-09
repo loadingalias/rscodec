@@ -517,6 +517,8 @@ fn hash_bytes(data: impl InputBytes, at: usize, bytes: u32, bits: u32) -> u32 {
 /// The prefix selects the long hash width and the cost rule for four decimal digits.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Prefix {
+    /// The short sample used four-byte keys. Quality 4 can still select six-byte keys at 128 KiB.
+    AwaitLong,
     Binary,
     Numbers,
     Words,
@@ -557,7 +559,7 @@ pub(super) struct Tagged<'a, const KEYS: usize, const SLOTS: usize, const BYTES:
     origin: u32,
     pub(super) lookups: Lookups,
     prefix: Prefix,
-    pub(super) six_byte_start: usize,
+    pub(super) wide_key_start: usize,
 }
 
 impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_FOUR: bool>
@@ -572,16 +574,16 @@ impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_
             origin,
             lookups,
             prefix,
-            six_byte_start: usize::MAX,
+            wide_key_start: usize::MAX,
         }
     }
 
     #[inline]
     fn key_bytes(&self, at: usize) -> u32 {
-        if (BYTES == 5 || QUALITY_FOUR && at >= self.six_byte_start) && self.prefix == Prefix::Words {
-            6
-        } else {
-            BYTES
+        match self.prefix {
+            Prefix::Words if BYTES == 5 || QUALITY_FOUR && at >= self.wide_key_start => 6,
+            Prefix::Numbers if QUALITY_FOUR && at >= self.wide_key_start => 5,
+            _ => BYTES,
         }
     }
 

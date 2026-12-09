@@ -271,6 +271,25 @@ fn splitting_text_at_the_long_key_change_preserves_the_stream() {
 }
 
 #[test]
+fn splitting_decimal_text_at_the_first_sample_keeps_each_match() {
+    let mut input = Vec::new();
+    for number in 10_000..11_000 {
+        input.extend_from_slice(number.to_string().as_bytes());
+        input.push(b',');
+    }
+    let mut encoder = encoder(Quality::Q4, 10);
+    let one = once(&mut encoder, &input);
+    assert_eq!(decode(&one, input.len()), input);
+    for piece in [1, 511, 512, 513] {
+        encoder.reset();
+        assert!(
+            session(&mut encoder, &input, piece, 63) == one,
+            "first piece of {piece} bytes"
+        );
+    }
+}
+
+#[test]
 fn finishing_at_a_change_in_literal_context_preserves_the_stream() {
     let prefix = random(1 << 16, 9);
     let input = [prefix.as_slice(), &text()[..4_097]].concat();
