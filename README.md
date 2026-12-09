@@ -1,7 +1,7 @@
 # rscodec
 
 Encode and decode base64, base64url, and lowercase hex. Read and write JSON. Decode Brotli. Encode and decode raw DEFLATE, gzip, and zlib. All codecs use caller-owned buffers.
-The library allocates no memory. Only `gzip` and `zlib` have a dependency: rscrypto, for their checksums.
+The library allocates no memory. The `gzip`, `zlib`, and `zstd` features use rscrypto for their checksums.
 
 ```toml
 [dependencies]
@@ -31,6 +31,7 @@ The repository tests `nightly-2026-11-02`.
 | `hex`     | Lowercase hex.                                                                     |
 | `json`    | Read borrowed tokens or typed values. Reject duplicate keys. Write compact JSON.   |
 | `zlib`    | The same operations for zlib, which is HTTP `deflate`, with its Adler-32 check. Not in 0.1.0. |
+| `zstd`    | Decode archive frames and dictionaries with bounded work. Under qualification on `blocked/C304`. [Archive guide](docs/content/zstd.md) |
 
 For secret data, the constant-time functions `encode_secret` and `decode_secret` avoid branches and memory addresses derived from secret bytes.
 [Timing evidence and limits](https://github.com/loadingalias/rscodec/blob/main/docs/content/base64-and-hex.md#timing-evidence)

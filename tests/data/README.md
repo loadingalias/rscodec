@@ -54,3 +54,12 @@ The SHA-256 of each download, on 2026-11-19:
 | `legalcode.txt` (`kuhn/LICENSE`) | `9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411` |
 
 Kuhn's file has no version control, so its date and its SHA-256 identify it.
+
+## Zstandard Reference Frames
+
+The Zstandard 1.6.0 reference encoder wrote the fixtures in `zstd/`. The expected inputs come from `records` in `tests/zstd.rs`.
+Level 7 produced `records.zst`. Level 9 produced the three dictionary frames. The frame `trained-no-id.zst` used `--no-dictID`.
+The trainer used 128 sets of records, a 1,024-byte dictionary, and ID 42073. Set `i` starts at record `23 * i` and contains `12 + i % 5` records.
+The raw dictionary holds twelve records starting at record 90.
+For `window.zst`, the reference encoder used level 7, a 1 KiB window, and a checksum.
+It flushed after successive pieces of 327, 613, 881, and 67 bytes. The last piece ended the frame. All 39 blocks decode to 18,335 bytes.

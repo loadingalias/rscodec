@@ -1,0 +1,424 @@
+//! Zstandard archive frames and dictionaries in caller-owned buffers.
+//! The destination supplies match history. Treat its contents as provisional until the frame succeeds.
+
+mod block;
+mod entropy;
+mod session;
+pub use session::Session;
+
+use crate::stream::{Progress, Status};
+use block::{Output, Tables};
+use core::fmt;
+use rscrypto::{FastHash, Xxh64};
+
+const MAGIC: u32 = 0xfd2f_b528;
+const DICTIONARY_MAGIC: u32 = 0xec30_a437;
+const BLOCK_MAX: usize = 128 << 10;
+
+/// The cause of a frame refusal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorKind {
+    /// The enclosing input ends before this frame does.
+    Truncated,
+    /// The magic number, header, block, or entropy code is invalid.
+    Data,
+    /// The declared window exceeds the caller's limit.
+    Window,
+    /// The caller's destination cannot hold the decoded data.
+    Output,
+    /// The literals section or session needs a larger caller-owned workspace.
+    Workspace {
+        /// The number of bytes this section requires.
+        required: usize,
+    },
+    /// The frame requests a different dictionary.
+    Dictionary {
+        /// The identifier in the frame.
+        expected: u32,
+    },
+    /// The supplied dictionary has an invalid header, table, or repeat offset.
+    DictionaryFormat,
+    /// The decoded size differs from the frame's content size.
+    ContentSize,
+    /// The content checksum differs from the low 32 bits of seed-zero XXH64.
+    Checksum,
+    /// Decoding the frame would exceed the caller's work limit.
+    Work,
+}
+
+impl fmt::Display for ErrorKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            Self::Truncated => f.write_str("incomplete frame"),
+            Self::Data => f.write_str("invalid frame header or block"),
+            Self::Window => f.write_str("window exceeds the admitted size"),
+            Self::Output => f.write_str("output exceeds the destination limit"),
+            Self::Workspace { required } => write!(f, "workspace requires {required} bytes"),
+            Self::Dictionary { expected } => write!(f, "frame requires dictionary {expected}"),
+            Self::DictionaryFormat => f.write_str("invalid dictionary"),
+            Self::ContentSize => f.write_str("decoded length differs from the frame header"),
+            Self::Checksum => f.write_str("content checksum mismatch"),
+            Self::Work => f.write_str("work exceeds the admitted limit"),
+        }
+    }
+}
+
+impl core::error::Error for ErrorKind {}
+
+/// A frame refusal and the byte offset of the affected header, block, or checksum.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Error {
+    /// The cause of the refusal.
+    pub kind: ErrorKind,
+    /// The offset from the start of the frame. For missing input, this is the input length.
+    pub offset: u64,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} at Zstandard frame byte {}", self.kind, self.offset)
+    }
+}
+impl core::error::Error for Error {}
+
+/// Limits for one frame. The destination length limits decoded bytes.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// Maximum declared window in bytes. HTTP content coding permits up to 8 MiB.
+    pub window_bytes_max: u64,
+    /// Budget for input, output, regenerated literals, entropy table entries, and checksum bytes.
+    pub work_max: u64,
+}
+
+/// The dictionary that the caller admits for this frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum Dictionary<'a> {
+    /// Decode without a dictionary.
+    #[default]
+    None,
+    /// Use these bytes as match history. Raw dictionaries have at least eight bytes and no identifier.
+    Raw(&'a [u8]),
+    /// Read entropy tables, repeat offsets, and match history from a trained dictionary.
+    Formatted(&'a [u8]),
+}
+
+/// The metadata needed to admit one frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameHeader {
+    /// A standard frame.
+    Data {
+        /// Number of bytes through the last header field.
+        header_bytes: usize,
+        /// Maximum distance into previously decoded output.
+        window_bytes: u64,
+        /// The declared content size, when the encoder includes it.
+        content_bytes: Option<u64>,
+        /// Dictionary ID, or zero when the frame specifies none.
+        dictionary_id: u32,
+        /// The frame carries a four-byte checksum after its last block.
+        checksum: bool,
+    },
+    /// A metadata frame. Its payload follows an eight-byte header.
+    Skippable {
+        /// Length of the payload to skip.
+        payload_bytes: u32,
+    },
+}
+
+impl FrameHeader {
+    /// Read one header and check its window before using a dictionary or workspace.
+    pub fn read(input: &[u8], window_bytes_max: u64) -> Result<Self, Error> {
+        let mut rest = input;
+        let mut field = |n| -> Result<&[u8], Error> {
+            let (bytes, tail) = rest.split_at_checked(n).ok_or(Error {
+                kind: ErrorKind::Truncated,
+                offset: input.len() as u64,
+            })?;
+            rest = tail;
+            Ok(bytes)
+        };
+        match u32::from_le_bytes(padded(field(4)?)) {
+            0x184d_2a50..=0x184d_2a5f => {
+                return Ok(Self::Skippable {
+                    payload_bytes: u32::from_le_bytes(padded(field(4)?)),
+                });
+            }
+            MAGIC => {}
+            _ => {
+                return Err(Error {
+                    kind: ErrorKind::Data,
+                    offset: 0,
+                });
+            }
+        }
+        let flags = field(1)?[0];
+        if flags & 8 != 0 {
+            return Err(Error {
+                kind: ErrorKind::Data,
+                offset: 4,
+            });
+        }
+        let single = flags & 32 != 0;
+        let window = if single {
+            0
+        } else {
+            let descriptor = u64::from(field(1)?[0]);
+            let base = 1u64 << (10 + (descriptor >> 3));
+            let size = base + (base >> 3) * (descriptor & 7);
+            if size > window_bytes_max {
+                return Err(Error {
+                    kind: ErrorKind::Window,
+                    offset: 5,
+                });
+            }
+            size
+        };
+        let dictionary_id = u32::from_le_bytes(padded(field([0, 1, 2, 4][usize::from(flags & 3)])?));
+        let n = [usize::from(single), 2, 4, 8][usize::from(flags >> 6)];
+        let content_bytes = if n == 0 {
+            None
+        } else {
+            Some(u64::from_le_bytes(padded(field(n)?)) + if n == 2 { 256 } else { 0 })
+        };
+        let window_bytes = if single { content_bytes.unwrap_or(0) } else { window };
+        let header_bytes = input.len() - rest.len();
+        if window_bytes > window_bytes_max {
+            return Err(Error {
+                kind: ErrorKind::Window,
+                offset: (header_bytes - n) as u64,
+            });
+        }
+        Ok(Self::Data {
+            header_bytes,
+            window_bytes,
+            content_bytes,
+            dictionary_id,
+            checksum: flags & 4 != 0,
+        })
+    }
+
+    /// Scratch bytes sufficient for every literals section in this frame.
+    #[must_use]
+    pub fn literal_bytes_max(self) -> usize {
+        match self {
+            Self::Data { window_bytes, .. } => usize::try_from(window_bytes).unwrap_or(usize::MAX).min(BLOCK_MAX),
+            Self::Skippable { .. } => 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Block {
+    kind: u8,
+    size: usize,
+    last: bool,
+}
+
+impl Block {
+    fn read(bytes: &[u8], maximum: usize) -> Result<Self, ErrorKind> {
+        let field = u32::from_le_bytes(padded(bytes));
+        let size = (field >> 3) as usize;
+        let kind = (bytes[0] >> 1) & 3;
+        if size > maximum || kind == 3 {
+            return Err(ErrorKind::Data);
+        }
+        Ok(Self {
+            size,
+            kind,
+            last: field & 1 != 0,
+        })
+    }
+
+    fn encoded(self) -> usize {
+        if self.kind == 1 { 1 } else { self.size }
+    }
+
+    fn decode(
+        self,
+        body: &[u8],
+        literals: &mut [u8],
+        tables: &mut Tables,
+        out: &mut Output<'_>,
+        work: &mut Work,
+    ) -> Result<(), ErrorKind> {
+        match self.kind {
+            0 => out.put(body, work),
+            1 => out.fill(body[0], self.size, work),
+            _ => tables.decode(body, literals, out, work),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Work(u64);
+
+impl Work {
+    fn charge(&mut self, n: usize) -> Result<(), ErrorKind> {
+        self.0 = self.0.checked_sub(n as u64).ok_or(ErrorKind::Work)?;
+        Ok(())
+    }
+}
+
+fn padded<const N: usize>(bytes: &[u8]) -> [u8; N] {
+    let mut word = [0; N];
+    word[..bytes.len()].copy_from_slice(bytes);
+    word
+}
+
+fn take<'a>(input: &mut &'a [u8], n: usize) -> Result<&'a [u8], ErrorKind> {
+    let (bytes, rest) = input.split_at_checked(n).ok_or(ErrorKind::Data)?;
+    *input = rest;
+    Ok(bytes)
+}
+
+fn byte(input: &mut &[u8]) -> Result<u8, ErrorKind> {
+    Ok(take(input, 1)?[0])
+}
+
+/// Reusable entropy tables for an archive decoder. It allocates nothing.
+#[derive(Debug)]
+pub struct Decoder {
+    tables: Tables,
+}
+
+impl Default for Decoder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Decoder {
+    /// Make empty tables. Each frame starts new entropy and offset histories.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { tables: Tables::EMPTY }
+    }
+
+    /// Decode one complete frame. The `read` count leaves following frames or container fields unread.
+    /// Supply up to [`FrameHeader::literal_bytes_max`] scratch bytes. A raw block uses none.
+    /// After an error, discard partial output. The decoder can immediately start another frame.
+    pub fn decode(
+        &mut self,
+        input: &[u8],
+        output: &mut [u8],
+        literals: &mut [u8],
+        dictionary: Dictionary<'_>,
+        limits: Limits,
+    ) -> Result<Progress, Error> {
+        let header = FrameHeader::read(input, limits.window_bytes_max)?;
+        let mut work = Work(limits.work_max);
+        let truncated = Error {
+            kind: ErrorKind::Truncated,
+            offset: input.len() as u64,
+        };
+        let (header_bytes, window_bytes, content_bytes, dictionary_id, checksum) = match header {
+            FrameHeader::Data {
+                header_bytes,
+                window_bytes,
+                content_bytes,
+                dictionary_id,
+                checksum,
+            } => (header_bytes, window_bytes, content_bytes, dictionary_id, checksum),
+            FrameHeader::Skippable { payload_bytes } => {
+                let read = (payload_bytes as usize)
+                    .checked_add(8)
+                    .filter(|&n| n <= input.len())
+                    .ok_or(truncated)?;
+                work.charge(read).map_err(|kind| Error { kind, offset: 0 })?;
+                return Ok(Progress {
+                    read,
+                    written: 0,
+                    status: Status::Done,
+                });
+            }
+        };
+        let declared = content_bytes.unwrap_or(u64::MAX);
+        if content_bytes.is_some_and(|n| n > output.len() as u64) {
+            return Err(Error {
+                kind: ErrorKind::Output,
+                offset: 4,
+            });
+        }
+        let at_header = |kind| Error { kind, offset: 4 };
+        work.charge(header_bytes).map_err(at_header)?;
+        self.tables.reset();
+        let history = self.history(dictionary, dictionary_id, &mut work).map_err(at_header)?;
+        let mut out = Output {
+            limit: output.len(),
+            buf: output,
+            prior: 0,
+            ring: 0,
+            pos: 0,
+            start: 0,
+            maximum: header.literal_bytes_max(),
+            declared,
+            window: window_bytes,
+            dictionary: history,
+        };
+        let mut rest = &input[header_bytes..];
+        loop {
+            let offset = (input.len() - rest.len()) as u64;
+            let here = |kind| Error { kind, offset };
+            let block = Block::read(take(&mut rest, 3).map_err(|_| truncated)?, out.maximum).map_err(here)?;
+            let body = take(&mut rest, block.encoded()).map_err(|_| truncated)?;
+            work.charge(3 + body.len()).map_err(here)?;
+            out.start = out.pos;
+            block
+                .decode(body, literals, &mut self.tables, &mut out, &mut work)
+                .map_err(here)?;
+            if block.last {
+                break;
+            }
+        }
+        let offset = (input.len() - rest.len()) as u64;
+        if content_bytes.is_some_and(|n| n != out.pos as u64) {
+            return Err(Error {
+                kind: ErrorKind::ContentSize,
+                offset,
+            });
+        }
+        if checksum {
+            let expected = take(&mut rest, 4).map_err(|_| truncated)?;
+            work.charge(4)
+                .and_then(|()| work.charge(out.pos))
+                .map_err(|kind| Error { kind, offset })?;
+            if Xxh64::hash_with_seed(0, &out.buf[..out.pos]).to_le_bytes()[..4] != *expected {
+                return Err(Error {
+                    kind: ErrorKind::Checksum,
+                    offset,
+                });
+            }
+        }
+        Ok(Progress {
+            read: input.len() - rest.len(),
+            written: out.pos,
+            status: Status::Done,
+        })
+    }
+
+    fn history<'a>(&mut self, dict: Dictionary<'a>, expected: u32, work: &mut Work) -> Result<&'a [u8], ErrorKind> {
+        match dict {
+            Dictionary::None if expected == 0 => Ok(&[]),
+            Dictionary::Raw(bytes) if expected == 0 && bytes.len() >= 8 => Ok(bytes),
+            Dictionary::Raw(_) if expected == 0 => Err(ErrorKind::DictionaryFormat),
+            Dictionary::Formatted(bytes) => {
+                let (header, tables) = bytes.split_first_chunk::<8>().ok_or(ErrorKind::DictionaryFormat)?;
+                let id = u32::from_le_bytes(padded(&header[4..]));
+                if header[..4] != DICTIONARY_MAGIC.to_le_bytes() || id == 0 {
+                    return Err(ErrorKind::DictionaryFormat);
+                }
+                if expected != 0 && expected != id {
+                    return Err(ErrorKind::Dictionary { expected });
+                }
+                self.tables.dictionary(tables, work).map_err(|kind| {
+                    if kind == ErrorKind::Work {
+                        kind
+                    } else {
+                        ErrorKind::DictionaryFormat
+                    }
+                })
+            }
+            _ => Err(ErrorKind::Dictionary { expected }),
+        }
+    }
+}

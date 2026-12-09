@@ -1,0 +1,247 @@
+//! Archive frame admission, dictionary selection, and integrity checks against reference Zstandard streams.
+
+#![cfg(feature = "zstd")]
+
+use rscodec::stream::Status;
+use rscodec::zstd::{Decoder, Dictionary, ErrorKind, FrameHeader, Limits};
+
+const LIMITS: Limits = Limits {
+    window_bytes_max: 8 << 20,
+    work_max: 4 << 20,
+};
+const RECORDS: &[u8] = include_bytes!("data/zstd/records.zst");
+const TRAINED: &[u8] = include_bytes!("data/zstd/records.dict");
+const WITH_ID: &[u8] = include_bytes!("data/zstd/trained.zst");
+const NO_ID: &[u8] = include_bytes!("data/zstd/trained-no-id.zst");
+const RAW: &[u8] = include_bytes!("data/zstd/raw.zst");
+
+fn records(first: usize, count: usize) -> Vec<u8> {
+    let mut bytes = String::new();
+    use core::fmt::Write as _;
+    for n in first..first + count {
+        write!(
+            bytes,
+            "GET /objects/{}/chunk/{} HTTP/1.1\r\nContent-Type: application/octet-stream\r\nETag: \"part-{}\"\r\n\r\n",
+            n % 19,
+            n % 13,
+            n % 7
+        )
+        .expect("write to string");
+    }
+    bytes.into_bytes()
+}
+
+#[test]
+fn archive_frames_recover_reference_blocks_and_dictionary_matches() {
+    let raw = records(90, 12);
+    let mut decoder = Decoder::new();
+    for (frame, dictionary, first, count) in [
+        (RECORDS, Dictionary::None, 0, 2200),
+        (WITH_ID, Dictionary::Formatted(TRAINED), 19, 6),
+        (NO_ID, Dictionary::Formatted(TRAINED), 19, 6),
+        (RAW, Dictionary::Raw(&raw), 95, 9),
+    ] {
+        let expected = records(first, count);
+        let mut input = frame.to_vec();
+        input.extend_from_slice(b"next entry");
+        let mut output = vec![0xa5; expected.len() + 1];
+        let h = FrameHeader::read(&input, LIMITS.window_bytes_max).expect("header");
+        let mut literals = vec![0; h.literal_bytes_max()];
+        let done = decoder
+            .decode(&input, &mut output, &mut literals, dictionary, LIMITS)
+            .expect("reference frame");
+        assert_eq!(
+            (done.read, done.written, done.status),
+            (frame.len(), expected.len(), Status::Done)
+        );
+        assert_eq!(&output[..done.written], expected);
+        assert_eq!(output[done.written], 0xa5);
+    }
+}
+
+#[test]
+fn archive_refuses_the_wrong_dictionary_before_writing_output() {
+    let mut decoder = Decoder::new();
+    let mut output = [0xa5; 548];
+    let mut wrong = TRAINED.to_vec();
+    wrong[4] ^= 1;
+    for dictionary in [
+        Dictionary::None,
+        Dictionary::Raw(b"abcdefgh"),
+        Dictionary::Formatted(&wrong),
+    ] {
+        let err = decoder
+            .decode(WITH_ID, &mut output, &mut [], dictionary, LIMITS)
+            .expect_err("dictionary ID");
+        assert_eq!(err.kind, ErrorKind::Dictionary { expected: 42073 });
+        assert_eq!(output, [0xa5; 548]);
+    }
+    let err = decoder
+        .decode(
+            WITH_ID,
+            &mut output,
+            &mut [],
+            Dictionary::Formatted(&TRAINED[..9]),
+            LIMITS,
+        )
+        .expect_err("dictionary tables");
+    assert_eq!(err.kind, ErrorKind::DictionaryFormat);
+    assert_eq!(output, [0xa5; 548]);
+}
+
+#[test]
+fn archive_checks_the_low_xxh64_word_and_leaves_the_next_frame_unread() {
+    // XXH64("abc", 0) = 44bc2cf5ad770999.
+    let mut frame = *b"\x28\xb5\x2f\xfd\x24\x03\x19\0\0abc\x99\x09\x77\xad!";
+    let mut output = [0; 3];
+    let mut decoder = Decoder::new();
+    let done = decoder
+        .decode(&frame, &mut output, &mut [], Dictionary::None, LIMITS)
+        .expect("known checksum");
+    assert_eq!(output, *b"abc");
+    assert_eq!((done.read, done.written), (16, 3));
+    frame[12..16].reverse();
+    let err = decoder
+        .decode(&frame, &mut output, &mut [], Dictionary::None, LIMITS)
+        .expect_err("reversed check");
+    assert_eq!((err.kind, err.offset), (ErrorKind::Checksum, 12));
+    for len in [0, 4, 8, 11, 15] {
+        let err = decoder
+            .decode(&frame[..len], &mut output, &mut [], Dictionary::None, LIMITS)
+            .expect_err("short frame");
+        assert_eq!((err.kind, err.offset), (ErrorKind::Truncated, len as u64));
+    }
+    let skip = b"\x5f\x2a\x4d\x18\x02\0\0\0ok!";
+    let done = decoder
+        .decode(skip, &mut [], &mut [], Dictionary::None, LIMITS)
+        .expect("metadata");
+    assert_eq!((done.read, done.written), (10, 0));
+}
+
+#[test]
+fn archive_checks_the_window_output_and_work_before_using_them() {
+    let mut frame = *b"\x28\xb5\x2f\xfd\0\x68\x1b\0\0x";
+    let mut decoder = Decoder::new();
+    let mut output = [0xa5; 3];
+    let done = decoder
+        .decode(&frame, &mut output, &mut [], Dictionary::None, LIMITS)
+        .expect("8 MiB window");
+    assert_eq!((done.written, output), (3, [b'x'; 3]));
+    let compressed_run = b"\x28\xb5\x2f\xfd\x20\x14\x1d\0\0\xa1x\0";
+    let mut run = [0; 20];
+    decoder
+        .decode(compressed_run, &mut run, &mut [], Dictionary::None, LIMITS)
+        .expect("run-length literals need no scratch");
+    assert_eq!(run, [b'x'; 20]);
+    frame[5] += 1;
+    let err = decoder
+        .decode(&frame[..6], &mut [], &mut [], Dictionary::None, LIMITS)
+        .expect_err("larger window");
+    assert_eq!((err.kind, err.offset), (ErrorKind::Window, 5));
+    frame[5] -= 1;
+    output.fill(0xa5);
+    let err = decoder
+        .decode(&frame, &mut output[..2], &mut [], Dictionary::None, LIMITS)
+        .expect_err("output limit");
+    assert_eq!(err.kind, ErrorKind::Output);
+    let err = decoder
+        .decode(
+            &frame,
+            &mut output,
+            &mut [],
+            Dictionary::None,
+            Limits { work_max: 12, ..LIMITS },
+        )
+        .expect_err("output work limit");
+    assert_eq!(err.kind, ErrorKind::Work);
+    assert_eq!(output, [0xa5; 3]);
+}
+
+#[test]
+fn archive_sessions_preserve_dictionary_history_and_wraps_on_short_buffers() {
+    let raw = records(90, 12);
+    let mut decoder = Decoder::new();
+    for (frame, dictionary, expected) in [
+        (
+            &include_bytes!("data/zstd/window.zst")[..],
+            Dictionary::None,
+            records(0, 200),
+        ),
+        (WITH_ID, Dictionary::Formatted(TRAINED), records(19, 6)),
+        (RAW, Dictionary::Raw(&raw), records(95, 9)),
+        (RECORDS, Dictionary::None, records(0, 2200)),
+    ] {
+        let header = FrameHeader::read(frame, LIMITS.window_bytes_max).expect("header");
+        let limit = expected.len() as u64;
+        let mut workspace = vec![0xa5; header.session_bytes(limit).expect("workspace")];
+        let mut enclosing = frame.to_vec();
+        enclosing.extend_from_slice(b"next member");
+        for piece in [1, 73, frame.len() + 5] {
+            let mut session = decoder.session(&mut workspace, dictionary, limit, LIMITS);
+            let mut output = Vec::new();
+            let mut at = 0;
+            let mut calls = 0;
+            loop {
+                let end = (at + piece).min(enclosing.len());
+                let mut buf = [0xa5; 63];
+                let room = if calls % 5 == 0 { 0 } else { piece.min(buf.len()) };
+                let p = session
+                    .decode(&enclosing[at..end], &mut buf[..room], LIMITS.work_max)
+                    .expect("reference session");
+                assert!(p.read <= end - at && p.written <= room);
+                assert!(buf[p.written..].iter().all(|&b| b == 0xa5));
+                at += p.read;
+                output.extend_from_slice(&buf[..p.written]);
+                calls += 1;
+                match p.status {
+                    Status::Done => break,
+                    Status::Input => assert_eq!(at, end),
+                    Status::Output => assert_eq!(p.written, room),
+                }
+                assert!(calls <= 2 * (frame.len() + expected.len()));
+            }
+            session.finish().expect("verified frame");
+            assert_eq!(at, frame.len());
+            assert_eq!(output, expected);
+        }
+    }
+}
+
+#[test]
+fn a_refused_or_truncated_archive_session_cannot_publish_success() {
+    let mut decoder = Decoder::new();
+    let mut frame = *b"\x28\xb5\x2f\xfd\x24\x03\x19\0\0abc\x99\x09\x77\xad";
+    let header = FrameHeader::read(&frame, LIMITS.window_bytes_max).expect("header");
+    let bytes = header.session_bytes(3).expect("workspace");
+    let mut workspace = vec![0; bytes];
+    let mut output = [0xa5; 3];
+    let mut short = decoder.session(&mut workspace[..bytes - 1], Dictionary::None, 3, LIMITS);
+    let error = short
+        .decode(&frame, &mut output, LIMITS.work_max)
+        .expect_err("short workspace");
+    assert_eq!(error.kind, ErrorKind::Workspace { required: bytes });
+    assert_eq!(error, short.finish().expect_err("terminal workspace refusal"));
+    assert_eq!(output, [0xa5; 3]);
+
+    let mut partial = decoder.session(&mut workspace, Dictionary::None, 3, LIMITS);
+    let p = partial
+        .decode(&frame[..15], &mut output, LIMITS.work_max)
+        .expect("one checksum byte missing");
+    assert_eq!((p.status, output), (Status::Input, *b"abc"));
+    let error = partial.finish().expect_err("truncated checksum");
+    assert_eq!((error.kind, error.offset), (ErrorKind::Truncated, 15));
+    assert_eq!(partial.decode(&frame[15..], &mut [], LIMITS.work_max), Err(error));
+
+    let mut limited = decoder.session(&mut workspace, Dictionary::None, 3, LIMITS);
+    let error = limited.decode(&frame, &mut output, 2).expect_err("turn budget");
+    assert_eq!(error.kind, ErrorKind::Work);
+    assert_eq!(limited.decode(&frame, &mut output, LIMITS.work_max), Err(error));
+
+    frame[12] ^= 1;
+    let mut corrupt = decoder.session(&mut workspace, Dictionary::None, 3, LIMITS);
+    let error = corrupt
+        .decode(&frame, &mut output, LIMITS.work_max)
+        .expect_err("checksum");
+    assert_eq!((error.kind, error.offset), (ErrorKind::Checksum, 12));
+    assert_eq!(corrupt.finish(), Err(error));
+}

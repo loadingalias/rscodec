@@ -800,3 +800,23 @@ The native 1 MiB quality-2 `mozilla` session went from 6.28% slower to 0.45% slo
 The 295 repeated-input cases per build measure the same chunk on every call. The largest remaining Xeon gaps were 8.99% on shipped 512 B `samba` and 8.36% on native 512 B `webster`.
 For repeated 4 KiB `ooffice` at quality 8, the shipped and native Xeon builds took 1.56% and 0.91% longer than `burli`.
 The Graviton4 builds took 8.23% and 9.08% less time than `burli`. The earlier shipped Graviton4 decoder took 2.94 times as long. [Distance-one match at the output limit](#brotli-copies-at-the-end-of-the-output)
+
+## Zstandard Archive Decoder
+
+On M1 Pro, the archive decoder and session recovered 82 reference frames. They covered fourteen text, JSON, and binary inputs, plus raw and trained dictionaries.
+The reference encoder used five settings from `--fast=3` to level 13. The session used 73-byte input and 89-byte output pieces.
+A separate 1 KiB window fixture crossed its history boundary through 39 uneven blocks. Six archive tests also passed in 32-bit Wasmtime.
+
+One timing used the first 275,000 bytes of Silesia `dickens`. Zstandard 1.6.0 compressed standard input with `--single-thread -3` and a checksum.
+The 103,007-byte frame has SHA-256 `5db08e77105880a8bf3a5c71f755756a78b1de1306c7ea35dd760f8b66f01d94`.
+The shipped Rust release build used a reusable decoder of 9,248 bytes. Both decoders received caller-owned destinations. Setup and output comparison ran outside the timer.
+
+| Operation | rscodec | libzstd 1.6.0 |
+| --- | ---: | ---: |
+| One call | 2.039 ms | 0.931 ms |
+| Session with 4 KiB input and output | 1.936 ms | 0.554 ms |
+
+Each pair ran once. The process monitor reported no competing work.
+In an earlier build, 380 of 943 samples were in byte copies from literals and matches.
+The decoder now copies short ranges in fixed widths and charges each complete sequence before writing it.
+The fastest eligible pure-Rust decoder and both release hosts remain open. [Archive decoder](../docs/content/zstd.md)
