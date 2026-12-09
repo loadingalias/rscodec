@@ -313,6 +313,33 @@ fn an_output_of_zero_bytes_writes_nothing_and_asks_for_output() {
 }
 
 #[test]
+fn a_full_output_leaves_later_blocks_with_the_caller() {
+    const MIB: usize = 1 << 20;
+    let mut input = random(3 * MIB, 37);
+    for record in input.as_chunks_mut::<16>().0 {
+        for b in &mut *record {
+            *b = b' ' + (*b & 63);
+        }
+        record[0] = 0xff;
+    }
+    let mut enc = encoder(Quality::Q5, 22);
+    let expected = once(&mut enc, &input);
+    enc.reset();
+    let mut out = vec![0; Lent::bound(input.len())];
+    let first = enc.encode(&input, &mut out[..1], Flush::Finish);
+    assert_eq!((first.status, first.written), (Status::Output, 1));
+    assert!(
+        input.len() - first.read >= MIB,
+        "a complete later block stays with the caller"
+    );
+    let rest = enc.encode(&input[first.read..], &mut out[1..], Flush::Finish);
+    assert_eq!((rest.status, first.read + rest.read), (Status::Done, input.len()));
+    out.truncate(1 + rest.written);
+    assert!(out == expected);
+    assert_eq!(decode(&out, input.len()), input);
+}
+
+#[test]
 fn a_sliding_window_gives_the_bytes_of_one_call() {
     // Over 1 MiB with a window of 16 bits, the window of a session slides over the history.
     let input: Vec<u8> = [text(), far(200_000, 50_000), random(100_000, 2)]

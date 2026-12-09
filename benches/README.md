@@ -1695,3 +1695,34 @@ Both 64 KiB cases still exceeded the 5% limit. [Paired session times and counter
 | `ooffice`, 64 KiB | 31.488 ms | 25.967 ms (Q6) | +21.26% |
 | `osdb`, 64 KiB | 25.573 ms | 16.174 ms (Q6) | +58.11% |
 | `dickens`, 1 MiB | 56.702 ms | 65.923 ms (Q7) | −13.99% |
+
+### Bounded Replay of the Literal Model
+
+At `232e2c0`, each of the 32 quality-5 `ooffice` and `osdb` chunks at 64 KiB selected the plain literal model.
+Each had a byte in its first 4 KiB that cannot occur in UTF-8. None of the short chunks that selected 13 contexts met both conditions.
+When the initial test would start 13 contexts on such a prefix, the encoder defers that work. A longer block can use both models.
+
+The first trial waited for 65,536 literals and commands. It then applied the first-window cost prediction after replay caught up.
+At quality 5, this discarded the 13-context model on both 1 MiB rotations. `ooffice` grew by 14,575 bytes and `osdb` by 15,072 bytes.
+The final schedule starts replay after the first 64 KiB window. A model that catches up competes on the cost of the whole block.
+Both large rotations reproduced their previous streams. At 1 MiB, one `mr` stream shrank at each quality. The rotations saved 879 bytes at quality 5 and 682 at quality 6.
+The saved Xeon and Graviton4 times still select mbrotli quality 10 for `mr` in both calling modes. [Previous, trial, final, and Google sizes](results/c307-brotli-deferred-model-sizes.csv)
+
+All 174 size limits passed. Of the 777 streams at 64 KiB and 1 MiB, 775 matched `232e2c0` byte for byte.
+C306, Google, mbrotli, and burli recovered both changed inputs. Input pieces of 1, 4,094, 1, and 4,097 bytes reproduced all 777 streams with 63-byte outputs.
+The other 90 cases end by 4 KiB, before either the model decision or the new read-ahead limit.
+
+The cursor spends one unit to count a literal or cross a command. Each new parsed literal or completed command pays for at most two such units.
+Finishing a block uses only complete models. In a trace of 368,108 public calls, a 96 KiB binary block finished during replay and decoded correctly.
+An explicit flush at 96 KiB also completed during replay. Both 1 MiB `ooffice` and `osdb` inputs completed replay and selected 13 contexts.
+
+With 3 MiB of input and a 63-byte output, the first prototype could read several blocks ahead. One later call read zero bytes and replayed 69,857 items.
+The session now admits at most 4,417 bytes ahead of the parser. In the same run, calls that read zero bytes replayed zero items.
+A one-byte input call can release earlier lookahead. The largest such call in the binary-record trace replayed 408 items.
+The binary records use the input generator of `a_full_output_leaves_later_blocks_with_the_caller`.
+That test failed at `232e2c0` and passed with the cap. [Work per call and model choices](results/c307-brotli-replay-work.csv)
+
+On M1 Pro, the encoder retired 12.32% fewer instructions on 64 KiB `ooffice` and 13.78% fewer on `osdb` in one call.
+In sessions it retired 12.33% and 13.64% fewer instructions. The `ooffice` session took 28.682 ms against 33.745 ms at `232e2c0`.
+Each pair alternated after four chunks and verified equal output. The monitor saw system scanning, rustdoc, or a compiler during the other three comparisons.
+Their elapsed times are provisional. [Paired counters and timing conditions](results/c307-brotli-replay-m1.csv)

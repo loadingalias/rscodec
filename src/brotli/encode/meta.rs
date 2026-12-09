@@ -239,6 +239,67 @@ pub(super) enum ModelState {
     Comparing,
     Selected,
     Plain,
+    Deferred,
+    Replaying(LiteralCursor),
+}
+
+/// A position in the retained commands. The byte offset is relative to the start of the block.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct LiteralCursor {
+    command: usize,
+    inserted: usize,
+    offset: usize,
+    before: (u8, u8),
+}
+
+impl LiteralCursor {
+    fn new(before: (u8, u8)) -> Self {
+        Self {
+            command: 0,
+            inserted: 0,
+            offset: 0,
+            before,
+        }
+    }
+
+    /// Visits one literal or crosses one completed command per unit of budget.
+    /// Returns true when the cursor reaches the end of the open insert.
+    fn visit(
+        &mut self,
+        data: impl InputBytes,
+        start: usize,
+        commands: &[[u32; 4]],
+        pending: usize,
+        mut budget: usize,
+        mut visit: impl FnMut(&[u8], usize, (u8, u8)) -> (u8, u8),
+    ) -> bool {
+        while budget != 0 {
+            let cmd = commands.get(self.command).copied().map(Command::unpack);
+            let insert = cmd.map_or(pending, |cmd| cmd.insert as usize);
+            let n = (insert - self.inserted).min(budget);
+            if n != 0 {
+                for bytes in data.parts(start + self.offset, n) {
+                    self.before = visit(bytes, self.offset, self.before);
+                    self.offset += bytes.len();
+                }
+                self.inserted += n;
+                budget -= n;
+            }
+            let Some(cmd) = cmd else { break };
+            if budget == 0 {
+                break;
+            }
+            if cmd.copy != 0 {
+                self.offset += cmd.copy as usize;
+                let end = start + self.offset;
+                self.before = (data.byte(end - 1), data.byte(end - 2));
+            }
+            self.command += 1;
+            self.inserted = 0;
+            budget -= 1;
+        }
+        self.command == commands.len() && self.inserted == pending
+    }
 }
 
 /// One plain histogram and the 13 histograms for the UTF-8 contexts.
@@ -497,6 +558,7 @@ impl Builder {
             self.commands = to;
             return;
         }
+        let previous_literals = self.literals;
         for i in self.commands..=to {
             let command = (i < to).then(|| Command::unpack(areas.commands[i]));
             let insert = command.map_or(pending, |cmd| cmd.insert as usize);
@@ -512,6 +574,14 @@ impl Builder {
                 self.running = 1 << self.best_map(areas);
                 if self.running == 1 && self.literals >= MODEL_SAMPLE / 2 && self.plain_literals(areas, data, base, i) {
                     self.model_state = ModelState::Plain;
+                } else if self.running == 1
+                    && data
+                        .parts(self.start - base, MODEL_SAMPLE)
+                        .iter()
+                        .any(|part| part.iter().any(|byte| matches!(byte, 0xc0 | 0xc1 | 0xf5..=0xff)))
+                {
+                    // These bytes cannot occur in UTF-8. A longer binary block can still benefit from its contexts.
+                    self.model_state = ModelState::Deferred;
                 } else {
                     self.start_complex(areas, data, base, i);
                 }
@@ -544,6 +614,22 @@ impl Builder {
                 }
             }
         }
+        if let ModelState::Replaying(cursor) = &mut self.model_state {
+            let budget = 2 * ((self.literals - previous_literals) + (to - self.commands));
+            let area = &mut areas.literal[2];
+            let ready = cursor.visit(
+                data,
+                self.start - base,
+                &areas.commands[..to],
+                self.pending,
+                budget,
+                |bytes, _, before| self.literal[2].add_mapped(area, bytes, &UTF8_COMPLEX, before),
+            );
+            if ready {
+                self.running |= 1 << 2;
+                self.model_state = ModelState::Selected;
+            }
+        }
         self.commands = to;
         self.sample_to(data, base, parsed);
     }
@@ -570,46 +656,31 @@ impl Builder {
         self.literals += bytes.len();
     }
 
-    /// Visits parsed literals in a prefix. Copies supply the preceding bytes for the next run.
-    fn visit_literals(
+    /// Visits the parsed literals at the first model decision.
+    fn visit_prefix(
         &self,
         data: impl InputBytes,
         base: usize,
         commands: &[[u32; 4]],
-        end: usize,
-        mut visit: impl FnMut(&[u8], usize, (u8, u8)) -> (u8, u8),
+        visit: impl FnMut(&[u8], usize, (u8, u8)) -> (u8, u8),
     ) {
-        let mut before = self.before;
-        let mut at = self.start;
-        let runs = commands.iter().map(|&packed| {
-            let cmd = Command::unpack(packed);
-            (cmd.insert as usize, cmd.copy as usize)
-        });
-        for (insert, copy) in runs.chain(core::iter::once((self.pending, 0))) {
-            for bytes in data.parts(at - base, insert.min(end - at)) {
-                before = visit(bytes, at - self.start, before);
-                at += bytes.len();
-            }
-            if copy >= end - at {
-                break;
-            }
-            at += copy;
-            if copy != 0 {
-                before = (data.byte(at - base - 1), data.byte(at - base - 2));
-            }
-        }
+        LiteralCursor::new(self.before).visit(
+            data,
+            self.start - base,
+            commands,
+            self.pending,
+            self.literals + commands.len(),
+            visit,
+        );
     }
 
     /// Keeps the plain model when both predictions cost at least eight bits per tested literal.
     fn plain_literals(&self, areas: &mut Areas<'_>, data: impl InputBytes, base: usize, commands: usize) -> bool {
         let mut sample = ContextSample::new(&mut areas.literal[SIGNAL]);
-        self.visit_literals(
-            data,
-            base,
-            &areas.commands[..commands],
-            self.start + MODEL_SAMPLE,
-            |bytes, offset, before| sample.observe(bytes, offset, before),
-        );
+        self.visit_prefix(data, base, &areas.commands[..commands], |bytes, offset, before| {
+            let n = bytes.len().min(MODEL_SAMPLE.saturating_sub(offset));
+            sample.observe(&bytes[..n], offset, before)
+        });
         let (plain, contextual, fixed) = sample.costs();
         sample.trained[0] as usize >= MODEL_SAMPLE / 4
             && sample.tested[0] as usize >= MODEL_SAMPLE / 4
@@ -621,15 +692,20 @@ impl Builder {
         let c = 2;
         let area = &mut areas.literal[c];
         let mut splitter = Splitter::new(area, CONTEXTS[c], 256, 512, bits(400));
-        self.visit_literals(data, base, &areas.commands[..commands], self.at, |bytes, _, before| {
+        self.visit_prefix(data, base, &areas.commands[..commands], |bytes, _, before| {
             splitter.add_mapped(area, bytes, &UTF8_COMPLEX, before)
         });
         self.literal[c] = splitter;
         self.running |= 1 << c;
     }
 
-    /// Chooses the maps after the first window. Each running splitter already holds its literals.
-    pub(super) fn decide(&mut self, areas: &Areas<'_>, later: usize) {
+    /// Chooses the maps after the first window or starts counting the deferred model.
+    pub(super) fn decide(&mut self, areas: &mut Areas<'_>, later: usize) {
+        if self.model_state == ModelState::Deferred {
+            self.literal[2] = Splitter::new(&mut areas.literal[2], CONTEXTS[2], 256, 512, bits(400));
+            self.model_state = ModelState::Replaying(LiteralCursor::new(self.before));
+            return;
+        }
         if self.maps < 3 || self.model_state != ModelState::Comparing {
             return;
         }

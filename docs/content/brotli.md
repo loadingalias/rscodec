@@ -112,7 +112,8 @@ fn main() -> Result<(), SetupError> {
 ```
 
 For a session, give each input piece with `Flush::None`. Use `Flush::Finish` when the body ends.
-Consume only `read` bytes and keep each output prefix of `written` bytes.
+With a short output buffer, even `Flush::Finish` can leave whole input blocks unread.
+Advance the input by `read` bytes and keep the first `written` output bytes.
 
 | Status | Next action |
 | --- | --- |

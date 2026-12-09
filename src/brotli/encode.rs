@@ -74,6 +74,8 @@ pub enum Flush {
 /// The bytes after the start of a meta-block that choose its kind, and the most bytes of a meta-block of literals.
 /// Each meta-block of literals has its own codes, so it follows a change of the data within this length.
 const LITERAL_WINDOW: usize = 1 << 16;
+/// A session can hold one signal sample and the match lookahead ahead of the parser.
+const READ_AHEAD_MAX: usize = SIGNAL_PREFIX + LOOKAHEAD;
 /// The longest stream that a window of 16 bits holds: no copy reaches back more than the window less 16 bytes.
 const SHORT_STREAM_MAX: usize = (1 << 16) - 16;
 /// Local offsets move back by this many bytes before they can overflow on a 32-bit target.
@@ -427,16 +429,18 @@ where
         }
     }
 
-    /// Copies the input that the window has room for, and gives its length.
+    /// Admits the input that the parser can use before its next decision.
     fn take(&mut self, input: &[u8]) -> usize {
         let window = window_bytes(self.window_bits);
         let from = self.quality.tag_bytes() + HEADER_MAX;
         let bytes = &mut self.bytes.as_mut()[from..from + window];
         let s = &mut self.s;
-        if input.len() > window - s.filled {
+        let ahead = s.base + s.filled - s.parse.pos;
+        let incoming = input.len().min(READ_AHEAD_MAX - ahead);
+        if incoming > window - s.filled {
             s.discard(self.window_bits);
         }
-        let n = input.len().min(window - s.filled);
+        let n = incoming.min(window - s.filled);
         let tail = s.head + s.filled;
         let tail = if tail >= window { tail - window } else { tail };
         let left = n.min(window - tail);
