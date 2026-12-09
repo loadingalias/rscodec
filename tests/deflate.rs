@@ -290,6 +290,24 @@ fn each_output_size_gives_the_bytes_of_one_call() {
 }
 
 #[test]
+fn a_longer_match_outside_the_window_cannot_change_a_fragmented_encode() {
+    // Short local repeats also have a longer prefix more than one window back.
+    let mut period = random(64_001, 99);
+    for at in (1024..period.len() - 6).step_by(97) {
+        period.copy_within(at - 128..at - 125, at);
+    }
+    let input = period.repeat(8);
+    let mut encoder = Box::new(Encoder::new(Level::L6));
+    for level in [Level::L6, Level::L9] {
+        encoder.reset(level);
+        let once = encode_once(level, &input);
+        let fragmented = encode_session(&mut encoder, &input, 4093, 257);
+        assert!(fragmented == once, "{level:?}");
+        assert!(decode_once(&fragmented, input.len()).unwrap() == input);
+    }
+}
+
+#[test]
 fn a_reused_encoder_gives_the_bytes_of_a_new_one() {
     // The second stream repeats the first, so a position of the first stream that the reset kept would match.
     let first = words(100_000, 15);
@@ -301,6 +319,19 @@ fn a_reused_encoder_gives_the_bytes_of_a_new_one() {
         encoder.reset(level);
         let reused = encode_session(&mut encoder, &second, second.len(), 1 << 20);
         assert!(reused == encode_once(level, &second), "{level:?}");
+    }
+    // A short stream uses only part of the previous binary index. The following stream needs the full index.
+    let binary = random(70_000, 47);
+    let mut encoder = Box::new(Encoder::new(Level::L6));
+    for (level, input) in [
+        (Level::L6, &binary[..]),
+        (Level::L1, &first[..512]),
+        (Level::L9, &first),
+        (Level::L6, &binary),
+    ] {
+        encoder.reset(level);
+        let reused = encode_session(&mut encoder, input, input.len(), Encoder::bound(input.len()));
+        assert!(reused == encode_once(level, input), "{level:?}");
     }
 }
 

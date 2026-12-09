@@ -332,6 +332,38 @@ On the first 64 KiB of `x-ray`, an independent replay matched all 36,099 token d
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
 | Float writer | Removing the second rounding path reduced random float print time in all four builds. On native Xeon, printing random values took 1.054 times as long as zmij. The remaining cause is unknown. |
 
+## Bounded Lookahead For Three-Byte DEFLATE Matches
+
+For wide binary alphabets, levels 6 and 9 look for matches of three and four bytes in separate indexes.
+Before taking a three-byte match, the parser checks for a longer match at the next byte.
+Both matches must start inside the current stream's 32 KiB history. Each match checks the source bytes.
+The indexes share the existing workspace. Compact positions wrap every 64 KiB. Reset initializes no table and the next stream initializes only the range it uses.
+
+The encoder occupied 670,008 bytes on M1 Pro. It met libdeflate level-2 size on all 30 binary rotations.
+All 1,418 text streams matched the previous production encoder. Libdeflate decoded all 4,158 outputs.
+Encoding in 4,093-byte input pieces and 257-byte output buffers gave the same bytes as one call on every stream.
+The interval-based index and wrapping index produced identical bytes on 2,736 of 2,740 binary streams.
+A later change to index initialization kept all 4,158 outputs byte-identical. [All 44 size rows](results/c312-deflate-bounded-lookahead-sizes-m1.csv)
+
+| Earlier level-6 loss | Chunk | Previous compact bytes | Lookahead bytes | libdeflate level 2 |
+| --- | ---: | ---: | ---: | ---: |
+| sao | 4 KiB | 851,258 | 848,321 | 851,160 |
+| sao | 64 KiB | 796,600 | 792,635 | 795,358 |
+| ooffice | 1 MiB | 1,170,442 | 1,168,448 | 1,170,364 |
+
+One Mac process encoded 16 distinct 64 KiB chunks per input at level 6. Each chunk changed the order of the encoders.
+The screen selected the first size-eligible level on each Rust rival's scale. It also measured the smallest output on scales with no qualifying level.
+Libdeflate decoded each rival stream and supplied a C reference time.
+
+| Input | rscodec | Fastest measured size-eligible Rust encoder | Rival time | Difference |
+| --- | ---: | --- | ---: | ---: |
+| x-ray | 10.713 ms | zenflate effort 11 | 10.706 ms | +0.07% |
+| sao | 11.754 ms | zenflate level 4 | 12.275 ms | −4.25% |
+| dickens | 11.047 ms | sirocco level 7 | 12.088 ms | −8.61% |
+
+The timings cover one stack position. The monitor observed other processes during the `sao` and `dickens` runs.
+The Xeon and Graviton4 release comparisons remain open. [All timings, sizes, and counters](results/c312-deflate-bounded-lookahead-times-m1.csv)
+
 ## Compact DEFLATE Match Positions
 
 The prototype stores binary match positions in 16 bits. Each 32 KiB of input updates the active positions.
