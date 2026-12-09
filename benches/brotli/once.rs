@@ -15,7 +15,7 @@ use super::{
     drive,
 };
 
-pub(super) const USAGE: &str = "use --once <encode|session> <rscodec|mbrotli|burli|google> <quality> <file> <bytes> [offset|rotation] [--vs <codec> <quality>], or give a Criterion filter for qualification";
+pub(super) const USAGE: &str = "use --once <encode|session> <rscodec|mbrotli|burli|google> <quality> <file> <bytes> [offset|rotation] [--vs <codec> <quality>]..., or give a Criterion filter for qualification";
 
 enum Mode {
     Encode,

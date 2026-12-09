@@ -19,11 +19,12 @@ The rotation uses the corpus chunk count for the selected file and length. The e
 One timer covers the selected range or rotation. Google decodes each output after the timer stops.
 The command prints elapsed nanoseconds, total input and output bytes, and the number of chunks.
 
-Add `--vs` to measure one rival at the same stack position in the same process.
+Repeat `--vs` to measure several configurations at the same stack position in the same process.
+List a rival once when it qualifies against several rscodec qualities.
 Each encoder gets one pass over the same chunks. The command touches the output pages before each timer starts.
 
 ```sh
-cargo bench --locked --bench brotli -- --once encode rscodec 4 benches/data/fetched/silesia/ooffice 4096 rotation --vs burli 5
+cargo bench --locked --bench brotli -- --once encode rscodec 4 benches/data/fetched/silesia/ooffice 4096 rotation --vs rscodec 5 --vs burli 5
 ```
 
 For statistical qualification, select the operation, library, and input with a Criterion filter.
@@ -1492,3 +1493,21 @@ For four-KiB `citm_catalog`, that rival becomes mbrotli quality 5 on Xeon and qu
 
 On the M1 Pro, the shipped build encoded that rotation in 8,698,000 ns at quality 4. Mbrotli quality 5 took 11,710,584 ns and wrote 71,527 bytes.
 Rscodec took 25.73% less time. Each encoder ran once in the same process. Google decoded all 512 streams outside the timers.
+
+### Graviton4 Comparison List for `4ff8229`
+
+The list covers all 174 one-call cases and three quality-4 sessions. Each row gives the expected stream totals for both encoders.
+Each rival had the fastest saved first-pass time among the configurations eligible at the current rscodec size.
+Where every rival produced more bytes, the comparison uses the smallest rival size. [Comparison list](results/c307-brotli-4ff8229-graviton4-screen-plan.csv) · [Saved host timings](results/c307-brotli-all-qualities-962a134.csv)
+
+For each input and chunk size, run the distinct configurations in one process with repeated `--vs` options.
+The one-call cases share 124 rival rotations across the 174 rscodec rotations. The three sessions add six rotations.
+The 304 rotations took 31.88 seconds in total at the earlier revision. This estimates encoding time for one pass.
+Release qualification requires eight stack positions in the shipped and native builds on both hosts.
+
+Build the executable with `cargo bench --locked --bench brotli --no-run`. Set `bench` to the executable path that Cargo prints.
+The runner checks each output size against the comparison list and writes the verified timings to standard output.
+
+```sh
+python3 -I benches/brotli/screen.py "$bench" benches/results/c307-brotli-4ff8229-graviton4-screen-plan.csv
+```
