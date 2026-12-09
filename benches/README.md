@@ -1813,3 +1813,16 @@ The rivals come from the saved Graviton4 comparison at the revised sizes. Sessio
 
 The monitor observed Python activity in four pairs. The `twitter` times differed by 0.12%.
 On `reymont`, burli wrote 561,690 bytes and rscodec wrote 562,567. The release comparison remains open on Xeon and Graviton4. [Times and output sizes](results/c307-brotli-tagged-table-m1.csv)
+
+### Long Keys in Printable Text
+
+Quality 4 can use six-byte keys after 128 KiB. It reads the preceding 512 bytes once. Qualities 5 and 6 use their initial sample.
+A printable sample keeps the shorter key when digits equal or outnumber letters and spaces, and five consecutive digits occur.
+This distinguishes decimal runs from adjacent short coordinates in `reymont`.
+
+All 174 size limits passed. Eight totals fell by 64,234 bytes altogether against `ebda500`. The other 166 totals and all their streams matched.
+At quality 4, two 1 MiB `reymont` chunks fell from 562,567 to 536,789 bytes. Mbrotli quality 6 wrote 530,756 bytes.
+C306, Google, mbrotli, and burli recovered all 13 changed streams. Fragmented input and 63-byte output reproduced all 101,706 one-call streams. [Changed cases](results/c307-brotli-long-text.csv)
+
+Five streaming tests passed on 32-bit Wasmtime. Google recovered three streams longer than 4 GiB, one per quality.
+In a separate build, the match finder admitted copies beyond the declared window. Google rejected the quality-4 text stream with a 10-bit window.

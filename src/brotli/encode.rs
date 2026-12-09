@@ -25,7 +25,7 @@ use crate::stream::{Progress, Status};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Quality {
-    /// Quality 4 searches 16 positions per four-byte hash. A long block can use 13 literal contexts.
+    /// Quality 4 searches 16 positions per hash. A long block can use 13 literal contexts.
     Q4,
     /// Quality 5 searches 32 positions per short hash and 16 per long hash.
     Q5,
@@ -84,6 +84,7 @@ const fn clock(position: usize) -> u32 {
     position as u32
 }
 
+const Q4_LONG_START: usize = 1 << 17;
 const Q4_KEYS: usize = 1 << 15;
 const Q4_SLOTS: usize = 16;
 const Q4_TABLE_WORDS: usize = Q4_KEYS * (1 + Q4_SLOTS);
@@ -521,14 +522,19 @@ where
             }
         };
         let base = s.base;
-        // The parser already waits for this prefix or its first flush. The minimum window holds it in one slice.
-        if quality != Quality::Q4
-            && s.prefix.is_none()
+        // Every window holds the first 128 KiB in one slice. Quality 4 samples just before its key changes.
+        let sample_end = if quality == Quality::Q4 {
+            Q4_LONG_START
+        } else {
+            CHANGE_SAMPLE
+        };
+        if s.prefix.is_none()
             && base == 0
-            && !first.is_empty()
-            && (first.len() >= CHANGE_SAMPLE || end.is_some() || sync)
+            && (first.len() >= sample_end || quality != Quality::Q4 && !first.is_empty() && (end.is_some() || sync))
         {
-            s.prefix = Some(Prefix::classify(&first[..first.len().min(CHANGE_SAMPLE)]));
+            s.prefix = Some(Prefix::classify(
+                &first[sample_end - CHANGE_SAMPLE..sample_end.min(first.len())],
+            ));
         }
         let prefix = s.prefix.unwrap_or(Prefix::Binary);
         let origin = s.origin.wrapping_add(clock(base));
@@ -588,8 +594,8 @@ where
                 // Byte alignment is one, so the middle slice covers the full exclusive borrow.
                 #[expect(unsafe_code, reason = "the byte view of the caller's tag storage")]
                 let tags = unsafe { tag_words.align_to_mut::<u8>().1 };
-                let mut finder =
-                    Tagged::<Q4_KEYS, Q4_SLOTS, 4, true>::new(table, tags, origin, s.lookups[0], Prefix::Binary);
+                let mut finder = Tagged::<Q4_KEYS, Q4_SLOTS, 4, true>::new(table, tags, origin, s.lookups[0], prefix);
+                finder.six_byte_start = Q4_LONG_START.saturating_sub(base);
                 let need = run!(finder);
                 s.lookups[0] = finder.lookups;
                 need

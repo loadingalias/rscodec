@@ -254,6 +254,23 @@ fn each_split_of_the_input_gives_the_bytes_of_one_call() {
 }
 
 #[test]
+fn splitting_text_at_the_long_key_change_preserves_the_stream() {
+    let text = text();
+    let change = 1 << 17;
+    let body = &text.repeat((change + 8192_usize).div_ceil(text.len()))[..change + 8192];
+    let mut encoder = encoder(Quality::Q4, 10);
+    let one = once(&mut encoder, body);
+    assert_eq!(decode(&one, body.len()), body);
+    for piece in [change - 511, change - 1, change, change + 1] {
+        encoder.reset();
+        assert!(
+            session(&mut encoder, body, piece, 63) == one,
+            "first piece of {piece} bytes"
+        );
+    }
+}
+
+#[test]
 fn finishing_at_a_change_in_literal_context_preserves_the_stream() {
     let prefix = random(1 << 16, 9);
     let input = [prefix.as_slice(), &text()[..4_097]].concat();
@@ -495,7 +512,6 @@ mod rivals {
                 for window_bits in [10, 16, 22, 24] {
                     let stream = once(&mut encoder(quality, window_bits), input);
                     let at = format!("{name}, {quality:?}, window {window_bits}");
-                    assert!(decode(&stream, input.len()) == *input, "this crate: {at}");
                     let mut out = vec![0; input.len()];
                     let google = brotlic::decompress(&stream, &mut out).map(|n| &out[..n] == input.as_slice());
                     assert_eq!(google, Ok(true), "Google: {at}");
@@ -508,6 +524,7 @@ mod rivals {
                     assert!(n.is_ok_and(|n| &out[..n] == input.as_slice()), "mbrotli: {at}");
                     let n = burli::Decompressor::new().decompress_into_slice(&stream, &mut out);
                     assert!(n.is_ok_and(|n| &out[..n] == input.as_slice()), "burli: {at}");
+                    assert!(decode(&stream, input.len()) == *input, "this crate: {at}");
                 }
             }
         }

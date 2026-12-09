@@ -531,7 +531,15 @@ impl Prefix {
             letters += usize::from(b.is_ascii_alphabetic() || b == b' ');
             digits += usize::from(b.is_ascii_digit());
         }
-        if letters > digits { Self::Words } else { Self::Numbers }
+        if digits >= letters
+            && sample
+                .array_windows::<5>()
+                .any(|key| key.iter().all(u8::is_ascii_digit))
+        {
+            Self::Numbers
+        } else {
+            Self::Words
+        }
     }
 }
 
@@ -547,6 +555,7 @@ pub(super) struct Tagged<'a, const KEYS: usize, const SLOTS: usize, const BYTES:
     origin: u32,
     pub(super) lookups: Lookups,
     prefix: Prefix,
+    pub(super) six_byte_start: usize,
 }
 
 impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_FOUR: bool>
@@ -561,18 +570,23 @@ impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_
             origin,
             lookups,
             prefix,
+            six_byte_start: usize::MAX,
+        }
+    }
+
+    #[inline]
+    fn key_bytes(&self, at: usize) -> u32 {
+        if (BYTES == 5 || QUALITY_FOUR && at >= self.six_byte_start) && self.prefix == Prefix::Words {
+            6
+        } else {
+            BYTES
         }
     }
 
     /// The key of the ring and the tag of the bytes at `at`.
     #[inline]
     fn hash(&self, data: impl InputBytes, at: usize) -> (usize, u8) {
-        let bytes = if BYTES == 5 && self.prefix == Prefix::Words {
-            6
-        } else {
-            BYTES
-        };
-        let h = hash_bytes(data, at, bytes, KEYS.trailing_zeros() + 8);
+        let h = hash_bytes(data, at, self.key_bytes(at), KEYS.trailing_zeros() + 8);
         #[expect(clippy::cast_possible_truncation, reason = "the tag is the low 8 bits")]
         let tag = h as u8;
         ((h >> 8) as usize & (KEYS - 1), tag)
@@ -582,8 +596,8 @@ impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_
 impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_FOUR: bool> Finder
     for Tagged<'_, KEYS, SLOTS, BYTES, QUALITY_FOUR>
 {
-    fn reach(&self, _: usize) -> usize {
-        if BYTES == 4 { 4 } else { 8 }
+    fn reach(&self, at: usize) -> usize {
+        if self.key_bytes(at) == 4 { 4 } else { 8 }
     }
 
     fn distances(&self, data: impl InputBytes, at: usize, mut visit: impl FnMut(usize)) {
