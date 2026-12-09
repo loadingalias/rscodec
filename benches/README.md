@@ -2087,3 +2087,30 @@ Quality 4 holds 65 of the 107 cases, quality 5 holds 22, and quality 6 holds 20.
 The code of qualities 4 and 5 is the same in both screens. On Xeon, their count went from 51 to 50. On the one-vCPU Graviton4, it went from 31 to 37.
 So one pass at one stack position on Graviton4 does not resolve cases within a few percent of the limit. The paired runs resolve about 1%.
 [Graviton4 times](results/c307-brotli-cb2bb20-graviton4-screen.csv) · [Xeon times](results/c307-brotli-cb2bb20-xeon-screen.csv)
+
+### Quality 4 With Fewer Candidates
+
+Quality 4 holds 65 of the 107 cases over 5% at `cb2bb20`. Quality 5 takes a median 9% to 15% more time than quality 4 and writes up to 1.3% fewer bytes.
+A probe tested whether a lighter search moves it below the rival curve. Each search compared only the 8 or the 4 newest tagged positions of its row.
+The probe did not enter the encoder.
+
+| Quality 4 probe, median of the one-call cells | 512 B | 4 KiB | 64 KiB | 1 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 8 newest: bytes against `cb2bb20` | +0.01% | +0.16% | +0.70% | +1.40% |
+| 8 newest: time on Graviton4, on Xeon | −0.5%, 0.0% | −1.6%, −1.2% | −5.6%, −5.8% | −7.4%, −8.3% |
+| 4 newest: bytes against `cb2bb20` | +0.04% | +0.58% | +1.63% | +3.61% |
+| 4 newest: time on Graviton4, on Xeon | −1.6%, 0.0% | −4.3%, −3.0% | −11.1%, −10.8% | −12.4%, −14.1% |
+
+With 8 candidates, 1 MiB `canada` passed its Google total by 0.07%. With 4, 1 MiB `dickens` and `canada` passed theirs.
+A projection multiplied each quality-4 time of the screen at `cb2bb20` by its paired ratio. It selected the fastest eligible rival at the new size from the saved first passes at `962a134`.
+The saved rival times come from another run, so the counts compare the four options with each other and not with the screen.
+
+| Quality-4 cases over 5% in the projection, of 58 | Graviton4 one call | Graviton4 session | Xeon one call | Xeon session |
+| --- | ---: | ---: | ---: | ---: |
+| Quality 4 at `cb2bb20` | 20 | 15 | 20 | 17 |
+| 8 newest candidates | 20 | 17 | 23 | 20 |
+| 4 newest candidates | 22 | 17 | 26 | 21 |
+| The quality 5 parse | 9 | 5 | 8 | 5 |
+
+A lighter candidate search loses more cases than it wins: the candidates are not the main cost of a search.
+The quality 5 parse wins the most cases, because its bytes pass the range that mbrotli qualities 5 to 9 cover. [Paired times](results/c307-brotli-q4-candidates-paired.csv)
