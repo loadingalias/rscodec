@@ -66,6 +66,29 @@ The rival had the lowest mean among eligible libraries. [All 308 comparisons](re
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
 | Float writer | Removing the second rounding path reduced random float print time in all four builds. On native Xeon, printing random values took 1.054 times as long as zmij. The remaining cause is unknown. |
 
+## Raw DEFLATE Decode Screen at `23d885f`
+
+On December 9, 2026 UTC, each host timed raw decode in one call and in sessions for all 58 inputs at levels 1, 6, and 9.
+The rows covered rscodec, sirocco, zenflate, zlib-rs, and libdeflate. Libdeflate has no session row.
+This development screen used the shipped build on CPU 0 at one stack position, with 10 samples, 0.05 s of warm-up, and 0.2 s of measurement.
+The ratio divides the rscodec mean by the lowest rival mean of the case. Each host recorded 1,566 rows in less than 750 seconds.
+
+| Host | Calling mode | Cases | Rscodec faster | More than 5% slower | Geometric mean ratio |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Graviton4 | One call | 174 | 96 | 12 | 0.964 |
+| Graviton4 | Session | 174 | 146 | 3 | 0.956 |
+| Xeon 6975P-C | One call | 174 | 76 | 18 | 0.983 |
+| Xeon 6975P-C | Session | 174 | 154 | 14 | 0.957 |
+
+On Graviton4, eight of the 15 cases over 5% used 1 MiB chunks. The session on 64 KiB `osdb` at level 6 gave 1.698 and needs a second measurement.
+The host has one vCPU, so system work shares the measured core.
+On Xeon, 30 of the 32 cases over 5% used level 1, and 27 of those used `mozilla`, `ooffice`, `sao`, `x-ray`, `samba`, `osdb`, or `mr`.
+The largest was one-call 1 MiB `mozilla` at 1.136 against sirocco. Zlib-rs writes fixed codes at level 1.
+Against the screen at `f9dbd9c`, the Xeon time relative to sirocco rose by a median 2% to 3% at level 1 for 64 KiB and 1 MiB, and by 1% to 2.5% at levels 6 and 9.
+On Graviton4 the same comparison fell by 4% to 24% at level 1 and by up to 1.6% at levels 6 and 9.
+The four-literal path of `22a4348` is the probable cause on Xeon. A paired comparison of both decoders on that host must confirm it.
+Every rscodec row used zero heap after setup. [Graviton4 rows](results/c311-deflate-screen-23d885f-graviton4.csv) · [Xeon rows](results/c311-deflate-screen-23d885f-xeon.csv)
+
 ## DEFLATE Buffer Alignment
 
 The DEFLATE benchmarks align caller inputs, outputs, and retained history to 64 bytes.
