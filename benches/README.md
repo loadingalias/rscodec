@@ -1954,3 +1954,8 @@ Each result covers one rotation at one stack position. The process monitor recor
 Against `f3bfd2f`, the grouped scan used 16.97% fewer cycles on 4 KiB `canada` and 11.05% fewer on 1 MiB `mozilla`.
 The first trial checked after every match. It reduced cycles on `canada` by 14.74% and increased them on `mozilla` by 10.42%.
 All 174 Google size limits passed with the grouped scan. All 101,706 one-call and fragmented streams matched `f3bfd2f`. [Paired CPU counters](results/c307-brotli-repeat-counters-m1.csv)
+
+A separate size trial used one sync flush in each 1 MiB chunk. It chose the four-KiB boundary with the greatest reduction in estimated byte entropy.
+Both sides had at least 64 KiB. Splitting saved 438 bytes on `mozilla`, leaving 793 bytes above mbrotli quality 5. It added 4,585 bytes on `ooffice`.
+Google decoded all eight original and split streams. Continuous encoding across the same offsets reproduced the original bytes.
+The encoder keeps its existing block boundaries. [Split positions and encoded sizes](results/c307-brotli-split-costs-m1.csv)
