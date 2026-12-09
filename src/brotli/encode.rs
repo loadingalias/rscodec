@@ -616,7 +616,7 @@ where
                 need
             }
             Quality::Q5 => run!(switch Q5_SHORT_KEYS, 16, 1 << 17),
-            Quality::Q6 => run!(switch Q6_SHORT_KEYS, 32, 1 << 16),
+            Quality::Q6 => run!(switch Q6_SHORT_KEYS, 32, 1 << 17),
         }
     }
 }

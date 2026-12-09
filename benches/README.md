@@ -2024,3 +2024,48 @@ Each screen ratio, multiplied by the trial 1 one-call ratio of its cell, gives a
 Quality 4 holds 61 of them. At 64 KiB, quality 5 took a median 9% to 11% longer than quality 4 and wrote 1.0% fewer bytes.
 On 64 KiB `dickens` on Graviton4, quality 4 wrote 397,077 bytes in 32.5 ms. Mbrotli quality 6 wrote 397,051 bytes in 27.3 ms, so it is the rival.
 Quality 5 wrote 390,935 bytes in 34.8 ms, which no mbrotli quality below 10 reaches. A projection is not a measurement: the next screen gives the counts.
+
+### Host Screen at `d1e0455`
+
+Both hosts ran the lists of the screen at `6aa423f` again with the row prefetch. Each stream has the same bytes, so each case kept its rival.
+The screen used new instances, the shipped build, CPU 0, and one stack position.
+
+| Host | Calling mode | Rscodec faster, before and after | More than 5% slower, before and after |
+| --- | --- | --- | --- |
+| Graviton4 | One call | 134 and 144 | 34 and 19 |
+| Graviton4 | Session | 137 and 143 | 29 and 20 |
+| Xeon 6975P-C | One call | 131 and 136 | 38 and 34 |
+| Xeon 6975P-C | Session | 135 and 141 | 33 and 32 |
+| Both | Both | 537 and 564 of 696 | 134 and 105 |
+
+| Cases more than 5% slower at `d1e0455` | 4 KiB | 64 KiB | 1 MiB | All |
+| --- | ---: | ---: | ---: | ---: |
+| Quality 4 | 4 | 40 | 17 | 61 |
+| Quality 5 | 6 | 4 | 11 | 21 |
+| Quality 6 | 7 | 11 | 5 | 23 |
+
+No 512 B case is over 5%. All 11 quality-6 cases at 64 KiB are sessions. `mozilla` holds 15 of the 105 cases, and `samba` and `osdb` hold 11 each.
+[Graviton4 times](results/c307-brotli-d1e0455-graviton4-screen.csv) · [Xeon times](results/c307-brotli-d1e0455-xeon-screen.csv)
+
+### Quality 6 Changes Tables at 128 KiB
+
+Quality 6 changed from its short match table to its long one at 64 KiB. A session fills the long table from halfway to the switch.
+So a 64 KiB session stored each of its positions in a table that it never searched. Quality 6 now changes tables at 128 KiB, as quality 5 does.
+
+The change moves the bytes of the twelve quality-6 cells at 1 MiB that use the match search. Their total fell from 8,551,757 to 8,549,730 bytes.
+`reymont` grew the most, by 0.297%. `sao` fell the most, by 0.183%. Each cell stays at or below its Google total, and the other 162 cells keep their hashes.
+Fragmented sessions with 63-byte output gave the one-call bytes for all 174 cells. Rscodec, Google, mbrotli, and burli recovered all 26 quality-6 streams at 1 MiB.
+The quality-6 session past 4 GiB passed in 19.9 seconds on the Mac.
+
+One process on each host linked the baseline `d1e0455`, an identical control build, and the change. Each ran seven rounds in one call and in 4 KiB sessions.
+The control gave a median ratio of 1.002 on Graviton4 and 1.000 on Xeon. Ninety percent of its 348 ratios were between 0.992 and 1.010.
+
+| Quality 6 against `d1e0455`, median ratio and range | Graviton4 | Xeon |
+| --- | --- | --- |
+| Sessions at 64 KiB, 15 cells | 0.859, from 0.533 to 0.896 | 0.790, from 0.428 to 0.870 |
+| One call at 1 MiB, 13 cells | 1.012, from 0.995 to 1.026 | 1.012, from 0.996 to 1.038 |
+| Sessions at 1 MiB, 13 cells | 1.013, from 0.992 to 1.051 | 1.017, from 0.998 to 1.097 |
+| One call and sessions at 4 KiB, and one call at 64 KiB | 1.000 to 1.002 | 1.002 to 1.005 |
+
+The new sizes changed the fastest eligible rival of some 1 MiB sessions, so the next screen uses new lists.
+[Paired times](results/c307-brotli-q6-switch-paired.csv) · [Graviton4 list](results/c307-brotli-q6-switch-graviton4-screen-plan.csv) · [Xeon list](results/c307-brotli-q6-switch-xeon-screen-plan.csv)
