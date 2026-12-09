@@ -110,6 +110,7 @@ fn copy(bytes: &mut [u8], size: usize, at: usize, distance: usize, length: usize
     }
 }
 
+#[derive(Clone, Copy)]
 struct Range<'a> {
     data: &'a [u8],
     at: usize,
@@ -154,19 +155,22 @@ impl Range<'_> {
     }
 
     /// Reads the symbol in a complete probability tree, most significant bit first.
-    #[inline]
+    #[inline(always)]
     fn tree<const N: usize>(&mut self, probabilities: &mut [u16; N]) -> usize {
+        // Keep the input cursor and range in registers until the whole symbol is known.
+        let mut range = *self;
         let (mut symbol, mut zero) = (1, probabilities[1]);
         for _ in 1..N.ilog2() {
             // Both children load before the bit is known, so no load waits on the bit.
             let children = (probabilities[symbol << 1], probabilities[(symbol << 1) | 1]);
             let bit;
-            (bit, probabilities[symbol]) = self.decide(zero);
+            (bit, probabilities[symbol]) = range.decide(zero);
             symbol = (symbol << 1) | bit;
             zero = select_unpredictable(bit == 1, children.1, children.0);
         }
         let bit;
-        (bit, probabilities[symbol]) = self.decide(zero);
+        (bit, probabilities[symbol]) = range.decide(zero);
+        *self = range;
         ((symbol << 1) | bit) - N
     }
 

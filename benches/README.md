@@ -861,3 +861,22 @@ Returning unused lookahead to the caller's slice cut CRC-64/XZ `mozilla` session
 Selecting the range and probability for each bit reduced the one-call cost from 75.94 to 55.58 cycles per byte.
 A single-target probability formula reduced instructions but increased cycles on all eight workloads. The decoder kept the two probability updates.
 The bounded input index brought the final one-call cost to 54.91 cycles per byte. The final literal tree held 570 of 769 CPU samples on this input.
+
+### Range State Across a Probability Tree
+
+On the M1 Pro, a local copy of the range state reduced cursor stores from eight to one in the eight-bit tree.
+The function went from 31 compare instructions to 18. Inlining the tree also removed the call from the symbol loop.
+The loop grew from 1,300 to 1,547 machine instructions. No workspace or output bytes changed.
+
+Each pair decoded the first two 64 KiB chunks under the XZ Utils settings above. Each decoder ran one rotation.
+The session used 4 KiB pieces. The rival was the approved lzma-turbo 0.12.1 `XzReader` with its assembly enabled.
+The table gives process cycles. Destination setup and byte comparison ran outside the counter interval.
+
+| Input and mode | Original | Inlined tree | lzma-turbo with the inlined build | Change from original |
+| --- | ---: | ---: | ---: | ---: |
+| `mozilla`, one call | 3,081,931 | 2,861,351 | 2,573,607 | −7.16% |
+| `dickens`, one call | 5,971,700 | 5,604,102 | 4,783,083 | −6.16% |
+| `ooffice`, session | 8,098,666 | 7,735,689 | 6,572,689 | −4.48% |
+
+A separate ARM64 literal kernel beat the inlined tree by 1.36% on `mozilla` and used 0.84% more cycles on `ooffice`.
+The decoder keeps the portable tree. The process monitor recorded no competing work in these pairs. [Counters and elapsed times](results/c303-xz-range-tree-m1.csv)
