@@ -1916,3 +1916,22 @@ Spotlight was active during these four comparisons. Each timing covers one rotat
 
 An earlier trial skipped more hash positions after 1,024 bytes without a match. It exceeded two Google size limits on `mozilla`.
 The excess was 6,575 bytes at 1 MiB quality 6 and 1,669 bytes at 64 KiB quality 5. The encoder keeps the previous search stride.
+
+### Decimal Match Costs at Quality 4
+
+Three trials used the same `canada` rotations. The third priced decimal literals at 3.5 bits each. The mean input entropy across the 4 KiB chunks was 3.50 bits per byte.
+
+| Decimal match rule | 512 B output | 4 KiB output | 64 KiB output | 1 MiB output |
+| --- | ---: | ---: | ---: | ---: |
+| `f3bfd2f`, five-byte keys after byte 512 | 369,810 | 304,271 | 278,597 | 492,002 |
+| Six-byte keys after byte 512 | — | 307,705 | 278,170 | — |
+| Five-byte keys from the start | 372,630 | 303,076 | 278,169 | 491,869 |
+| Five-byte keys from the start and 3.5-bit literal cost | 373,185 | 302,765 | 278,482 | 486,901 |
+
+At 4 KiB, the third trial still wrote 366 bytes more than mbrotli quality 5. At 1 MiB, mbrotli quality 6 became the fastest eligible session rival in both saved host comparisons.
+The trial passed all 58 quality-4 size limits and reproduced the one-call streams with fragmented input and 63-byte output buffers.
+Rscodec, Google, mbrotli, and burli decoded all 2,243 changed streams to their original 5,220,352 bytes.
+
+On the M1 Pro, the 1 MiB session beat mbrotli quality 6 by 14.61%. The 4 KiB one-call rotation still took 9.20% longer than mbrotli quality 5.
+The trial also admitted faster rivals on 512-byte `reymont`. Against `f3bfd2f`, its one-call time grew by 9.72% and its session time by 11.09%.
+The production candidate keeps its existing match keys and copy score. [Times for both encoders and the rivals](results/c307-brotli-decimal-cost-m1.csv)
