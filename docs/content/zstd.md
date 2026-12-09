@@ -37,8 +37,9 @@ A frame with an unknown content size uses the same destination limit.
 
 The session stores a fragmented block and lends complete blocks directly to the decoder.
 Its history holds at most the admitted output size or the declared window, whichever is smaller.
-The remaining workspace holds two block buffers and space for a block that crosses the history boundary.
-Each block holds at most 128 KiB. A skippable frame uses no workspace.
+The session also needs two block buffers of at most 128 KiB each.
+It reserves space past the history window only for output that can cross that window, up to one block.
+Both the caller’s output limit and the frame’s declared content size bound this space. A skippable frame uses no workspace.
 
 ## Dictionaries, Integrity, and Limits
 

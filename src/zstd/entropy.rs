@@ -81,7 +81,7 @@ const SYMBOLS: usize = 53;
     clippy::cast_possible_truncation,
     reason = "The base-two logarithm of a nonzero usize fits in six bits."
 )]
-fn log2(n: usize) -> u8 {
+const fn log2(n: usize) -> u8 {
     n.ilog2() as u8
 }
 
@@ -112,8 +112,14 @@ impl<const N: usize> Fse<N> {
         let mut pos = 4usize;
         let mut read = |bits: u32| -> Result<usize> {
             let end = pos + bits as usize;
-            let field = data.get(pos / 8..end.div_ceil(8)).ok_or(ErrorKind::Data)?;
-            let v = (u32::from_le_bytes(padded(field)) >> (pos & 7)) as usize & ((1 << bits) - 1);
+            let rest = &data[pos / 8..];
+            let word = if let Some(word) = rest.first_chunk::<4>() {
+                *word
+            } else {
+                let field = rest.get(..end.div_ceil(8) - pos / 8).ok_or(ErrorKind::Data)?;
+                padded(field)
+            };
+            let v = (u32::from_le_bytes(word) >> (pos & 7)) as usize & ((1 << bits) - 1);
             pos = end;
             Ok(v)
         };
@@ -160,21 +166,33 @@ impl<const N: usize> Fse<N> {
         Ok(())
     }
 
-    fn build(&mut self, log: u8, counts: &[i16]) {
+    /// The standard distributions fill each table at compile time.
+    pub(super) const fn predefined(counts: &[i16]) -> Self {
+        let mut table = Self::EMPTY;
+        table.build(log2(N), counts);
+        table
+    }
+
+    const fn build(&mut self, log: u8, counts: &[i16]) {
         let size = 1usize << log;
         let mut next = [0u16; SYMBOLS];
         let mut high = size;
-        for (&count, symbol) in counts.iter().zip(0..=u8::MAX) {
-            next[usize::from(symbol)] = count.unsigned_abs();
+        let mut symbol = 0u8;
+        while (symbol as usize) < counts.len() {
+            let count = counts[symbol as usize];
+            next[symbol as usize] = count.unsigned_abs();
             if count < 0 {
                 high -= 1;
                 self.cells[high].symbol = symbol;
             }
+            symbol += 1;
         }
         let step = size / 2 + size / 8 + 3;
         let mut pos = 0;
-        for (&count, symbol) in counts.iter().zip(0..=u8::MAX) {
-            for _ in 0..count {
+        symbol = 0;
+        while (symbol as usize) < counts.len() {
+            let mut count = counts[symbol as usize];
+            while count > 0 {
                 self.cells[pos].symbol = symbol;
                 loop {
                     pos = (pos + step) & (size - 1);
@@ -182,30 +200,35 @@ impl<const N: usize> Fse<N> {
                         break;
                     }
                 }
+                count -= 1;
             }
+            symbol += 1;
         }
-        for cell in &mut self.cells[..size] {
-            let n = &mut next[usize::from(cell.symbol)];
-            cell.bits = log - log2(usize::from(*n));
+        let mut i = 0;
+        while i < size {
+            let cell = &mut self.cells[i];
+            let n = &mut next[cell.symbol as usize];
+            cell.bits = log - log2(*n as usize);
             cell.base = (*n << cell.bits) - (1u16 << log);
             *n += 1;
+            i += 1;
         }
         self.log = log;
     }
 
-    pub(super) fn select(
+    pub(super) fn select<const D: usize>(
         &mut self,
         mode: u8,
         input: &mut &[u8],
-        defaults: (&[i16], u8),
+        defaults: &Fse<D>,
         max: usize,
         work: &mut Work,
     ) -> Result<()> {
         match mode {
             0 => {
-                let (counts, log) = defaults;
-                work.charge(1 << log)?;
-                self.build(log, counts);
+                work.charge(D)?;
+                self.cells[..D].copy_from_slice(&defaults.cells);
+                self.log = defaults.log;
             }
             1 => {
                 let symbol = byte(input)?;
@@ -325,22 +348,27 @@ impl Huffman {
             return Err(ErrorKind::Data);
         }
         let symbol = |bits: &mut Bits<'_>| -> Result<u8> {
-            if bits.available < u32::from(self.log) {
-                bits.refill();
-            }
             let (value, n) = self.entries[usize::from(((bits.word >> 48) as u16) >> (16 - self.log))];
             bits.consume(n)?;
             Ok(value)
         };
         // The last stream has at most as many literals as each preceding stream.
-        let common = lanes[N - 1].1.len();
-        for pos in 0..common {
+        let paired = lanes[N - 1].1.len() & !1;
+        for pos in (0..paired).step_by(2) {
             for (bits, out) in &mut lanes {
+                // Two codes use at most 22 bits. A refill supplies 32 bits or the rest of the stream.
+                if bits.available < 2 * u32::from(self.log) {
+                    bits.refill();
+                }
                 out[pos] = symbol(bits)?;
+                out[pos + 1] = symbol(bits)?;
             }
         }
         for (mut bits, out) in lanes {
-            for byte in &mut out[common..] {
+            for byte in &mut out[paired..] {
+                if bits.available < u32::from(self.log) {
+                    bits.refill();
+                }
                 *byte = symbol(&mut bits)?;
             }
             if bits.left() != 0 {

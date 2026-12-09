@@ -842,3 +842,29 @@ Both decoders reused state, wrote into caller-owned destinations, and verified t
 
 Both comparisons used one M1 Pro stack position. Release qualification also needs competing Rust decoders on the same frames.
 One candidate publishes AVX2 results for Silesia frames produced by its encoder. [zstd-codec measurements](https://docs.rs/crate/zstd-codec/0.10.1)
+
+### Zstandard Tables and Session Workspace
+
+The caller’s output limit and the frame’s declared size now bound the space for a block that crosses the history window.
+On the 275,000-byte `dickens` input, the session needs 537,144 bytes of workspace. It previously needed 668,216 bytes.
+The 39-block fixture still needs 4,096 bytes to decode 18,335 bytes through a 1 KiB window.
+
+The decoder reads each standard sequence table from a constant and reads normalized counts from the input for custom tables.
+Using the constants cut retired instructions by 41.13% and cycles by 28.89% on the 39-block fixture.
+Decoding pairs of Huffman literals then reduced cycles on four inputs or calling modes. The 39-block control used 4.18% more cycles in this last step.
+
+| M1 Pro input | Calling mode | Frames | rscodec ms | ruzstd 0.9.0 ms |
+| --- | --- | ---: | ---: | ---: |
+| `dickens`, 275,000 bytes | One call | 1 | 1.481 | 1.811 |
+| `dickens`, 275,000 bytes | 4 KiB session | 1 | 1.020 | 1.044 |
+| `mozilla`, 64 KiB | One call | 1 | 0.192 | 0.260 |
+| `ooffice`, 4 KiB | One call | 16 | 0.266 | 0.449 |
+| 1 KiB window fixture | 4 KiB session | 1 | 0.032 | 0.046 |
+
+Each decoder reused its state and checked the frame checksum. The Silesia frames used Zstandard 1.6.0 at level 3 with one thread.
+Each version decoded each measured frame once at one stack position. Setup and output comparison ran outside the timer.
+Ruzstd used fewer cycles on both `dickens` runs. Rscodec used 2.97% more in one call and 4.22% more in the session. [All times and CPU counters](results/c304-zstd-tables-and-workspace-m1.csv)
+
+Both rscodec operations recovered 20,847,000 bytes from 80 independent frames. These included raw and trained dictionary fixtures.
+The other 75 frames used the first 275,000 bytes of each corpus file at `--fast=3` and levels 1, 3, 9, and 13.
+Sessions used 73-byte input and 89-byte output buffers. All 341,716 calls preserved the expected bytes and final frame boundaries.

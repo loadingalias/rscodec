@@ -3,16 +3,16 @@ use super::{ErrorKind, Work, byte, padded, take};
 
 type Result<T> = core::result::Result<T, ErrorKind>;
 
-const LL: [i16; 36] = [
+const LL: Fse<64> = Fse::predefined(&[
     4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1,
-];
-const ML: [i16; 53] = [
+]);
+const ML: Fse<64> = Fse::predefined(&[
     1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1,
-];
-const OF: [i16; 29] = [
+]);
+const OF: Fse<32> = Fse::predefined(&[
     1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1,
-];
+]);
 const OFFSET_CODE_MAX: usize = 31;
 
 #[derive(Debug)]
@@ -44,8 +44,8 @@ impl Tables {
     pub(super) fn dictionary<'a>(&mut self, mut input: &'a [u8], work: &mut Work) -> Result<&'a [u8]> {
         self.huff.load(&mut input, work)?;
         self.of.load(&mut input, OFFSET_CODE_MAX, work)?;
-        self.ml.load(&mut input, ML.len() - 1, work)?;
-        self.ll.load(&mut input, LL.len() - 1, work)?;
+        self.ml.load(&mut input, ML_LENGTHS.len() - 1, work)?;
+        self.ll.load(&mut input, LL_LENGTHS.len() - 1, work)?;
         let offsets = take(&mut input, 12)?;
         for (repeat, field) in self.repeats.iter_mut().zip(offsets.as_chunks::<4>().0) {
             *repeat = u32::from_le_bytes(*field) as usize;
@@ -99,11 +99,11 @@ impl Tables {
             if mode & 3 != 0 {
                 return Err(ErrorKind::Data);
             }
-            self.ll.select(mode >> 6, &mut input, (&LL, 6), LL.len() - 1, work)?;
+            self.ll.select(mode >> 6, &mut input, &LL, LL_LENGTHS.len() - 1, work)?;
             self.of
-                .select((mode >> 4) & 3, &mut input, (&OF, 5), OFFSET_CODE_MAX, work)?;
+                .select((mode >> 4) & 3, &mut input, &OF, OFFSET_CODE_MAX, work)?;
             self.ml
-                .select((mode >> 2) & 3, &mut input, (&ML, 6), ML.len() - 1, work)?;
+                .select((mode >> 2) & 3, &mut input, &ML, ML_LENGTHS.len() - 1, work)?;
             let mut bits = Bits::new(input)?;
             let mut ls = bits.read(self.ll.log)?;
             let mut os = bits.read(self.of.log)?;

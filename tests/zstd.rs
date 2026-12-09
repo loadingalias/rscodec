@@ -238,6 +238,36 @@ fn archive_sessions_preserve_dictionary_history_and_wraps_on_short_buffers() {
 }
 
 #[test]
+fn a_session_reserves_only_the_output_that_can_cross_its_window() {
+    // A 1 KiB window and two RLE blocks. The first block produces 1,000 bytes.
+    for (last, declared) in [(8_u16, true), (32, false)] {
+        let size = 1000 + usize::from(last);
+        let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, if declared { 0x80 } else { 0 }, 0];
+        if declared {
+            frame.extend_from_slice(&u32::try_from(size).expect("short frame").to_le_bytes());
+        }
+        frame.extend_from_slice(&[0x42, 0x1f, 0, b'a']);
+        frame.extend_from_slice(&((last << 3) | 3).to_le_bytes());
+        frame.extend_from_slice(&[0, b'b']);
+
+        let limit = if declared { u64::MAX } else { size as u64 };
+        let header = FrameHeader::read(&frame, 1024).expect("1 KiB window");
+        // Two 1 KiB block buffers and space for exactly the admitted output.
+        let mut workspace = vec![0xa5; 2048 + size];
+        assert!(header.session_bytes(limit).expect("bounded workspace") <= workspace.len());
+        let mut output = vec![0xa5; size];
+        let mut decoder = Decoder::new();
+        let mut session = decoder.session(&mut workspace, Dictionary::None, limit, LIMITS);
+        let p = session
+            .decode(&frame, &mut output, LIMITS.work_max)
+            .expect("both blocks");
+        assert_eq!((p.status, p.read, p.written), (Status::Done, frame.len(), size));
+        assert!(output[..1000].iter().all(|&b| b == b'a'));
+        assert!(output[1000..].iter().all(|&b| b == b'b'));
+    }
+}
+
+#[test]
 fn a_refused_or_truncated_archive_session_cannot_publish_success() {
     let mut decoder = Decoder::new();
     let mut frame = *b"\x28\xb5\x2f\xfd\x24\x03\x19\0\0abc\x99\x09\x77\xad";

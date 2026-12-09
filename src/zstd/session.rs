@@ -7,28 +7,26 @@ impl FrameHeader {
     /// Workspace for fragmented input and output, including history and one pending block.
     /// An output limit below the declared window reduces the history requirement.
     pub fn session_bytes(self, output_bytes_max: u64) -> Result<usize, ErrorKind> {
-        if matches!(self, Self::Skippable { .. }) {
-            return Ok(0);
-        }
-        let block = self.literal_bytes_max();
-        let ring = self.ring_bytes(output_bytes_max)?;
-        ring.checked_add(ring.min(block) + block + block.max(1))
-            .ok_or(ErrorKind::Window)
+        self.session_layout(output_bytes_max).map(|(_, bytes)| bytes)
     }
 
-    fn ring_bytes(self, output_bytes_max: u64) -> Result<usize, ErrorKind> {
+    /// History length and total workspace. Only a block that can cross the window needs extra history space.
+    fn session_layout(self, output_bytes_max: u64) -> Result<(usize, usize), ErrorKind> {
         let Self::Data {
             window_bytes,
             content_bytes,
             ..
         } = self
         else {
-            return Ok(0);
+            return Ok((0, 0));
         };
-        let n = window_bytes
-            .min(output_bytes_max)
-            .min(content_bytes.unwrap_or(u64::MAX));
-        usize::try_from(n).map_err(|_| ErrorKind::Window)
+        let block = self.literal_bytes_max();
+        let output = output_bytes_max.min(content_bytes.unwrap_or(u64::MAX));
+        let arena =
+            usize::try_from(output.min(window_bytes.saturating_add(block as u64))).map_err(|_| ErrorKind::Window)?;
+        let ring = arena.min(usize::try_from(window_bytes).unwrap_or(usize::MAX));
+        let bytes = arena.checked_add(block + block.max(1)).ok_or(ErrorKind::Window)?;
+        Ok((ring, bytes))
     }
 }
 
@@ -272,7 +270,7 @@ impl Session<'_> {
                 if content_bytes.is_some_and(|n| n > self.output_max) {
                     return Err(here(ErrorKind::Output));
                 }
-                let required = header.session_bytes(self.output_max).map_err(here)?;
+                let (ring, required) = header.session_layout(self.output_max).map_err(here)?;
                 if required > self.workspace.len() {
                     return Err(here(ErrorKind::Workspace { required }));
                 }
@@ -282,7 +280,7 @@ impl Session<'_> {
                     .history(self.dictionary, dictionary_id, work)
                     .map_err(here)?;
                 self.block_max = header.literal_bytes_max();
-                self.ring = header.ring_bytes(self.output_max).map_err(here)?;
+                self.ring = ring;
                 self.window = window_bytes;
                 self.declared = content_bytes;
                 self.hash = checksum.then(Xxh64Hasher::new);
