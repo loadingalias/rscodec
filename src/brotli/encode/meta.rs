@@ -6,7 +6,7 @@ use super::bits::Bits;
 use super::code::{ALPHABET_MAX, Code, Lengths, Scratch, raw_code};
 use super::history::InputBytes;
 use super::literal::{CONTEXTS as CONTEXTS_LITERAL, Counts, Map, Mode, cluster};
-use super::parse::{Command, Distances};
+use super::parse::{Command, Distances, PackedCommand};
 use super::split::{Area, Split, Splitter, UTF8_COMPLEX, UTF8_SIMPLE, bits, entropy, log2, utf8_context};
 use super::store::{Codes, DISTANCE_SYMBOLS, Header, Switches, distance_bits, put_header};
 
@@ -14,6 +14,7 @@ use super::store::{Codes, DISTANCE_SYMBOLS, Header, Switches, distance_bits, put
 pub(super) const META_MAX: usize = 1 << 20;
 /// The commands of a meta-block. A meta-block with more ends early.
 pub(super) const COMMANDS_MAX: usize = 1 << 17;
+const COMMAND_WORDS: usize = COMMANDS_MAX * (size_of::<PackedCommand>() / size_of::<u32>());
 const LITERAL_BLOCKS: usize = META_MAX / 512 + 1;
 const COMMAND_BLOCKS: usize = COMMANDS_MAX / 1024 + 1;
 const DISTANCE_BLOCKS: usize = COMMANDS_MAX / DISTANCE_BLOCK_MIN + 1;
@@ -67,12 +68,8 @@ pub(super) const CANDIDATES: [Distances; 2] =
 
 /// The words of a meta-block with `maps` literal context maps: the commands, then the areas of the splitters.
 pub(super) const fn words(maps: usize) -> usize {
-    let mut words = 4 * COMMANDS_MAX
-        + COMMAND_BLOCKS
-        + COMMAND_HISTOGRAMS * ALPHABET_MAX
-        + 1
-        + DISTANCE_SYMBOLS
-        + DISTANCE_BLOCK_MIN;
+    let mut words =
+        COMMAND_WORDS + COMMAND_BLOCKS + COMMAND_HISTOGRAMS * ALPHABET_MAX + 1 + DISTANCE_SYMBOLS + DISTANCE_BLOCK_MIN;
     let mut c = 0;
     while c < CONTEXTS.len() {
         if c < maps || c == 2 {
@@ -93,7 +90,7 @@ const SIGNAL: usize = 3;
 
 /// The parts of the word buffer that a meta-block uses.
 pub(super) struct Areas<'a> {
-    pub(super) commands: &'a mut [[u32; 4]],
+    pub(super) commands: &'a mut [PackedCommand],
     command: Area<'a>,
     /// The areas of the literal splitter of each map, and the area of a meta-block of literals.
     literal: [Area<'a>; 4],
@@ -121,7 +118,7 @@ fn area<'a>(rest: &mut &'a mut [u32], blocks: usize, histograms: usize, stride: 
 /// Splits the words of a meta-block with `maps` literal context maps, as `words` counts them.
 pub(super) fn areas(words: &mut [u32], maps: usize) -> Areas<'_> {
     let mut rest = words;
-    let commands = take(&mut rest, 4 * COMMANDS_MAX).as_chunks_mut().0;
+    let commands = take(&mut rest, COMMAND_WORDS).as_chunks_mut().0;
     let command = area(&mut rest, COMMAND_BLOCKS, COMMAND_HISTOGRAMS, ALPHABET_MAX);
     let literal = core::array::from_fn(|c| match c {
         SIGNAL => area(&mut rest, 1, CONTEXTS_LITERAL, 256),
@@ -183,7 +180,7 @@ pub(super) struct Shape {
 
 /// The splits and the codes of a closed meta-block in its areas, as its emission reads them.
 pub(super) struct View<'a> {
-    pub(super) commands: &'a [[u32; 4]],
+    pub(super) commands: &'a [PackedCommand],
     pub(super) literal: Split<'a>,
     pub(super) literal_codes: &'a [u32],
     pub(super) command: Split<'a>,
@@ -270,7 +267,7 @@ impl LiteralCursor {
         &mut self,
         data: impl InputBytes,
         start: usize,
-        commands: &[[u32; 4]],
+        commands: &[PackedCommand],
         pending: usize,
         mut budget: usize,
         mut visit: impl FnMut(&[u8], usize, (u8, u8)) -> (u8, u8),
@@ -650,7 +647,7 @@ impl Builder {
         &self,
         data: impl InputBytes,
         base: usize,
-        commands: &[[u32; 4]],
+        commands: &[PackedCommand],
         visit: impl FnMut(&[u8], usize, (u8, u8)) -> (u8, u8),
     ) {
         LiteralCursor::new(self.before).visit(

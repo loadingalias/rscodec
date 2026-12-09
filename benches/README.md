@@ -1891,3 +1891,28 @@ It also used 2.35% more cycles on 512-byte `dickens`. The encoder keeps the exis
 
 Doubling the minimum block length for the 13-context literal model left `mozilla` unchanged and added 1,213 bytes on `ooffice`.
 Doubling it for the one-context literal model added 123 bytes on `mozilla`. Both comparisons used two 1 MiB chunks at quality 4.
+
+### Smaller Brotli Encoder Workspace
+
+Each parsed command uses three words. Its literal count and command symbol share one word. Each match table row uses a one-byte insertion cursor.
+The two changes reduce the workspace of every encoder at the same quality and window size.
+
+| Quality | Previous `u32` words | Current `u32` words | Bytes saved per encoder |
+| --- | ---: | ---: | ---: |
+| 4 | 1,519,383 | 1,363,735 | 608 KiB |
+| 5 | 2,283,800 | 2,097,432 | 728 KiB |
+| 6 | 3,602,712 | 3,410,200 | 752 KiB |
+
+All 174 Google size limits passed. All 101,706 one-call streams matched `f48c737` byte for byte. Fragmented input and 63-byte output buffers reproduced every stream.
+Google also recovered more than 4 GiB at each quality. All 15 encoder tests passed on 32-bit Wasmtime.
+
+On the M1 Pro, one paired rotation measured each change against its immediate predecessor.
+Byte cursors used 4.35% fewer cycles on 1 MiB quality-6 `xml` and 1.23% more on 64 KiB quality-5 `mozilla`.
+Writing plain literals in pairs used 2.58% fewer cycles on 1 MiB quality-4 `mozilla` and 0.52% fewer on 4 KiB `canada`. [Paired CPU counters](results/c307-brotli-workspace-m1.csv)
+
+Quality 4 took 22.277 ms on two 1 MiB `mozilla` chunks. Mbrotli quality 5 took 14.610 ms.
+On `canada`, the respective gaps were 13.48% for 4 KiB in one call, 14.03% for 4 KiB sessions, and 8.40% for 64 KiB in one call.
+Spotlight was active during these four comparisons. Each timing covers one rotation at one stack position. [Both encoders’ sizes and times](results/c307-brotli-workspace-rivals-m1.csv)
+
+An earlier trial skipped more hash positions after 1,024 bytes without a match. It exceeded two Google size limits on `mozilla`.
+The excess was 6,575 bytes at 1 MiB quality 6 and 1,669 bytes at 64 KiB quality 5. The encoder keeps the previous search stride.

@@ -15,6 +15,9 @@ pub(super) const INITIAL_DISTANCES: [usize; 4] = [4, 11, 15, 16];
 /// The largest distance that the distance codes of a stream with no postfix and no direct codes give.
 const DISTANCE_MAX: usize = (1 << 26) - 4;
 
+/// Caller-owned storage for one command.
+pub(super) type PackedCommand = [u32; 3];
+
 /// One command: a run of literals, then a copy.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Command {
@@ -84,27 +87,30 @@ const fn command_symbol(insert: usize, copy: usize, last: bool) -> u16 {
 }
 
 impl Command {
-    /// The command in four words: the insert, the copy with its cut above bit 25, the symbol, and the distance
-    /// code.
+    /// The low ten bits hold the insert-and-copy symbol. The remaining bits hold the literal count.
+    const SYMBOL_BITS: u32 = 10;
+
     #[inline]
-    pub(super) fn pack(self) -> [u32; 4] {
+    pub(super) fn pack(self) -> PackedCommand {
+        const {
+            assert!(super::code::ALPHABET_MAX <= 1 << Command::SYMBOL_BITS);
+            assert!(super::meta::META_MAX <= (u32::MAX >> Command::SYMBOL_BITS) as usize);
+        }
         [
-            self.insert,
+            (self.insert << Self::SYMBOL_BITS) | u32::from(self.symbol),
             self.copy | ((self.copy_code - self.copy) << 25),
-            u32::from(self.symbol),
             self.code,
         ]
     }
 
     #[inline]
-    pub(super) fn unpack(w: [u32; 4]) -> Self {
+    pub(super) fn unpack(w: PackedCommand) -> Self {
         let copy = w[1] & 0x1FF_FFFF;
-        #[expect(clippy::cast_possible_truncation, reason = "the symbol is below 704")]
         Self {
-            insert: w[0],
+            insert: w[0] >> Self::SYMBOL_BITS,
             copy,
-            symbol: w[2] as u16,
-            code: w[3],
+            symbol: (w[0] & ((1 << Self::SYMBOL_BITS) - 1)) as u16,
+            code: w[2],
             copy_code: copy + (w[1] >> 25),
         }
     }
@@ -551,8 +557,8 @@ impl Prefix {
 /// 8-bit tag of the hash for each, so a search compares the data only where the tags agree.
 pub(super) struct Tagged<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_FOUR: bool = false>
 {
-    /// The positions stored for each hash, which also set the next slot.
-    counts: &'a mut [u32; KEYS],
+    /// The insertion cursor wraps modulo the number of slots in the row.
+    cursors: &'a mut [u8; KEYS],
     positions: &'a mut [[u32; SLOTS]; KEYS],
     tags: &'a mut [[u8; SLOTS]; KEYS],
     /// The value of the first position of the stream. Each value below it belongs to an earlier stream.
@@ -566,9 +572,9 @@ impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_
     Tagged<'a, KEYS, SLOTS, BYTES, QUALITY_FOUR>
 {
     pub(super) fn new(words: &'a mut [u32], tags: &'a mut [u8], origin: u32, lookups: Lookups, prefix: Prefix) -> Self {
-        let (counts, positions) = words.split_at_mut(KEYS);
+        let (cursors, positions) = words.split_at_mut(KEYS / size_of::<u32>());
         Self {
-            counts: counts.try_into().expect("one count per hash row"),
+            cursors: super::word_bytes(cursors).try_into().expect("one cursor per hash row"),
             positions: positions.as_chunks_mut().0.try_into().expect("one position per slot"),
             tags: tags.as_chunks_mut().0.try_into().expect("one tag per slot"),
             origin,
@@ -608,9 +614,8 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_FOUR
         let (key, tag) = self.hash(data, at);
         let here = self.origin.wrapping_add(clock(at));
         // A reused row starts at another physical slot. Tied copies keep the same order by age.
-        let count = self.counts[key];
-        let head = count.wrapping_neg() as usize;
-        for age in 0..(count as usize).min(SLOTS) {
+        let head = usize::from(self.cursors[key].wrapping_neg());
+        for age in 0..SLOTS {
             let slot = head.wrapping_add(age) & (SLOTS - 1);
             if self.tags[key][slot] == tag {
                 visit(here.wrapping_sub(self.positions[key][slot]) as usize);
@@ -622,9 +627,9 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_FOUR
     // types, and an index past a table fails its bounds check.
     fn store(&mut self, data: impl InputBytes, at: usize) {
         let (key, tag) = self.hash(data, at);
-        let count = self.counts[key];
-        let slot = !count as usize & (SLOTS - 1);
-        self.counts[key] = count.checked_add(1).unwrap_or(clock(SLOTS));
+        let cursor = self.cursors[key];
+        let slot = usize::from(!cursor) & (SLOTS - 1);
+        self.cursors[key] = cursor.wrapping_add(1);
         let value = self.origin.wrapping_add(clock(at));
         self.positions[key][slot] = value;
         self.tags[key][slot] = tag;
@@ -644,13 +649,11 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_FOUR
         #[expect(clippy::cast_possible_truncation, reason = "a ring has 16 or 32 slots")]
         let size = SLOTS as u32;
         let mask = size - 1;
-        let count = self.counts[key];
-        // The newest position is in the slot after the next one, and the older ones follow it.
-        let head = count.wrapping_neg() & mask;
-        let filled = count.min(size);
-        // Repeat the mask so a shift visits the live slots from newest to oldest across the wrap.
+        let cursor = self.cursors[key];
+        let head = u32::from(cursor.wrapping_neg()) & mask;
+        // Visit newest first. Unwritten and expired positions fall outside the backward window.
         let matches = tag_matches(&self.tags[key], tag);
-        let mut matches = ((matches | (matches << size)) >> head) & ((1_u64 << filled) - 1);
+        let mut matches = ((matches | (matches << size)) >> head) & ((1_u64 << size) - 1);
         // The last distances first: a copy of one of them takes a short code.
         // The finder has at least four bytes at both positions, including during a lazy search.
         let prefix = load32(data, at);
@@ -717,10 +720,10 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_FOUR
         if best.long() {
             return best;
         }
-        let slot = (!count & mask) as usize;
+        let slot = usize::from(!cursor) & (SLOTS - 1);
         self.positions[key][slot] = here;
         self.tags[key][slot] = tag;
-        self.counts[key] = count.checked_add(1).unwrap_or(clock(SLOTS));
+        self.cursors[key] = cursor.wrapping_add(1);
         if best.distance == 0 {
             self.lookups
                 .search::<QUALITY_FOUR>(self.prefix, data, at, max_length, max_backward, &mut best);
@@ -823,7 +826,7 @@ impl<S: Finder, L: Finder> Finder for Switch<S, L> {
 
 /// The commands of a meta-block.
 pub(super) struct Commands<'a> {
-    pub(super) list: &'a mut [[u32; 4]],
+    pub(super) list: &'a mut [PackedCommand],
     pub(super) len: usize,
 }
 

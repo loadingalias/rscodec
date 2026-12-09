@@ -121,8 +121,16 @@ impl Data {
                 match &view.map {
                     None => {
                         let codes = &view.literal_codes[kind * 256..kind * 256 + 256];
-                        for &b in bytes {
-                            put_code(w, codes[usize::from(b)]);
+                        let (pairs, tail) = bytes.as_chunks::<2>();
+                        for &[a, b] in pairs {
+                            let a = codes[usize::from(a)];
+                            let b = codes[usize::from(b)];
+                            // Two literal codes use at most 30 bits and fit one write.
+                            let bits = (a & 0xFFFF) | ((b & 0xFFFF) << (a >> 16));
+                            w.put((a >> 16) + (b >> 16), u64::from(bits));
+                        }
+                        if let [b] = tail {
+                            put_code(w, codes[usize::from(*b)]);
                         }
                         if let [.., x, y] = bytes {
                             (p2, p1) = (*x, *y);

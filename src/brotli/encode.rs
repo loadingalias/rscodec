@@ -87,18 +87,29 @@ const fn clock(position: usize) -> u32 {
 const Q4_LONG_START: usize = 1 << 17;
 const Q4_KEYS: usize = 1 << 15;
 const Q4_SLOTS: usize = 16;
-const Q4_TABLE_WORDS: usize = Q4_KEYS * (1 + Q4_SLOTS);
+const Q4_TABLE_WORDS: usize = table_words(Q4_KEYS, Q4_SLOTS);
 const Q5_SHORT_KEYS: usize = 1 << 13;
 const Q6_SHORT_KEYS: usize = 1 << 14;
 const TAG_SHORT_SLOTS: usize = 32;
 const TAG_LONG_KEYS: usize = 1 << 16;
+
+/// Each hash row needs one cursor byte and one word per position.
+const fn table_words(keys: usize, slots: usize) -> usize {
+    keys / size_of::<u32>() + keys * slots
+}
+
+#[expect(unsafe_code, reason = "all bytes of a caller-owned word can store tags or cursors")]
+fn word_bytes(words: &mut [u32]) -> &mut [u8] {
+    // SAFETY: Every bit pattern is valid for both types. Alignment one covers the full exclusive borrow.
+    unsafe { words.align_to_mut::<u8>().1 }
+}
 
 impl Quality {
     /// The words of the match finder.
     const fn hash_words(self) -> usize {
         match self {
             Self::Q4 => Q4_TABLE_WORDS + Q4_KEYS * Q4_SLOTS / size_of::<u32>(),
-            Self::Q5 | Self::Q6 => self.tagged_shape().0 + TAG_LONG_KEYS + self.tag_bytes(),
+            Self::Q5 | Self::Q6 => (self.tagged_shape().0 + TAG_LONG_KEYS) / size_of::<u32>() + self.tag_bytes(),
         }
     }
 
@@ -313,20 +324,13 @@ where
         let origin = u32::try_from(self.s.read)
             .ok()
             .and_then(|end| self.s.origin.checked_add(end))
-            .filter(|&o| self.s.epoch == 0 && o < u32::MAX / 2);
-        let origin = if let Some(origin) = origin {
-            // Clear stale short rows when the previous input covered at least as many bytes as their counts.
-            let (short_keys, _) = self.quality.tagged_shape();
-            if short_keys != 0 && self.s.read >= (short_keys * size_of::<u32>()) as u64 {
-                self.words.as_mut()[..short_keys].fill(0);
-            }
-            origin
-        } else {
-            let quality = self.quality;
-            self.words.as_mut()[..quality.hash_words() + TEST_WORDS].fill(0);
-            self.bytes.as_mut()[..quality.tag_bytes()].fill(0);
-            1
-        };
+            .filter(|&o| self.s.epoch == 0 && o < u32::MAX / 2)
+            .unwrap_or_else(|| {
+                let quality = self.quality;
+                self.words.as_mut()[..quality.hash_words() + TEST_WORDS].fill(0);
+                self.bytes.as_mut()[..quality.tag_bytes()].fill(0);
+                1
+            });
         self.s = State::start(self.words.as_mut(), self.quality, self.window_bits, origin);
     }
 
@@ -466,10 +470,10 @@ where
         let last = end >> 8;
         let hash = &mut self.words.as_mut()[..self.quality.hash_words()];
         let positions = match self.quality {
-            Quality::Q4 => &mut hash[Q4_KEYS..Q4_TABLE_WORDS],
+            Quality::Q4 => &mut hash[Q4_KEYS / size_of::<u32>()..Q4_TABLE_WORDS],
             q => {
                 let (short_keys, _) = q.tagged_shape();
-                &mut hash[short_keys * (1 + TAG_SHORT_SLOTS) + TAG_LONG_KEYS..]
+                &mut hash[table_words(short_keys, TAG_SHORT_SLOTS) + TAG_LONG_KEYS / size_of::<u32>()..]
             }
         };
         let now = s.origin.wrapping_add(clock(local));
@@ -575,7 +579,7 @@ where
             };
             (switch $keys:ident, $slots:literal, $threshold:expr) => {{
                 let switch_at: usize = $threshold;
-                let (short, long) = hash.split_at_mut($keys * (1 + TAG_SHORT_SLOTS));
+                let (short, long) = hash.split_at_mut(table_words($keys, TAG_SHORT_SLOTS));
                 let (short_tags, long_tags) = tags.split_at_mut($keys * TAG_SHORT_SLOTS);
                 let mut finder = Switch {
                     short: Tagged::<$keys, TAG_SHORT_SLOTS, 4>::new(short, short_tags, origin, s.lookups[0], prefix),
@@ -599,10 +603,7 @@ where
         match quality {
             Quality::Q4 => {
                 let (table, tag_words) = hash.split_at_mut(Q4_TABLE_WORDS);
-                // SAFETY: All bytes of u32 are initialized. Every bit pattern is valid for u32 and u8.
-                // Byte alignment is one, so the middle slice covers the full exclusive borrow.
-                #[expect(unsafe_code, reason = "the byte view of the caller's tag storage")]
-                let tags = unsafe { tag_words.align_to_mut::<u8>().1 };
+                let tags = word_bytes(tag_words);
                 let mut finder = Tagged::<Q4_KEYS, Q4_SLOTS, 4, true>::new(table, tags, origin, s.lookups[0], prefix);
                 finder.wide_key_start = if prefix == Prefix::Numbers {
                     CHANGE_SAMPLE
