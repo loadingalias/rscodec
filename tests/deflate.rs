@@ -196,10 +196,17 @@ fn far(len: usize, period: usize) -> Vec<u8> {
 /// The levels of rsnetwork N611.
 const LEVELS: [Level; 3] = [Level::L1, Level::L6, Level::L9];
 
+fn boxed_encoder(level: Level) -> Box<Encoder> {
+    cfg_select! {
+        feature = "std" => Encoder::in_box(Box::new_uninit(), level),
+        _ => Box::new(Encoder::new(level)),
+    }
+}
+
 /// Encodes `input` in one call into an output of the bound.
 fn encode_once(level: Level, input: &[u8]) -> Vec<u8> {
     let mut out = vec![0; Encoder::bound(input.len())];
-    let mut encoder = Box::new(Encoder::new(level));
+    let mut encoder = boxed_encoder(level);
     let progress = encoder.encode(input, &mut out, Flush::Finish);
     assert_eq!(
         (progress.read, progress.status),
@@ -252,7 +259,7 @@ fn each_split_of_the_input_and_the_output_gives_the_bytes_of_one_call() {
     for input in [words(9000, 18), words(6000, 20), mixed()] {
         for level in LEVELS {
             let once = encode_once(level, &input);
-            let mut encoder = Box::new(Encoder::new(level));
+            let mut encoder = boxed_encoder(level);
             for (piece, window) in [(1, 4096), (13, 7), (4096, 4096), (70_000, 1), (input.len(), 3)] {
                 encoder.reset(level);
                 let session = encode_session(&mut encoder, &input, piece, window);
@@ -272,7 +279,7 @@ fn each_output_size_gives_the_bytes_of_one_call() {
     input.extend(random(500, 14));
     for level in LEVELS {
         let once = encode_once(level, &input);
-        let mut encoder = Box::new(Encoder::new(level));
+        let mut encoder = boxed_encoder(level);
         for window in 1..=64 {
             encoder.reset(level);
             let session = encode_session(&mut encoder, &input, input.len(), window);
@@ -297,7 +304,7 @@ fn a_longer_match_outside_the_window_cannot_change_a_fragmented_encode() {
         period.copy_within(at - 128..at - 125, at);
     }
     let input = period.repeat(8);
-    let mut encoder = Box::new(Encoder::new(Level::L6));
+    let mut encoder = boxed_encoder(Level::L6);
     for level in [Level::L6, Level::L9] {
         encoder.reset(level);
         let once = encode_once(level, &input);
@@ -314,7 +321,7 @@ fn a_reused_encoder_gives_the_bytes_of_a_new_one() {
     let mut second = first[..60_000].to_vec();
     second.extend(words(40_000, 16));
     for level in LEVELS {
-        let mut encoder = Box::new(Encoder::new(level));
+        let mut encoder = boxed_encoder(level);
         encode_session(&mut encoder, &first, first.len(), 1 << 20);
         encoder.reset(level);
         let reused = encode_session(&mut encoder, &second, second.len(), 1 << 20);
@@ -322,7 +329,7 @@ fn a_reused_encoder_gives_the_bytes_of_a_new_one() {
     }
     // A short stream uses only part of the previous binary index. The following stream needs the full index.
     let binary = random(70_000, 47);
-    let mut encoder = Box::new(Encoder::new(Level::L6));
+    let mut encoder = boxed_encoder(Level::L6);
     for (level, input) in [
         (Level::L6, &binary[..]),
         (Level::L1, &first[..512]),
@@ -339,7 +346,7 @@ fn a_reused_encoder_gives_the_bytes_of_a_new_one() {
 fn a_sync_flush_gives_a_decoder_all_of_the_input_so_far() {
     let input = words(50_000, 17);
     for level in LEVELS {
-        let mut encoder = Box::new(Encoder::new(level));
+        let mut encoder = boxed_encoder(level);
         let mut window = vec![0; 1000];
         // A sync flush with no input since the start or the last flush writes nothing.
         let empty = encoder.encode(&[], &mut window, Flush::Sync);
@@ -378,7 +385,7 @@ fn a_sync_flush_gives_a_decoder_all_of_the_input_so_far() {
 #[test]
 fn after_done_a_call_reads_and_writes_nothing() {
     for level in LEVELS {
-        let mut encoder = Box::new(Encoder::new(level));
+        let mut encoder = boxed_encoder(level);
         let mut out = [0; 64];
         let first = encoder.encode(b"abc", &mut out, Flush::Finish);
         assert_eq!(first.status, Status::Done, "{level:?}");
