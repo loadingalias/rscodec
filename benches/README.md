@@ -2283,6 +2283,12 @@ The cases left: 1 MiB `xml` (1.10 to 1.13) and `samba` at quality 5 (1.07 to 1.0
 mbrotli's sessions on `mozilla` write 510 fewer bytes than its one-call streams, which puts mbrotli quality 6 142 bytes under rscodec. Those sessions take 1.16 to 1.46 times its time.
 [Xeon](results/c307-brotli-5512eb3-xeon-screen.csv) · [Graviton4](results/c307-brotli-5512eb3-graviton4-screen.csv) · [Plans](results/c307-brotli-5512eb3-xeon-screen-plan.csv)
 
+### Match Length in 16-Byte Steps
+
+A trial compared 16 bytes for each step of the match length, over chunks without bounds checks, in place of 8 bytes with them. It kept every byte.
+Paired medians against `d2df54b`: Graviton4 1.006 against a control of 0.999, and Xeon 1.005 against 0.999, with 1.014 at 1 MiB. Most copies end in their first 8 bytes, so the wider step adds work.
+The encoder keeps the 8-byte step. [Paired times](results/c307-brotli-match-length-16-paired.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.
