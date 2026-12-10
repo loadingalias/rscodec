@@ -325,8 +325,9 @@ pub(super) struct Lookups {
 impl Lookups {
     pub(super) const EMPTY: Self = Self { lookups: 0, matches: 0 };
 
-    /// Checks both dictionary slots for a word at `at` that can beat `out`.
-    #[inline]
+    /// Checks both dictionary slots for a word at `at` that can beat `out`. Inlined, qualities 5 and 6 took a median
+    /// 1.3% less time on Graviton4 and the same time on Xeon.
+    #[inline(always)]
     fn search(
         &mut self,
         prefix: Prefix,

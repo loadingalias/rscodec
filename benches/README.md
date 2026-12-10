@@ -2153,6 +2153,25 @@ A paired run compared it with `ea491de` and with an identical control build, nin
 No case moved below 5% on either host. The hosts do not wait on these stores as the Mac profile suggested, so the extra hash and prefetch work is a net cost.
 [Paired times](results/c307-brotli-batched-stores-paired.csv)
 
+### Host Profiles of 1 MiB `mozilla`
+
+`perf` on both hosts measured one rotation of 1 MiB `mozilla` at qualities 5 and 6 against mbrotli qualities 5 to 7. Each count includes the decode that checks the stream.
+
+| 1 MiB `mozilla` | Graviton4 time | Xeon time | Xeon instructions for each byte | Xeon cycles for each byte |
+| --- | ---: | ---: | ---: | ---: |
+| rscodec quality 5 | 19.8 ms | 20.5 ms | 144 | 48.9 |
+| mbrotli quality 6, the eligible rival | 20.3 ms | 16.7 ms | 114 | 37.7 |
+
+On Xeon both encoders retire about three instructions for each cycle, and their branch and L1 misses are close. So the Xeon gap is more work for each byte, not a stall.
+Half of the cycle samples of the long `find` fell on one load after the call to the dictionary search. A trial inlined that search. It kept every byte.
+
+| Inlined dictionary search, against `ea491de`, median | Control | Inlined |
+| --- | ---: | ---: |
+| Graviton4 | 1.001 | 0.987 |
+| Xeon | 0.996 | 0.995 |
+
+The encoder keeps the inlined search. The Xeon samples showed skid after the return, not a stall. [Paired times](results/c307-brotli-inline-search-paired.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.
