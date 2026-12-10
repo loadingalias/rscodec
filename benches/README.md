@@ -2289,6 +2289,12 @@ A trial compared 16 bytes for each step of the match length, over chunks without
 Paired medians against `d2df54b`: Graviton4 1.006 against a control of 0.999, and Xeon 1.005 against 0.999, with 1.014 at 1 MiB. Most copies end in their first 8 bytes, so the wider step adds work.
 The encoder keeps the 8-byte step. [Paired times](results/c307-brotli-match-length-16-paired.csv)
 
+### A Hash Cache for the Row Search
+
+The parse hashes each search position for the prefetch of its row, then again for the search. A trial kept the key and tag of the last prefetch for the search at the same position. It kept every byte.
+Paired medians against `3362625`: Graviton4 1.004 against a control of 0.998, and Xeon 1.008 at 1 MiB against 0.994. The state that the cache carries costs more than the hash it saves.
+The encoder keeps both hashes. [Paired times](results/c307-brotli-hash-cache-paired.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.
