@@ -110,6 +110,11 @@ The largest remaining Xeon binary gaps were one-call `ooffice` at 1 MiB and 64 K
 The 64 KiB `twitter` session gave 21.6% on Xeon, and one-call 1 MiB `webster` gave 18.2% on Graviton4. Both need a second measurement.
 Each of the 522 rows on each host decoded its chunks. [Xeon rows](results/c311-deflate-fixed-test-xeon.csv) · [Graviton4 rows](results/c311-deflate-fixed-test-graviton4.csv)
 
+A further trial skipped the test after a refusal: one group after the first refusal, and up to fifteen after refusals in a row. It stayed out of the decoder.
+On Graviton4, the time relative to sirocco rose by a median 4% to 8% at each chunk size, and the cases over 5% went from one to nine.
+On Xeon, binary input at 64 KiB and 1 MiB gained 0.5% to 1.1%, and the 512 B and 4 KiB cases lost 1.8% to 6.3%.
+[Xeon rows of the trial](results/c311-deflate-fixed-wait-xeon.csv) · [Graviton4 rows of the trial](results/c311-deflate-fixed-wait-graviton4.csv)
+
 ## DEFLATE Buffer Alignment
 
 The DEFLATE benchmarks align caller inputs, outputs, and retained history to 64 bytes.
