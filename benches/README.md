@@ -2183,6 +2183,20 @@ A second Xeon profile sampled 20 rotations of each encoder, once for each 100,00
 
 The literal splitters hold 5.1 of the 8.9 extra cycles, and `Splitter::finish_block` holds the largest part of them. The match search holds 4.1. [Stage costs](results/c307-brotli-mozilla-xeon-stages.csv)
 
+### Replay the 13-Context Model Only Where It Pays
+
+On binary input the 13-context model waits for the first 64 KiB window, then replays the whole block. On the first 1 MiB chunk of `mozilla` at quality 5, it counted 101,888 literals.
+It finished 91 blocks and visited 57,172 symbols, against 65 blocks and 15,050 symbols for the plain splitter of 609,150 literals. It did not win.
+At `8056ecc` plus this change, the replay starts only where the 4 KiB before the window predict that 13 contexts pay, by the test of later windows.
+
+| 1 MiB cells, new against `8056ecc` | Graviton4 | Xeon | Bytes |
+| --- | --- | --- | ---: |
+| `mozilla`, qualities 5 and 6 | 0.942 to 0.958 | 0.944 to 0.970 | −0.007% |
+| `mr`, qualities 5 and 6 | 0.958 to 0.964 | 0.965 to 0.970 | +0.18% |
+| Median of all cells, control and new | 0.998 and 0.997 | 1.000 and 0.999 | |
+
+The other 168 cells keep their bytes. Each changed cell stays under its Google limit, and four decoders recover the changed streams. [Paired times](results/c307-brotli-deferred-replay-paired.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.

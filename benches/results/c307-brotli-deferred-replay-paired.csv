@@ -1,0 +1,1441 @@
+host,input,chunk_bytes,quality,calling_mode,build,output_bytes,min_ns,median_ns
+Graviton4,dickens,512,5,one call,8056ecc,590787,54887867,55107020
+Graviton4,dickens,512,5,one call,8056ecc control,590787,55241587,55418284
+Graviton4,dickens,512,5,one call,replay after a 4 KiB prediction,590787,55228974,55410266
+Graviton4,dickens,512,5,session,8056ecc,590787,55280752,55383091
+Graviton4,dickens,512,5,session,8056ecc control,590787,55459837,55542533
+Graviton4,dickens,512,5,session,replay after a 4 KiB prediction,590787,55537662,55710663
+Graviton4,dickens,512,6,one call,8056ecc,590787,55848922,55897243
+Graviton4,dickens,512,6,one call,8056ecc control,590787,55916308,56076665
+Graviton4,dickens,512,6,one call,replay after a 4 KiB prediction,590787,56171225,56280144
+Graviton4,dickens,512,6,session,8056ecc,590787,55945490,56359342
+Graviton4,dickens,512,6,session,8056ecc control,590787,56113684,56395670
+Graviton4,dickens,512,6,session,replay after a 4 KiB prediction,590787,56476371,56787684
+Graviton4,dickens,4096,5,one call,8056ecc,468660,36631035,36723168
+Graviton4,dickens,4096,5,one call,8056ecc control,468660,36660853,36866036
+Graviton4,dickens,4096,5,one call,replay after a 4 KiB prediction,468660,36313083,36489113
+Graviton4,dickens,4096,5,session,8056ecc,468660,36453742,36674555
+Graviton4,dickens,4096,5,session,8056ecc control,468660,36225031,36357582
+Graviton4,dickens,4096,5,session,replay after a 4 KiB prediction,468660,36584899,36661479
+Graviton4,dickens,4096,6,one call,8056ecc,468659,36563417,36803908
+Graviton4,dickens,4096,6,one call,8056ecc control,468659,36862761,37081360
+Graviton4,dickens,4096,6,one call,replay after a 4 KiB prediction,468659,36943965,37266651
+Graviton4,dickens,4096,6,session,8056ecc,468659,37307037,37580559
+Graviton4,dickens,4096,6,session,8056ecc control,468659,37221911,37338823
+Graviton4,dickens,4096,6,session,replay after a 4 KiB prediction,468659,37461454,37661821
+Graviton4,dickens,65536,5,one call,8056ecc,390935,32506307,32791733
+Graviton4,dickens,65536,5,one call,8056ecc control,390935,32339627,32550907
+Graviton4,dickens,65536,5,one call,replay after a 4 KiB prediction,390935,32258313,32373865
+Graviton4,dickens,65536,5,session,8056ecc,390935,32826222,32921369
+Graviton4,dickens,65536,5,session,8056ecc control,390935,32494557,32683871
+Graviton4,dickens,65536,5,session,replay after a 4 KiB prediction,390935,32561239,32720577
+Graviton4,dickens,65536,6,one call,8056ecc,390760,33221564,33656658
+Graviton4,dickens,65536,6,one call,8056ecc control,390760,33467058,33646447
+Graviton4,dickens,65536,6,one call,replay after a 4 KiB prediction,390760,33329432,33575485
+Graviton4,dickens,65536,6,session,8056ecc,390760,33515234,33914162
+Graviton4,dickens,65536,6,session,8056ecc control,390760,33821423,34148979
+Graviton4,dickens,65536,6,session,replay after a 4 KiB prediction,390760,33388811,33927941
+Graviton4,dickens,1048576,5,one call,8056ecc,691414,50672537,51421445
+Graviton4,dickens,1048576,5,one call,8056ecc control,691414,50824599,51227568
+Graviton4,dickens,1048576,5,one call,replay after a 4 KiB prediction,691414,50392222,51080918
+Graviton4,dickens,1048576,5,session,8056ecc,691414,51669650,52133435
+Graviton4,dickens,1048576,5,session,8056ecc control,691414,51520939,52073308
+Graviton4,dickens,1048576,5,session,replay after a 4 KiB prediction,691414,50537884,51158728
+Graviton4,dickens,1048576,6,one call,8056ecc,684635,64365605,65179116
+Graviton4,dickens,1048576,6,one call,8056ecc control,684635,64640155,65214575
+Graviton4,dickens,1048576,6,one call,replay after a 4 KiB prediction,684635,63064498,64356663
+Graviton4,dickens,1048576,6,session,8056ecc,684635,64071274,64586241
+Graviton4,dickens,1048576,6,session,8056ecc control,684635,63364136,64894886
+Graviton4,dickens,1048576,6,session,replay after a 4 KiB prediction,684635,64112168,64905001
+Graviton4,mozilla,512,5,one call,8056ecc,749383,28009664,28090567
+Graviton4,mozilla,512,5,one call,8056ecc control,749383,27846935,28003818
+Graviton4,mozilla,512,5,one call,replay after a 4 KiB prediction,749383,27848554,28035653
+Graviton4,mozilla,512,5,session,8056ecc,749383,28121822,28176341
+Graviton4,mozilla,512,5,session,8056ecc control,749383,27886550,28094980
+Graviton4,mozilla,512,5,session,replay after a 4 KiB prediction,749383,27989241,28072466
+Graviton4,mozilla,512,6,one call,8056ecc,749383,29387163,29770760
+Graviton4,mozilla,512,6,one call,8056ecc control,749383,29153696,29745426
+Graviton4,mozilla,512,6,one call,replay after a 4 KiB prediction,749383,29204040,29619069
+Graviton4,mozilla,512,6,session,8056ecc,749383,29265188,29683467
+Graviton4,mozilla,512,6,session,8056ecc control,749383,29453120,29758274
+Graviton4,mozilla,512,6,session,replay after a 4 KiB prediction,749383,28804198,29651923
+Graviton4,mozilla,4096,5,one call,8056ecc,685400,15760100,15883319
+Graviton4,mozilla,4096,5,one call,8056ecc control,685400,15636772,15877523
+Graviton4,mozilla,4096,5,one call,replay after a 4 KiB prediction,685400,15693708,15967043
+Graviton4,mozilla,4096,5,session,8056ecc,685400,15891864,16044541
+Graviton4,mozilla,4096,5,session,8056ecc control,685400,15699629,15899468
+Graviton4,mozilla,4096,5,session,replay after a 4 KiB prediction,685400,15770594,15974282
+Graviton4,mozilla,4096,6,one call,8056ecc,685400,16095378,16582856
+Graviton4,mozilla,4096,6,one call,8056ecc control,685400,16040493,16721880
+Graviton4,mozilla,4096,6,one call,replay after a 4 KiB prediction,685400,16048300,16831301
+Graviton4,mozilla,4096,6,session,8056ecc,685400,16638005,16983829
+Graviton4,mozilla,4096,6,session,8056ecc control,685400,16392994,16960224
+Graviton4,mozilla,4096,6,session,replay after a 4 KiB prediction,685400,16164593,16936240
+Graviton4,mozilla,65536,5,one call,8056ecc,658659,10734048,10850834
+Graviton4,mozilla,65536,5,one call,8056ecc control,658659,10677806,10795957
+Graviton4,mozilla,65536,5,one call,replay after a 4 KiB prediction,658659,10724864,10851176
+Graviton4,mozilla,65536,5,session,8056ecc,658659,10991501,11085790
+Graviton4,mozilla,65536,5,session,8056ecc control,658659,10981873,11152804
+Graviton4,mozilla,65536,5,session,replay after a 4 KiB prediction,658659,10920270,11140495
+Graviton4,mozilla,65536,6,one call,8056ecc,658651,11176457,11733831
+Graviton4,mozilla,65536,6,one call,8056ecc control,658651,11122703,11539355
+Graviton4,mozilla,65536,6,one call,replay after a 4 KiB prediction,658651,11117221,11656440
+Graviton4,mozilla,65536,6,session,8056ecc,658651,11735793,12297427
+Graviton4,mozilla,65536,6,session,8056ecc control,658651,11758821,12542948
+Graviton4,mozilla,65536,6,session,replay after a 4 KiB prediction,658651,11299047,11933095
+Graviton4,mozilla,1048576,5,one call,8056ecc,1595742,20529124,21437094
+Graviton4,mozilla,1048576,5,one call,8056ecc control,1595742,20453850,21191928
+Graviton4,mozilla,1048576,5,one call,replay after a 4 KiB prediction,1595630,19349401,20277622
+Graviton4,mozilla,1048576,5,session,8056ecc,1595742,21975493,22244439
+Graviton4,mozilla,1048576,5,session,8056ecc control,1595742,21116975,22198901
+Graviton4,mozilla,1048576,5,session,replay after a 4 KiB prediction,1595630,20705397,21092379
+Graviton4,mozilla,1048576,6,one call,8056ecc,1595424,25286077,25975193
+Graviton4,mozilla,1048576,6,one call,8056ecc control,1595424,25347827,26739048
+Graviton4,mozilla,1048576,6,one call,replay after a 4 KiB prediction,1595361,23997135,25077029
+Graviton4,mozilla,1048576,6,session,8056ecc,1595424,26721538,27523840
+Graviton4,mozilla,1048576,6,session,8056ecc control,1595424,26105349,28026212
+Graviton4,mozilla,1048576,6,session,replay after a 4 KiB prediction,1595361,25608810,27039387
+Graviton4,mr,512,5,one call,8056ecc,439065,40084815,40230375
+Graviton4,mr,512,5,one call,8056ecc control,439065,39870151,40103949
+Graviton4,mr,512,5,one call,replay after a 4 KiB prediction,439065,40132214,40277382
+Graviton4,mr,512,5,session,8056ecc,439065,40067830,40297615
+Graviton4,mr,512,5,session,8056ecc control,439065,40145421,40280573
+Graviton4,mr,512,5,session,replay after a 4 KiB prediction,439065,40070705,40190412
+Graviton4,mr,512,6,one call,8056ecc,439065,40791969,41014895
+Graviton4,mr,512,6,one call,8056ecc control,439065,40775410,41054065
+Graviton4,mr,512,6,one call,replay after a 4 KiB prediction,439065,40821120,41047529
+Graviton4,mr,512,6,session,8056ecc,439065,40687516,40886668
+Graviton4,mr,512,6,session,8056ecc control,439065,40785883,41004167
+Graviton4,mr,512,6,session,replay after a 4 KiB prediction,439065,40648500,40927818
+Graviton4,mr,4096,5,one call,8056ecc,364715,26754612,26988178
+Graviton4,mr,4096,5,one call,8056ecc control,364715,26842251,26942652
+Graviton4,mr,4096,5,one call,replay after a 4 KiB prediction,364715,26618499,26915567
+Graviton4,mr,4096,5,session,8056ecc,364715,26666680,26815259
+Graviton4,mr,4096,5,session,8056ecc control,364715,26888399,26990905
+Graviton4,mr,4096,5,session,replay after a 4 KiB prediction,364715,26577687,26815621
+Graviton4,mr,4096,6,one call,8056ecc,364715,27506427,27972706
+Graviton4,mr,4096,6,one call,8056ecc control,364715,27213858,27892754
+Graviton4,mr,4096,6,one call,replay after a 4 KiB prediction,364715,27740585,27910947
+Graviton4,mr,4096,6,session,8056ecc,364715,27419905,27764883
+Graviton4,mr,4096,6,session,8056ecc control,364715,27188414,27758805
+Graviton4,mr,4096,6,session,replay after a 4 KiB prediction,364715,27402506,27684361
+Graviton4,mr,65536,5,one call,8056ecc,303102,20972562,21084527
+Graviton4,mr,65536,5,one call,8056ecc control,303102,20831780,21000221
+Graviton4,mr,65536,5,one call,replay after a 4 KiB prediction,303102,20746161,21070312
+Graviton4,mr,65536,5,session,8056ecc,303102,21133994,21335924
+Graviton4,mr,65536,5,session,8056ecc control,303102,21066150,21121754
+Graviton4,mr,65536,5,session,replay after a 4 KiB prediction,303102,21181970,21365486
+Graviton4,mr,65536,6,one call,8056ecc,303070,21212780,21474329
+Graviton4,mr,65536,6,one call,8056ecc control,303070,21327555,21738586
+Graviton4,mr,65536,6,one call,replay after a 4 KiB prediction,303070,21112415,21584091
+Graviton4,mr,65536,6,session,8056ecc,303070,21658561,21988268
+Graviton4,mr,65536,6,session,8056ecc control,303070,21547654,21996249
+Graviton4,mr,65536,6,session,replay after a 4 KiB prediction,303070,21573945,21889190
+Graviton4,mr,1048576,5,one call,8056ecc,603682,35321875,35660304
+Graviton4,mr,1048576,5,one call,8056ecc control,603682,35166923,35539197
+Graviton4,mr,1048576,5,one call,replay after a 4 KiB prediction,604740,33934807,34237827
+Graviton4,mr,1048576,5,session,8056ecc,603682,35790096,36106600
+Graviton4,mr,1048576,5,session,8056ecc control,603682,35879344,36111473
+Graviton4,mr,1048576,5,session,replay after a 4 KiB prediction,604740,34483280,34889958
+Graviton4,mr,1048576,6,one call,8056ecc,602470,43143007,43847252
+Graviton4,mr,1048576,6,one call,8056ecc control,602470,42467513,43567682
+Graviton4,mr,1048576,6,one call,replay after a 4 KiB prediction,603553,41330810,42330410
+Graviton4,mr,1048576,6,session,8056ecc,602470,42900729,43841087
+Graviton4,mr,1048576,6,session,8056ecc control,602470,42574231,43488629
+Graviton4,mr,1048576,6,session,replay after a 4 KiB prediction,603553,41148672,42465145
+Graviton4,nci,512,5,one call,8056ecc,236219,25631804,25818674
+Graviton4,nci,512,5,one call,8056ecc control,236219,25616024,25776382
+Graviton4,nci,512,5,one call,replay after a 4 KiB prediction,236219,25553248,25682262
+Graviton4,nci,512,5,session,8056ecc,236219,25823657,25993242
+Graviton4,nci,512,5,session,8056ecc control,236219,25495932,25727022
+Graviton4,nci,512,5,session,replay after a 4 KiB prediction,236219,25395333,25723320
+Graviton4,nci,512,6,one call,8056ecc,236219,25861089,26016786
+Graviton4,nci,512,6,one call,8056ecc control,236219,25883841,26025822
+Graviton4,nci,512,6,one call,replay after a 4 KiB prediction,236219,25879171,25951269
+Graviton4,nci,512,6,session,8056ecc,236219,25747108,26059513
+Graviton4,nci,512,6,session,8056ecc control,236219,25824783,26077652
+Graviton4,nci,512,6,session,replay after a 4 KiB prediction,236219,25793761,25979584
+Graviton4,nci,4096,5,one call,8056ecc,156481,19687049,19968701
+Graviton4,nci,4096,5,one call,8056ecc control,156481,19696795,19834478
+Graviton4,nci,4096,5,one call,replay after a 4 KiB prediction,156481,19587898,19703416
+Graviton4,nci,4096,5,session,8056ecc,156481,19642421,19763093
+Graviton4,nci,4096,5,session,8056ecc control,156481,19558664,19784340
+Graviton4,nci,4096,5,session,replay after a 4 KiB prediction,156481,19517484,19649101
+Graviton4,nci,4096,6,one call,8056ecc,156481,19868886,20018709
+Graviton4,nci,4096,6,one call,8056ecc control,156481,19877543,20057320
+Graviton4,nci,4096,6,one call,replay after a 4 KiB prediction,156481,19870552,19973081
+Graviton4,nci,4096,6,session,8056ecc,156481,19900836,20129053
+Graviton4,nci,4096,6,session,8056ecc control,156481,19851658,20086869
+Graviton4,nci,4096,6,session,replay after a 4 KiB prediction,156481,19953928,20063302
+Graviton4,nci,65536,5,one call,8056ecc,95307,13255688,13353234
+Graviton4,nci,65536,5,one call,8056ecc control,95307,13207324,13377878
+Graviton4,nci,65536,5,one call,replay after a 4 KiB prediction,95307,13087482,13188130
+Graviton4,nci,65536,5,session,8056ecc,95307,13364461,13448730
+Graviton4,nci,65536,5,session,8056ecc control,95307,13335283,13472026
+Graviton4,nci,65536,5,session,replay after a 4 KiB prediction,95307,13237478,13353608
+Graviton4,nci,65536,6,one call,8056ecc,95289,13625705,13673569
+Graviton4,nci,65536,6,one call,8056ecc control,95289,13632430,13663057
+Graviton4,nci,65536,6,one call,replay after a 4 KiB prediction,95289,13505450,13709921
+Graviton4,nci,65536,6,session,8056ecc,95289,13629796,13835410
+Graviton4,nci,65536,6,session,8056ecc control,95289,13617063,13776227
+Graviton4,nci,65536,6,session,replay after a 4 KiB prediction,95289,13554337,13736854
+Graviton4,nci,1048576,5,one call,8056ecc,163633,21750448,21859230
+Graviton4,nci,1048576,5,one call,8056ecc control,163633,21543597,21825431
+Graviton4,nci,1048576,5,one call,replay after a 4 KiB prediction,163633,21643309,21850150
+Graviton4,nci,1048576,5,session,8056ecc,163633,22265684,22527689
+Graviton4,nci,1048576,5,session,8056ecc control,163633,22078317,22526558
+Graviton4,nci,1048576,5,session,replay after a 4 KiB prediction,163633,22289627,22438138
+Graviton4,nci,1048576,6,one call,8056ecc,161528,25426427,25988132
+Graviton4,nci,1048576,6,one call,8056ecc control,161528,25599254,26037476
+Graviton4,nci,1048576,6,one call,replay after a 4 KiB prediction,161528,25830720,26000136
+Graviton4,nci,1048576,6,session,8056ecc,161528,26085645,26319692
+Graviton4,nci,1048576,6,session,8056ecc control,161528,25944836,26341256
+Graviton4,nci,1048576,6,session,replay after a 4 KiB prediction,161528,26002112,26443984
+Graviton4,ooffice,512,5,one call,8056ecc,845094,46880604,47062503
+Graviton4,ooffice,512,5,one call,8056ecc control,845094,46594021,46734331
+Graviton4,ooffice,512,5,one call,replay after a 4 KiB prediction,845094,46838038,46947238
+Graviton4,ooffice,512,5,session,8056ecc,845094,46778610,46936156
+Graviton4,ooffice,512,5,session,8056ecc control,845094,46612680,46679758
+Graviton4,ooffice,512,5,session,replay after a 4 KiB prediction,845094,46729977,46838337
+Graviton4,ooffice,512,6,one call,8056ecc,845094,49185091,49336079
+Graviton4,ooffice,512,6,one call,8056ecc control,845094,48577628,48774826
+Graviton4,ooffice,512,6,one call,replay after a 4 KiB prediction,845094,48544377,48869362
+Graviton4,ooffice,512,6,session,8056ecc,845094,48860416,49314977
+Graviton4,ooffice,512,6,session,8056ecc control,845094,48619835,48941707
+Graviton4,ooffice,512,6,session,replay after a 4 KiB prediction,845094,48438131,48651194
+Graviton4,ooffice,4096,5,one call,8056ecc,671660,35429349,35495959
+Graviton4,ooffice,4096,5,one call,8056ecc control,671660,35309933,35374082
+Graviton4,ooffice,4096,5,one call,replay after a 4 KiB prediction,671660,34980344,35106250
+Graviton4,ooffice,4096,5,session,8056ecc,671660,35450208,35538973
+Graviton4,ooffice,4096,5,session,8056ecc control,671660,35310774,35561844
+Graviton4,ooffice,4096,5,session,replay after a 4 KiB prediction,671660,35206977,35363570
+Graviton4,ooffice,4096,6,one call,8056ecc,671686,36826405,37156254
+Graviton4,ooffice,4096,6,one call,8056ecc control,671686,36550386,37116455
+Graviton4,ooffice,4096,6,one call,replay after a 4 KiB prediction,671686,36631773,36994410
+Graviton4,ooffice,4096,6,session,8056ecc,671686,37218782,37422411
+Graviton4,ooffice,4096,6,session,8056ecc control,671686,37123733,37391853
+Graviton4,ooffice,4096,6,session,replay after a 4 KiB prediction,671686,37114763,37289906
+Graviton4,ooffice,65536,5,one call,8056ecc,583244,31659144,31741571
+Graviton4,ooffice,65536,5,one call,8056ecc control,583244,31808540,31938410
+Graviton4,ooffice,65536,5,one call,replay after a 4 KiB prediction,583244,30855095,30936265
+Graviton4,ooffice,65536,5,session,8056ecc,583244,31110148,31166098
+Graviton4,ooffice,65536,5,session,8056ecc control,583244,31277228,31470750
+Graviton4,ooffice,65536,5,session,replay after a 4 KiB prediction,583244,31176220,31256582
+Graviton4,ooffice,65536,6,one call,8056ecc,583215,32340961,32777565
+Graviton4,ooffice,65536,6,one call,8056ecc control,583215,32316036,32901597
+Graviton4,ooffice,65536,6,one call,replay after a 4 KiB prediction,583215,32787925,32975381
+Graviton4,ooffice,65536,6,session,8056ecc,583215,33463169,33629351
+Graviton4,ooffice,65536,6,session,8056ecc control,583215,33361182,33553553
+Graviton4,ooffice,65536,6,session,replay after a 4 KiB prediction,583215,33246848,33426671
+Graviton4,ooffice,1048576,5,one call,8056ecc,1052908,65215002,65733116
+Graviton4,ooffice,1048576,5,one call,8056ecc control,1052908,64637995,65194789
+Graviton4,ooffice,1048576,5,one call,replay after a 4 KiB prediction,1052908,64834203,65805913
+Graviton4,ooffice,1048576,5,session,8056ecc,1052908,64884083,65646948
+Graviton4,ooffice,1048576,5,session,8056ecc control,1052908,65065167,65358059
+Graviton4,ooffice,1048576,5,session,replay after a 4 KiB prediction,1052908,65552522,66069399
+Graviton4,ooffice,1048576,6,one call,8056ecc,1050013,81526228,82619464
+Graviton4,ooffice,1048576,6,one call,8056ecc control,1050013,81300198,82695793
+Graviton4,ooffice,1048576,6,one call,replay after a 4 KiB prediction,1050013,79834199,82245212
+Graviton4,ooffice,1048576,6,session,8056ecc,1050013,81033877,83234930
+Graviton4,ooffice,1048576,6,session,8056ecc control,1050013,80282387,84192402
+Graviton4,ooffice,1048576,6,session,replay after a 4 KiB prediction,1050013,80580357,83261898
+Graviton4,osdb,512,5,one call,8056ecc,933760,39175312,39242088
+Graviton4,osdb,512,5,one call,8056ecc control,933760,39003717,39100047
+Graviton4,osdb,512,5,one call,replay after a 4 KiB prediction,933760,39141890,39222694
+Graviton4,osdb,512,5,session,8056ecc,933760,39067250,39221628
+Graviton4,osdb,512,5,session,8056ecc control,933760,38675762,39014663
+Graviton4,osdb,512,5,session,replay after a 4 KiB prediction,933760,38799585,38930613
+Graviton4,osdb,512,6,one call,8056ecc,933760,40416645,40652989
+Graviton4,osdb,512,6,one call,8056ecc control,933760,40006914,40376370
+Graviton4,osdb,512,6,one call,replay after a 4 KiB prediction,933760,39895578,40130193
+Graviton4,osdb,512,6,session,8056ecc,933760,40223595,40407691
+Graviton4,osdb,512,6,session,8056ecc control,933760,40108177,40345339
+Graviton4,osdb,512,6,session,replay after a 4 KiB prediction,933760,39821398,40270028
+Graviton4,osdb,4096,5,one call,8056ecc,744188,28278883,28506180
+Graviton4,osdb,4096,5,one call,8056ecc control,744188,28194433,28430514
+Graviton4,osdb,4096,5,one call,replay after a 4 KiB prediction,744188,28252058,28440189
+Graviton4,osdb,4096,5,session,8056ecc,744188,28197047,28394106
+Graviton4,osdb,4096,5,session,8056ecc control,744188,28134157,28320652
+Graviton4,osdb,4096,5,session,replay after a 4 KiB prediction,744188,28224117,28484542
+Graviton4,osdb,4096,6,one call,8056ecc,744188,29332609,29983546
+Graviton4,osdb,4096,6,one call,8056ecc control,744188,29194014,30065966
+Graviton4,osdb,4096,6,one call,replay after a 4 KiB prediction,744188,29538187,29968791
+Graviton4,osdb,4096,6,session,8056ecc,744188,29471217,30098140
+Graviton4,osdb,4096,6,session,8056ecc control,744188,29252738,30061705
+Graviton4,osdb,4096,6,session,replay after a 4 KiB prediction,744188,29809332,30176282
+Graviton4,osdb,65536,5,one call,8056ecc,417771,19428686,19549196
+Graviton4,osdb,65536,5,one call,8056ecc control,417771,19546982,19697318
+Graviton4,osdb,65536,5,one call,replay after a 4 KiB prediction,417771,19378956,19550764
+Graviton4,osdb,65536,5,session,8056ecc,417771,19783260,19891547
+Graviton4,osdb,65536,5,session,8056ecc control,417771,19776789,19980466
+Graviton4,osdb,65536,5,session,replay after a 4 KiB prediction,417771,19627031,19748630
+Graviton4,osdb,65536,6,one call,8056ecc,417739,20291761,20934216
+Graviton4,osdb,65536,6,one call,8056ecc control,417739,20400582,20955650
+Graviton4,osdb,65536,6,one call,replay after a 4 KiB prediction,417739,20324747,20893247
+Graviton4,osdb,65536,6,session,8056ecc,417739,20984211,21397453
+Graviton4,osdb,65536,6,session,8056ecc control,417739,20833402,21232930
+Graviton4,osdb,65536,6,session,replay after a 4 KiB prediction,417739,20870069,21434812
+Graviton4,osdb,1048576,5,one call,8056ecc,679885,46931611,47470066
+Graviton4,osdb,1048576,5,one call,8056ecc control,679885,46062634,47433552
+Graviton4,osdb,1048576,5,one call,replay after a 4 KiB prediction,679885,46334840,47230441
+Graviton4,osdb,1048576,5,session,8056ecc,679885,46817302,48327669
+Graviton4,osdb,1048576,5,session,8056ecc control,679885,47009830,48128036
+Graviton4,osdb,1048576,5,session,replay after a 4 KiB prediction,679885,47321504,48181208
+Graviton4,osdb,1048576,6,one call,8056ecc,673265,58315647,60574122
+Graviton4,osdb,1048576,6,one call,8056ecc control,673265,59978787,61408154
+Graviton4,osdb,1048576,6,one call,replay after a 4 KiB prediction,673265,57558164,61116664
+Graviton4,osdb,1048576,6,session,8056ecc,673265,59676000,61272608
+Graviton4,osdb,1048576,6,session,8056ecc control,673265,57591514,60556495
+Graviton4,osdb,1048576,6,session,replay after a 4 KiB prediction,673265,59051501,60382810
+Graviton4,reymont,512,5,one call,8056ecc,568818,45926427,46020695
+Graviton4,reymont,512,5,one call,8056ecc control,568818,45834825,45907173
+Graviton4,reymont,512,5,one call,replay after a 4 KiB prediction,568818,45894416,45965563
+Graviton4,reymont,512,5,session,8056ecc,568818,45875707,45990912
+Graviton4,reymont,512,5,session,8056ecc control,568818,45829362,45938439
+Graviton4,reymont,512,5,session,replay after a 4 KiB prediction,568818,45702100,45942352
+Graviton4,reymont,512,6,one call,8056ecc,568818,46575270,46714954
+Graviton4,reymont,512,6,one call,8056ecc control,568818,46772344,46866467
+Graviton4,reymont,512,6,one call,replay after a 4 KiB prediction,568818,46456023,46684910
+Graviton4,reymont,512,6,session,8056ecc,568818,46997799,47094065
+Graviton4,reymont,512,6,session,8056ecc control,568818,46741435,46817667
+Graviton4,reymont,512,6,session,replay after a 4 KiB prediction,568818,46898425,46966358
+Graviton4,reymont,4096,5,one call,8056ecc,395338,33669019,33827375
+Graviton4,reymont,4096,5,one call,8056ecc control,395338,33593393,33730506
+Graviton4,reymont,4096,5,one call,replay after a 4 KiB prediction,395338,33749474,33848082
+Graviton4,reymont,4096,5,session,8056ecc,395338,33887973,34000755
+Graviton4,reymont,4096,5,session,8056ecc control,395338,33786656,33901902
+Graviton4,reymont,4096,5,session,replay after a 4 KiB prediction,395338,33836910,33979725
+Graviton4,reymont,4096,6,one call,8056ecc,395330,34082591,34152600
+Graviton4,reymont,4096,6,one call,8056ecc control,395330,34137688,34200623
+Graviton4,reymont,4096,6,one call,replay after a 4 KiB prediction,395330,34146509,34300138
+Graviton4,reymont,4096,6,session,8056ecc,395330,34456613,34764242
+Graviton4,reymont,4096,6,session,8056ecc control,395330,34370710,34467356
+Graviton4,reymont,4096,6,session,replay after a 4 KiB prediction,395330,34291571,34893187
+Graviton4,reymont,65536,5,one call,8056ecc,298148,29535263,29643348
+Graviton4,reymont,65536,5,one call,8056ecc control,298148,29482730,29562138
+Graviton4,reymont,65536,5,one call,replay after a 4 KiB prediction,298148,29421286,29554599
+Graviton4,reymont,65536,5,session,8056ecc,298148,29773505,29884680
+Graviton4,reymont,65536,5,session,8056ecc control,298148,29597328,29647236
+Graviton4,reymont,65536,5,session,replay after a 4 KiB prediction,298148,29783279,29862643
+Graviton4,reymont,65536,6,one call,8056ecc,297896,29780300,29932472
+Graviton4,reymont,65536,6,one call,8056ecc control,297896,29720570,30013728
+Graviton4,reymont,65536,6,one call,replay after a 4 KiB prediction,297896,29712715,29954706
+Graviton4,reymont,65536,6,session,8056ecc,297896,29968874,30040676
+Graviton4,reymont,65536,6,session,8056ecc control,297896,30075758,30199622
+Graviton4,reymont,65536,6,session,replay after a 4 KiB prediction,297896,29949622,30157891
+Graviton4,reymont,1048576,5,one call,8056ecc,527804,44722819,44872443
+Graviton4,reymont,1048576,5,one call,8056ecc control,527804,44840242,44968186
+Graviton4,reymont,1048576,5,one call,replay after a 4 KiB prediction,527804,44338449,44839361
+Graviton4,reymont,1048576,5,session,8056ecc,527804,45242544,45536829
+Graviton4,reymont,1048576,5,session,8056ecc control,527804,45465096,45749826
+Graviton4,reymont,1048576,5,session,replay after a 4 KiB prediction,527804,45338035,45682945
+Graviton4,reymont,1048576,6,one call,8056ecc,517398,56175241,56648996
+Graviton4,reymont,1048576,6,one call,8056ecc control,517398,56280711,57075901
+Graviton4,reymont,1048576,6,one call,replay after a 4 KiB prediction,517398,55841725,57072642
+Graviton4,reymont,1048576,6,session,8056ecc,517398,54882294,55848851
+Graviton4,reymont,1048576,6,session,8056ecc control,517398,54622777,55771970
+Graviton4,reymont,1048576,6,session,replay after a 4 KiB prediction,517398,55662462,55763101
+Graviton4,samba,512,5,one call,8056ecc,530032,38885426,38979191
+Graviton4,samba,512,5,one call,8056ecc control,530032,38834363,38900367
+Graviton4,samba,512,5,one call,replay after a 4 KiB prediction,530032,38760279,38891730
+Graviton4,samba,512,5,session,8056ecc,530032,38581058,38765430
+Graviton4,samba,512,5,session,8056ecc control,530032,38636512,38804148
+Graviton4,samba,512,5,session,replay after a 4 KiB prediction,530032,38751977,38865857
+Graviton4,samba,512,6,one call,8056ecc,530032,39711278,39928967
+Graviton4,samba,512,6,one call,8056ecc control,530032,39547402,39884802
+Graviton4,samba,512,6,one call,replay after a 4 KiB prediction,530032,39748712,39978832
+Graviton4,samba,512,6,session,8056ecc,530032,39629235,39779605
+Graviton4,samba,512,6,session,8056ecc control,530032,39831253,39995525
+Graviton4,samba,512,6,session,replay after a 4 KiB prediction,530032,39597666,40008429
+Graviton4,samba,4096,5,one call,8056ecc,381055,24622799,24757320
+Graviton4,samba,4096,5,one call,8056ecc control,381055,24515927,24642860
+Graviton4,samba,4096,5,one call,replay after a 4 KiB prediction,381055,24359743,24489396
+Graviton4,samba,4096,5,session,8056ecc,381055,24605160,24820458
+Graviton4,samba,4096,5,session,8056ecc control,381055,24697985,24859407
+Graviton4,samba,4096,5,session,replay after a 4 KiB prediction,381055,24407430,24622561
+Graviton4,samba,4096,6,one call,8056ecc,381055,24925132,25297829
+Graviton4,samba,4096,6,one call,8056ecc control,381055,24971323,25332800
+Graviton4,samba,4096,6,one call,replay after a 4 KiB prediction,381055,24789058,25410053
+Graviton4,samba,4096,6,session,8056ecc,381055,25073155,25370882
+Graviton4,samba,4096,6,session,8056ecc control,381055,24949003,25531036
+Graviton4,samba,4096,6,session,replay after a 4 KiB prediction,381055,25374484,25442916
+Graviton4,samba,65536,5,one call,8056ecc,320140,18778425,19204851
+Graviton4,samba,65536,5,one call,8056ecc control,320140,18936506,19038956
+Graviton4,samba,65536,5,one call,replay after a 4 KiB prediction,320140,18743592,19075363
+Graviton4,samba,65536,5,session,8056ecc,320140,19069115,19360107
+Graviton4,samba,65536,5,session,8056ecc control,320140,19042349,19383190
+Graviton4,samba,65536,5,session,replay after a 4 KiB prediction,320140,19063541,19286607
+Graviton4,samba,65536,6,one call,8056ecc,320100,19080427,19790816
+Graviton4,samba,65536,6,one call,8056ecc control,320100,19381835,19908299
+Graviton4,samba,65536,6,one call,replay after a 4 KiB prediction,320100,19298827,19815839
+Graviton4,samba,65536,6,session,8056ecc,320100,19545809,20245629
+Graviton4,samba,65536,6,session,8056ecc control,320100,19526056,20078698
+Graviton4,samba,65536,6,session,replay after a 4 KiB prediction,320100,19610579,19944851
+Graviton4,samba,1048576,5,one call,8056ecc,513938,35948193,36099751
+Graviton4,samba,1048576,5,one call,8056ecc control,513938,35629135,35992827
+Graviton4,samba,1048576,5,one call,replay after a 4 KiB prediction,513938,35793115,36262982
+Graviton4,samba,1048576,5,session,8056ecc,513938,36500692,36881438
+Graviton4,samba,1048576,5,session,8056ecc control,513938,36350274,36736308
+Graviton4,samba,1048576,5,session,replay after a 4 KiB prediction,513938,36488349,36922609
+Graviton4,samba,1048576,6,one call,8056ecc,510676,42907082,44106616
+Graviton4,samba,1048576,6,one call,8056ecc control,510676,43309513,44310968
+Graviton4,samba,1048576,6,one call,replay after a 4 KiB prediction,510676,42855833,43874605
+Graviton4,samba,1048576,6,session,8056ecc,510676,43434701,44326237
+Graviton4,samba,1048576,6,session,8056ecc control,510676,43288023,44268893
+Graviton4,samba,1048576,6,session,replay after a 4 KiB prediction,510676,43628131,44144415
+Graviton4,sao,512,5,one call,8056ecc,1013076,42008586,42147150
+Graviton4,sao,512,5,one call,8056ecc control,1013076,41870589,42018888
+Graviton4,sao,512,5,one call,replay after a 4 KiB prediction,1013076,41933255,42079652
+Graviton4,sao,512,5,session,8056ecc,1013076,42276589,42627820
+Graviton4,sao,512,5,session,8056ecc control,1013076,42259918,42327396
+Graviton4,sao,512,5,session,replay after a 4 KiB prediction,1013076,41946083,42173806
+Graviton4,sao,512,6,one call,8056ecc,1013076,45077734,45307853
+Graviton4,sao,512,6,one call,8056ecc control,1013076,44732394,44981532
+Graviton4,sao,512,6,one call,replay after a 4 KiB prediction,1013076,44646612,44784370
+Graviton4,sao,512,6,session,8056ecc,1013076,44770524,45026729
+Graviton4,sao,512,6,session,8056ecc control,1013076,44394389,45075879
+Graviton4,sao,512,6,session,replay after a 4 KiB prediction,1013076,44857502,45117349
+Graviton4,sao,4096,5,one call,8056ecc,842983,39522101,39635994
+Graviton4,sao,4096,5,one call,8056ecc control,842983,39079014,39326485
+Graviton4,sao,4096,5,one call,replay after a 4 KiB prediction,842983,39299946,39707707
+Graviton4,sao,4096,5,session,8056ecc,842983,39636576,39870290
+Graviton4,sao,4096,5,session,8056ecc control,842983,39371152,39489926
+Graviton4,sao,4096,5,session,replay after a 4 KiB prediction,842983,39298705,39450608
+Graviton4,sao,4096,6,one call,8056ecc,842985,41271709,41784452
+Graviton4,sao,4096,6,one call,8056ecc control,842985,41033576,41888276
+Graviton4,sao,4096,6,one call,replay after a 4 KiB prediction,842985,40966371,41564812
+Graviton4,sao,4096,6,session,8056ecc,842985,41468021,41646484
+Graviton4,sao,4096,6,session,8056ecc control,842985,41497503,41716490
+Graviton4,sao,4096,6,session,replay after a 4 KiB prediction,842985,41274372,41517636
+Graviton4,sao,65536,5,one call,8056ecc,761159,32146812,32234852
+Graviton4,sao,65536,5,one call,8056ecc control,761159,32088313,32175240
+Graviton4,sao,65536,5,one call,replay after a 4 KiB prediction,761159,32150941,32229096
+Graviton4,sao,65536,5,session,8056ecc,761159,33011380,33094831
+Graviton4,sao,65536,5,session,8056ecc control,761159,32833597,32970004
+Graviton4,sao,65536,5,session,replay after a 4 KiB prediction,761159,32791944,32847963
+Graviton4,sao,65536,6,one call,8056ecc,761084,33535082,33968665
+Graviton4,sao,65536,6,one call,8056ecc control,761084,33562721,33951902
+Graviton4,sao,65536,6,one call,replay after a 4 KiB prediction,761084,33781036,33883529
+Graviton4,sao,65536,6,session,8056ecc,761084,34398692,34493957
+Graviton4,sao,65536,6,session,8056ecc control,761084,34305370,34397177
+Graviton4,sao,65536,6,session,replay after a 4 KiB prediction,761084,34094237,34462558
+Graviton4,sao,1048576,5,one call,8056ecc,1495424,63553137,63760902
+Graviton4,sao,1048576,5,one call,8056ecc control,1495424,63284414,63588990
+Graviton4,sao,1048576,5,one call,replay after a 4 KiB prediction,1495424,63727977,63863214
+Graviton4,sao,1048576,5,session,8056ecc,1495424,65053756,65718620
+Graviton4,sao,1048576,5,session,8056ecc control,1495424,65251746,65858733
+Graviton4,sao,1048576,5,session,replay after a 4 KiB prediction,1495424,64465846,64937862
+Graviton4,sao,1048576,6,one call,8056ecc,1494384,86391250,89630409
+Graviton4,sao,1048576,6,one call,8056ecc control,1494384,86085382,89233093
+Graviton4,sao,1048576,6,one call,replay after a 4 KiB prediction,1494384,86315359,87333847
+Graviton4,sao,1048576,6,session,8056ecc,1494384,87584018,90075352
+Graviton4,sao,1048576,6,session,8056ecc control,1494384,85583889,88355806
+Graviton4,sao,1048576,6,session,replay after a 4 KiB prediction,1494384,86762438,88823043
+Graviton4,webster,512,5,one call,8056ecc,578333,47920846,48031407
+Graviton4,webster,512,5,one call,8056ecc control,578333,48087945,48223052
+Graviton4,webster,512,5,one call,replay after a 4 KiB prediction,578333,47668794,47746626
+Graviton4,webster,512,5,session,8056ecc,578333,47901589,48029301
+Graviton4,webster,512,5,session,8056ecc control,578333,47855579,47928439
+Graviton4,webster,512,5,session,replay after a 4 KiB prediction,578333,47924787,47982669
+Graviton4,webster,512,6,one call,8056ecc,578333,48907195,49219508
+Graviton4,webster,512,6,one call,8056ecc control,578333,49055655,49272679
+Graviton4,webster,512,6,one call,replay after a 4 KiB prediction,578333,48743747,48981212
+Graviton4,webster,512,6,session,8056ecc,578333,48588807,48799789
+Graviton4,webster,512,6,session,8056ecc control,578333,48873609,48991299
+Graviton4,webster,512,6,session,replay after a 4 KiB prediction,578333,48604459,48931663
+Graviton4,webster,4096,5,one call,8056ecc,387702,32495898,32641990
+Graviton4,webster,4096,5,one call,8056ecc control,387702,32404836,32560272
+Graviton4,webster,4096,5,one call,replay after a 4 KiB prediction,387702,32494733,32732237
+Graviton4,webster,4096,5,session,8056ecc,387702,32676380,32866982
+Graviton4,webster,4096,5,session,8056ecc control,387702,32586293,32879906
+Graviton4,webster,4096,5,session,replay after a 4 KiB prediction,387702,32344728,32611834
+Graviton4,webster,4096,6,one call,8056ecc,387701,33200349,33355017
+Graviton4,webster,4096,6,one call,8056ecc control,387701,33072505,33504240
+Graviton4,webster,4096,6,one call,replay after a 4 KiB prediction,387701,33282273,33360799
+Graviton4,webster,4096,6,session,8056ecc,387701,33338335,33543376
+Graviton4,webster,4096,6,session,8056ecc control,387701,33315527,33819343
+Graviton4,webster,4096,6,session,replay after a 4 KiB prediction,387701,33553020,33700349
+Graviton4,webster,65536,5,one call,8056ecc,304661,26297130,26323479
+Graviton4,webster,65536,5,one call,8056ecc control,304661,26131932,26314102
+Graviton4,webster,65536,5,one call,replay after a 4 KiB prediction,304661,25989161,26261313
+Graviton4,webster,65536,5,session,8056ecc,304661,26432261,26661189
+Graviton4,webster,65536,5,session,8056ecc control,304661,26398239,26670338
+Graviton4,webster,65536,5,session,replay after a 4 KiB prediction,304661,26402370,26638782
+Graviton4,webster,65536,6,one call,8056ecc,304520,26630403,27070921
+Graviton4,webster,65536,6,one call,8056ecc control,304520,27127781,27329828
+Graviton4,webster,65536,6,one call,replay after a 4 KiB prediction,304520,27161969,27304387
+Graviton4,webster,65536,6,session,8056ecc,304520,26965350,27595847
+Graviton4,webster,65536,6,session,8056ecc control,304520,27158865,28427900
+Graviton4,webster,65536,6,session,replay after a 4 KiB prediction,304520,27502224,27747874
+Graviton4,webster,1048576,5,one call,8056ecc,540802,44085153,44679191
+Graviton4,webster,1048576,5,one call,8056ecc control,540802,44121577,44490421
+Graviton4,webster,1048576,5,one call,replay after a 4 KiB prediction,540802,44079496,44503173
+Graviton4,webster,1048576,5,session,8056ecc,540802,44210584,44763401
+Graviton4,webster,1048576,5,session,8056ecc control,540802,44067788,44571215
+Graviton4,webster,1048576,5,session,replay after a 4 KiB prediction,540802,43757803,44277557
+Graviton4,webster,1048576,6,one call,8056ecc,534926,52551791,53698181
+Graviton4,webster,1048576,6,one call,8056ecc control,534926,52906185,53859231
+Graviton4,webster,1048576,6,one call,replay after a 4 KiB prediction,534926,52959444,53763187
+Graviton4,webster,1048576,6,session,8056ecc,534926,53758943,55911892
+Graviton4,webster,1048576,6,session,8056ecc control,534926,54175005,55138557
+Graviton4,webster,1048576,6,session,replay after a 4 KiB prediction,534926,54174169,56080818
+Graviton4,x-ray,512,5,one call,8056ecc,694958,56495598,56564428
+Graviton4,x-ray,512,5,one call,8056ecc control,694958,56261014,56331897
+Graviton4,x-ray,512,5,one call,replay after a 4 KiB prediction,694958,56199074,56218071
+Graviton4,x-ray,512,5,session,8056ecc,694958,56388335,56509008
+Graviton4,x-ray,512,5,session,8056ecc control,694958,56203834,56313266
+Graviton4,x-ray,512,5,session,replay after a 4 KiB prediction,694958,56008314,56118910
+Graviton4,x-ray,512,6,one call,8056ecc,694958,56594620,56760924
+Graviton4,x-ray,512,6,one call,8056ecc control,694958,56438046,56684613
+Graviton4,x-ray,512,6,one call,replay after a 4 KiB prediction,694958,56397533,56477763
+Graviton4,x-ray,512,6,session,8056ecc,694958,56527828,56650051
+Graviton4,x-ray,512,6,session,8056ecc control,694958,56378664,56522163
+Graviton4,x-ray,512,6,session,replay after a 4 KiB prediction,694958,56296046,56395036
+Graviton4,x-ray,4096,5,one call,8056ecc,651721,20679560,20707615
+Graviton4,x-ray,4096,5,one call,8056ecc control,651721,20451726,20474727
+Graviton4,x-ray,4096,5,one call,replay after a 4 KiB prediction,651721,20442996,20471785
+Graviton4,x-ray,4096,5,session,8056ecc,651721,20799495,20823101
+Graviton4,x-ray,4096,5,session,8056ecc control,651721,20548939,20563636
+Graviton4,x-ray,4096,5,session,replay after a 4 KiB prediction,651721,20523857,20565036
+Graviton4,x-ray,4096,6,one call,8056ecc,651721,20686975,20711051
+Graviton4,x-ray,4096,6,one call,8056ecc control,651721,20486173,20515668
+Graviton4,x-ray,4096,6,one call,replay after a 4 KiB prediction,651721,20425591,20469971
+Graviton4,x-ray,4096,6,session,8056ecc,651721,20786834,20834951
+Graviton4,x-ray,4096,6,session,8056ecc control,651721,20569824,20605513
+Graviton4,x-ray,4096,6,session,replay after a 4 KiB prediction,651721,20527276,20567630
+Graviton4,x-ray,65536,5,one call,8056ecc,616504,4193036,4218746
+Graviton4,x-ray,65536,5,one call,8056ecc control,616504,3993624,4020143
+Graviton4,x-ray,65536,5,one call,replay after a 4 KiB prediction,616504,3992073,4007628
+Graviton4,x-ray,65536,5,session,8056ecc,616504,4721476,4761130
+Graviton4,x-ray,65536,5,session,8056ecc control,616504,4537477,4563424
+Graviton4,x-ray,65536,5,session,replay after a 4 KiB prediction,616504,4539460,4555557
+Graviton4,x-ray,65536,6,one call,8056ecc,616504,4197636,4208702
+Graviton4,x-ray,65536,6,one call,8056ecc control,616504,3994108,4007671
+Graviton4,x-ray,65536,6,one call,replay after a 4 KiB prediction,616504,3996106,4006431
+Graviton4,x-ray,65536,6,session,8056ecc,616504,4740530,4783235
+Graviton4,x-ray,65536,6,session,8056ecc control,616504,4546047,4566984
+Graviton4,x-ray,65536,6,session,replay after a 4 KiB prediction,616504,4548495,4559219
+Graviton4,x-ray,1048576,5,one call,8056ecc,1239170,8387640,8422091
+Graviton4,x-ray,1048576,5,one call,8056ecc control,1239170,7968588,7984917
+Graviton4,x-ray,1048576,5,one call,replay after a 4 KiB prediction,1239170,7964658,7976772
+Graviton4,x-ray,1048576,5,session,8056ecc,1239170,10637413,10804859
+Graviton4,x-ray,1048576,5,session,8056ecc control,1239170,10151235,10351378
+Graviton4,x-ray,1048576,5,session,replay after a 4 KiB prediction,1239170,10126347,10330716
+Graviton4,x-ray,1048576,6,one call,8056ecc,1239170,8363585,8399565
+Graviton4,x-ray,1048576,6,one call,8056ecc control,1239170,7967098,7999905
+Graviton4,x-ray,1048576,6,one call,replay after a 4 KiB prediction,1239170,7970365,8001269
+Graviton4,x-ray,1048576,6,session,8056ecc,1239170,10722003,10912689
+Graviton4,x-ray,1048576,6,session,8056ecc control,1239170,10351480,10480312
+Graviton4,x-ray,1048576,6,session,replay after a 4 KiB prediction,1239170,10355453,10508893
+Graviton4,xml,512,5,one call,8056ecc,435828,37636168,37704787
+Graviton4,xml,512,5,one call,8056ecc control,435828,37758477,37811929
+Graviton4,xml,512,5,one call,replay after a 4 KiB prediction,435828,37689779,37740806
+Graviton4,xml,512,5,session,8056ecc,435828,37514436,37642738
+Graviton4,xml,512,5,session,8056ecc control,435828,37683618,37760278
+Graviton4,xml,512,5,session,replay after a 4 KiB prediction,435828,37704878,37779215
+Graviton4,xml,512,6,one call,8056ecc,435828,38428870,38605542
+Graviton4,xml,512,6,one call,8056ecc control,435828,38554923,38652207
+Graviton4,xml,512,6,one call,replay after a 4 KiB prediction,435828,38336440,38482058
+Graviton4,xml,512,6,session,8056ecc,435828,38292754,38481166
+Graviton4,xml,512,6,session,8056ecc control,435828,38439789,38567475
+Graviton4,xml,512,6,session,replay after a 4 KiB prediction,435828,38321534,38517507
+Graviton4,xml,4096,5,one call,8056ecc,229610,22586890,22695320
+Graviton4,xml,4096,5,one call,8056ecc control,229610,22407282,22587110
+Graviton4,xml,4096,5,one call,replay after a 4 KiB prediction,229610,22443807,22474017
+Graviton4,xml,4096,5,session,8056ecc,229610,22529125,22610431
+Graviton4,xml,4096,5,session,8056ecc control,229610,22391010,22591911
+Graviton4,xml,4096,5,session,replay after a 4 KiB prediction,229610,22465835,22549377
+Graviton4,xml,4096,6,one call,8056ecc,229610,22529186,22825791
+Graviton4,xml,4096,6,one call,8056ecc control,229610,22789204,22995930
+Graviton4,xml,4096,6,one call,replay after a 4 KiB prediction,229610,22715890,22919491
+Graviton4,xml,4096,6,session,8056ecc,229610,22763493,23000555
+Graviton4,xml,4096,6,session,8056ecc control,229610,22726135,23025090
+Graviton4,xml,4096,6,session,replay after a 4 KiB prediction,229610,22649383,22977569
+Graviton4,xml,65536,5,one call,8056ecc,151297,14965892,15180644
+Graviton4,xml,65536,5,one call,8056ecc control,151297,15034187,15324708
+Graviton4,xml,65536,5,one call,replay after a 4 KiB prediction,151297,15031233,15255907
+Graviton4,xml,65536,5,session,8056ecc,151297,15199863,15402627
+Graviton4,xml,65536,5,session,8056ecc control,151297,15207419,15398187
+Graviton4,xml,65536,5,session,replay after a 4 KiB prediction,151297,15200013,15446044
+Graviton4,xml,65536,6,one call,8056ecc,151300,15555034,16033528
+Graviton4,xml,65536,6,one call,8056ecc control,151300,15811811,16007664
+Graviton4,xml,65536,6,one call,replay after a 4 KiB prediction,151300,15476538,15817654
+Graviton4,xml,65536,6,session,8056ecc,151300,15669525,16032743
+Graviton4,xml,65536,6,session,8056ecc control,151300,15553967,16072129
+Graviton4,xml,65536,6,session,replay after a 4 KiB prediction,151300,15506406,16036342
+Graviton4,xml,1048576,5,one call,8056ecc,256225,26199973,26436038
+Graviton4,xml,1048576,5,one call,8056ecc control,256225,26031775,26281315
+Graviton4,xml,1048576,5,one call,replay after a 4 KiB prediction,256225,26233783,26683779
+Graviton4,xml,1048576,5,session,8056ecc,256225,26480757,26726980
+Graviton4,xml,1048576,5,session,8056ecc control,256225,26114180,26627490
+Graviton4,xml,1048576,5,session,replay after a 4 KiB prediction,256225,26607043,26766650
+Graviton4,xml,1048576,6,one call,8056ecc,251954,31163549,31871797
+Graviton4,xml,1048576,6,one call,8056ecc control,251954,31234766,31772291
+Graviton4,xml,1048576,6,one call,replay after a 4 KiB prediction,251954,31184703,31790584
+Graviton4,xml,1048576,6,session,8056ecc,251954,31339488,31963961
+Graviton4,xml,1048576,6,session,8056ecc control,251954,31383831,31767648
+Graviton4,xml,1048576,6,session,replay after a 4 KiB prediction,251954,31265537,32062058
+Graviton4,twitter,512,5,one call,8056ecc,283131,26881854,26987204
+Graviton4,twitter,512,5,one call,8056ecc control,283131,26636631,26770105
+Graviton4,twitter,512,5,one call,replay after a 4 KiB prediction,283131,26987149,27830535
+Graviton4,twitter,512,5,session,8056ecc,283131,26878884,27041410
+Graviton4,twitter,512,5,session,8056ecc control,283131,26739990,26893640
+Graviton4,twitter,512,5,session,replay after a 4 KiB prediction,283131,26708064,26839338
+Graviton4,twitter,512,6,one call,8056ecc,283131,27092106,27249856
+Graviton4,twitter,512,6,one call,8056ecc control,283131,27177501,27361016
+Graviton4,twitter,512,6,one call,replay after a 4 KiB prediction,283131,27157452,27213337
+Graviton4,twitter,512,6,session,8056ecc,283131,27181716,27278257
+Graviton4,twitter,512,6,session,8056ecc control,283131,27281135,27369471
+Graviton4,twitter,512,6,session,replay after a 4 KiB prediction,283131,27044432,27192225
+Graviton4,twitter,4096,5,one call,8056ecc,193320,17429985,17595856
+Graviton4,twitter,4096,5,one call,8056ecc control,193320,17420055,17584007
+Graviton4,twitter,4096,5,one call,replay after a 4 KiB prediction,193320,17293550,17467381
+Graviton4,twitter,4096,5,session,8056ecc,193320,17554751,17657217
+Graviton4,twitter,4096,5,session,8056ecc control,193320,17436562,17524907
+Graviton4,twitter,4096,5,session,replay after a 4 KiB prediction,193320,17443258,17656107
+Graviton4,twitter,4096,6,one call,8056ecc,193320,17564649,17890429
+Graviton4,twitter,4096,6,one call,8056ecc control,193320,17595489,17847923
+Graviton4,twitter,4096,6,one call,replay after a 4 KiB prediction,193320,17651509,17885544
+Graviton4,twitter,4096,6,session,8056ecc,193320,17917624,18208823
+Graviton4,twitter,4096,6,session,8056ecc control,193320,17813905,17967372
+Graviton4,twitter,4096,6,session,replay after a 4 KiB prediction,193320,17857034,18022643
+Graviton4,twitter,65536,5,one call,8056ecc,47740,5806154,5949145
+Graviton4,twitter,65536,5,one call,8056ecc control,47740,5841528,5966900
+Graviton4,twitter,65536,5,one call,replay after a 4 KiB prediction,47740,5860692,6002558
+Graviton4,twitter,65536,5,session,8056ecc,47740,6027731,6136338
+Graviton4,twitter,65536,5,session,8056ecc control,47740,5971835,6045230
+Graviton4,twitter,65536,5,session,replay after a 4 KiB prediction,47740,5985658,6101383
+Graviton4,twitter,65536,6,one call,8056ecc,47735,6036795,6329258
+Graviton4,twitter,65536,6,one call,8056ecc control,47735,6160384,6258167
+Graviton4,twitter,65536,6,one call,replay after a 4 KiB prediction,47735,6045338,6228658
+Graviton4,twitter,65536,6,session,8056ecc,47735,5974878,6150072
+Graviton4,twitter,65536,6,session,8056ecc control,47735,5987686,6079713
+Graviton4,twitter,65536,6,session,replay after a 4 KiB prediction,47735,6055000,6142848
+Graviton4,twitter,1048576,5,one call,8056ecc,0,31,34
+Graviton4,twitter,1048576,5,one call,8056ecc control,0,32,34
+Graviton4,twitter,1048576,5,one call,replay after a 4 KiB prediction,0,32,33
+Graviton4,twitter,1048576,5,session,8056ecc,0,31,32
+Graviton4,twitter,1048576,5,session,8056ecc control,0,32,32
+Graviton4,twitter,1048576,5,session,replay after a 4 KiB prediction,0,31,32
+Graviton4,twitter,1048576,6,one call,8056ecc,0,31,33
+Graviton4,twitter,1048576,6,one call,8056ecc control,0,32,33
+Graviton4,twitter,1048576,6,one call,replay after a 4 KiB prediction,0,32,33
+Graviton4,twitter,1048576,6,session,8056ecc,0,31,32
+Graviton4,twitter,1048576,6,session,8056ecc control,0,31,33
+Graviton4,twitter,1048576,6,session,replay after a 4 KiB prediction,0,32,33
+Graviton4,citm_catalog,512,5,one call,8056ecc,217837,20253585,20328233
+Graviton4,citm_catalog,512,5,one call,8056ecc control,217837,20228592,20333239
+Graviton4,citm_catalog,512,5,one call,replay after a 4 KiB prediction,217837,20227866,20287520
+Graviton4,citm_catalog,512,5,session,8056ecc,217837,20336698,20405756
+Graviton4,citm_catalog,512,5,session,8056ecc control,217837,20308911,20378227
+Graviton4,citm_catalog,512,5,session,replay after a 4 KiB prediction,217837,20138627,20237803
+Graviton4,citm_catalog,512,6,one call,8056ecc,217837,20431542,20509457
+Graviton4,citm_catalog,512,6,one call,8056ecc control,217837,20388074,20455740
+Graviton4,citm_catalog,512,6,one call,replay after a 4 KiB prediction,217837,20319863,20341138
+Graviton4,citm_catalog,512,6,session,8056ecc,217837,20336076,20520447
+Graviton4,citm_catalog,512,6,session,8056ecc control,217837,20362169,20537482
+Graviton4,citm_catalog,512,6,session,replay after a 4 KiB prediction,217837,20241755,20319878
+Graviton4,citm_catalog,4096,5,one call,8056ecc,70648,9422586,9491726
+Graviton4,citm_catalog,4096,5,one call,8056ecc control,70648,9369373,9401798
+Graviton4,citm_catalog,4096,5,one call,replay after a 4 KiB prediction,70648,9386492,9420956
+Graviton4,citm_catalog,4096,5,session,8056ecc,70648,9482917,9569321
+Graviton4,citm_catalog,4096,5,session,8056ecc control,70648,9454827,9500064
+Graviton4,citm_catalog,4096,5,session,replay after a 4 KiB prediction,70648,9429151,9482503
+Graviton4,citm_catalog,4096,6,one call,8056ecc,70648,9494444,9596838
+Graviton4,citm_catalog,4096,6,one call,8056ecc control,70648,9535588,9564243
+Graviton4,citm_catalog,4096,6,one call,replay after a 4 KiB prediction,70648,9490622,9567498
+Graviton4,citm_catalog,4096,6,session,8056ecc,70648,9586013,9646203
+Graviton4,citm_catalog,4096,6,session,8056ecc control,70648,9591651,9658227
+Graviton4,citm_catalog,4096,6,session,replay after a 4 KiB prediction,70648,9482352,9556435
+Graviton4,citm_catalog,65536,5,one call,8056ecc,16123,4317368,4344993
+Graviton4,citm_catalog,65536,5,one call,8056ecc control,16123,4300823,4341669
+Graviton4,citm_catalog,65536,5,one call,replay after a 4 KiB prediction,16123,4304005,4339963
+Graviton4,citm_catalog,65536,5,session,8056ecc,16123,4413312,4441236
+Graviton4,citm_catalog,65536,5,session,8056ecc control,16123,4421507,4447201
+Graviton4,citm_catalog,65536,5,session,replay after a 4 KiB prediction,16123,4365806,4399293
+Graviton4,citm_catalog,65536,6,one call,8056ecc,16123,4553331,4614460
+Graviton4,citm_catalog,65536,6,one call,8056ecc control,16123,4541914,4574139
+Graviton4,citm_catalog,65536,6,one call,replay after a 4 KiB prediction,16123,4546401,4582248
+Graviton4,citm_catalog,65536,6,session,8056ecc,16123,4616089,4665208
+Graviton4,citm_catalog,65536,6,session,8056ecc control,16123,4604381,4678203
+Graviton4,citm_catalog,65536,6,session,replay after a 4 KiB prediction,16123,4642939,4669321
+Graviton4,citm_catalog,1048576,5,one call,8056ecc,7907,3778306,3855334
+Graviton4,citm_catalog,1048576,5,one call,8056ecc control,7907,3788853,3875514
+Graviton4,citm_catalog,1048576,5,one call,replay after a 4 KiB prediction,7907,3855477,3883205
+Graviton4,citm_catalog,1048576,5,session,8056ecc,7907,3984325,4060986
+Graviton4,citm_catalog,1048576,5,session,8056ecc control,7907,4002928,4058915
+Graviton4,citm_catalog,1048576,5,session,replay after a 4 KiB prediction,7907,3947987,3990006
+Graviton4,citm_catalog,1048576,6,one call,8056ecc,7772,4073615,4120301
+Graviton4,citm_catalog,1048576,6,one call,8056ecc control,7772,4052649,4109473
+Graviton4,citm_catalog,1048576,6,one call,replay after a 4 KiB prediction,7772,4062263,4092855
+Graviton4,citm_catalog,1048576,6,session,8056ecc,7772,4171299,4229614
+Graviton4,citm_catalog,1048576,6,session,8056ecc control,7772,4173048,4241964
+Graviton4,citm_catalog,1048576,6,session,replay after a 4 KiB prediction,7772,4169076,4290310
+Graviton4,canada,512,5,one call,8056ecc,366279,41881364,41976824
+Graviton4,canada,512,5,one call,8056ecc control,366279,41917840,41986987
+Graviton4,canada,512,5,one call,replay after a 4 KiB prediction,366279,41988206,42066739
+Graviton4,canada,512,5,session,8056ecc,366279,41930369,41972559
+Graviton4,canada,512,5,session,8056ecc control,366279,41952748,42080545
+Graviton4,canada,512,5,session,replay after a 4 KiB prediction,366279,41957981,42012546
+Graviton4,canada,512,6,one call,8056ecc,366279,42316323,42419602
+Graviton4,canada,512,6,one call,8056ecc control,366279,42491740,42705456
+Graviton4,canada,512,6,one call,replay after a 4 KiB prediction,366279,42065359,42254124
+Graviton4,canada,512,6,session,8056ecc,366279,42271068,42436225
+Graviton4,canada,512,6,session,8056ecc control,366279,42332015,42475457
+Graviton4,canada,512,6,session,replay after a 4 KiB prediction,366279,42284136,42471385
+Graviton4,canada,4096,5,one call,8056ecc,301280,34856763,34945733
+Graviton4,canada,4096,5,one call,8056ecc control,301280,34877039,34906697
+Graviton4,canada,4096,5,one call,replay after a 4 KiB prediction,301280,34913117,35006478
+Graviton4,canada,4096,5,session,8056ecc,301280,35006990,35124645
+Graviton4,canada,4096,5,session,8056ecc control,301280,34968989,35098279
+Graviton4,canada,4096,5,session,replay after a 4 KiB prediction,301280,34893455,34974564
+Graviton4,canada,4096,6,one call,8056ecc,301283,34912217,35001676
+Graviton4,canada,4096,6,one call,8056ecc control,301283,34997341,35144786
+Graviton4,canada,4096,6,one call,replay after a 4 KiB prediction,301283,35094913,35182525
+Graviton4,canada,4096,6,session,8056ecc,301283,35160108,35256968
+Graviton4,canada,4096,6,session,8056ecc control,301283,35070419,35232598
+Graviton4,canada,4096,6,session,replay after a 4 KiB prediction,301283,35145426,35243482
+Graviton4,canada,65536,5,one call,8056ecc,276484,27152245,27284380
+Graviton4,canada,65536,5,one call,8056ecc control,276484,27195996,27311458
+Graviton4,canada,65536,5,one call,replay after a 4 KiB prediction,276484,27279346,27346094
+Graviton4,canada,65536,5,session,8056ecc,276484,27370274,27440318
+Graviton4,canada,65536,5,session,8056ecc control,276484,27387276,27432052
+Graviton4,canada,65536,5,session,replay after a 4 KiB prediction,276484,27392743,27495365
+Graviton4,canada,65536,6,one call,8056ecc,276386,27223217,27508842
+Graviton4,canada,65536,6,one call,8056ecc control,276386,27263212,27460078
+Graviton4,canada,65536,6,one call,replay after a 4 KiB prediction,276386,27432025,27488825
+Graviton4,canada,65536,6,session,8056ecc,276386,27523097,27560602
+Graviton4,canada,65536,6,session,8056ecc control,276386,27400875,27605410
+Graviton4,canada,65536,6,session,replay after a 4 KiB prediction,276386,27641799,27725105
+Graviton4,canada,1048576,5,one call,8056ecc,477039,42176667,42501481
+Graviton4,canada,1048576,5,one call,8056ecc control,477039,42580589,42960630
+Graviton4,canada,1048576,5,one call,replay after a 4 KiB prediction,477039,41876998,42241131
+Graviton4,canada,1048576,5,session,8056ecc,477039,42022789,42259770
+Graviton4,canada,1048576,5,session,8056ecc control,477039,41900098,42306147
+Graviton4,canada,1048576,5,session,replay after a 4 KiB prediction,477039,42230942,42495891
+Graviton4,canada,1048576,6,one call,8056ecc,473057,49882375,51224483
+Graviton4,canada,1048576,6,one call,8056ecc control,473057,50083108,50653937
+Graviton4,canada,1048576,6,one call,replay after a 4 KiB prediction,473057,50490228,51094662
+Graviton4,canada,1048576,6,session,8056ecc,473057,50225919,50584759
+Graviton4,canada,1048576,6,session,8056ecc control,473057,49726642,50392051
+Graviton4,canada,1048576,6,session,replay after a 4 KiB prediction,473057,49831226,50351306
+Xeon,dickens,512,5,one call,8056ecc,590787,55473430,55557075
+Xeon,dickens,512,5,one call,8056ecc control,590787,55088457,55138496
+Xeon,dickens,512,5,one call,replay after a 4 KiB prediction,590787,55036725,55086331
+Xeon,dickens,512,5,session,8056ecc,590787,55407421,55491025
+Xeon,dickens,512,5,session,8056ecc control,590787,55210136,55256994
+Xeon,dickens,512,5,session,replay after a 4 KiB prediction,590787,55055887,55129720
+Xeon,dickens,512,6,one call,8056ecc,590787,55657241,55712635
+Xeon,dickens,512,6,one call,8056ecc control,590787,55611476,55658231
+Xeon,dickens,512,6,one call,replay after a 4 KiB prediction,590787,55191940,55263957
+Xeon,dickens,512,6,session,8056ecc,590787,55560341,55646120
+Xeon,dickens,512,6,session,8056ecc control,590787,55691526,55764503
+Xeon,dickens,512,6,session,replay after a 4 KiB prediction,590787,55399556,55467615
+Xeon,dickens,4096,5,one call,8056ecc,468660,34876485,34936914
+Xeon,dickens,4096,5,one call,8056ecc control,468660,34730531,34768411
+Xeon,dickens,4096,5,one call,replay after a 4 KiB prediction,468660,34641482,34674353
+Xeon,dickens,4096,5,session,8056ecc,468660,34852696,34880496
+Xeon,dickens,4096,5,session,8056ecc control,468660,34840742,34852165
+Xeon,dickens,4096,5,session,replay after a 4 KiB prediction,468660,34717088,34802194
+Xeon,dickens,4096,6,one call,8056ecc,468659,35062721,35097576
+Xeon,dickens,4096,6,one call,8056ecc control,468659,35306616,35331262
+Xeon,dickens,4096,6,one call,replay after a 4 KiB prediction,468659,35150749,35195552
+Xeon,dickens,4096,6,session,8056ecc,468659,34905822,34980111
+Xeon,dickens,4096,6,session,8056ecc control,468659,35567115,35597079
+Xeon,dickens,4096,6,session,replay after a 4 KiB prediction,468659,35151159,35221532
+Xeon,dickens,65536,5,one call,8056ecc,390935,31168422,31183523
+Xeon,dickens,65536,5,one call,8056ecc control,390935,30943257,30966204
+Xeon,dickens,65536,5,one call,replay after a 4 KiB prediction,390935,30967664,30993183
+Xeon,dickens,65536,5,session,8056ecc,390935,31312944,31343731
+Xeon,dickens,65536,5,session,8056ecc control,390935,31122028,31158021
+Xeon,dickens,65536,5,session,replay after a 4 KiB prediction,390935,31027837,31083421
+Xeon,dickens,65536,6,one call,8056ecc,390760,31454378,31491243
+Xeon,dickens,65536,6,one call,8056ecc control,390760,31601297,31657426
+Xeon,dickens,65536,6,one call,replay after a 4 KiB prediction,390760,31552380,31655490
+Xeon,dickens,65536,6,session,8056ecc,390760,31654939,31764156
+Xeon,dickens,65536,6,session,8056ecc control,390760,31887160,31951263
+Xeon,dickens,65536,6,session,replay after a 4 KiB prediction,390760,31908845,31946784
+Xeon,dickens,1048576,5,one call,8056ecc,691414,51745117,51865157
+Xeon,dickens,1048576,5,one call,8056ecc control,691414,51374338,51482568
+Xeon,dickens,1048576,5,one call,replay after a 4 KiB prediction,691414,51365840,51444146
+Xeon,dickens,1048576,5,session,8056ecc,691414,52991462,53062419
+Xeon,dickens,1048576,5,session,8056ecc control,691414,52293988,52415070
+Xeon,dickens,1048576,5,session,replay after a 4 KiB prediction,691414,52366615,52558572
+Xeon,dickens,1048576,6,one call,8056ecc,684635,62167064,62523142
+Xeon,dickens,1048576,6,one call,8056ecc control,684635,62072672,62226232
+Xeon,dickens,1048576,6,one call,replay after a 4 KiB prediction,684635,61969731,62174433
+Xeon,dickens,1048576,6,session,8056ecc,684635,63272675,63360794
+Xeon,dickens,1048576,6,session,8056ecc control,684635,62822769,62908003
+Xeon,dickens,1048576,6,session,replay after a 4 KiB prediction,684635,63004854,63115943
+Xeon,mozilla,512,5,one call,8056ecc,749383,25747316,25785473
+Xeon,mozilla,512,5,one call,8056ecc control,749383,25716725,25760687
+Xeon,mozilla,512,5,one call,replay after a 4 KiB prediction,749383,25857625,25876087
+Xeon,mozilla,512,5,session,8056ecc,749383,25790581,25809756
+Xeon,mozilla,512,5,session,8056ecc control,749383,25804796,25830362
+Xeon,mozilla,512,5,session,replay after a 4 KiB prediction,749383,25741795,25783039
+Xeon,mozilla,512,6,one call,8056ecc,749383,26779508,26820213
+Xeon,mozilla,512,6,one call,8056ecc control,749383,26890643,26918465
+Xeon,mozilla,512,6,one call,replay after a 4 KiB prediction,749383,26967054,26997564
+Xeon,mozilla,512,6,session,8056ecc,749383,26743493,26794789
+Xeon,mozilla,512,6,session,8056ecc control,749383,26856955,26876239
+Xeon,mozilla,512,6,session,replay after a 4 KiB prediction,749383,27021003,27043050
+Xeon,mozilla,4096,5,one call,8056ecc,685400,14733456,14775128
+Xeon,mozilla,4096,5,one call,8056ecc control,685400,14749449,14765400
+Xeon,mozilla,4096,5,one call,replay after a 4 KiB prediction,685400,14770583,14792485
+Xeon,mozilla,4096,5,session,8056ecc,685400,14878092,14927903
+Xeon,mozilla,4096,5,session,8056ecc control,685400,14903182,14934302
+Xeon,mozilla,4096,5,session,replay after a 4 KiB prediction,685400,14913712,14940180
+Xeon,mozilla,4096,6,one call,8056ecc,685400,15265463,15292064
+Xeon,mozilla,4096,6,one call,8056ecc control,685400,15362503,15382590
+Xeon,mozilla,4096,6,one call,replay after a 4 KiB prediction,685400,15452608,15474214
+Xeon,mozilla,4096,6,session,8056ecc,685400,15409069,15433281
+Xeon,mozilla,4096,6,session,8056ecc control,685400,15465818,15491510
+Xeon,mozilla,4096,6,session,replay after a 4 KiB prediction,685400,15644509,15680898
+Xeon,mozilla,65536,5,one call,8056ecc,658659,9778574,9801950
+Xeon,mozilla,65536,5,one call,8056ecc control,658659,9763063,9825916
+Xeon,mozilla,65536,5,one call,replay after a 4 KiB prediction,658659,9816358,9836947
+Xeon,mozilla,65536,5,session,8056ecc,658659,10103693,10156034
+Xeon,mozilla,65536,5,session,8056ecc control,658659,10233750,10276794
+Xeon,mozilla,65536,5,session,replay after a 4 KiB prediction,658659,10175904,10225300
+Xeon,mozilla,65536,6,one call,8056ecc,658651,10336649,10408265
+Xeon,mozilla,65536,6,one call,8056ecc control,658651,10392155,10436058
+Xeon,mozilla,65536,6,one call,replay after a 4 KiB prediction,658651,10524501,10567186
+Xeon,mozilla,65536,6,session,8056ecc,658651,10812637,10835241
+Xeon,mozilla,65536,6,session,8056ecc control,658651,10751331,10777857
+Xeon,mozilla,65536,6,session,replay after a 4 KiB prediction,658651,10798967,10884018
+Xeon,mozilla,1048576,5,one call,8056ecc,1595742,19603493,19657552
+Xeon,mozilla,1048576,5,one call,8056ecc control,1595742,19414110,19476849
+Xeon,mozilla,1048576,5,one call,replay after a 4 KiB prediction,1595630,18505386,18534370
+Xeon,mozilla,1048576,5,session,8056ecc,1595742,20774825,20844808
+Xeon,mozilla,1048576,5,session,8056ecc control,1595742,20581365,20619547
+Xeon,mozilla,1048576,5,session,replay after a 4 KiB prediction,1595630,19756475,19833123
+Xeon,mozilla,1048576,6,one call,8056ecc,1595424,21612670,21683877
+Xeon,mozilla,1048576,6,one call,8056ecc control,1595424,21907579,21944185
+Xeon,mozilla,1048576,6,one call,replay after a 4 KiB prediction,1595361,20942490,20985023
+Xeon,mozilla,1048576,6,session,8056ecc,1595424,22744667,22861710
+Xeon,mozilla,1048576,6,session,8056ecc control,1595424,22709748,22812142
+Xeon,mozilla,1048576,6,session,replay after a 4 KiB prediction,1595361,22053298,22118375
+Xeon,mr,512,5,one call,8056ecc,439065,39624331,39708278
+Xeon,mr,512,5,one call,8056ecc control,439065,39522241,39551837
+Xeon,mr,512,5,one call,replay after a 4 KiB prediction,439065,39454316,39494255
+Xeon,mr,512,5,session,8056ecc,439065,39491420,39567131
+Xeon,mr,512,5,session,8056ecc control,439065,39484990,39535571
+Xeon,mr,512,5,session,replay after a 4 KiB prediction,439065,39361485,39422268
+Xeon,mr,512,6,one call,8056ecc,439065,39770738,39794862
+Xeon,mr,512,6,one call,8056ecc control,439065,39725889,39765874
+Xeon,mr,512,6,one call,replay after a 4 KiB prediction,439065,39741097,39788955
+Xeon,mr,512,6,session,8056ecc,439065,39670907,39763523
+Xeon,mr,512,6,session,8056ecc control,439065,39693338,39719502
+Xeon,mr,512,6,session,replay after a 4 KiB prediction,439065,39681173,39762051
+Xeon,mr,4096,5,one call,8056ecc,364715,26006488,26053857
+Xeon,mr,4096,5,one call,8056ecc control,364715,25824367,25837052
+Xeon,mr,4096,5,one call,replay after a 4 KiB prediction,364715,25884148,25893624
+Xeon,mr,4096,5,session,8056ecc,364715,25919024,25943933
+Xeon,mr,4096,5,session,8056ecc control,364715,25984182,26021591
+Xeon,mr,4096,5,session,replay after a 4 KiB prediction,364715,26345554,26406566
+Xeon,mr,4096,6,one call,8056ecc,364715,26152598,26232530
+Xeon,mr,4096,6,one call,8056ecc control,364715,26376702,26410988
+Xeon,mr,4096,6,one call,replay after a 4 KiB prediction,364715,26402060,26417028
+Xeon,mr,4096,6,session,8056ecc,364715,26249803,26307113
+Xeon,mr,4096,6,session,8056ecc control,364715,26453787,26483100
+Xeon,mr,4096,6,session,replay after a 4 KiB prediction,364715,26333792,26389354
+Xeon,mr,65536,5,one call,8056ecc,303102,20480759,20540728
+Xeon,mr,65536,5,one call,8056ecc control,303102,20628100,20661925
+Xeon,mr,65536,5,one call,replay after a 4 KiB prediction,303102,20612269,20632925
+Xeon,mr,65536,5,session,8056ecc,303102,20905156,20957534
+Xeon,mr,65536,5,session,8056ecc control,303102,20956308,20980116
+Xeon,mr,65536,5,session,replay after a 4 KiB prediction,303102,20953671,20989561
+Xeon,mr,65536,6,one call,8056ecc,303070,20804408,20862179
+Xeon,mr,65536,6,one call,8056ecc control,303070,20859991,20917018
+Xeon,mr,65536,6,one call,replay after a 4 KiB prediction,303070,20825179,20875511
+Xeon,mr,65536,6,session,8056ecc,303070,21209669,21229793
+Xeon,mr,65536,6,session,8056ecc control,303070,21280107,21301595
+Xeon,mr,65536,6,session,replay after a 4 KiB prediction,303070,21165916,21194205
+Xeon,mr,1048576,5,one call,8056ecc,603682,34093838,34120164
+Xeon,mr,1048576,5,one call,8056ecc control,603682,34057870,34110429
+Xeon,mr,1048576,5,one call,replay after a 4 KiB prediction,604740,33058169,33108096
+Xeon,mr,1048576,5,session,8056ecc,603682,34688752,34732097
+Xeon,mr,1048576,5,session,8056ecc control,603682,34786921,34838792
+Xeon,mr,1048576,5,session,replay after a 4 KiB prediction,604740,33474185,33530544
+Xeon,mr,1048576,6,one call,8056ecc,602470,40205694,40292328
+Xeon,mr,1048576,6,one call,8056ecc control,602470,40137313,40329636
+Xeon,mr,1048576,6,one call,replay after a 4 KiB prediction,603553,38881276,39022704
+Xeon,mr,1048576,6,session,8056ecc,602470,40811503,40890727
+Xeon,mr,1048576,6,session,8056ecc control,602470,40703812,40912494
+Xeon,mr,1048576,6,session,replay after a 4 KiB prediction,603553,39452400,39579524
+Xeon,nci,512,5,one call,8056ecc,236219,26168889,26208845
+Xeon,nci,512,5,one call,8056ecc control,236219,26041861,26112313
+Xeon,nci,512,5,one call,replay after a 4 KiB prediction,236219,25977477,26020277
+Xeon,nci,512,5,session,8056ecc,236219,26207680,26255827
+Xeon,nci,512,5,session,8056ecc control,236219,26104669,26134129
+Xeon,nci,512,5,session,replay after a 4 KiB prediction,236219,25997305,26039634
+Xeon,nci,512,6,one call,8056ecc,236219,26819824,26914322
+Xeon,nci,512,6,one call,8056ecc control,236219,26849924,26921805
+Xeon,nci,512,6,one call,replay after a 4 KiB prediction,236219,26128255,26167307
+Xeon,nci,512,6,session,8056ecc,236219,26067959,26162960
+Xeon,nci,512,6,session,8056ecc control,236219,26150023,26238210
+Xeon,nci,512,6,session,replay after a 4 KiB prediction,236219,26142132,26172146
+Xeon,nci,4096,5,one call,8056ecc,156481,20067006,20100719
+Xeon,nci,4096,5,one call,8056ecc control,156481,20087760,20162739
+Xeon,nci,4096,5,one call,replay after a 4 KiB prediction,156481,20134064,20182574
+Xeon,nci,4096,5,session,8056ecc,156481,20131067,20802037
+Xeon,nci,4096,5,session,8056ecc control,156481,20108324,20343171
+Xeon,nci,4096,5,session,replay after a 4 KiB prediction,156481,20213199,20296756
+Xeon,nci,4096,6,one call,8056ecc,156481,20113273,20124225
+Xeon,nci,4096,6,one call,8056ecc control,156481,20312316,20358708
+Xeon,nci,4096,6,one call,replay after a 4 KiB prediction,156481,20274837,20315759
+Xeon,nci,4096,6,session,8056ecc,156481,20127534,20163598
+Xeon,nci,4096,6,session,8056ecc control,156481,20299019,20328643
+Xeon,nci,4096,6,session,replay after a 4 KiB prediction,156481,20232587,20312682
+Xeon,nci,65536,5,one call,8056ecc,95307,13512836,13537034
+Xeon,nci,65536,5,one call,8056ecc control,95307,13364483,13411321
+Xeon,nci,65536,5,one call,replay after a 4 KiB prediction,95307,13429159,13456212
+Xeon,nci,65536,5,session,8056ecc,95307,13516942,13570628
+Xeon,nci,65536,5,session,8056ecc control,95307,13448164,13479857
+Xeon,nci,65536,5,session,replay after a 4 KiB prediction,95307,13524093,13540819
+Xeon,nci,65536,6,one call,8056ecc,95289,13404603,13457870
+Xeon,nci,65536,6,one call,8056ecc control,95289,13567131,13599056
+Xeon,nci,65536,6,one call,replay after a 4 KiB prediction,95289,13507070,13581571
+Xeon,nci,65536,6,session,8056ecc,95289,13694934,13752773
+Xeon,nci,65536,6,session,8056ecc control,95289,13690557,13705046
+Xeon,nci,65536,6,session,replay after a 4 KiB prediction,95289,13650621,13690705
+Xeon,nci,1048576,5,one call,8056ecc,163633,22370548,22401329
+Xeon,nci,1048576,5,one call,8056ecc control,163633,21903565,21932524
+Xeon,nci,1048576,5,one call,replay after a 4 KiB prediction,163633,21857991,21895286
+Xeon,nci,1048576,5,session,8056ecc,163633,22714401,22745815
+Xeon,nci,1048576,5,session,8056ecc control,163633,22288249,22352987
+Xeon,nci,1048576,5,session,replay after a 4 KiB prediction,163633,22260928,22322377
+Xeon,nci,1048576,6,one call,8056ecc,161528,25430030,25588341
+Xeon,nci,1048576,6,one call,8056ecc control,161528,25446199,25477229
+Xeon,nci,1048576,6,one call,replay after a 4 KiB prediction,161528,25319009,25431751
+Xeon,nci,1048576,6,session,8056ecc,161528,25723152,25773729
+Xeon,nci,1048576,6,session,8056ecc control,161528,25761110,25841210
+Xeon,nci,1048576,6,session,replay after a 4 KiB prediction,161528,25731433,25739503
+Xeon,ooffice,512,5,one call,8056ecc,845094,45035007,45079853
+Xeon,ooffice,512,5,one call,8056ecc control,845094,45120681,45168175
+Xeon,ooffice,512,5,one call,replay after a 4 KiB prediction,845094,44943710,45004707
+Xeon,ooffice,512,5,session,8056ecc,845094,45434656,45553009
+Xeon,ooffice,512,5,session,8056ecc control,845094,44876415,44933502
+Xeon,ooffice,512,5,session,replay after a 4 KiB prediction,845094,44790346,44846638
+Xeon,ooffice,512,6,one call,8056ecc,845094,46407293,46531114
+Xeon,ooffice,512,6,one call,8056ecc control,845094,46563282,46649218
+Xeon,ooffice,512,6,one call,replay after a 4 KiB prediction,845094,46526256,46549708
+Xeon,ooffice,512,6,session,8056ecc,845094,46757772,46832023
+Xeon,ooffice,512,6,session,8056ecc control,845094,46604419,46699047
+Xeon,ooffice,512,6,session,replay after a 4 KiB prediction,845094,46267020,46365961
+Xeon,ooffice,4096,5,one call,8056ecc,671660,33473940,33512956
+Xeon,ooffice,4096,5,one call,8056ecc control,671660,33348250,33408401
+Xeon,ooffice,4096,5,one call,replay after a 4 KiB prediction,671660,33469032,33527787
+Xeon,ooffice,4096,5,session,8056ecc,671660,33436119,33502675
+Xeon,ooffice,4096,5,session,8056ecc control,671660,33450283,33498753
+Xeon,ooffice,4096,5,session,replay after a 4 KiB prediction,671660,33461477,33534675
+Xeon,ooffice,4096,6,one call,8056ecc,671686,34792480,34951627
+Xeon,ooffice,4096,6,one call,8056ecc control,671686,35061324,35115434
+Xeon,ooffice,4096,6,one call,replay after a 4 KiB prediction,671686,35028578,35081178
+Xeon,ooffice,4096,6,session,8056ecc,671686,35008109,35063014
+Xeon,ooffice,4096,6,session,8056ecc control,671686,35230802,35258863
+Xeon,ooffice,4096,6,session,replay after a 4 KiB prediction,671686,35045485,35153394
+Xeon,ooffice,65536,5,one call,8056ecc,583244,29464465,29588563
+Xeon,ooffice,65536,5,one call,8056ecc control,583244,29508173,29549610
+Xeon,ooffice,65536,5,one call,replay after a 4 KiB prediction,583244,29435867,29459967
+Xeon,ooffice,65536,5,session,8056ecc,583244,29850026,29904142
+Xeon,ooffice,65536,5,session,8056ecc control,583244,29777697,29811516
+Xeon,ooffice,65536,5,session,replay after a 4 KiB prediction,583244,29679863,29760784
+Xeon,ooffice,65536,6,one call,8056ecc,583215,30979940,31043123
+Xeon,ooffice,65536,6,one call,8056ecc control,583215,31291255,31321601
+Xeon,ooffice,65536,6,one call,replay after a 4 KiB prediction,583215,31136370,31243121
+Xeon,ooffice,65536,6,session,8056ecc,583215,31270372,31323366
+Xeon,ooffice,65536,6,session,8056ecc control,583215,31434052,31522124
+Xeon,ooffice,65536,6,session,replay after a 4 KiB prediction,583215,31322981,31476703
+Xeon,ooffice,1048576,5,one call,8056ecc,1052908,65831037,65986429
+Xeon,ooffice,1048576,5,one call,8056ecc control,1052908,65621863,65697806
+Xeon,ooffice,1048576,5,one call,replay after a 4 KiB prediction,1052908,65741919,65814372
+Xeon,ooffice,1048576,5,session,8056ecc,1052908,66822023,67000151
+Xeon,ooffice,1048576,5,session,8056ecc control,1052908,66866296,67122587
+Xeon,ooffice,1048576,5,session,replay after a 4 KiB prediction,1052908,66679105,66765093
+Xeon,ooffice,1048576,6,one call,8056ecc,1050013,75296458,76537147
+Xeon,ooffice,1048576,6,one call,8056ecc control,1050013,75295842,76890647
+Xeon,ooffice,1048576,6,one call,replay after a 4 KiB prediction,1050013,75545089,76054583
+Xeon,ooffice,1048576,6,session,8056ecc,1050013,76492966,76676176
+Xeon,ooffice,1048576,6,session,8056ecc control,1050013,76321211,76425709
+Xeon,ooffice,1048576,6,session,replay after a 4 KiB prediction,1050013,76393654,76663337
+Xeon,osdb,512,5,one call,8056ecc,933760,37312838,37359093
+Xeon,osdb,512,5,one call,8056ecc control,933760,37414112,37496390
+Xeon,osdb,512,5,one call,replay after a 4 KiB prediction,933760,37279172,37349888
+Xeon,osdb,512,5,session,8056ecc,933760,36957512,37168507
+Xeon,osdb,512,5,session,8056ecc control,933760,36846216,36939153
+Xeon,osdb,512,5,session,replay after a 4 KiB prediction,933760,36875836,36947932
+Xeon,osdb,512,6,one call,8056ecc,933760,38085856,38169320
+Xeon,osdb,512,6,one call,8056ecc control,933760,38255165,38330889
+Xeon,osdb,512,6,one call,replay after a 4 KiB prediction,933760,38362222,38428319
+Xeon,osdb,512,6,session,8056ecc,933760,37745501,37800417
+Xeon,osdb,512,6,session,8056ecc control,933760,37910171,37959539
+Xeon,osdb,512,6,session,replay after a 4 KiB prediction,933760,38155342,38171232
+Xeon,osdb,4096,5,one call,8056ecc,744188,26868945,26903745
+Xeon,osdb,4096,5,one call,8056ecc control,744188,26846670,26912177
+Xeon,osdb,4096,5,one call,replay after a 4 KiB prediction,744188,26883253,26932495
+Xeon,osdb,4096,5,session,8056ecc,744188,26936585,27022889
+Xeon,osdb,4096,5,session,8056ecc control,744188,26985887,27024875
+Xeon,osdb,4096,5,session,replay after a 4 KiB prediction,744188,26910661,26957190
+Xeon,osdb,4096,6,one call,8056ecc,744188,27881342,27918355
+Xeon,osdb,4096,6,one call,8056ecc control,744188,27928461,28025597
+Xeon,osdb,4096,6,one call,replay after a 4 KiB prediction,744188,27946980,28057750
+Xeon,osdb,4096,6,session,8056ecc,744188,27883924,27931149
+Xeon,osdb,4096,6,session,8056ecc control,744188,27957313,27986178
+Xeon,osdb,4096,6,session,replay after a 4 KiB prediction,744188,28035102,28061110
+Xeon,osdb,65536,5,one call,8056ecc,417771,18312357,18332285
+Xeon,osdb,65536,5,one call,8056ecc control,417771,18299365,18354447
+Xeon,osdb,65536,5,one call,replay after a 4 KiB prediction,417771,18308905,18391320
+Xeon,osdb,65536,5,session,8056ecc,417771,18635890,18659728
+Xeon,osdb,65536,5,session,8056ecc control,417771,18558664,18578975
+Xeon,osdb,65536,5,session,replay after a 4 KiB prediction,417771,18610559,18649627
+Xeon,osdb,65536,6,one call,8056ecc,417739,19214783,19282022
+Xeon,osdb,65536,6,one call,8056ecc control,417739,19543296,19599334
+Xeon,osdb,65536,6,one call,replay after a 4 KiB prediction,417739,19418286,19468477
+Xeon,osdb,65536,6,session,8056ecc,417739,19525255,19553724
+Xeon,osdb,65536,6,session,8056ecc control,417739,19774338,19800786
+Xeon,osdb,65536,6,session,replay after a 4 KiB prediction,417739,19713048,19782150
+Xeon,osdb,1048576,5,one call,8056ecc,679885,45331924,45421713
+Xeon,osdb,1048576,5,one call,8056ecc control,679885,44685001,44762608
+Xeon,osdb,1048576,5,one call,replay after a 4 KiB prediction,679885,44525083,44632115
+Xeon,osdb,1048576,5,session,8056ecc,679885,46526959,46597167
+Xeon,osdb,1048576,5,session,8056ecc control,679885,45568089,45619418
+Xeon,osdb,1048576,5,session,replay after a 4 KiB prediction,679885,45496992,45558888
+Xeon,osdb,1048576,6,one call,8056ecc,673265,54308078,54424261
+Xeon,osdb,1048576,6,one call,8056ecc control,673265,54181367,54283759
+Xeon,osdb,1048576,6,one call,replay after a 4 KiB prediction,673265,54058051,54231388
+Xeon,osdb,1048576,6,session,8056ecc,673265,55539236,55668019
+Xeon,osdb,1048576,6,session,8056ecc control,673265,55268042,55494711
+Xeon,osdb,1048576,6,session,replay after a 4 KiB prediction,673265,55474135,55585006
+Xeon,reymont,512,5,one call,8056ecc,568818,45138945,45204593
+Xeon,reymont,512,5,one call,8056ecc control,568818,44783152,44824085
+Xeon,reymont,512,5,one call,replay after a 4 KiB prediction,568818,44760937,44838210
+Xeon,reymont,512,5,session,8056ecc,568818,45138368,45179037
+Xeon,reymont,512,5,session,8056ecc control,568818,44890911,44953737
+Xeon,reymont,512,5,session,replay after a 4 KiB prediction,568818,44973955,45078658
+Xeon,reymont,512,6,one call,8056ecc,568818,45362358,45401672
+Xeon,reymont,512,6,one call,8056ecc control,568818,45457447,45524526
+Xeon,reymont,512,6,one call,replay after a 4 KiB prediction,568818,45269485,45316697
+Xeon,reymont,512,6,session,8056ecc,568818,45412030,45505548
+Xeon,reymont,512,6,session,8056ecc control,568818,45351759,45407911
+Xeon,reymont,512,6,session,replay after a 4 KiB prediction,568818,45431897,45511581
+Xeon,reymont,4096,5,one call,8056ecc,395338,32636773,32661235
+Xeon,reymont,4096,5,one call,8056ecc control,395338,32587500,32601761
+Xeon,reymont,4096,5,one call,replay after a 4 KiB prediction,395338,32559251,32595321
+Xeon,reymont,4096,5,session,8056ecc,395338,32706208,32758248
+Xeon,reymont,4096,5,session,8056ecc control,395338,32610657,32655056
+Xeon,reymont,4096,5,session,replay after a 4 KiB prediction,395338,32546279,32579646
+Xeon,reymont,4096,6,one call,8056ecc,395330,32889225,32934976
+Xeon,reymont,4096,6,one call,8056ecc control,395330,33027391,33134530
+Xeon,reymont,4096,6,one call,replay after a 4 KiB prediction,395330,32896786,32960135
+Xeon,reymont,4096,6,session,8056ecc,395330,32654307,32728999
+Xeon,reymont,4096,6,session,8056ecc control,395330,33047762,33086216
+Xeon,reymont,4096,6,session,replay after a 4 KiB prediction,395330,33062482,33127123
+Xeon,reymont,65536,5,one call,8056ecc,298148,28971562,29052081
+Xeon,reymont,65536,5,one call,8056ecc control,298148,28942779,28971265
+Xeon,reymont,65536,5,one call,replay after a 4 KiB prediction,298148,28907726,28947661
+Xeon,reymont,65536,5,session,8056ecc,298148,29211552,29239935
+Xeon,reymont,65536,5,session,8056ecc control,298148,29072903,29154093
+Xeon,reymont,65536,5,session,replay after a 4 KiB prediction,298148,29114170,29156469
+Xeon,reymont,65536,6,one call,8056ecc,297896,29131083,29177620
+Xeon,reymont,65536,6,one call,8056ecc control,297896,29444758,29544148
+Xeon,reymont,65536,6,one call,replay after a 4 KiB prediction,297896,29315347,29377735
+Xeon,reymont,65536,6,session,8056ecc,297896,29485578,29520975
+Xeon,reymont,65536,6,session,8056ecc control,297896,29705873,29742559
+Xeon,reymont,65536,6,session,replay after a 4 KiB prediction,297896,29628811,29697972
+Xeon,reymont,1048576,5,one call,8056ecc,527804,45652002,45733254
+Xeon,reymont,1048576,5,one call,8056ecc control,527804,45094866,45154098
+Xeon,reymont,1048576,5,one call,replay after a 4 KiB prediction,527804,44912148,44941605
+Xeon,reymont,1048576,5,session,8056ecc,527804,46064612,46176574
+Xeon,reymont,1048576,5,session,8056ecc control,527804,45400373,45512287
+Xeon,reymont,1048576,5,session,replay after a 4 KiB prediction,527804,45359261,45420124
+Xeon,reymont,1048576,6,one call,8056ecc,517398,55111602,55738839
+Xeon,reymont,1048576,6,one call,8056ecc control,517398,54763984,55035324
+Xeon,reymont,1048576,6,one call,replay after a 4 KiB prediction,517398,54697747,54939528
+Xeon,reymont,1048576,6,session,8056ecc,517398,55529363,55604976
+Xeon,reymont,1048576,6,session,8056ecc control,517398,55429147,55601150
+Xeon,reymont,1048576,6,session,replay after a 4 KiB prediction,517398,55275757,55410732
+Xeon,samba,512,5,one call,8056ecc,530032,37896019,37930100
+Xeon,samba,512,5,one call,8056ecc control,530032,37710744,37760423
+Xeon,samba,512,5,one call,replay after a 4 KiB prediction,530032,37697440,37752798
+Xeon,samba,512,5,session,8056ecc,530032,37890711,37954168
+Xeon,samba,512,5,session,8056ecc control,530032,37811010,37870776
+Xeon,samba,512,5,session,replay after a 4 KiB prediction,530032,37660605,37706214
+Xeon,samba,512,6,one call,8056ecc,530032,38224891,38261201
+Xeon,samba,512,6,one call,8056ecc control,530032,38256826,38280452
+Xeon,samba,512,6,one call,replay after a 4 KiB prediction,530032,38123741,38149406
+Xeon,samba,512,6,session,8056ecc,530032,38175375,38234506
+Xeon,samba,512,6,session,8056ecc control,530032,38259494,38286910
+Xeon,samba,512,6,session,replay after a 4 KiB prediction,530032,38302507,38327869
+Xeon,samba,4096,5,one call,8056ecc,381055,23973530,23992597
+Xeon,samba,4096,5,one call,8056ecc control,381055,23858208,23892202
+Xeon,samba,4096,5,one call,replay after a 4 KiB prediction,381055,23843561,23875751
+Xeon,samba,4096,5,session,8056ecc,381055,23936671,23971366
+Xeon,samba,4096,5,session,8056ecc control,381055,23858507,23880895
+Xeon,samba,4096,5,session,replay after a 4 KiB prediction,381055,23865387,23884396
+Xeon,samba,4096,6,one call,8056ecc,381055,24010850,24040054
+Xeon,samba,4096,6,one call,8056ecc control,381055,24287518,24333535
+Xeon,samba,4096,6,one call,replay after a 4 KiB prediction,381055,24112769,24138302
+Xeon,samba,4096,6,session,8056ecc,381055,24163847,24174676
+Xeon,samba,4096,6,session,8056ecc control,381055,24230060,24257102
+Xeon,samba,4096,6,session,replay after a 4 KiB prediction,381055,24254886,24310144
+Xeon,samba,65536,5,one call,8056ecc,320140,18355660,18387107
+Xeon,samba,65536,5,one call,8056ecc control,320140,18343270,18374960
+Xeon,samba,65536,5,one call,replay after a 4 KiB prediction,320140,18359804,18403633
+Xeon,samba,65536,5,session,8056ecc,320140,18575436,18630730
+Xeon,samba,65536,5,session,8056ecc control,320140,18583502,18622885
+Xeon,samba,65536,5,session,replay after a 4 KiB prediction,320140,18573839,18594002
+Xeon,samba,65536,6,one call,8056ecc,320100,18673726,18710465
+Xeon,samba,65536,6,one call,8056ecc control,320100,18837167,18872496
+Xeon,samba,65536,6,one call,replay after a 4 KiB prediction,320100,18752654,18794551
+Xeon,samba,65536,6,session,8056ecc,320100,18932505,18961657
+Xeon,samba,65536,6,session,8056ecc control,320100,18953137,19022636
+Xeon,samba,65536,6,session,replay after a 4 KiB prediction,320100,18935443,18959411
+Xeon,samba,1048576,5,one call,8056ecc,513938,35994561,36089797
+Xeon,samba,1048576,5,one call,8056ecc control,513938,35524737,35571773
+Xeon,samba,1048576,5,one call,replay after a 4 KiB prediction,513938,35550711,35647976
+Xeon,samba,1048576,5,session,8056ecc,513938,36676719,36765603
+Xeon,samba,1048576,5,session,8056ecc control,513938,36115561,36220761
+Xeon,samba,1048576,5,session,replay after a 4 KiB prediction,513938,36136517,36302774
+Xeon,samba,1048576,6,one call,8056ecc,510676,40902873,40986141
+Xeon,samba,1048576,6,one call,8056ecc control,510676,40944801,41086694
+Xeon,samba,1048576,6,one call,replay after a 4 KiB prediction,510676,40937281,41046899
+Xeon,samba,1048576,6,session,8056ecc,510676,41487602,41676537
+Xeon,samba,1048576,6,session,8056ecc control,510676,41455549,41568442
+Xeon,samba,1048576,6,session,replay after a 4 KiB prediction,510676,41282231,41455026
+Xeon,sao,512,5,one call,8056ecc,1013076,39558365,39595931
+Xeon,sao,512,5,one call,8056ecc control,1013076,39602310,39645946
+Xeon,sao,512,5,one call,replay after a 4 KiB prediction,1013076,39453606,39551418
+Xeon,sao,512,5,session,8056ecc,1013076,39436944,39484745
+Xeon,sao,512,5,session,8056ecc control,1013076,39460732,39483232
+Xeon,sao,512,5,session,replay after a 4 KiB prediction,1013076,39342741,39407582
+Xeon,sao,512,6,one call,8056ecc,1013076,41521535,41640353
+Xeon,sao,512,6,one call,8056ecc control,1013076,41779472,41830889
+Xeon,sao,512,6,one call,replay after a 4 KiB prediction,1013076,41972241,42031990
+Xeon,sao,512,6,session,8056ecc,1013076,41663507,41708587
+Xeon,sao,512,6,session,8056ecc control,1013076,41734298,41826844
+Xeon,sao,512,6,session,replay after a 4 KiB prediction,1013076,41900900,41970085
+Xeon,sao,4096,5,one call,8056ecc,842983,38120367,38178411
+Xeon,sao,4096,5,one call,8056ecc control,842983,37994836,38083905
+Xeon,sao,4096,5,one call,replay after a 4 KiB prediction,842983,37940334,38131180
+Xeon,sao,4096,5,session,8056ecc,842983,38053655,38079366
+Xeon,sao,4096,5,session,8056ecc control,842983,37916683,37990263
+Xeon,sao,4096,5,session,replay after a 4 KiB prediction,842983,37873637,37917504
+Xeon,sao,4096,6,one call,8056ecc,842985,39943632,39961670
+Xeon,sao,4096,6,one call,8056ecc control,842985,39995037,40027388
+Xeon,sao,4096,6,one call,replay after a 4 KiB prediction,842985,39981515,40028420
+Xeon,sao,4096,6,session,8056ecc,842985,39988967,40029403
+Xeon,sao,4096,6,session,8056ecc control,842985,40065663,40145147
+Xeon,sao,4096,6,session,replay after a 4 KiB prediction,842985,40298368,40364432
+Xeon,sao,65536,5,one call,8056ecc,761159,30368678,30424125
+Xeon,sao,65536,5,one call,8056ecc control,761159,30361852,30418051
+Xeon,sao,65536,5,one call,replay after a 4 KiB prediction,761159,30275758,30320743
+Xeon,sao,65536,5,session,8056ecc,761159,30965109,31010005
+Xeon,sao,65536,5,session,8056ecc control,761159,30672382,30758929
+Xeon,sao,65536,5,session,replay after a 4 KiB prediction,761159,30686813,30723548
+Xeon,sao,65536,6,one call,8056ecc,761084,32006130,32054942
+Xeon,sao,65536,6,one call,8056ecc control,761084,32140531,32268819
+Xeon,sao,65536,6,one call,replay after a 4 KiB prediction,761084,32367362,32469891
+Xeon,sao,65536,6,session,8056ecc,761084,32310343,32442320
+Xeon,sao,65536,6,session,8056ecc control,761084,32615411,32705387
+Xeon,sao,65536,6,session,replay after a 4 KiB prediction,761084,32631578,33008825
+Xeon,sao,1048576,5,one call,8056ecc,1495424,64431488,64678978
+Xeon,sao,1048576,5,one call,8056ecc control,1495424,64318280,64482547
+Xeon,sao,1048576,5,one call,replay after a 4 KiB prediction,1495424,64370429,64576093
+Xeon,sao,1048576,5,session,8056ecc,1495424,65879901,66003133
+Xeon,sao,1048576,5,session,8056ecc control,1495424,65815480,65904172
+Xeon,sao,1048576,5,session,replay after a 4 KiB prediction,1495424,65922917,66006586
+Xeon,sao,1048576,6,one call,8056ecc,1494384,78076544,78193809
+Xeon,sao,1048576,6,one call,8056ecc control,1494384,78241966,78438017
+Xeon,sao,1048576,6,one call,replay after a 4 KiB prediction,1494384,78220350,78322015
+Xeon,sao,1048576,6,session,8056ecc,1494384,80094348,80892569
+Xeon,sao,1048576,6,session,8056ecc control,1494384,80208855,80538800
+Xeon,sao,1048576,6,session,replay after a 4 KiB prediction,1494384,80285457,80709138
+Xeon,webster,512,5,one call,8056ecc,578333,47483718,47627218
+Xeon,webster,512,5,one call,8056ecc control,578333,47300353,47440310
+Xeon,webster,512,5,one call,replay after a 4 KiB prediction,578333,47077537,47149718
+Xeon,webster,512,5,session,8056ecc,578333,47319212,47424205
+Xeon,webster,512,5,session,8056ecc control,578333,47070489,47166504
+Xeon,webster,512,5,session,replay after a 4 KiB prediction,578333,47052896,47164863
+Xeon,webster,512,6,one call,8056ecc,578333,47618451,47696313
+Xeon,webster,512,6,one call,8056ecc control,578333,47623307,47720060
+Xeon,webster,512,6,one call,replay after a 4 KiB prediction,578333,47439167,47510913
+Xeon,webster,512,6,session,8056ecc,578333,47723659,47812955
+Xeon,webster,512,6,session,8056ecc control,578333,47625819,47657257
+Xeon,webster,512,6,session,replay after a 4 KiB prediction,578333,47796886,47843848
+Xeon,webster,4096,5,one call,8056ecc,387702,31666199,31724710
+Xeon,webster,4096,5,one call,8056ecc control,387702,31643292,31700732
+Xeon,webster,4096,5,one call,replay after a 4 KiB prediction,387702,31680916,31723581
+Xeon,webster,4096,5,session,8056ecc,387702,31826597,31888334
+Xeon,webster,4096,5,session,8056ecc control,387702,31595125,31647384
+Xeon,webster,4096,5,session,replay after a 4 KiB prediction,387702,31662538,31713916
+Xeon,webster,4096,6,one call,8056ecc,387701,31834994,31873113
+Xeon,webster,4096,6,one call,8056ecc control,387701,32114761,32154878
+Xeon,webster,4096,6,one call,replay after a 4 KiB prediction,387701,31899466,31934442
+Xeon,webster,4096,6,session,8056ecc,387701,31885460,31900431
+Xeon,webster,4096,6,session,8056ecc control,387701,32151646,32181960
+Xeon,webster,4096,6,session,replay after a 4 KiB prediction,387701,32021633,32074081
+Xeon,webster,65536,5,one call,8056ecc,304661,25316560,25348438
+Xeon,webster,65536,5,one call,8056ecc control,304661,25194608,25248552
+Xeon,webster,65536,5,one call,replay after a 4 KiB prediction,304661,25204011,25246581
+Xeon,webster,65536,5,session,8056ecc,304661,25501451,25520551
+Xeon,webster,65536,5,session,8056ecc control,304661,25424840,25455946
+Xeon,webster,65536,5,session,replay after a 4 KiB prediction,304661,25347871,25374177
+Xeon,webster,65536,6,one call,8056ecc,304520,25732898,25779819
+Xeon,webster,65536,6,one call,8056ecc control,304520,25813932,25875812
+Xeon,webster,65536,6,one call,replay after a 4 KiB prediction,304520,25731891,25821811
+Xeon,webster,65536,6,session,8056ecc,304520,25822202,25876965
+Xeon,webster,65536,6,session,8056ecc control,304520,26077533,26099929
+Xeon,webster,65536,6,session,replay after a 4 KiB prediction,304520,25950079,25979797
+Xeon,webster,1048576,5,one call,8056ecc,540802,44168630,44252044
+Xeon,webster,1048576,5,one call,8056ecc control,540802,43665053,43732029
+Xeon,webster,1048576,5,one call,replay after a 4 KiB prediction,540802,43648163,43683982
+Xeon,webster,1048576,5,session,8056ecc,540802,44861786,44992864
+Xeon,webster,1048576,5,session,8056ecc control,540802,44364859,44420478
+Xeon,webster,1048576,5,session,replay after a 4 KiB prediction,540802,44181016,44290290
+Xeon,webster,1048576,6,one call,8056ecc,534926,50967072,51091297
+Xeon,webster,1048576,6,one call,8056ecc control,534926,50848485,50945915
+Xeon,webster,1048576,6,one call,replay after a 4 KiB prediction,534926,50840984,50926015
+Xeon,webster,1048576,6,session,8056ecc,534926,51673771,51703986
+Xeon,webster,1048576,6,session,8056ecc control,534926,51510094,51572858
+Xeon,webster,1048576,6,session,replay after a 4 KiB prediction,534926,51330188,51501682
+Xeon,x-ray,512,5,one call,8056ecc,694958,55850320,55938181
+Xeon,x-ray,512,5,one call,8056ecc control,694958,55854215,55889856
+Xeon,x-ray,512,5,one call,replay after a 4 KiB prediction,694958,55803050,55871601
+Xeon,x-ray,512,5,session,8056ecc,694958,55764102,55861268
+Xeon,x-ray,512,5,session,8056ecc control,694958,55547076,55592462
+Xeon,x-ray,512,5,session,replay after a 4 KiB prediction,694958,55626834,55723386
+Xeon,x-ray,512,6,one call,8056ecc,694958,55865455,55950821
+Xeon,x-ray,512,6,one call,8056ecc control,694958,55842641,55877253
+Xeon,x-ray,512,6,one call,replay after a 4 KiB prediction,694958,55862555,55890695
+Xeon,x-ray,512,6,session,8056ecc,694958,55718454,55777991
+Xeon,x-ray,512,6,session,8056ecc control,694958,55598274,55651094
+Xeon,x-ray,512,6,session,replay after a 4 KiB prediction,694958,55488405,55555701
+Xeon,x-ray,4096,5,one call,8056ecc,651721,21362789,21390440
+Xeon,x-ray,4096,5,one call,8056ecc control,651721,21300494,21349347
+Xeon,x-ray,4096,5,one call,replay after a 4 KiB prediction,651721,21323685,21382753
+Xeon,x-ray,4096,5,session,8056ecc,651721,21476258,21502758
+Xeon,x-ray,4096,5,session,8056ecc control,651721,21471631,21520648
+Xeon,x-ray,4096,5,session,replay after a 4 KiB prediction,651721,21465024,21486198
+Xeon,x-ray,4096,6,one call,8056ecc,651721,21421347,21438379
+Xeon,x-ray,4096,6,one call,8056ecc control,651721,21335194,21362623
+Xeon,x-ray,4096,6,one call,replay after a 4 KiB prediction,651721,21338203,21361394
+Xeon,x-ray,4096,6,session,8056ecc,651721,21552649,21579686
+Xeon,x-ray,4096,6,session,8056ecc control,651721,21446831,21464173
+Xeon,x-ray,4096,6,session,replay after a 4 KiB prediction,651721,21444643,21471844
+Xeon,x-ray,65536,5,one call,8056ecc,616504,4631842,4640015
+Xeon,x-ray,65536,5,one call,8056ecc control,616504,4604295,4611729
+Xeon,x-ray,65536,5,one call,replay after a 4 KiB prediction,616504,4595492,4606772
+Xeon,x-ray,65536,5,session,8056ecc,616504,5190466,5194023
+Xeon,x-ray,65536,5,session,8056ecc control,616504,5151447,5175288
+Xeon,x-ray,65536,5,session,replay after a 4 KiB prediction,616504,5166272,5174994
+Xeon,x-ray,65536,6,one call,8056ecc,616504,4607888,4614508
+Xeon,x-ray,65536,6,one call,8056ecc control,616504,4618649,4629779
+Xeon,x-ray,65536,6,one call,replay after a 4 KiB prediction,616504,4591661,4603390
+Xeon,x-ray,65536,6,session,8056ecc,616504,5156337,5169427
+Xeon,x-ray,65536,6,session,8056ecc control,616504,5158033,5177401
+Xeon,x-ray,65536,6,session,replay after a 4 KiB prediction,616504,5162109,5174879
+Xeon,x-ray,1048576,5,one call,8056ecc,1239170,9208153,9212979
+Xeon,x-ray,1048576,5,one call,8056ecc control,1239170,9178826,9197942
+Xeon,x-ray,1048576,5,one call,replay after a 4 KiB prediction,1239170,9172605,9184349
+Xeon,x-ray,1048576,5,session,8056ecc,1239170,12150064,12200624
+Xeon,x-ray,1048576,5,session,8056ecc control,1239170,12105077,12167590
+Xeon,x-ray,1048576,5,session,replay after a 4 KiB prediction,1239170,12143867,12184718
+Xeon,x-ray,1048576,6,one call,8056ecc,1239170,9199216,9212879
+Xeon,x-ray,1048576,6,one call,8056ecc control,1239170,9187100,9190652
+Xeon,x-ray,1048576,6,one call,replay after a 4 KiB prediction,1239170,9181225,9196169
+Xeon,x-ray,1048576,6,session,8056ecc,1239170,12311042,12391667
+Xeon,x-ray,1048576,6,session,8056ecc control,1239170,12225142,12392439
+Xeon,x-ray,1048576,6,session,replay after a 4 KiB prediction,1239170,12316234,12368899
+Xeon,xml,512,5,one call,8056ecc,435828,37347167,37389214
+Xeon,xml,512,5,one call,8056ecc control,435828,37241037,37299295
+Xeon,xml,512,5,one call,replay after a 4 KiB prediction,435828,37056275,37140178
+Xeon,xml,512,5,session,8056ecc,435828,37392257,37429307
+Xeon,xml,512,5,session,8056ecc control,435828,37273455,37315548
+Xeon,xml,512,5,session,replay after a 4 KiB prediction,435828,37001124,37050645
+Xeon,xml,512,6,one call,8056ecc,435828,37335242,37380580
+Xeon,xml,512,6,one call,8056ecc control,435828,37518782,37566338
+Xeon,xml,512,6,one call,replay after a 4 KiB prediction,435828,37304156,37351610
+Xeon,xml,512,6,session,8056ecc,435828,37602141,37673851
+Xeon,xml,512,6,session,8056ecc control,435828,37467217,37531093
+Xeon,xml,512,6,session,replay after a 4 KiB prediction,435828,37430344,37563689
+Xeon,xml,4096,5,one call,8056ecc,229610,21834324,21883860
+Xeon,xml,4096,5,one call,8056ecc control,229610,21783460,21835833
+Xeon,xml,4096,5,one call,replay after a 4 KiB prediction,229610,21811063,21872348
+Xeon,xml,4096,5,session,8056ecc,229610,21850618,21875239
+Xeon,xml,4096,5,session,8056ecc control,229610,21902001,21941137
+Xeon,xml,4096,5,session,replay after a 4 KiB prediction,229610,21932313,21980688
+Xeon,xml,4096,6,one call,8056ecc,229610,21991534,22016413
+Xeon,xml,4096,6,one call,8056ecc control,229610,22178359,22212153
+Xeon,xml,4096,6,one call,replay after a 4 KiB prediction,229610,22064104,22112064
+Xeon,xml,4096,6,session,8056ecc,229610,21928784,21971987
+Xeon,xml,4096,6,session,8056ecc control,229610,22212985,22275466
+Xeon,xml,4096,6,session,replay after a 4 KiB prediction,229610,22108528,22124250
+Xeon,xml,65536,5,one call,8056ecc,151297,14551711,14580376
+Xeon,xml,65536,5,one call,8056ecc control,151297,14564330,14575673
+Xeon,xml,65536,5,one call,replay after a 4 KiB prediction,151297,14551871,14585134
+Xeon,xml,65536,5,session,8056ecc,151297,14720305,14765780
+Xeon,xml,65536,5,session,8056ecc control,151297,14672438,14693669
+Xeon,xml,65536,5,session,replay after a 4 KiB prediction,151297,14725735,14748716
+Xeon,xml,65536,6,one call,8056ecc,151300,14782029,14817448
+Xeon,xml,65536,6,one call,8056ecc control,151300,14861378,14900917
+Xeon,xml,65536,6,one call,replay after a 4 KiB prediction,151300,14824400,14876133
+Xeon,xml,65536,6,session,8056ecc,151300,15081171,15104846
+Xeon,xml,65536,6,session,8056ecc control,151300,15235455,15258449
+Xeon,xml,65536,6,session,replay after a 4 KiB prediction,151300,15014665,15040330
+Xeon,xml,1048576,5,one call,8056ecc,256225,26185371,26202818
+Xeon,xml,1048576,5,one call,8056ecc control,256225,25687394,25739270
+Xeon,xml,1048576,5,one call,replay after a 4 KiB prediction,256225,25691557,25734948
+Xeon,xml,1048576,5,session,8056ecc,256225,26375822,26416902
+Xeon,xml,1048576,5,session,8056ecc control,256225,25877802,25977969
+Xeon,xml,1048576,5,session,replay after a 4 KiB prediction,256225,25969388,26002891
+Xeon,xml,1048576,6,one call,8056ecc,251954,29309051,29434331
+Xeon,xml,1048576,6,one call,8056ecc control,251954,29189912,29328502
+Xeon,xml,1048576,6,one call,replay after a 4 KiB prediction,251954,29249470,29351333
+Xeon,xml,1048576,6,session,8056ecc,251954,29670981,29759277
+Xeon,xml,1048576,6,session,8056ecc control,251954,29761443,29870314
+Xeon,xml,1048576,6,session,replay after a 4 KiB prediction,251954,29642932,29741680
+Xeon,twitter,512,5,one call,8056ecc,283131,25784563,25815381
+Xeon,twitter,512,5,one call,8056ecc control,283131,25508346,25561735
+Xeon,twitter,512,5,one call,replay after a 4 KiB prediction,283131,25543256,25565057
+Xeon,twitter,512,5,session,8056ecc,283131,25812066,25836388
+Xeon,twitter,512,5,session,8056ecc control,283131,25598111,25641228
+Xeon,twitter,512,5,session,replay after a 4 KiB prediction,283131,25540907,25580684
+Xeon,twitter,512,6,one call,8056ecc,283131,25769925,25884915
+Xeon,twitter,512,6,one call,8056ecc control,283131,25744291,25791060
+Xeon,twitter,512,6,one call,replay after a 4 KiB prediction,283131,25610119,25657673
+Xeon,twitter,512,6,session,8056ecc,283131,25775255,25803398
+Xeon,twitter,512,6,session,8056ecc control,283131,25861590,25897655
+Xeon,twitter,512,6,session,replay after a 4 KiB prediction,283131,25714375,25770522
+Xeon,twitter,4096,5,one call,8056ecc,193320,16814009,16854926
+Xeon,twitter,4096,5,one call,8056ecc control,193320,16856460,16884667
+Xeon,twitter,4096,5,one call,replay after a 4 KiB prediction,193320,16860891,16888756
+Xeon,twitter,4096,5,session,8056ecc,193320,16933030,16991004
+Xeon,twitter,4096,5,session,8056ecc control,193320,16922449,16956875
+Xeon,twitter,4096,5,session,replay after a 4 KiB prediction,193320,16846896,16880885
+Xeon,twitter,4096,6,one call,8056ecc,193320,16869411,16901009
+Xeon,twitter,4096,6,one call,8056ecc control,193320,17038742,17077498
+Xeon,twitter,4096,6,one call,replay after a 4 KiB prediction,193320,16897026,16929015
+Xeon,twitter,4096,6,session,8056ecc,193320,16905827,16933274
+Xeon,twitter,4096,6,session,8056ecc control,193320,17005687,17054942
+Xeon,twitter,4096,6,session,replay after a 4 KiB prediction,193320,16869908,16949797
+Xeon,twitter,65536,5,one call,8056ecc,47740,5524942,5542753
+Xeon,twitter,65536,5,one call,8056ecc control,47740,5496125,5527863
+Xeon,twitter,65536,5,one call,replay after a 4 KiB prediction,47740,5498166,5521774
+Xeon,twitter,65536,5,session,8056ecc,47740,5603244,5620538
+Xeon,twitter,65536,5,session,8056ecc control,47740,5602931,5615597
+Xeon,twitter,65536,5,session,replay after a 4 KiB prediction,47740,5638084,5650943
+Xeon,twitter,65536,6,one call,8056ecc,47735,5707435,5721634
+Xeon,twitter,65536,6,one call,8056ecc control,47735,5771669,5792823
+Xeon,twitter,65536,6,one call,replay after a 4 KiB prediction,47735,5714588,5723883
+Xeon,twitter,65536,6,session,8056ecc,47735,5858427,5882206
+Xeon,twitter,65536,6,session,8056ecc control,47735,5861564,5883761
+Xeon,twitter,65536,6,session,replay after a 4 KiB prediction,47735,5803339,5816911
+Xeon,twitter,1048576,5,one call,8056ecc,0,21,22
+Xeon,twitter,1048576,5,one call,8056ecc control,0,21,22
+Xeon,twitter,1048576,5,one call,replay after a 4 KiB prediction,0,21,22
+Xeon,twitter,1048576,5,session,8056ecc,0,21,22
+Xeon,twitter,1048576,5,session,8056ecc control,0,21,22
+Xeon,twitter,1048576,5,session,replay after a 4 KiB prediction,0,21,22
+Xeon,twitter,1048576,6,one call,8056ecc,0,21,22
+Xeon,twitter,1048576,6,one call,8056ecc control,0,21,22
+Xeon,twitter,1048576,6,one call,replay after a 4 KiB prediction,0,21,22
+Xeon,twitter,1048576,6,session,8056ecc,0,21,22
+Xeon,twitter,1048576,6,session,8056ecc control,0,22,22
+Xeon,twitter,1048576,6,session,replay after a 4 KiB prediction,0,21,22
+Xeon,citm_catalog,512,5,one call,8056ecc,217837,20327058,20380553
+Xeon,citm_catalog,512,5,one call,8056ecc control,217837,20134490,20160892
+Xeon,citm_catalog,512,5,one call,replay after a 4 KiB prediction,217837,20055200,20092248
+Xeon,citm_catalog,512,5,session,8056ecc,217837,20323290,20388705
+Xeon,citm_catalog,512,5,session,8056ecc control,217837,20149433,20195465
+Xeon,citm_catalog,512,5,session,replay after a 4 KiB prediction,217837,20136191,20206826
+Xeon,citm_catalog,512,6,one call,8056ecc,217837,20212470,20261507
+Xeon,citm_catalog,512,6,one call,8056ecc control,217837,20282158,20316355
+Xeon,citm_catalog,512,6,one call,replay after a 4 KiB prediction,217837,20270326,20310198
+Xeon,citm_catalog,512,6,session,8056ecc,217837,20247663,20315585
+Xeon,citm_catalog,512,6,session,8056ecc control,217837,20241095,20348945
+Xeon,citm_catalog,512,6,session,replay after a 4 KiB prediction,217837,20251656,20263216
+Xeon,citm_catalog,4096,5,one call,8056ecc,70648,9431068,9467888
+Xeon,citm_catalog,4096,5,one call,8056ecc control,70648,9528482,9545979
+Xeon,citm_catalog,4096,5,one call,replay after a 4 KiB prediction,70648,9487106,9507777
+Xeon,citm_catalog,4096,5,session,8056ecc,70648,9522745,9550423
+Xeon,citm_catalog,4096,5,session,8056ecc control,70648,9533528,9550445
+Xeon,citm_catalog,4096,5,session,replay after a 4 KiB prediction,70648,9454755,9479137
+Xeon,citm_catalog,4096,6,one call,8056ecc,70648,9594072,9630283
+Xeon,citm_catalog,4096,6,one call,8056ecc control,70648,9820055,9833357
+Xeon,citm_catalog,4096,6,one call,replay after a 4 KiB prediction,70648,9491789,9541305
+Xeon,citm_catalog,4096,6,session,8056ecc,70648,9600657,9632652
+Xeon,citm_catalog,4096,6,session,8056ecc control,70648,9761877,9809296
+Xeon,citm_catalog,4096,6,session,replay after a 4 KiB prediction,70648,9605728,9637699
+Xeon,citm_catalog,65536,5,one call,8056ecc,16123,4241665,4274294
+Xeon,citm_catalog,65536,5,one call,8056ecc control,16123,4268640,4300149
+Xeon,citm_catalog,65536,5,one call,replay after a 4 KiB prediction,16123,4294243,4321852
+Xeon,citm_catalog,65536,5,session,8056ecc,16123,4362508,4388881
+Xeon,citm_catalog,65536,5,session,8056ecc control,16123,4408934,4419929
+Xeon,citm_catalog,65536,5,session,replay after a 4 KiB prediction,16123,4372926,4389288
+Xeon,citm_catalog,65536,6,one call,8056ecc,16123,4538542,4553386
+Xeon,citm_catalog,65536,6,one call,8056ecc control,16123,4579818,4603095
+Xeon,citm_catalog,65536,6,one call,replay after a 4 KiB prediction,16123,4566080,4593186
+Xeon,citm_catalog,65536,6,session,8056ecc,16123,4665390,4758303
+Xeon,citm_catalog,65536,6,session,8056ecc control,16123,4799993,4845292
+Xeon,citm_catalog,65536,6,session,replay after a 4 KiB prediction,16123,4667361,6269458
+Xeon,citm_catalog,1048576,5,one call,8056ecc,7907,3847886,3883042
+Xeon,citm_catalog,1048576,5,one call,8056ecc control,7907,3766092,3802289
+Xeon,citm_catalog,1048576,5,one call,replay after a 4 KiB prediction,7907,3762343,3804263
+Xeon,citm_catalog,1048576,5,session,8056ecc,7907,3970965,3988263
+Xeon,citm_catalog,1048576,5,session,8056ecc control,7907,3873975,3904164
+Xeon,citm_catalog,1048576,5,session,replay after a 4 KiB prediction,7907,3928649,3933422
+Xeon,citm_catalog,1048576,6,one call,8056ecc,7772,4220218,4236246
+Xeon,citm_catalog,1048576,6,one call,8056ecc control,7772,4261868,4267368
+Xeon,citm_catalog,1048576,6,one call,replay after a 4 KiB prediction,7772,4298944,4303992
+Xeon,citm_catalog,1048576,6,session,8056ecc,7772,4351089,4374680
+Xeon,citm_catalog,1048576,6,session,8056ecc control,7772,4361111,4383600
+Xeon,citm_catalog,1048576,6,session,replay after a 4 KiB prediction,7772,4492768,4518245
+Xeon,canada,512,5,one call,8056ecc,366279,42280976,42341519
+Xeon,canada,512,5,one call,8056ecc control,366279,42114367,42143350
+Xeon,canada,512,5,one call,replay after a 4 KiB prediction,366279,42106291,42163841
+Xeon,canada,512,5,session,8056ecc,366279,42253473,42365609
+Xeon,canada,512,5,session,8056ecc control,366279,42104307,42157507
+Xeon,canada,512,5,session,replay after a 4 KiB prediction,366279,41973327,42130707
+Xeon,canada,512,6,one call,8056ecc,366279,42340574,42348595
+Xeon,canada,512,6,one call,8056ecc control,366279,42359303,42449144
+Xeon,canada,512,6,one call,replay after a 4 KiB prediction,366279,42347940,42441333
+Xeon,canada,512,6,session,8056ecc,366279,42389214,42446547
+Xeon,canada,512,6,session,8056ecc control,366279,42402043,42444926
+Xeon,canada,512,6,session,replay after a 4 KiB prediction,366279,42222350,42299221
+Xeon,canada,4096,5,one call,8056ecc,301280,35209046,35262284
+Xeon,canada,4096,5,one call,8056ecc control,301280,35407373,35470696
+Xeon,canada,4096,5,one call,replay after a 4 KiB prediction,301280,35273668,35304788
+Xeon,canada,4096,5,session,8056ecc,301280,35213400,35276956
+Xeon,canada,4096,5,session,8056ecc control,301280,35321652,35345348
+Xeon,canada,4096,5,session,replay after a 4 KiB prediction,301280,35318237,35405243
+Xeon,canada,4096,6,one call,8056ecc,301283,35258722,35362451
+Xeon,canada,4096,6,one call,8056ecc control,301283,35443028,35474260
+Xeon,canada,4096,6,one call,replay after a 4 KiB prediction,301283,35452217,35506919
+Xeon,canada,4096,6,session,8056ecc,301283,35184612,35226953
+Xeon,canada,4096,6,session,8056ecc control,301283,35356958,35422464
+Xeon,canada,4096,6,session,replay after a 4 KiB prediction,301283,35297794,35348060
+Xeon,canada,65536,5,one call,8056ecc,276484,27131755,27187813
+Xeon,canada,65536,5,one call,8056ecc control,276484,27018720,27106019
+Xeon,canada,65536,5,one call,replay after a 4 KiB prediction,276484,27056006,27087675
+Xeon,canada,65536,5,session,8056ecc,276484,27321872,27354164
+Xeon,canada,65536,5,session,8056ecc control,276484,27245563,27302636
+Xeon,canada,65536,5,session,replay after a 4 KiB prediction,276484,27318228,27345084
+Xeon,canada,65536,6,one call,8056ecc,276386,27192265,27245647
+Xeon,canada,65536,6,one call,8056ecc control,276386,27249655,27349204
+Xeon,canada,65536,6,one call,replay after a 4 KiB prediction,276386,27324601,27352077
+Xeon,canada,65536,6,session,8056ecc,276386,27334020,27401200
+Xeon,canada,65536,6,session,8056ecc control,276386,27573575,27616308
+Xeon,canada,65536,6,session,replay after a 4 KiB prediction,276386,27461813,27525988
+Xeon,canada,1048576,5,one call,8056ecc,477039,44204744,44409555
+Xeon,canada,1048576,5,one call,8056ecc control,477039,43496131,43604503
+Xeon,canada,1048576,5,one call,replay after a 4 KiB prediction,477039,43461015,43551543
+Xeon,canada,1048576,5,session,8056ecc,477039,44512750,44656632
+Xeon,canada,1048576,5,session,8056ecc control,477039,43815165,43909114
+Xeon,canada,1048576,5,session,replay after a 4 KiB prediction,477039,43884094,43920521
+Xeon,canada,1048576,6,one call,8056ecc,473057,50292765,50599478
+Xeon,canada,1048576,6,one call,8056ecc control,473057,50120001,50302669
+Xeon,canada,1048576,6,one call,replay after a 4 KiB prediction,473057,50035154,50168864
+Xeon,canada,1048576,6,session,8056ecc,473057,50941753,50992634
+Xeon,canada,1048576,6,session,8056ecc control,473057,50570746,50772286
+Xeon,canada,1048576,6,session,replay after a 4 KiB prediction,473057,50606588,50764752

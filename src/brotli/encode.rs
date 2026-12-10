@@ -745,7 +745,17 @@ impl State {
                             meta_end = pos;
                         } else {
                             self.builder.next_check = pos + LITERAL_WINDOW;
-                            if pos > start {
+                            // A deferred model of 13 contexts replays the block only where the last 4 KiB predict
+                            // that it pays. On binary data the replay took most of the time of the literal splitters.
+                            // The data starts at or before the block, so the sample and its two bytes before lie in it.
+                            let sample = (pos - start > MODEL_SAMPLE + 2).then(|| pos - base - MODEL_SAMPLE);
+                            if self.builder.model_state == ModelState::Deferred
+                                && sample.is_some_and(|at| {
+                                    !prefers_contexts(areas, data, at, (data.byte(at - 1), data.byte(at - 2)))
+                                })
+                            {
+                                self.builder.model_state = ModelState::Plain;
+                            } else if pos > start {
                                 self.builder.decide(areas, META_MAX.saturating_sub(pos - start));
                             }
                         }
