@@ -2269,6 +2269,20 @@ A decimal prefix now gives the short table five-byte keys, as the long table and
 
 At 64 KiB, quality 5 now writes fewer bytes than mbrotli qualities 6 to 9. Nine `reymont` and `samba` cells change by at most 0.006%. [Paired times](results/c307-brotli-decimal-short-key-paired.csv)
 
+### Host Screen at `5512eb3`
+
+One stack position, shipped build, qualities 5 and 6 against plans built from the bytes of `5512eb3` and the saved rivals of `962a134`. Quality 4 counts each quality-5 case again.
+
+| Cases more than 5% behind | Graviton4 one call | Graviton4 sessions | Xeon one call | Xeon sessions | All |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `a4a3724` | 18 | 13 | 33 | 24 | 88 |
+| `b1fcde4` | 9 | 6 | 14 | 10 | 39 |
+| `5512eb3` | 5 | 1 | 7 | 6 | 19 |
+
+The cases left: 1 MiB `xml` (1.10 to 1.13) and `samba` at quality 5 (1.07 to 1.09) on both hosts, 4 KiB `sao` at quality 6 on Xeon (1.05), and the 1 MiB `mozilla` sessions.
+mbrotli's sessions on `mozilla` write 510 fewer bytes than its one-call streams, which puts mbrotli quality 6 142 bytes under rscodec. Those sessions take 1.16 to 1.46 times its time.
+[Xeon](results/c307-brotli-5512eb3-xeon-screen.csv) · [Graviton4](results/c307-brotli-5512eb3-graviton4-screen.csv) · [Plans](results/c307-brotli-5512eb3-xeon-screen-plan.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.
