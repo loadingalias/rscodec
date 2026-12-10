@@ -494,12 +494,6 @@ mod rivals {
 
     #[test]
     #[ignore = "reads and independently decodes more than 4 GiB"]
-    fn a_session_past_four_gibibytes_preserves_every_byte_at_quality_4() {
-        check_rollover(super::Quality::Q4);
-    }
-
-    #[test]
-    #[ignore = "reads and independently decodes more than 4 GiB"]
     fn a_session_past_four_gibibytes_preserves_every_byte_at_quality_5() {
         check_rollover(super::Quality::Q5);
     }

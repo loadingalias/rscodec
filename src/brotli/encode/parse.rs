@@ -327,7 +327,7 @@ impl Lookups {
 
     /// Checks both dictionary slots for a word at `at` that can beat `out`.
     #[inline]
-    fn search<const QUALITY_FOUR: bool>(
+    fn search(
         &mut self,
         prefix: Prefix,
         data: impl InputBytes,
@@ -367,7 +367,7 @@ impl Lookups {
             for entry in [longest, shortest].into_iter().take(words) {
                 // A word with other hash bits differs in its first 4 bytes, and matches nothing.
                 if entry >> 16 == more
-                    && word::<QUALITY_FOUR>(
+                    && word(
                         prefix,
                         head,
                         (entry & 0x1F) as usize,
@@ -400,7 +400,7 @@ fn words3(bytes: &[u8; WORD_MAX]) -> [u64; 3] {
 
 /// Tests the dictionary word `index` of `len` bytes, and its cuts of up to 9 bytes, against the data `head`.
 #[inline]
-fn word<const QUALITY_FOUR: bool>(
+fn word(
     prefix: Prefix,
     head: [u64; 3],
     len: usize,
@@ -439,10 +439,7 @@ fn word<const QUALITY_FOUR: bool>(
         return false;
     }
     // In a run of decimal digits, four literals can cost fewer bits than a short dictionary reference.
-    if len < 8
-        && matched == 4
-        && (QUALITY_FOUR || prefix != Prefix::Binary)
-        && head[0].to_le_bytes()[..4].iter().all(u8::is_ascii_digit)
+    if len < 8 && matched == 4 && prefix != Prefix::Binary && head[0].to_le_bytes()[..4].iter().all(u8::is_ascii_digit)
     {
         return false;
     }
@@ -553,8 +550,6 @@ fn hash_bytes(data: impl InputBytes, at: usize, bytes: u32, bits: u32) -> u32 {
 /// The prefix selects the long hash width and the cost rule for four decimal digits.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Prefix {
-    /// The short sample used four-byte keys. Quality 4 can still select six-byte keys at 128 KiB.
-    AwaitLong,
     Binary,
     Numbers,
     Words,
@@ -585,8 +580,7 @@ impl Prefix {
 
 /// A match finder where each of `KEYS` hashes of `BYTES` bytes keeps its last `SLOTS` positions in a ring, with an
 /// 8-bit tag of the hash for each, so a search compares the data only where the tags agree.
-pub(super) struct Tagged<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_FOUR: bool = false>
-{
+pub(super) struct Tagged<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32> {
     /// The insertion cursor wraps modulo the number of slots in the row.
     cursors: &'a mut [u8; KEYS],
     positions: &'a mut [[u32; SLOTS]; KEYS],
@@ -595,12 +589,9 @@ pub(super) struct Tagged<'a, const KEYS: usize, const SLOTS: usize, const BYTES:
     origin: u32,
     pub(super) lookups: Lookups,
     prefix: Prefix,
-    pub(super) wide_key_start: usize,
 }
 
-impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_FOUR: bool>
-    Tagged<'a, KEYS, SLOTS, BYTES, QUALITY_FOUR>
-{
+impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32> Tagged<'a, KEYS, SLOTS, BYTES> {
     pub(super) fn new(words: &'a mut [u32], tags: &'a mut [u8], origin: u32, lookups: Lookups, prefix: Prefix) -> Self {
         let (cursors, positions) = words.split_at_mut(KEYS / size_of::<u32>());
         Self {
@@ -610,34 +601,31 @@ impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_
             origin,
             lookups,
             prefix,
-            wide_key_start: usize::MAX,
         }
     }
 
     #[inline]
-    fn key_bytes(&self, at: usize) -> u32 {
-        match self.prefix {
-            Prefix::Words if BYTES == 5 || QUALITY_FOUR && at >= self.wide_key_start => 6,
-            Prefix::Numbers if QUALITY_FOUR && at >= self.wide_key_start => 5,
-            _ => BYTES,
+    fn key_bytes(&self) -> u32 {
+        if BYTES == 5 && self.prefix == Prefix::Words {
+            6
+        } else {
+            BYTES
         }
     }
 
     /// The key of the ring and the tag of the bytes at `at`.
     #[inline]
     fn hash(&self, data: impl InputBytes, at: usize) -> (usize, u8) {
-        let h = hash_bytes(data, at, self.key_bytes(at), KEYS.trailing_zeros() + 8);
+        let h = hash_bytes(data, at, self.key_bytes(), KEYS.trailing_zeros() + 8);
         #[expect(clippy::cast_possible_truncation, reason = "the tag is the low 8 bits")]
         let tag = h as u8;
         ((h >> 8) as usize & (KEYS - 1), tag)
     }
 }
 
-impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_FOUR: bool> Finder
-    for Tagged<'_, KEYS, SLOTS, BYTES, QUALITY_FOUR>
-{
-    fn reach(&self, at: usize) -> usize {
-        if self.key_bytes(at) == 4 { 4 } else { 8 }
+impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<'_, KEYS, SLOTS, BYTES> {
+    fn reach(&self, _: usize) -> usize {
+        if self.key_bytes() == 4 { 4 } else { 8 }
     }
 
     fn distances(&self, data: impl InputBytes, at: usize, mut visit: impl FnMut(usize)) {
@@ -694,8 +682,7 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_FOUR
         // The last distances first: a copy of one of them takes a short code.
         // The finder has at least four bytes at both positions, including during a lazy search.
         let prefix = load32(data, at);
-        let recent = if QUALITY_FOUR { &ring[..1] } else { ring.as_slice() };
-        for (i, &backward) in recent.iter().enumerate() {
+        for (i, &backward) in ring.iter().enumerate() {
             if backward == 0 || backward > max_backward {
                 continue;
             }
@@ -763,7 +750,7 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32, const QUALITY_FOUR
         self.cursors[key] = cursor.wrapping_add(1);
         if best.distance == 0 {
             self.lookups
-                .search::<QUALITY_FOUR>(self.prefix, data, at, max_length, max_backward, &mut best);
+                .search(self.prefix, data, at, max_length, max_backward, &mut best);
         }
         best
     }

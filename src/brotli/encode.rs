@@ -25,7 +25,7 @@ use crate::stream::{Progress, Status};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Quality {
-    /// Quality 4 searches 16 positions per hash. A long block can use 13 literal contexts.
+    /// Quality 4 writes the stream of quality 5. That parse led the rivals that write no more than Google's quality 4.
     Q4,
     /// Quality 5 searches 32 positions per short hash and 16 per long hash.
     Q5,
@@ -84,10 +84,6 @@ const fn clock(position: usize) -> u32 {
     position as u32
 }
 
-const Q4_LONG_START: usize = 1 << 17;
-const Q4_KEYS: usize = 1 << 15;
-const Q4_SLOTS: usize = 16;
-const Q4_TABLE_WORDS: usize = table_words(Q4_KEYS, Q4_SLOTS);
 const Q5_SHORT_KEYS: usize = 1 << 13;
 const Q6_SHORT_KEYS: usize = 1 << 14;
 const TAG_SHORT_SLOTS: usize = 32;
@@ -107,17 +103,13 @@ fn word_bytes(words: &mut [u32]) -> &mut [u8] {
 impl Quality {
     /// The words of the match finder.
     const fn hash_words(self) -> usize {
-        match self {
-            Self::Q4 => Q4_TABLE_WORDS + Q4_KEYS * Q4_SLOTS / size_of::<u32>(),
-            Self::Q5 | Self::Q6 => (self.tagged_shape().0 + TAG_LONG_KEYS) / size_of::<u32>() + self.tag_bytes(),
-        }
+        (self.tagged_shape().0 + TAG_LONG_KEYS) / size_of::<u32>() + self.tag_bytes()
     }
 
     /// The number of short hash rows and the positions per long hash row.
     const fn tagged_shape(self) -> (usize, usize) {
         match self {
-            Self::Q4 => (0, 0),
-            Self::Q5 => (Q5_SHORT_KEYS, 16),
+            Self::Q4 | Self::Q5 => (Q5_SHORT_KEYS, 16),
             Self::Q6 => (Q6_SHORT_KEYS, 32),
         }
     }
@@ -125,14 +117,6 @@ impl Quality {
     const fn tag_bytes(self) -> usize {
         let (short_keys, long_slots) = self.tagged_shape();
         short_keys * TAG_SHORT_SLOTS + TAG_LONG_KEYS * long_slots
-    }
-
-    /// The number of initial literal maps. Each quality can add the 13-context map to a long block.
-    const fn maps(self) -> usize {
-        match self {
-            Self::Q4 => 1,
-            Self::Q5 | Self::Q6 => 3,
-        }
     }
 }
 
@@ -222,8 +206,6 @@ struct State {
     /// The end of the input prefix that the long hash has indexed.
     long_indexed: usize,
     prefix: Option<Prefix>,
-    /// The literal mode chosen for the next meta-block.
-    next_mode: Option<Mode>,
 }
 
 /// Closing a meta-block sets its description and the cursor that writes its compressed data.
@@ -267,7 +249,7 @@ where
     /// The words that an encoder at `quality` needs.
     #[must_use]
     pub const fn words(quality: Quality) -> usize {
-        quality.hash_words() + TEST_WORDS + meta::words(quality.maps())
+        quality.hash_words() + TEST_WORDS + meta::words()
     }
 
     /// The bytes that an encoder at `quality` with `window_bits` needs. A window of more than 24 bits counts as 24.
@@ -469,13 +451,8 @@ where
         let first = (end - n as u64).max(BEGIN) >> 8;
         let last = end >> 8;
         let hash = &mut self.words.as_mut()[..self.quality.hash_words()];
-        let positions = match self.quality {
-            Quality::Q4 => &mut hash[Q4_KEYS / size_of::<u32>()..Q4_TABLE_WORDS],
-            q => {
-                let (short_keys, _) = q.tagged_shape();
-                &mut hash[table_words(short_keys, TAG_SHORT_SLOTS) + TAG_LONG_KEYS / size_of::<u32>()..]
-            }
-        };
+        let (short_keys, _) = self.quality.tagged_shape();
+        let positions = &mut hash[table_words(short_keys, TAG_SHORT_SLOTS) + TAG_LONG_KEYS / size_of::<u32>()..];
         let now = s.origin.wrapping_add(clock(local));
         let count = positions.len() as u64;
         for tick in first..last {
@@ -509,10 +486,9 @@ where
         written: &mut usize,
     ) -> Need {
         let quality = self.quality;
-        let maps = quality.maps();
         let (hash, rest) = self.words.as_mut().split_at_mut(quality.hash_words());
         let (test, rest) = rest.split_at_mut(TEST_WORDS);
-        let mut areas = areas(rest, maps);
+        let mut areas = areas(rest);
         let bytes = self.bytes.as_mut();
         let (tags, rest) = bytes.split_at_mut(quality.tag_bytes());
         let (header, window) = rest.split_at_mut(HEADER_MAX);
@@ -526,24 +502,7 @@ where
             }
         };
         let base = s.base;
-        // Every window retains both samples until quality 4 selects its hash width.
-        if base == 0 && quality == Quality::Q4 {
-            if s.prefix.is_none() && first.len() > CHANGE_SAMPLE {
-                s.prefix = Some(if Prefix::classify(&first[..CHANGE_SAMPLE]) == Prefix::Numbers {
-                    Prefix::Numbers
-                } else {
-                    Prefix::AwaitLong
-                });
-            }
-            if s.prefix == Some(Prefix::AwaitLong) && first.len() >= Q4_LONG_START {
-                let sample = &first[Q4_LONG_START - CHANGE_SAMPLE..Q4_LONG_START];
-                s.prefix = Some(if Prefix::classify(sample) == Prefix::Words {
-                    Prefix::Words
-                } else {
-                    Prefix::Binary
-                });
-            }
-        } else if base == 0
+        if base == 0
             && s.prefix.is_none()
             && (first.len() >= CHANGE_SAMPLE || !first.is_empty() && (end.is_some() || sync))
         {
@@ -564,7 +523,6 @@ where
                     end,
                     sync,
                     window,
-                    maps,
                     block,
                     output,
                     written,
@@ -601,21 +559,7 @@ where
             }};
         }
         match quality {
-            Quality::Q4 => {
-                let (table, tag_words) = hash.split_at_mut(Q4_TABLE_WORDS);
-                let tags = word_bytes(tag_words);
-                let mut finder = Tagged::<Q4_KEYS, Q4_SLOTS, 4, true>::new(table, tags, origin, s.lookups[0], prefix);
-                finder.wide_key_start = if prefix == Prefix::Numbers {
-                    CHANGE_SAMPLE
-                } else {
-                    Q4_LONG_START
-                }
-                .saturating_sub(base);
-                let need = run!(finder);
-                s.lookups[0] = finder.lookups;
-                need
-            }
-            Quality::Q5 => run!(switch Q5_SHORT_KEYS, 16, 1 << 17),
+            Quality::Q4 | Quality::Q5 => run!(switch Q5_SHORT_KEYS, 16, 1 << 17),
             Quality::Q6 => run!(switch Q6_SHORT_KEYS, 32, 1 << 17),
         }
     }
@@ -634,7 +578,6 @@ fn window_header(window_bits: u32) -> (u64, u32) {
 
 impl State {
     fn start(words: &mut [u32], quality: Quality, window_bits: u32, origin: u32) -> Self {
-        let maps = quality.maps();
         let words = &mut words[quality.hash_words() + TEST_WORDS..];
         Self {
             stage: Stage::Open,
@@ -649,7 +592,7 @@ impl State {
             epoch: 0,
             parse: Parse::START,
             commands: 0,
-            builder: Builder::new(&mut areas(words, maps), maps, 0, 0, 0),
+            builder: Builder::new(&mut areas(words), 0, 0, 0),
             saved_ring: Parse::START.ring,
             p1: 0,
             p2: 0,
@@ -663,7 +606,6 @@ impl State {
             lookups: [Lookups::EMPTY; 2],
             long_indexed: 0,
             prefix: None,
-            next_mode: None,
         }
     }
 
@@ -718,7 +660,6 @@ impl State {
         end: Option<usize>,
         sync: bool,
         window: usize,
-        maps: usize,
         block: &mut BlockOutput,
         output: &mut [u8],
         written: &mut usize,
@@ -801,12 +742,6 @@ impl State {
                                 (data.byte(pos - base - 1), data.byte(pos - base - 2)),
                             )
                         {
-                            meta_end = pos;
-                        } else if pos > start
-                            && window_end - pos >= CHANGE_SAMPLE
-                            && self.builder.prefer_msb(areas, data, start - base, pos - base, test)
-                        {
-                            self.next_mode = Some(Mode::Msb6);
                             meta_end = pos;
                         } else {
                             self.builder.next_check = pos + LITERAL_WINDOW;
@@ -991,7 +926,7 @@ impl State {
                         self.phase = Phase::Done;
                         continue;
                     }
-                    self.next_meta_block(areas, data, maps);
+                    self.next_meta_block(areas, data);
                     self.phase = Phase::Parse;
                 }
                 Phase::Done => {
@@ -1015,7 +950,7 @@ impl State {
     }
 
     /// Starts the meta-block after the closed one.
-    fn next_meta_block(&mut self, areas: &mut Areas<'_>, data: impl InputBytes, maps: usize) {
+    fn next_meta_block(&mut self, areas: &mut Areas<'_>, data: impl InputBytes) {
         let start = self.parse.pos;
         let at = |pos: usize| {
             if pos >= self.base {
@@ -1029,9 +964,6 @@ impl State {
         self.commands = 0;
         self.saved_ring = self.parse.ring;
         self.parse.meta_block();
-        self.builder = match self.next_mode.take() {
-            Some(mode) => Builder::literal(start, self.p1, self.p2, mode),
-            None => Builder::new(areas, maps, start, self.p1, self.p2),
-        };
+        self.builder = Builder::new(areas, start, self.p1, self.p2);
     }
 }

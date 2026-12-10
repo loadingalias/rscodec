@@ -66,15 +66,13 @@ const fn literal_histograms(contexts: usize) -> usize {
 pub(super) const CANDIDATES: [Distances; 2] =
     [Distances { postfix: 0, direct: 0 }, Distances { postfix: 1, direct: 0 }];
 
-/// The words of a meta-block with `maps` literal context maps: the commands, then the areas of the splitters.
-pub(super) const fn words(maps: usize) -> usize {
+/// The words of a meta-block: the commands, then the areas of the splitters.
+pub(super) const fn words() -> usize {
     let mut words =
         COMMAND_WORDS + COMMAND_BLOCKS + COMMAND_HISTOGRAMS * ALPHABET_MAX + 1 + DISTANCE_SYMBOLS + DISTANCE_BLOCK_MIN;
     let mut c = 0;
     while c < CONTEXTS.len() {
-        if c < maps || c == 2 {
-            words += LITERAL_BLOCKS + literal_histograms(CONTEXTS[c]) * 256;
-        }
+        words += LITERAL_BLOCKS + literal_histograms(CONTEXTS[c]) * 256;
         c += 1;
     }
     let mut k = 0;
@@ -115,15 +113,14 @@ fn area<'a>(rest: &mut &'a mut [u32], blocks: usize, histograms: usize, stride: 
     }
 }
 
-/// Splits the words of a meta-block with `maps` literal context maps, as `words` counts them.
-pub(super) fn areas(words: &mut [u32], maps: usize) -> Areas<'_> {
+/// Splits the words of a meta-block, as `words` counts them.
+pub(super) fn areas(words: &mut [u32]) -> Areas<'_> {
     let mut rest = words;
     let commands = take(&mut rest, COMMAND_WORDS).as_chunks_mut().0;
     let command = area(&mut rest, COMMAND_BLOCKS, COMMAND_HISTOGRAMS, ALPHABET_MAX);
     let literal = core::array::from_fn(|c| match c {
         SIGNAL => area(&mut rest, 1, CONTEXTS_LITERAL, 256),
-        _ if c < maps || c == 2 => area(&mut rest, LITERAL_BLOCKS, literal_histograms(CONTEXTS[c]), 256),
-        _ => area(&mut rest, 0, 0, 256),
+        _ => area(&mut rest, LITERAL_BLOCKS, literal_histograms(CONTEXTS[c]), 256),
     });
     let distance = core::array::from_fn(|k| {
         area(
@@ -456,18 +453,14 @@ impl Builder {
     }
 
     /// A meta-block from the stream position `start`, after the bytes `p1` and `p2`.
-    pub(super) fn new(areas: &mut Areas<'_>, maps: usize, start: usize, p1: u8, p2: u8) -> Self {
+    pub(super) fn new(areas: &mut Areas<'_>, start: usize, p1: u8, p2: u8) -> Self {
         let mut b = Self {
             start,
             next_check: start,
-            maps,
+            maps: MAPS.len(),
             running: 1,
-            waiting: maps > 1,
-            model_state: if maps == 1 {
-                ModelState::Deferred
-            } else {
-                ModelState::Comparing
-            },
+            waiting: true,
+            model_state: ModelState::Comparing,
             before: (p1, p2),
             at: start,
             p1,
@@ -505,28 +498,6 @@ impl Builder {
     /// The context mode of a literal-only meta-block.
     pub(super) const fn mode(&self) -> Option<Mode> {
         self.literal_mode
-    }
-
-    /// Tests a literal-only block after a quality 4 parse with more literals than copied bytes.
-    pub(super) fn prefer_msb(
-        &self,
-        areas: &Areas<'_>,
-        data: impl InputBytes,
-        start: usize,
-        end: usize,
-        test: &mut [u32],
-    ) -> bool {
-        let len = end - start;
-        if self.maps != 1 || self.literals <= len / 2 || !super::literal::predicts_high_bits(data, end) {
-            return false;
-        }
-        let (literals, literal_codes) = self.literal[0].estimate(&areas.literal[0], false);
-        let (commands, command_codes) = self.command.estimate(&areas.command, false);
-        let (distances, distance_codes) = self.distance[0].estimate(&areas.distance[0], false);
-        let cost = literals + literal_codes + commands + command_codes + distances + distance_codes;
-        #[expect(clippy::cast_sign_loss, reason = "all six bit costs are nonnegative")]
-        let parse = cost as u64 + ((self.extra + self.distance_extra[0]) << 16);
-        super::literal::literal_rate(data, start, len, test) * (len as u64) < parse
     }
 
     /// Gives the commands from `self.commands` to `to` to the splitters. `data` holds the stream from `base`, and
