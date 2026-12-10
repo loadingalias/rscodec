@@ -2197,6 +2197,18 @@ At `8056ecc` plus this change, the replay starts only where the 4 KiB before the
 
 The other 168 cells keep their bytes. Each changed cell stays under its Google limit, and four decoders recover the changed streams. [Paired times](results/c307-brotli-deferred-replay-paired.csv)
 
+### One Word Load for Each Candidate
+
+Each candidate of a row search compares the 4 bytes that end one past the best length. The search loaded those bytes at the current position for each candidate.
+They change only with the best copy, as mbrotli's search keeps them. At `8a28ac3` plus this change, the search loads them once for each best copy. All 174 cells keep their bytes.
+
+| Against `8a28ac3`, median | Control | 512 B | 4 KiB | 64 KiB | 1 MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Xeon | 0.997 | 0.997 | 0.986 | 0.958 | 0.949 |
+| Graviton4 | 0.998 | 1.004 | 1.005 | 0.993 | 0.981 |
+
+On Xeon, 64 KiB `reymont` and `mr` took 9% less time. [Paired times](results/c307-brotli-candidate-word-paired.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.

@@ -714,31 +714,39 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<
                 }
             }
         }
-        // Copies of at least 4 bytes, so each candidate compares the 4 bytes that end one past the best length.
+        // Copies of at least 4 bytes, so each candidate compares the 4 bytes that end one past the best length. Those
+        // bytes at `at` change only with the best copy, so each candidate loads only its own.
         let here = self.origin.wrapping_add(clock(at));
-        while matches != 0 {
-            let slot = (head.wrapping_add(matches.trailing_zeros()) & mask) as usize;
-            matches &= matches.wrapping_sub(1);
-            let backward = here.wrapping_sub(self.positions[key][slot]) as usize;
-            let best_len = best.len.max(3);
-            if backward > max_backward || best_len >= max_length {
-                break;
-            }
-            let prev = at.wrapping_sub(backward);
-            let last = best_len.wrapping_sub(3);
-            if load32(data, at.wrapping_add(last)) != load32(data, prev.wrapping_add(last)) {
-                continue;
-            }
-            let len = data.matching(prev, at, max_length);
-            if len >= 4 {
-                let score = score(len, backward);
-                if best.score < score {
-                    best = Found {
-                        len,
-                        code_len: len,
-                        distance: backward,
-                        score,
-                    };
+        let mut last = best.len.max(3).wrapping_sub(3);
+        if matches != 0 && last + 3 < max_length {
+            let mut word = load32(data, at.wrapping_add(last));
+            while matches != 0 {
+                let slot = (head.wrapping_add(matches.trailing_zeros()) & mask) as usize;
+                matches &= matches.wrapping_sub(1);
+                let backward = here.wrapping_sub(self.positions[key][slot]) as usize;
+                if backward > max_backward {
+                    break;
+                }
+                let prev = at.wrapping_sub(backward);
+                if word != load32(data, prev.wrapping_add(last)) {
+                    continue;
+                }
+                let len = data.matching(prev, at, max_length);
+                if len >= 4 {
+                    let score = score(len, backward);
+                    if best.score < score {
+                        best = Found {
+                            len,
+                            code_len: len,
+                            distance: backward,
+                            score,
+                        };
+                        if len >= max_length {
+                            break;
+                        }
+                        last = len - 3;
+                        word = load32(data, at + last);
+                    }
                 }
             }
         }
