@@ -2228,6 +2228,21 @@ mbrotli measures a candidate in a function that the candidate loop calls, and re
 Paired medians against `b1fcde4`: Graviton4 0.997 against a control of 0.999, and Xeon 1.003 against 0.998. No case moved, so the encoder keeps the inlined measurement.
 [Paired times](results/c307-brotli-measure-out-of-line-paired.csv)
 
+### Count Short Distance Codes Once
+
+A Xeon profile at `a7bf8e2` compared 4 KiB `sao` at quality 5 with mbrotli quality 9. The rscodec search took 63.9 cycles for each byte against 91.2.
+The splitters, meta-blocks, and codes took the rest, and the distance walk held 6.7% of the cycles. That walk prices up to 20 parameter sets.
+For each set it mapped every distance code, and each code below 16 added to one counter after another. Such a code takes its own symbol for each set.
+
+| Version, against `a7bf8e2`, paired medians | 4 KiB `sao` | 4 KiB `reymont` | 512 B, control and new |
+| --- | --- | --- | --- |
+| 1: sort the codes, keep runs in a 4 KiB array | 0.950 to 0.966 | up to 1.036 slower | 1.008 to 1.011 against 1.000 |
+| 2: sort only for a walk | 0.952 to 0.977 | 1.04 to 1.05 on Xeon | 0.998 to 1.002 |
+| 3: count the short codes in one pass, no sort | 0.956 to 0.973 | 0.990 to 1.007 | 0.994 to 1.000 |
+
+The encoder keeps version 3. Text gives few equal long codes, so a sort costs more than it saves. All 174 cells keep their bytes in each version.
+[Paired times](results/c307-brotli-distance-walk-paired.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.

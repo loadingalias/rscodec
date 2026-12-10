@@ -1015,7 +1015,24 @@ impl Builder {
     /// them in the fewest bits.
     fn distances(&mut self, areas: &mut Areas<'_>, scratch: &mut Scratch) -> (Distances, Source, u64) {
         if self.distances < DISTANCE_BLOCK_MIN {
-            let codes = &areas.few[..self.distances];
+            // A code below 16 takes its own symbol for each parameter set. So a walk counts those codes once, moves
+            // the longer codes to the front, and maps only them for each of its up to 20 sets.
+            let codes = &mut areas.few[..self.distances];
+            let walks = codes.len() >= WALK_FROM;
+            let mut short_counts = [0_u32; 16];
+            let mut longer = 0;
+            if walks {
+                for i in 0..codes.len() {
+                    let code = codes[i];
+                    if code < 16 {
+                        short_counts[code as usize] += 1;
+                    } else {
+                        codes[longer] = code;
+                        longer += 1;
+                    }
+                }
+            }
+            let long = &codes[..longer];
             let histogram = |params: Distances, h: &mut [u32]| {
                 let alphabet = params.alphabet();
                 let h = &mut h[..alphabet];
@@ -1025,15 +1042,16 @@ impl Builder {
                     return self.distance_extra[k];
                 }
                 h.fill(0);
+                h[..16].copy_from_slice(&short_counts);
                 let mut extra = 0;
-                for &code in codes {
+                for &code in long {
                     let (symbol, bits, _) = params.symbol(code);
                     h[usize::from(symbol)] += 1;
                     extra += u64::from(bits);
                 }
                 extra
             };
-            let params = if codes.len() < WALK_FROM {
+            let params = if !walks {
                 Distances::default()
             } else {
                 let (mut h, mut code) = ([0_u32; DISTANCE_SYMBOLS], Code::NEW);
