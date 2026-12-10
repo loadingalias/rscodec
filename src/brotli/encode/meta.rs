@@ -406,8 +406,6 @@ pub(super) struct Builder {
     /// The offset of the last window where two literal maps ran, and their estimated bits there: the other map,
     /// then the map of 13 contexts.
     raced: Option<(usize, [i64; 2])>,
-    /// The map of 13 contexts took the lead, so no later window compares the maps.
-    race_over: bool,
     /// The map of 2 contexts has no splitter yet: each byte before a literal so far selects its first context.
     waiting: bool,
     /// The first sample chose its map.
@@ -440,7 +438,6 @@ impl Builder {
         literal_mode: None,
         touched: 0,
         raced: None,
-        race_over: false,
         waiting: false,
         promoted: false,
     };
@@ -717,9 +714,7 @@ impl Builder {
             return;
         }
         if self.model_state == ModelState::Selected && self.running & 0b100 != 0 && self.running != 0b100 {
-            if !self.race_over {
-                self.race(areas, later);
-            }
+            self.race(areas, later);
             return;
         }
         if self.maps < 3 || self.model_state != ModelState::Comparing {
@@ -745,18 +740,13 @@ impl Builder {
         }
     }
 
-    /// Stops the splitter of 13 contexts when it is behind and cannot win the meta-block at its current rate. The
-    /// rate is the estimated bits since the last window, and the rest of the longest meta-block continues at that
-    /// rate. That splitter takes most of the time of the literal maps, and the close takes the map of fewer bits.
-    /// An estimate reads each histogram, so the comparisons end when the map of 13 contexts takes the lead.
+    /// Stops the splitter that is behind, of 13 contexts or of the other running map, when it cannot win the
+    /// meta-block at its current rate. The rate is the estimated bits since the last window, and the rest of the
+    /// longest meta-block continues at that rate. The close takes the map of fewer bits.
     fn race(&mut self, areas: &Areas<'_>, later: usize) {
         let costs = self.map_bits(areas);
         let other = (self.running & 0b011).trailing_zeros() as usize;
         let now = [other, 2].map(|c| costs[c].0 + costs[c].1);
-        if now[1] <= now[0] {
-            self.race_over = true;
-            return;
-        }
         let at = self.at - self.start;
         if let Some((before_at, before)) = self.raced
             && at > before_at
@@ -764,8 +754,10 @@ impl Builder {
             #[expect(clippy::cast_possible_wrap, reason = "a meta-block holds at most 2^24 bytes")]
             let (span, later) = ((at - before_at) as i64, later as i64);
             let end = |k: usize| now[k] + (now[k] - before[k]) / span * later;
-            if end(1) >= end(0) {
+            if now[1] > now[0] && end(1) >= end(0) {
                 self.running &= 0b011;
+            } else if now[1] <= now[0] && end(0) >= end(1) {
+                self.running = 0b100;
             }
         }
         self.raced = Some((at, now));
