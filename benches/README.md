@@ -2172,6 +2172,17 @@ Half of the cycle samples of the long `find` fell on one load after the call to 
 
 The encoder keeps the inlined search. The Xeon samples showed skid after the return, not a stall. [Paired times](results/c307-brotli-inline-search-paired.csv)
 
+A second Xeon profile sampled 20 rotations of each encoder, once for each 100,003 instructions and once for each 100,003 cycles. The table groups the samples by stage, for each input byte.
+
+| 1 MiB `mozilla` on Xeon, cycles for each byte | rscodec quality 5 | mbrotli quality 6 |
+| --- | ---: | ---: |
+| Match search | 22.1 | 18.0 |
+| Literal splitters and the choice of context model | 6.6 | 1.5 |
+| Emit, write, and prefix codes | 4.3 | 6.1 |
+| Encoder total, without the decode check | 38.3 | 29.4 |
+
+The literal splitters hold 5.1 of the 8.9 extra cycles, and `Splitter::finish_block` holds the largest part of them. The match search holds 4.1. [Stage costs](results/c307-brotli-mozilla-xeon-stages.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.

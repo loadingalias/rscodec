@@ -1,0 +1,16 @@
+host,input,chunk_bytes,codec,quality,stage,instructions_per_byte,cycles_per_byte
+Xeon,mozilla,1048576,rscodec,5,parse loop and stores,22.4,7.1
+Xeon,mozilla,1048576,rscodec,5,find in the long table,31.1,9.7
+Xeon,mozilla,1048576,rscodec,5,find in the short table,9.2,1.8
+Xeon,mozilla,1048576,rscodec,5,"tags, match length, dictionary",9.1,3.5
+Xeon,mozilla,1048576,rscodec,5,literal splitters and models,23.5,6.6
+Xeon,mozilla,1048576,rscodec,5,emit commands and literals,10.7,3.1
+Xeon,mozilla,1048576,rscodec,5,prefix codes,3.5,1.2
+Xeon,mozilla,1048576,rscodec,5,decode check,30.0,8.7
+Xeon,mozilla,1048576,rscodec,5,total,144.3,47.0
+Xeon,mozilla,1048576,mbrotli,6,search,58.7,18.0
+Xeon,mozilla,1048576,mbrotli,6,block split and context choice,5.2,1.5
+Xeon,mozilla,1048576,mbrotli,6,write meta-block,17.8,5.4
+Xeon,mozilla,1048576,mbrotli,6,prefix codes,1.5,0.7
+Xeon,mozilla,1048576,mbrotli,6,decode check,27.9,8.4
+Xeon,mozilla,1048576,mbrotli,6,total,113.7,37.8
