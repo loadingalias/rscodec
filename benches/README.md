@@ -2169,3 +2169,18 @@ Both hosts ran the lists of the literal-model change at one stack position with 
 
 Xeon holds 57 of the 88 cases. Mbrotli selects an AVX-512 build of its search at run time on that host, and the rscodec encoder has one build for the x86-64 baseline.
 [Graviton4 times](results/c307-brotli-a4a3724-graviton4-screen.csv) · [Xeon times](results/c307-brotli-a4a3724-xeon-screen.csv)
+
+### Shipped and Host-CPU Builds of the Encoder
+
+Xeon holds 57 of the 88 cases over 5% at `a4a3724`. One possible cause was the x86-64 baseline of the shipped build.
+On each host, one harness built `a4a3724` two times: with the shipped flags, and with `-C target-cpu=native`. Each build ran 129 one-call cells for seven rounds in its own process.
+Both builds gave the same bytes for all 174 cells.
+
+| Time of the host-CPU build against the shipped build, median | 4 KiB | 64 KiB | 1 MiB |
+| --- | --- | --- | --- |
+| Xeon 6975P-C, qualities 4, 5, 6 | 1.006, 1.018, 1.022 | 0.998, 1.005, 1.009 | 0.999, 1.065, 0.999 |
+| Graviton4, qualities 4, 5, 6 | 1.006, 0.996, 0.995 | 1.005, 0.996, 1.004 | 0.998, 1.003, 1.003 |
+
+The host-CPU build is not faster on either host. The Xeon build had AVX-512, AVX2, BMI1, BMI2, LZCNT, and POPCNT.
+So a second copy of the present code for a newer x86-64 level gives no gain. The gap to mbrotli on Xeon is in its explicit vector kernels, not in compiler flags.
+The two builds ran in separate processes at one stack position. [Times of both builds](results/c307-brotli-shipped-native.csv)
