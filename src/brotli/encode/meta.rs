@@ -404,6 +404,15 @@ pub(super) struct Builder {
     literal_mode: Option<Mode>,
     /// The contexts whose literals have counts.
     touched: u64,
+    /// The offset of the last window where two literal maps ran, and their estimated bits there: the other map,
+    /// then the map of 13 contexts.
+    raced: Option<(usize, [i64; 2])>,
+    /// The map of 13 contexts took the lead, so no later window compares the maps.
+    race_over: bool,
+    /// The map of 2 contexts has no splitter yet: each byte before a literal so far selects its first context.
+    waiting: bool,
+    /// The first sample chose its map.
+    promoted: bool,
 }
 
 impl Builder {
@@ -431,6 +440,10 @@ impl Builder {
         slow: false,
         literal_mode: None,
         touched: 0,
+        raced: None,
+        race_over: false,
+        waiting: false,
+        promoted: false,
     };
 
     /// Moves live positions to the next range of local offsets.
@@ -444,12 +457,12 @@ impl Builder {
 
     /// A meta-block from the stream position `start`, after the bytes `p1` and `p2`.
     pub(super) fn new(areas: &mut Areas<'_>, maps: usize, start: usize, p1: u8, p2: u8) -> Self {
-        let active = maps.min(2);
         let mut b = Self {
             start,
             next_check: start,
             maps,
-            running: (1 << active) - 1,
+            running: 1,
+            waiting: maps > 1,
             model_state: if maps == 1 {
                 ModelState::Deferred
             } else {
@@ -462,9 +475,7 @@ impl Builder {
             ..Self::EMPTY
         };
         b.command = Splitter::new(&mut areas.command, 1, ALPHABET_MAX, 1024, bits(500));
-        for c in 0..active {
-            b.literal[c] = Splitter::new(&mut areas.literal[c], CONTEXTS[c], 256, 512, bits(400));
-        }
+        b.literal[0] = Splitter::new(&mut areas.literal[0], CONTEXTS[0], 256, 512, bits(400));
         for (k, params) in CANDIDATES.iter().enumerate() {
             b.distance[k] = Splitter::new(
                 &mut areas.distance[k],
@@ -550,14 +561,19 @@ impl Builder {
             let insert = command.map_or(pending, |cmd| cmd.insert as usize);
             let end = self.at + (insert - self.pending);
             let promote = self.start + MODEL_SAMPLE + 1;
-            if self.running == 0b011 && self.maps > 2 && end >= promote {
+            if !self.promoted && self.maps > 2 && end >= promote {
                 let prefix = promote.saturating_sub(self.at);
+                if self.waiting {
+                    self.watch(areas, data, base, i, prefix);
+                }
                 for bytes in data.parts(self.at - base, prefix) {
                     self.add_literals(areas, bytes);
                 }
                 self.at += prefix;
                 self.pending += prefix;
                 self.running = 1 << self.best_map(areas);
+                self.promoted = true;
+                self.waiting = false;
                 if self.running == 1 && self.literals >= MODEL_SAMPLE / 2 && self.plain_literals(areas, data, base, i) {
                     self.model_state = ModelState::Plain;
                 } else if self.running == 1
@@ -571,6 +587,9 @@ impl Builder {
                 } else {
                     self.start_complex(areas, data, base, i);
                 }
+            }
+            if self.waiting {
+                self.watch(areas, data, base, i, end - self.at);
             }
             for bytes in data.parts(self.at - base, end - self.at) {
                 self.add_literals(areas, bytes);
@@ -673,6 +692,38 @@ impl Builder {
             && plain.min(contextual) >= fixed
     }
 
+    /// Decides on the map of 2 contexts before the next `len` literals. Until a literal selects its second context,
+    /// its splitter would repeat the one context, and the close would take that context for its shorter map. So the
+    /// splitter starts at the first such literal, with the literals so far. The second context follows a byte of a
+    /// UTF-8 sequence or a control byte. A control byte or a byte that UTF-8 never holds rules the map out.
+    fn watch(&mut self, areas: &mut Areas<'_>, data: impl InputBytes, base: usize, commands: usize, len: usize) {
+        let (mut p1, mut p2) = (self.p1, self.p2);
+        for bytes in data.parts(self.at - base, len) {
+            for &byte in bytes {
+                if UTF8_SIMPLE[utf8_context(p1, p2)] != 0 {
+                    self.waiting = false;
+                    if matches!(p1, 0x80..=0xbf | 0xc2..=0xf4) {
+                        self.start_simple(areas, data, base, commands);
+                    }
+                    return;
+                }
+                (p1, p2) = (byte, p1);
+            }
+        }
+    }
+
+    /// Starts the splitter with 2 contexts and gives it the parsed literals so far.
+    fn start_simple(&mut self, areas: &mut Areas<'_>, data: impl InputBytes, base: usize, commands: usize) {
+        let c = 1;
+        let area = &mut areas.literal[c];
+        let mut splitter = Splitter::new(area, CONTEXTS[c], 256, 512, bits(400));
+        self.visit_prefix(data, base, &areas.commands[..commands], |bytes, _, before| {
+            splitter.add_mapped(area, bytes, &UTF8_SIMPLE, before)
+        });
+        self.literal[c] = splitter;
+        self.running |= 1 << c;
+    }
+
     /// Starts the splitter with 13 contexts and gives it the parsed literals so far.
     fn start_complex(&mut self, areas: &mut Areas<'_>, data: impl InputBytes, base: usize, commands: usize) {
         let c = 2;
@@ -690,6 +741,12 @@ impl Builder {
         if self.model_state == ModelState::Deferred {
             self.literal[2] = Splitter::new(&mut areas.literal[2], CONTEXTS[2], 256, 512, bits(400));
             self.model_state = ModelState::Replaying(LiteralCursor::new(self.before));
+            return;
+        }
+        if self.model_state == ModelState::Selected && self.running & 0b100 != 0 && self.running != 0b100 {
+            if !self.race_over {
+                self.race(areas, later);
+            }
             return;
         }
         if self.maps < 3 || self.model_state != ModelState::Comparing {
@@ -713,6 +770,32 @@ impl Builder {
         if total(2) > total(first) - total(first) / 16 {
             self.running &= 0b011;
         }
+    }
+
+    /// Stops the splitter of 13 contexts when it is behind and cannot win the meta-block at its current rate. The
+    /// rate is the estimated bits since the last window, and the rest of the longest meta-block continues at that
+    /// rate. That splitter takes most of the time of the literal maps, and the close takes the map of fewer bits.
+    /// An estimate reads each histogram, so the comparisons end when the map of 13 contexts takes the lead.
+    fn race(&mut self, areas: &Areas<'_>, later: usize) {
+        let costs = self.map_bits(areas);
+        let other = (self.running & 0b011).trailing_zeros() as usize;
+        let now = [other, 2].map(|c| costs[c].0 + costs[c].1);
+        if now[1] <= now[0] {
+            self.race_over = true;
+            return;
+        }
+        let at = self.at - self.start;
+        if let Some((before_at, before)) = self.raced
+            && at > before_at
+        {
+            #[expect(clippy::cast_possible_wrap, reason = "a meta-block holds at most 2^24 bytes")]
+            let (span, later) = ((at - before_at) as i64, later as i64);
+            let end = |k: usize| now[k] + (now[k] - before[k]) / span * later;
+            if end(1) >= end(0) {
+                self.running &= 0b011;
+            }
+        }
+        self.raced = Some((at, now));
     }
 
     /// The running map with the lowest estimated cost for its symbols and codes.

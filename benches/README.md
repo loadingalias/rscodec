@@ -2114,3 +2114,37 @@ The saved rival times come from another run, so the counts compare the four opti
 
 A lighter candidate search loses more cases than it wins: the candidates are not the main cost of a search.
 The quality 5 parse wins the most cases, because its bytes pass the range that mbrotli qualities 5 to 9 cover. [Paired times](results/c307-brotli-q4-candidates-paired.csv)
+
+### Stop Literal Models That Cannot Win
+
+The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.
+At 1 MiB and quality 4, the 13-context model counted each literal of the 15 inputs, and the close kept it for 39% of them. It lost on all of `mozilla` and `sao`.
+At 512 B and 4 KiB, qualities 5 and 6 ran the 2-context model on each literal, and the close kept it for 4% to 5% of them.
+
+Two changes reduce that work. The first compares both models at each 64 KiB window. It stops the 13-context model when that model is behind and cannot win the longest meta-block at its rate since the last window.
+The comparisons end when the 13-context model takes the lead. All 174 cells keep their bytes with this change.
+A first form stopped the model on the rate alone and enlarged 1 MiB `samba` past its Google total at quality 6. An estimate in one pass enlarged 1 MiB `osdb` by 2.4%.
+
+The second starts the 2-context model only when a literal selects its second context. Until then its splitter repeats the plain model, and the close prefers the shorter map.
+The second context follows a byte of a UTF-8 sequence or a control byte. A control byte, or a byte that UTF-8 never holds, rules the model out for the meta-block.
+This changes nine cells, all of `mr` and `x-ray`: from 0.13% fewer bytes at 512 B to 0.60% more on 64 KiB `mr`. Each stays below 98% of its Google total.
+Sessions give the one-call bytes for all 174 cells. Rscodec, Google, mbrotli, and burli recovered all 12,080 streams of `mr`, `x-ray`, and `twitter` at qualities 5 and 6.
+
+One process on each host linked `be0c70b`, the race alone, and both changes. Each ran seven rounds in one call and in 4 KiB sessions.
+
+| Ratio to `be0c70b` | Graviton4 | Xeon |
+| --- | --- | --- |
+| Race, 1 MiB `mozilla`, quality 4, one call and session | 0.868 and 0.867 | 0.871 and 0.875 |
+| Race, 1 MiB `mozilla`, qualities 5 and 6 | 0.950 to 0.962 | 0.937 to 0.957 |
+| Race, 1 MiB `sao`, qualities 4 to 6 | 0.946 to 0.972 | 0.947 to 0.989 |
+| Race, 1 MiB `osdb` and `ooffice`, qualities 4 to 6 | 0.999 to 1.023 | 1.006 to 1.028 |
+| Both changes, 512 B, qualities 5 and 6, median of 60 cells | 0.975 | 0.976 |
+| Both changes, 4 KiB, qualities 5 and 6, median of 60 cells | 0.983 | 0.985 |
+| Both changes, 4 KiB, qualities 5 and 6, best cell | 0.925 on `mozilla` | 0.919 on `mozilla` |
+
+The race reads each histogram at a comparison, which costs up to 2.8% where the 13-context model runs on.
+In the measured build, quality 4 took a median 0.7% longer on Graviton4 and 0.4% longer on Xeon, because each command called the new test.
+The committed code tests a flag before that call. On the Mac, quality 4 then retired 0.2% to 0.4% more instructions on three cells. The next host screen measures the committed code.
+On Xeon, one-call 64 KiB `citm_catalog` at quality 6 gave 0.409 and 0.439: the baseline took 2.4 times as long as both changed builds in that process.
+This is the cell that gave 2.370 for one build in the row prefetch trial. The cause is unknown, and it is not a result of these changes.
+[Paired times](results/c307-brotli-literal-models-paired.csv) · [Graviton4 list](results/c307-brotli-literal-models-graviton4-screen-plan.csv) · [Xeon list](results/c307-brotli-literal-models-xeon-screen-plan.csv)
