@@ -2139,6 +2139,20 @@ Paired runs compared the 1.5 MiB and 3 MiB four-entry tables with `a4a3724`. Eac
 The search took about the same time. The 1.5 MiB table wrote a median 1.7% more bytes at 64 KiB and 4.2% more at 1 MiB, so a faster rival became eligible.
 The projection multiplies each screen time at `a4a3724` by its paired ratio. It compares the result with the saved first-pass rival times at `962a134`. [Paired times](results/c307-brotli-q4-bucket-paired.csv)
 
+### Batched Stores at Qualities 5 and 6
+
+At `ea491de`, quality 4 writes the stream of quality 5. A Mac profile of 1 MiB `mozilla` at quality 5 put 26% of the samples in the parse loop, mostly after the stores of copied and skipped positions.
+A trial hashed up to eight positions, prefetched their rows, and then stored them in the same order. It kept every byte. The trial did not enter the encoder.
+A paired run compared it with `ea491de` and with an identical control build, nine rounds for each cell at qualities 5 and 6.
+
+| Against `ea491de`, median | Control | Batched stores | Largest batched ratio |
+| --- | ---: | ---: | --- |
+| Graviton4 | 1.001 | 1.039 | 1.199, 1 MiB `nci` session at quality 5 |
+| Xeon | 0.999 | 1.020 | 1.103, 64 KiB `citm_catalog` session at quality 6 |
+
+No case moved below 5% on either host. The hosts do not wait on these stores as the Mac profile suggested, so the extra hash and prefetch work is a net cost.
+[Paired times](results/c307-brotli-batched-stores-paired.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.
