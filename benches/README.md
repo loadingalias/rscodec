@@ -2115,6 +2115,30 @@ The saved rival times come from another run, so the counts compare the four opti
 A lighter candidate search loses more cases than it wins: the candidates are not the main cost of a search.
 The quality 5 parse wins the most cases, because its bytes pass the range that mbrotli qualities 5 to 9 cover. [Paired times](results/c307-brotli-q4-candidates-paired.csv)
 
+### Quality 4 With a Bucket Finder
+
+A Mac profile at `a4a3724` put about 73% of quality-4 time in the match search. Most samples followed window loads of key matches that did not extend the best copy.
+A trial finder stored each position with its eight data bytes, in buckets. A candidate loaded the window only when all eight bytes matched. The trial did not enter the encoder.
+
+| Bucket finder at quality 4 | Cells over the Google limit, of 58 |
+| --- | ---: |
+| One entry for each hash, 2^17 or 2^18 entries | 20 |
+| Two entries, 2^16 or 2^17 buckets | 16 |
+| Four entries, 2^15 or 2^16 buckets, the oldest replaced | 2 |
+| Eight entries, 2^15 buckets, the oldest replaced | 1 |
+
+Paired runs compared the 1.5 MiB and 3 MiB four-entry tables with `a4a3724`. Each cell ran nine rounds in one process.
+
+| Quality 4, against `a4a3724` | Graviton4 | Xeon |
+| --- | ---: | ---: |
+| Median time, 1.5 MiB table | 0.988 | 1.022 |
+| Median time, 3 MiB table | 0.994 | 1.040 |
+| Projected one-call cases over 5%, `a4a3724` and 1.5 MiB table | 14 and 28 | 22 and 30 |
+| Projected session cases over 5% | 11 and 23 | 17 and 29 |
+
+The search took about the same time. The 1.5 MiB table wrote a median 1.7% more bytes at 64 KiB and 4.2% more at 1 MiB, so a faster rival became eligible.
+The projection multiplies each screen time at `a4a3724` by its paired ratio. It compares the result with the saved first-pass rival times at `962a134`. [Paired times](results/c307-brotli-q4-bucket-paired.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.
