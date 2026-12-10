@@ -2255,6 +2255,20 @@ At `e1d8db0` the distance walk built a prefix code for each parameter set to pri
 
 4 KiB `reymont` took about 6% less time and `sao` about 5% less on Xeon. [Paired times](results/c307-brotli-estimated-walk-paired.csv)
 
+### Five-Byte Short Keys for Decimal Data
+
+On 64 KiB `canada`, 60% of the samples were in the search of the short table. Its four-byte keys filled each row of 32 positions with short copies of digits.
+A decimal prefix now gives the short table five-byte keys, as the long table and Google's hasher for these qualities use. 21 cells change, each under its Google limit.
+
+| `canada`, against `192a92c` | Bytes | Graviton4 time | Xeon time |
+| --- | ---: | --- | --- |
+| 512 B | +0.63% | 1.005 to 1.037 | 1.004 to 1.016 |
+| 4 KiB | −1.15% | 0.969 to 1.009 | 0.978 to 0.995 |
+| 64 KiB | −1.33% | 0.935 to 0.988 | 0.951 to 0.972 |
+| 1 MiB | −0.08% | 0.973 to 1.009 | 0.983 to 0.994 |
+
+At 64 KiB, quality 5 now writes fewer bytes than mbrotli qualities 6 to 9. Nine `reymont` and `samba` cells change by at most 0.006%. [Paired times](results/c307-brotli-decimal-short-key-paired.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.

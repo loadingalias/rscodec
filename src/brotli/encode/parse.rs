@@ -607,10 +607,11 @@ impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32> Tagged<'a, KEY
 
     #[inline]
     fn key_bytes(&self) -> u32 {
-        if BYTES == 5 && self.prefix == Prefix::Words {
-            6
-        } else {
-            BYTES
+        // Decimal data fills the rows of four-byte keys with short copies of digits.
+        match (BYTES, self.prefix) {
+            (5, Prefix::Words) => 6,
+            (4, Prefix::Numbers) => 5,
+            _ => BYTES,
         }
     }
 
