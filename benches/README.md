@@ -2209,6 +2209,19 @@ They change only with the best copy, as mbrotli's search keeps them. At `8a28ac3
 
 On Xeon, 64 KiB `reymont` and `mr` took 9% less time. [Paired times](results/c307-brotli-candidate-word-paired.csv)
 
+### Host Screen at `b1fcde4`
+
+One stack position, shipped build, qualities 5 and 6 against the eligible rivals of the screen at `a4a3724`. Quality 4 writes the stream of quality 5, so it counts each quality-5 case again.
+
+| Cases more than 5% behind | Graviton4 one call | Graviton4 sessions | Xeon one call | Xeon sessions | All |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `a4a3724`, qualities 4 to 6 | 18 | 13 | 33 | 24 | 88 |
+| `b1fcde4`, qualities 4 to 6 | 9 | 6 | 14 | 10 | 39 |
+
+On Graviton4, one-call 4 KiB `reymont` at quality 6 took 48.6 ms against 34.4 ms in sessions, while mbrotli quality 5 took 68.9 ms in the same cell. That case is host noise, so 38 cases remain.
+The largest: Xeon sessions of 1 MiB `mozilla` (1.31 and 1.44, against 1.11 and 1.09 in one call), 64 KiB `canada` at quality 5 (1.12 to 1.16), and 4 KiB `sao` (1.06 to 1.13).
+[Xeon](results/c307-brotli-b1fcde4-xeon-screen.csv) · [Graviton4](results/c307-brotli-b1fcde4-graviton4-screen.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.
