@@ -2148,3 +2148,24 @@ The committed code tests a flag before that call. On the Mac, quality 4 then ret
 On Xeon, one-call 64 KiB `citm_catalog` at quality 6 gave 0.409 and 0.439: the baseline took 2.4 times as long as both changed builds in that process.
 This is the cell that gave 2.370 for one build in the row prefetch trial. The cause is unknown, and it is not a result of these changes.
 [Paired times](results/c307-brotli-literal-models-paired.csv) · [Graviton4 list](results/c307-brotli-literal-models-graviton4-screen-plan.csv) · [Xeon list](results/c307-brotli-literal-models-xeon-screen-plan.csv)
+
+### Host Screen at `a4a3724`
+
+Both hosts ran the lists of the literal-model change at one stack position with the shipped build. This screen measures the committed code.
+
+| Host | Calling mode | Rscodec faster | More than 5% slower at `cb2bb20` and at `a4a3724` |
+| --- | --- | ---: | --- |
+| Graviton4 | One call | 146 | 28 and 18 |
+| Graviton4 | Session | 153 | 20 and 13 |
+| Xeon 6975P-C | One call | 138 | 34 and 33 |
+| Xeon 6975P-C | Session | 148 | 25 and 24 |
+| Both | Both | 585 of 696 | 107 and 88 |
+
+| Cases more than 5% slower at `a4a3724` | 4 KiB | 64 KiB | 1 MiB | All |
+| --- | ---: | ---: | ---: | ---: |
+| Quality 4 | 4 | 38 | 16 | 58 |
+| Quality 5 | 4 | 4 | 10 | 18 |
+| Quality 6 | 4 | 1 | 7 | 12 |
+
+Xeon holds 57 of the 88 cases. Mbrotli selects an AVX-512 build of its search at run time on that host, and the rscodec encoder has one build for the x86-64 baseline.
+[Graviton4 times](results/c307-brotli-a4a3724-graviton4-screen.csv) · [Xeon times](results/c307-brotli-a4a3724-xeon-screen.csv)
