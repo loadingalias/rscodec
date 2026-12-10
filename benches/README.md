@@ -2222,6 +2222,12 @@ On Graviton4, one-call 4 KiB `reymont` at quality 6 took 48.6 ms against 34.4 ms
 The largest: Xeon sessions of 1 MiB `mozilla` (1.31 and 1.44, against 1.11 and 1.09 in one call), 64 KiB `canada` at quality 5 (1.12 to 1.16), and 4 KiB `sao` (1.06 to 1.13).
 [Xeon](results/c307-brotli-b1fcde4-xeon-screen.csv) · [Graviton4](results/c307-brotli-b1fcde4-graviton4-screen.csv)
 
+### A Candidate Measured Out of Line
+
+mbrotli measures a candidate in a function that the candidate loop calls, and returns the result by value. A trial applied this to the row search at `b1fcde4`. It kept every byte.
+Paired medians against `b1fcde4`: Graviton4 0.997 against a control of 0.999, and Xeon 1.003 against 0.998. No case moved, so the encoder keeps the inlined measurement.
+[Paired times](results/c307-brotli-measure-out-of-line-paired.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.
