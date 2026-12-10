@@ -749,13 +749,6 @@ pub(super) fn smoothed_code(counts: &[u32], code: &mut Code, scratch: &mut Scrat
     build(counts, counts, code, &mut scratch.tree)
 }
 
-/// The bits of the code of `counts` without smoothing, with the symbols that it codes.
-pub(super) fn raw_code(counts: &[u32], alphabet: usize, code: &mut Code, scratch: &mut Scratch) -> u64 {
-    symbols_of(counts, code);
-    let data = build(counts, counts, code, &mut scratch.tree);
-    header_bits(code, alphabet, scratch) + data
-}
-
 /// The bits of the header of a code.
 fn header_bits(code: &Code, alphabet: usize, scratch: &mut Scratch) -> u64 {
     let mut cost = Count(0);

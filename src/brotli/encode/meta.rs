@@ -3,11 +3,13 @@
 
 use super::super::tables::COMMANDS;
 use super::bits::Bits;
-use super::code::{ALPHABET_MAX, Code, Lengths, Scratch, raw_code};
+use super::code::{ALPHABET_MAX, Lengths, Scratch};
 use super::history::InputBytes;
 use super::literal::{CONTEXTS as CONTEXTS_LITERAL, Counts, Map, Mode, cluster};
 use super::parse::{Command, Distances, PackedCommand};
-use super::split::{Area, Split, Splitter, UTF8_COMPLEX, UTF8_SIMPLE, bits, entropy, log2, utf8_context};
+use super::split::{
+    Area, Split, Splitter, UTF8_COMPLEX, UTF8_SIMPLE, bits, entropy, histogram_bits, log2, utf8_context,
+};
 use super::store::{Codes, DISTANCE_SYMBOLS, Header, Switches, distance_bits, put_header};
 
 /// The longest input of a meta-block.
@@ -1054,11 +1056,10 @@ impl Builder {
             let params = if !walks {
                 Distances::default()
             } else {
-                let (mut h, mut code) = ([0_u32; DISTANCE_SYMBOLS], Code::NEW);
+                let mut h = [0_u32; DISTANCE_SYMBOLS];
                 walk(|params| {
                     let extra = histogram(params, &mut h);
-                    let alphabet = params.alphabet();
-                    raw_code(&h[..alphabet], alphabet, &mut code, scratch) + extra
+                    (histogram_bits(&h[..params.alphabet()]) + bits(extra.cast_signed())).cast_unsigned()
                 })
             };
             let single = &mut areas.single;

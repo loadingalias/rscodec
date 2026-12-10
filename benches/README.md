@@ -2243,6 +2243,18 @@ For each set it mapped every distance code, and each code below 16 added to one 
 The encoder keeps version 3. Text gives few equal long codes, so a sort costs more than it saves. All 174 cells keep their bytes in each version.
 [Paired times](results/c307-brotli-distance-walk-paired.csv)
 
+### Estimate the Distance Parameters
+
+At `e1d8db0` the distance walk built a prefix code for each parameter set to price it exactly. Now it prices each set with the estimate of the splitters, as Google's encoder estimates a population cost.
+63 of 174 cells change, by −0.019% to +0.018%. Each stays at or below its Google limit, four decoders recover each changed stream, and sessions give the one-call bytes.
+
+| Against `e1d8db0`, paired medians | Control | 512 B | 4 KiB | 64 KiB | 1 MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Xeon | 0.996 | 0.994 | 0.936 | 0.999 | 0.995 |
+| Graviton4 | 1.000 | 1.001 | 0.954 | 1.000 | 1.002 |
+
+4 KiB `reymont` took about 6% less time and `sao` about 5% less on Xeon. [Paired times](results/c307-brotli-estimated-walk-paired.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.

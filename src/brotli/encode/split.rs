@@ -128,6 +128,22 @@ impl Sums {
     }
 }
 
+/// The estimated bits of the symbols of `counts` and of their code, as the splitters estimate them: a code of at most
+/// 4 symbols lists them, and a longer code takes Google's estimate.
+pub(super) fn histogram_bits(counts: &[u32]) -> i64 {
+    let (mut sums, mut used) = (Sums::ZERO, 0);
+    each_counted(counts, |_, count| {
+        sums.add(0, count);
+        used += 1;
+    });
+    sums.cost()
+        + if used <= 4 {
+            bits(5 + 8 * used)
+        } else {
+            code_bits(counts, sums.total)
+        }
+}
+
 /// The estimated bits of the code of `counts`, whose sum is `total`, as Google's encoder estimates them.
 fn code_bits(counts: &[u32], total: u64) -> i64 {
     // The count of each code length, and of the repeat code of zeros at 17.
