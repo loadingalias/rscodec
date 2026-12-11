@@ -2382,6 +2382,35 @@ The encoder now inlines the symbol step and the distance step, and keeps the lit
 On Xeon, one-call 1 MiB `x-ray` took 9% more with the prefetch alone at quality 6, and with both changes at quality 5. That effect does not follow the change.
 With the prefetch and the two steps, the median of all cells against `b200381` is 0.978 on Xeon and 0.987 on Graviton4. [Paired times](results/c307-brotli-row-lines-paired.csv)
 
+### Host Screens at `b200381` and `b2b1a4c`
+
+One stack position, shipped build, qualities 5 and 6 against the plans of `5512eb3`: the encoder writes the same bytes. Quality 4 counts each quality-5 case again.
+
+| Cases more than 5% behind, one pass | Graviton4 one call | Graviton4 sessions | Xeon one call | Xeon sessions | All |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `5512eb3` | 5 | 1 | 7 | 6 | 19 |
+| `b200381` | 4 | 3 | 0 | 3 | 10 |
+| `b2b1a4c` | 2 | 1 | 2 | 3 | 8 |
+
+One pass does not resolve a case near the limit. At `b200381` on Graviton4, each codec took 1.2 to 2.2 times its earlier time in two processes: 64 KiB `xml` and a 512 B `reymont` session. They give 3 of the 10 cases.
+At `b2b1a4c`, one-call 1 MiB `nci` at quality 5 gives 4 of the 8 cases: 1.25 on Xeon and 1.09 on Graviton4 in the one pass.
+So the run at `b2b1a4c` then timed seven passes of the 16 groups with a case at 0.93 or more at `b200381`. The table gives the median time of rscodec over that of its fastest eligible rival.
+
+| Seven passes at `b2b1a4c` | Xeon | Graviton4 |
+| --- | ---: | ---: |
+| 1 MiB `mozilla` session, quality 6 | 1.35 | 1.24 |
+| 1 MiB `mozilla` session, quality 5 | 1.21 | 1.05 |
+| 1 MiB `xml`, quality 5 | 1.03 | 1.05 |
+| 1 MiB `xml`, quality 6 | 0.99 | 1.03 |
+| 1 MiB `samba`, quality 5 | 1.02 | 1.01 |
+| 1 MiB `nci`, quality 5 | 0.93 | 1.02 |
+| 4 KiB `sao`, quality 6 | 1.02 | 0.99 |
+
+Each other case of the 32 is at 1.01 or less. By these medians, the cases over 5% are the `mozilla` sessions on both hosts and 1 MiB `xml` at quality 5 on Graviton4, which is at the limit: 1.051 by the median and 1.043 by the mean.
+The `mozilla` sessions face mbrotli quality 6, whose sessions write 142 bytes fewer than rscodec quality 6 and 411 fewer than quality 5. That byte step is 0.009% and 0.026%.
+On the Graviton4 host of this run, the 1 MiB cells of each codec took 3% to 18% more than on the host of the screen before. Compare times only inside one run.
+[Xeon](results/c307-brotli-b2b1a4c-xeon-screen.csv) · [Graviton4](results/c307-brotli-b2b1a4c-graviton4-screen.csv) · [Seven passes, Xeon](results/c307-brotli-b2b1a4c-xeon-near.csv) · [Seven passes, Graviton4](results/c307-brotli-b2b1a4c-graviton4-near.csv) · [Their plan](results/c307-brotli-b2b1a4c-xeon-near-plan.csv) · [`b200381`, Xeon](results/c307-brotli-b200381-xeon-screen.csv) · [`b200381`, Graviton4](results/c307-brotli-b200381-graviton4-screen.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.
