@@ -2349,13 +2349,38 @@ The M1 Pro retired the same instructions within 1%, so the gain is the stall and
 With all three changes on Xeon, 1 MiB `xml` took 0.91 to 0.92, 1 MiB `samba` 0.92 to 0.94, and 4 KiB `sao` at quality 6 took 0.97.
 On Graviton4, 1 MiB `xml` took 0.94 and 1 MiB `samba` 0.94 to 0.97. [Paired times](results/c307-brotli-search-result-paired.csv)
 
+### Both Cache Lines of a 32-Slot Row
+
+The parse prefetches the tag row and the position row of the next search. A row of 32 positions holds two cache lines, and the prefetch named only the first.
+A Graviton4 profile of 1 MiB `xml` at `b200381` put 36% of the cycles of quality 6 in the long search. The prefetch now names each line of the row. All 174 cells keep their bytes.
+
+| Against `b200381`, median | 512 B | 4 KiB | 64 KiB | 1 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Xeon, quality 5 | 1.009 | 1.009 | 1.008 | 1.000 |
+| Xeon, quality 6 | 0.989 | 0.982 | 0.973 | 0.948 |
+| Graviton4, quality 5 | 1.000 | 0.999 | 0.991 | 0.990 |
+| Graviton4, quality 6 | 0.996 | 0.989 | 0.981 | 0.931 |
+
+Quality 6 has rows of 32 positions in both tables. Quality 5 has them only in its short table, which holds 1 MiB and stays in the near caches.
+There the second prefetch is only work: quality 5 took 0.9% more below 128 KiB on Xeon. The inlined steps below return more than that.
+On Graviton4, 1 MiB `sao`, `ooffice`, and `dickens` at quality 6 took 0.89 to 0.91. [Paired times](results/c307-brotli-row-lines-paired.csv)
+
 ### Inlined Output Steps
 
 A trial inlined the three steps that write a command: its symbol, its literals, and its distance. It kept every byte.
-Two identical builds gave a control of 1.001 on Xeon and 1.000 on Graviton4. The inlined steps gave a median of 0.989 on Xeon and 0.995 on Graviton4.
-But `x-ray` at 64 KiB and 1 MiB took 1.24 to 1.28 on Graviton4 and 1.06 to 1.18 on Xeon. Its literal loop compiled worse inside the larger function.
-Without the literal step, the M1 Pro retired 0.5% fewer instructions, which is too little for a host run.
-The encoder keeps the three calls. [Paired times](results/c307-brotli-output-steps-paired.csv)
+Two identical builds gave a control of 1.001 on Xeon and 1.000 on Graviton4. The three inlined steps gave a median of 0.989 on Xeon and 0.995 on Graviton4.
+But `x-ray` at 64 KiB and 1 MiB took 1.24 to 1.28 on Graviton4 and 1.06 to 1.18 on Xeon. Its literal loop compiled worse inside the larger function. [Paired times](results/c307-brotli-output-steps-paired.csv)
+
+The encoder now inlines the symbol step and the distance step, and keeps the literal step out of line.
+
+| Against the build with both lines prefetched, median | 512 B | 4 KiB | 64 KiB | 1 MiB | All |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Xeon | 0.990 | 0.983 | 0.979 | 0.987 | 0.985 |
+| Graviton4 | 0.998 | 0.993 | 0.995 | 0.994 | 0.995 |
+
+`x-ray` took 0.99 to 1.00 on Graviton4. On Xeon it took up to 1.7% more at 4 KiB.
+On Xeon, one-call 1 MiB `x-ray` took 9% more with the prefetch alone at quality 6, and with both changes at quality 5. That effect does not follow the change.
+With the prefetch and the two steps, the median of all cells against `b200381` is 0.978 on Xeon and 0.987 on Graviton4. [Paired times](results/c307-brotli-row-lines-paired.csv)
 
 ### Stop Literal Models That Cannot Win
 

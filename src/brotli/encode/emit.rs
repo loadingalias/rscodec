@@ -100,6 +100,9 @@ impl Data {
         true
     }
 
+    // Inlined with `copy`: one call for each command in place of three. The literal step stays out of line, because
+    // its loop compiled worse inside `emit`, and `x-ray` took 24% to 28% more time on Graviton4.
+    #[inline(always)]
     fn symbol(&mut self, view: &View<'_>, cmd: Command, w: &mut Bits<'_>) {
         let kind = self.switches[1].next(&view.command, w);
         put_code(w, view.command_codes[kind * ALPHABET_MAX + usize::from(cmd.symbol)]);
@@ -180,6 +183,7 @@ impl Data {
     }
 
     /// Writes the distance of a copy that has one, and moves past the copy.
+    #[inline(always)]
     fn copy(
         &mut self,
         view: &View<'_>,

@@ -703,7 +703,10 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<
     fn prefetch(&self, data: impl InputBytes, at: usize) {
         let (key, _) = self.hash(data, at);
         prefetch(&self.tags[key]);
-        prefetch(&self.positions[key]);
+        // A row of 32 positions holds two cache lines.
+        for line in self.positions[key].as_chunks::<16>().0 {
+            prefetch(line);
+        }
     }
 
     // The arithmetic of a store and a search wraps: positions, lengths, and slots stay far below the limits of their
