@@ -829,6 +829,42 @@ The 295 repeated-input cases per build measure the same chunk on every call. The
 For repeated 4 KiB `ooffice` at quality 8, the shipped and native Xeon builds took 1.56% and 0.91% longer than `burli`.
 The Graviton4 builds took 8.23% and 9.08% less time than `burli`. The earlier shipped Graviton4 decoder took 2.94 times as long. [Distance-one match at the output limit](#brotli-copies-at-the-end-of-the-output)
 
+## Brotli Encoder Release Comparison at `8c78a71`
+
+The encoder ran the release method on Xeon 6975P-C and Graviton4, in the shipped build and with `-C target-cpu=native`.
+Each build encoded the C305 cells of qualities 4 to 6 in one call and in sessions, with each rival and runner-up of the plans, at eight stack positions.
+A win requires all eight rscodec medians to beat all eight medians of the fastest rival that writes no more bytes. The gap compares the means of the eight medians.
+Quality 4 writes the stream of quality 5 and faces its rivals.
+
+| Host | Build and raw timings | One call: wins / ties / losses | Over 5% | Sessions: wins / ties / losses | Over 5% |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C | [shipped](results/c307-brotli-release-8c78a71-xeon-shipped.csv) | 157 / 13 / 4 | 4 | 164 / 4 / 6 | 4 |
+| Xeon 6975P-C | [native](results/c307-brotli-release-8c78a71-xeon-native.csv) | 161 / 4 / 9 | 3 | 163 / 5 / 6 | 4 |
+| Graviton4 | [shipped](results/c307-brotli-release-8c78a71-graviton4-shipped.csv) | 170 / 3 / 1 | 0 | 170 / 2 / 2 | 1 |
+| Graviton4 | [native](results/c307-brotli-release-8c78a71-graviton4-native.csv) | 166 / 7 / 1 | 0 | 167 / 3 / 4 | 1 |
+
+Across the 1,392 cases, rscodec won 1,318 (94.7%), tied 41, and lost 33. Each rscodec stream had its planned bytes. All 11,136 rscodec rows recorded zero heap allocations after setup.
+[All 1,392 case scores](results/c307-brotli-release-8c78a71-scores.csv)
+
+The cases over 5% on one host or build, and the same cases elsewhere. Each rival is mbrotli:
+
+| Case | Rival | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 MiB `mozilla` session, quality 6 | quality 6 | +46.36% | +43.64% | +10.98% | +51.95% |
+| 1 MiB `mozilla` session, quality 5 | quality 6 | +23.95% | +21.87% | −3.56% | +1.79% |
+| 1 MiB `mozilla` session, quality 4 | quality 6 | +24.05% | +21.92% | −3.71% | +1.49% |
+| One-call 1 MiB `mozilla`, quality 5 | quality 6 | +7.98% | +6.44% | −9.79% | −6.83% |
+| One-call 1 MiB `mozilla`, quality 4 | quality 6 | +7.88% | +6.44% | −9.77% | −6.71% |
+| One-call 1 MiB `xml`, quality 4 | quality 6 | +6.25% | +3.75% | +0.23% | +2.14% |
+| One-call 1 MiB `xml`, quality 5 | quality 6 | +5.54% | +3.74% | +0.31% | +2.24% |
+| 4 KiB `sao` session, quality 6 | quality 9 | +6.14% | +6.91% | +2.09% | +3.18% |
+| One-call 4 KiB `sao`, quality 6 | quality 9 | +2.00% | +13.82% | +1.88% | +2.81% |
+
+The ranges are tight apart from two medians. One-call 1 MiB `mozilla` at quality 5 took 7.43 to 7.59 ms on Xeon, against 6.92 to 7.00 ms for mbrotli quality 6.
+That cell writes 16 bytes more than mbrotli quality 6, which makes the faster rival eligible. 4 KiB `sao` at quality 6 took about 140 µs on Xeon against about 132 µs in each build and mode.
+Its +13.82% holds one native median of 215.0 µs, against 138 µs at the seven other positions. Its +2.00% holds one mbrotli median of 176.1 µs, against 131 to 133 µs.
+The single-run screen gave smaller Xeon ratios for two of these cases: 1.044 for one-call `mozilla` and 1.022 for the `sao` session. [Screen](#host-screen-at-8c78a71)
+
 ## Brotli Encoder Comparison at `8bb7278`
 
 The development comparison covered nine of the 58 file and cut pairs on each host.
