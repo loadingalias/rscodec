@@ -3,8 +3,11 @@
 //! The caller lends the [`Decoder`] its table arena and its window, and owns the decoder itself, about 40 KiB.
 //! Decoding allocates nothing. Each call counts the bytes that it writes against the work limit of the call.
 
+mod encode;
 mod prefix;
 mod tables;
+
+pub use encode::{Encoder, Flush, Quality, SetupError};
 
 use core::fmt;
 

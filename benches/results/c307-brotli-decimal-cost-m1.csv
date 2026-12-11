@@ -1,0 +1,15 @@
+input,chunk_bytes,operation,build,codec,quality,chunks,output_bytes,elapsed_ns
+canada,1048576,session,current,rscodec,4,2,492002,38374166
+canada,1048576,session,trial,rscodec,4,2,486901,39136916
+canada,1048576,session,trial,mbrotli,5,2,489933,38474709
+canada,1048576,session,trial,mbrotli,6,2,476655,45830458
+canada,4096,encode,trial,rscodec,4,256,302765,31509875
+canada,4096,encode,trial,mbrotli,5,256,302399,28856250
+canada,4096,encode,current,rscodec,4,256,304271,32314333
+reymont,512,encode,current,rscodec,4,2048,568683,37206500
+reymont,512,encode,trial,rscodec,4,2048,568705,40824083
+reymont,512,encode,trial,mbrotli,7,2048,568696,49163541
+reymont,512,session,trial,rscodec,4,2048,568705,40931709
+reymont,512,session,trial,mbrotli,7,2048,568696,49168208
+reymont,512,session,trial,mbrotli,8,2048,568696,49531708
+reymont,512,session,current,rscodec,4,2048,568683,36845542

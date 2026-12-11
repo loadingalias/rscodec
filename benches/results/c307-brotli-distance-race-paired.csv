@@ -1,0 +1,1441 @@
+host,input,chunk_bytes,quality,calling_mode,build,output_bytes,min_ns,median_ns
+Xeon,dickens,512,5,one call,6afcfc3,590824,53010800,53058219
+Xeon,dickens,512,5,one call,no call for empty literals,590824,52760385,52971343
+Xeon,dickens,512,5,one call,and the distance race,590824,52658554,52712430
+Xeon,dickens,512,5,session,6afcfc3,590824,53005220,53296372
+Xeon,dickens,512,5,session,no call for empty literals,590824,52926069,53381822
+Xeon,dickens,512,5,session,and the distance race,590824,52723625,52922643
+Xeon,dickens,512,6,one call,6afcfc3,590824,53358340,53473954
+Xeon,dickens,512,6,one call,no call for empty literals,590824,53625236,53699356
+Xeon,dickens,512,6,one call,and the distance race,590824,53189460,53495238
+Xeon,dickens,512,6,session,6afcfc3,590824,53478642,53690961
+Xeon,dickens,512,6,session,no call for empty literals,590824,53615283,53753082
+Xeon,dickens,512,6,session,and the distance race,590824,53040744,53477347
+Xeon,dickens,4096,5,one call,6afcfc3,468658,34543286,34594926
+Xeon,dickens,4096,5,one call,no call for empty literals,468658,34105751,34191559
+Xeon,dickens,4096,5,one call,and the distance race,468658,34147480,34184937
+Xeon,dickens,4096,5,session,6afcfc3,468658,34518059,34598064
+Xeon,dickens,4096,5,session,no call for empty literals,468658,34145131,34263483
+Xeon,dickens,4096,5,session,and the distance race,468658,34213620,34325119
+Xeon,dickens,4096,6,one call,6afcfc3,468657,35147037,35198539
+Xeon,dickens,4096,6,one call,no call for empty literals,468657,34837079,34918361
+Xeon,dickens,4096,6,one call,and the distance race,468657,34623248,34689308
+Xeon,dickens,4096,6,session,6afcfc3,468657,35223608,35355450
+Xeon,dickens,4096,6,session,no call for empty literals,468657,34952056,35059301
+Xeon,dickens,4096,6,session,and the distance race,468657,34729948,34825360
+Xeon,dickens,65536,5,one call,6afcfc3,390935,27917004,28109780
+Xeon,dickens,65536,5,one call,no call for empty literals,390935,27411842,27447492
+Xeon,dickens,65536,5,one call,and the distance race,390935,27498661,27642395
+Xeon,dickens,65536,5,session,6afcfc3,390935,28266454,28395091
+Xeon,dickens,65536,5,session,no call for empty literals,390935,27624691,27680535
+Xeon,dickens,65536,5,session,and the distance race,390935,27733943,27783279
+Xeon,dickens,65536,6,one call,6afcfc3,390760,28569820,28645529
+Xeon,dickens,65536,6,one call,no call for empty literals,390760,28076230,28228779
+Xeon,dickens,65536,6,one call,and the distance race,390760,28099774,28254487
+Xeon,dickens,65536,6,session,6afcfc3,390760,28775993,28808403
+Xeon,dickens,65536,6,session,no call for empty literals,390760,28260291,28367215
+Xeon,dickens,65536,6,session,and the distance race,390760,28293901,28373410
+Xeon,dickens,1048576,5,one call,6afcfc3,695456,43676354,43792764
+Xeon,dickens,1048576,5,one call,no call for empty literals,695456,43100998,43384028
+Xeon,dickens,1048576,5,one call,and the distance race,695456,42658223,42970986
+Xeon,dickens,1048576,5,session,6afcfc3,695456,44200628,44529953
+Xeon,dickens,1048576,5,session,no call for empty literals,695456,43680234,43971017
+Xeon,dickens,1048576,5,session,and the distance race,695456,43136873,43282875
+Xeon,dickens,1048576,6,one call,6afcfc3,686060,47890249,48964129
+Xeon,dickens,1048576,6,one call,no call for empty literals,686060,50598512,51686740
+Xeon,dickens,1048576,6,one call,and the distance race,686060,46736379,47436067
+Xeon,dickens,1048576,6,session,6afcfc3,686060,48598773,49899897
+Xeon,dickens,1048576,6,session,no call for empty literals,686060,51198199,52405160
+Xeon,dickens,1048576,6,session,and the distance race,686060,47346523,48646437
+Xeon,mozilla,512,5,one call,6afcfc3,749384,25855274,25920581
+Xeon,mozilla,512,5,one call,no call for empty literals,749384,25837790,25938476
+Xeon,mozilla,512,5,one call,and the distance race,749384,25901944,25990598
+Xeon,mozilla,512,5,session,6afcfc3,749384,25853551,26012852
+Xeon,mozilla,512,5,session,no call for empty literals,749384,25833020,25961440
+Xeon,mozilla,512,5,session,and the distance race,749384,25896343,25968636
+Xeon,mozilla,512,6,one call,6afcfc3,749384,26754932,26888163
+Xeon,mozilla,512,6,one call,no call for empty literals,749384,26822781,26911125
+Xeon,mozilla,512,6,one call,and the distance race,749384,26699867,26830987
+Xeon,mozilla,512,6,session,6afcfc3,749384,26725106,26807483
+Xeon,mozilla,512,6,session,no call for empty literals,749384,26781042,26829475
+Xeon,mozilla,512,6,session,and the distance race,749384,26659204,26698760
+Xeon,mozilla,4096,5,one call,6afcfc3,685404,13792586,13817028
+Xeon,mozilla,4096,5,one call,no call for empty literals,685404,13651698,13680053
+Xeon,mozilla,4096,5,one call,and the distance race,685404,13686723,13704962
+Xeon,mozilla,4096,5,session,6afcfc3,685404,13844544,13877069
+Xeon,mozilla,4096,5,session,no call for empty literals,685404,13786413,13835689
+Xeon,mozilla,4096,5,session,and the distance race,685404,13899712,13921214
+Xeon,mozilla,4096,6,one call,6afcfc3,685404,14212912,14230241
+Xeon,mozilla,4096,6,one call,no call for empty literals,685404,14178126,14193025
+Xeon,mozilla,4096,6,one call,and the distance race,685404,14123464,14140879
+Xeon,mozilla,4096,6,session,6afcfc3,685404,14274634,14309413
+Xeon,mozilla,4096,6,session,no call for empty literals,685404,14253010,14339250
+Xeon,mozilla,4096,6,session,and the distance race,685404,14230109,14255650
+Xeon,mozilla,65536,5,one call,6afcfc3,658657,9040789,9061377
+Xeon,mozilla,65536,5,one call,no call for empty literals,658657,8961393,8989680
+Xeon,mozilla,65536,5,one call,and the distance race,658657,8997406,9025718
+Xeon,mozilla,65536,5,session,6afcfc3,658657,9430061,9471707
+Xeon,mozilla,65536,5,session,no call for empty literals,658657,9360454,9401132
+Xeon,mozilla,65536,5,session,and the distance race,658657,9398438,9443624
+Xeon,mozilla,65536,6,one call,6afcfc3,658649,9479700,9519582
+Xeon,mozilla,65536,6,one call,no call for empty literals,658649,9521145,9588876
+Xeon,mozilla,65536,6,one call,and the distance race,658649,9470830,9507437
+Xeon,mozilla,65536,6,session,6afcfc3,658649,9880501,9928878
+Xeon,mozilla,65536,6,session,no call for empty literals,658649,9863695,9881888
+Xeon,mozilla,65536,6,session,and the distance race,658649,9843005,9896477
+Xeon,mozilla,1048576,5,one call,6afcfc3,1595745,15151529,15240437
+Xeon,mozilla,1048576,5,one call,no call for empty literals,1595745,15094336,15255410
+Xeon,mozilla,1048576,5,one call,and the distance race,1595745,14885753,14985169
+Xeon,mozilla,1048576,5,session,6afcfc3,1595745,16360238,16389989
+Xeon,mozilla,1048576,5,session,no call for empty literals,1595745,16261371,16351181
+Xeon,mozilla,1048576,5,session,and the distance race,1595745,16118468,16244862
+Xeon,mozilla,1048576,6,one call,6afcfc3,1595403,17847111,18057353
+Xeon,mozilla,1048576,6,one call,no call for empty literals,1595403,18211763,18399957
+Xeon,mozilla,1048576,6,one call,and the distance race,1595403,17732377,17859718
+Xeon,mozilla,1048576,6,session,6afcfc3,1595403,19111628,19212047
+Xeon,mozilla,1048576,6,session,no call for empty literals,1595403,19473563,19653054
+Xeon,mozilla,1048576,6,session,and the distance race,1595403,18811413,19059919
+Xeon,mr,512,5,one call,6afcfc3,439063,37523796,37605230
+Xeon,mr,512,5,one call,no call for empty literals,439063,37394911,37481964
+Xeon,mr,512,5,one call,and the distance race,439063,37446450,37555914
+Xeon,mr,512,5,session,6afcfc3,439063,37463990,37634867
+Xeon,mr,512,5,session,no call for empty literals,439063,37399829,37617796
+Xeon,mr,512,5,session,and the distance race,439063,37346238,37500563
+Xeon,mr,512,6,one call,6afcfc3,439063,37604782,37791527
+Xeon,mr,512,6,one call,no call for empty literals,439063,37604324,37801517
+Xeon,mr,512,6,one call,and the distance race,439063,37531760,37633446
+Xeon,mr,512,6,session,6afcfc3,439063,37540097,37673060
+Xeon,mr,512,6,session,no call for empty literals,439063,37509185,37819844
+Xeon,mr,512,6,session,and the distance race,439063,37432328,37745554
+Xeon,mr,4096,5,one call,6afcfc3,364713,23145659,23504225
+Xeon,mr,4096,5,one call,no call for empty literals,364713,22841850,23059912
+Xeon,mr,4096,5,one call,and the distance race,364713,22987669,23159879
+Xeon,mr,4096,5,session,6afcfc3,364713,23145720,23299649
+Xeon,mr,4096,5,session,no call for empty literals,364713,22875469,22968780
+Xeon,mr,4096,5,session,and the distance race,364713,22965814,23137131
+Xeon,mr,4096,6,one call,6afcfc3,364713,23381273,23490461
+Xeon,mr,4096,6,one call,no call for empty literals,364713,23319930,23377421
+Xeon,mr,4096,6,one call,and the distance race,364713,23133823,23194034
+Xeon,mr,4096,6,session,6afcfc3,364713,23468562,23486716
+Xeon,mr,4096,6,session,no call for empty literals,364713,23282084,23345663
+Xeon,mr,4096,6,session,and the distance race,364713,23132738,23219661
+Xeon,mr,65536,5,one call,6afcfc3,303102,17353550,17404626
+Xeon,mr,65536,5,one call,no call for empty literals,303102,17105828,17145293
+Xeon,mr,65536,5,one call,and the distance race,303102,17176703,17220373
+Xeon,mr,65536,5,session,6afcfc3,303102,17664691,17681180
+Xeon,mr,65536,5,session,no call for empty literals,303102,17326597,17412505
+Xeon,mr,65536,5,session,and the distance race,303102,17443070,17478831
+Xeon,mr,65536,6,one call,6afcfc3,303070,17388173,17554358
+Xeon,mr,65536,6,one call,no call for empty literals,303070,17222611,17298474
+Xeon,mr,65536,6,one call,and the distance race,303070,17209346,17262711
+Xeon,mr,65536,6,session,6afcfc3,303070,17782466,17841069
+Xeon,mr,65536,6,session,no call for empty literals,303070,17574478,17646047
+Xeon,mr,65536,6,session,and the distance race,303070,17550064,17600901
+Xeon,mr,1048576,5,one call,6afcfc3,604939,27798625,27876423
+Xeon,mr,1048576,5,one call,no call for empty literals,604939,27393332,27506036
+Xeon,mr,1048576,5,one call,and the distance race,604939,27270803,27367445
+Xeon,mr,1048576,5,session,6afcfc3,604939,28395030,28476583
+Xeon,mr,1048576,5,session,no call for empty literals,604939,28006196,28159262
+Xeon,mr,1048576,5,session,and the distance race,604939,27799987,27843515
+Xeon,mr,1048576,6,one call,6afcfc3,603645,31112532,31533624
+Xeon,mr,1048576,6,one call,no call for empty literals,603645,32796164,33081881
+Xeon,mr,1048576,6,one call,and the distance race,603645,30644886,30837901
+Xeon,mr,1048576,6,session,6afcfc3,603645,31690344,31890838
+Xeon,mr,1048576,6,session,no call for empty literals,603645,33257778,33395122
+Xeon,mr,1048576,6,session,and the distance race,603645,31118762,31292390
+Xeon,nci,512,5,one call,6afcfc3,236219,25264988,25300908
+Xeon,nci,512,5,one call,no call for empty literals,236219,25276281,25329486
+Xeon,nci,512,5,one call,and the distance race,236219,25334603,25363071
+Xeon,nci,512,5,session,6afcfc3,236219,25333216,25405447
+Xeon,nci,512,5,session,no call for empty literals,236219,25397159,25478400
+Xeon,nci,512,5,session,and the distance race,236219,25395513,25468817
+Xeon,nci,512,6,one call,6afcfc3,236219,25703377,25747240
+Xeon,nci,512,6,one call,no call for empty literals,236219,25581981,25634335
+Xeon,nci,512,6,one call,and the distance race,236219,25434167,25523321
+Xeon,nci,512,6,session,6afcfc3,236219,25481840,25603864
+Xeon,nci,512,6,session,no call for empty literals,236219,25623264,25733271
+Xeon,nci,512,6,session,and the distance race,236219,25460317,25521200
+Xeon,nci,4096,5,one call,6afcfc3,156486,16885873,16933358
+Xeon,nci,4096,5,one call,no call for empty literals,156486,16908480,16917173
+Xeon,nci,4096,5,one call,and the distance race,156486,16912547,16941328
+Xeon,nci,4096,5,session,6afcfc3,156486,16948012,17009712
+Xeon,nci,4096,5,session,no call for empty literals,156486,16910017,16981611
+Xeon,nci,4096,5,session,and the distance race,156486,16944133,17000548
+Xeon,nci,4096,6,one call,6afcfc3,156486,17025458,17063479
+Xeon,nci,4096,6,one call,no call for empty literals,156486,17051469,17118246
+Xeon,nci,4096,6,one call,and the distance race,156486,16980515,17020412
+Xeon,nci,4096,6,session,6afcfc3,156486,17081503,17116596
+Xeon,nci,4096,6,session,no call for empty literals,156486,17037026,17070865
+Xeon,nci,4096,6,session,and the distance race,156486,16987204,17021141
+Xeon,nci,65536,5,one call,6afcfc3,95307,11985506,12008436
+Xeon,nci,65536,5,one call,no call for empty literals,95307,11849927,11893369
+Xeon,nci,65536,5,one call,and the distance race,95307,11900208,11942415
+Xeon,nci,65536,5,session,6afcfc3,95307,12126555,12153926
+Xeon,nci,65536,5,session,no call for empty literals,95307,11960820,12000437
+Xeon,nci,65536,5,session,and the distance race,95307,12010902,12062130
+Xeon,nci,65536,6,one call,6afcfc3,95289,12040058,12057713
+Xeon,nci,65536,6,one call,no call for empty literals,95289,11998989,12029056
+Xeon,nci,65536,6,one call,and the distance race,95289,12009330,12069347
+Xeon,nci,65536,6,session,6afcfc3,95289,12157740,12179779
+Xeon,nci,65536,6,session,no call for empty literals,95289,12102194,12156538
+Xeon,nci,65536,6,session,and the distance race,95289,12109003,12169171
+Xeon,nci,1048576,5,one call,6afcfc3,163787,19056920,19263264
+Xeon,nci,1048576,5,one call,no call for empty literals,163787,18913144,19029472
+Xeon,nci,1048576,5,one call,and the distance race,163787,18803748,19020176
+Xeon,nci,1048576,5,session,6afcfc3,163787,19304149,19408577
+Xeon,nci,1048576,5,session,no call for empty literals,163787,19091940,19191848
+Xeon,nci,1048576,5,session,and the distance race,163787,19076112,19196233
+Xeon,nci,1048576,6,one call,6afcfc3,161583,21178803,21471040
+Xeon,nci,1048576,6,one call,no call for empty literals,161583,21897200,22175969
+Xeon,nci,1048576,6,one call,and the distance race,161583,21174854,21394825
+Xeon,nci,1048576,6,session,6afcfc3,161583,21366004,21485183
+Xeon,nci,1048576,6,session,no call for empty literals,161583,22107220,22287618
+Xeon,nci,1048576,6,session,and the distance race,161583,21394956,21467169
+Xeon,ooffice,512,5,one call,6afcfc3,845094,45119386,45229505
+Xeon,ooffice,512,5,one call,no call for empty literals,845094,44987817,45071468
+Xeon,ooffice,512,5,one call,and the distance race,845094,45221940,45372042
+Xeon,ooffice,512,5,session,6afcfc3,845094,44903838,44997950
+Xeon,ooffice,512,5,session,no call for empty literals,845094,44860439,44980872
+Xeon,ooffice,512,5,session,and the distance race,845094,44978315,45068605
+Xeon,ooffice,512,6,one call,6afcfc3,845094,46522154,46656396
+Xeon,ooffice,512,6,one call,no call for empty literals,845094,46592828,46694942
+Xeon,ooffice,512,6,one call,and the distance race,845094,46422959,46609425
+Xeon,ooffice,512,6,session,6afcfc3,845094,46416235,46583506
+Xeon,ooffice,512,6,session,no call for empty literals,845094,46445871,46661294
+Xeon,ooffice,512,6,session,and the distance race,845094,46228010,46530929
+Xeon,ooffice,4096,5,one call,6afcfc3,671667,30987905,31064841
+Xeon,ooffice,4096,5,one call,no call for empty literals,671667,30921331,31004160
+Xeon,ooffice,4096,5,one call,and the distance race,671667,30894386,30934275
+Xeon,ooffice,4096,5,session,6afcfc3,671667,31086958,31136024
+Xeon,ooffice,4096,5,session,no call for empty literals,671667,31070879,31138977
+Xeon,ooffice,4096,5,session,and the distance race,671667,31003438,31079648
+Xeon,ooffice,4096,6,one call,6afcfc3,671693,32232870,32282759
+Xeon,ooffice,4096,6,one call,no call for empty literals,671693,32327621,32467952
+Xeon,ooffice,4096,6,one call,and the distance race,671693,31940385,31969309
+Xeon,ooffice,4096,6,session,6afcfc3,671693,32446206,32549327
+Xeon,ooffice,4096,6,session,no call for empty literals,671693,32301188,32524408
+Xeon,ooffice,4096,6,session,and the distance race,671693,31986318,32070950
+Xeon,ooffice,65536,5,one call,6afcfc3,583244,27962812,28012981
+Xeon,ooffice,65536,5,one call,no call for empty literals,583244,27767451,27894916
+Xeon,ooffice,65536,5,one call,and the distance race,583244,27749470,27814301
+Xeon,ooffice,65536,5,session,6afcfc3,583244,28205398,28326250
+Xeon,ooffice,65536,5,session,no call for empty literals,583244,28118024,28202999
+Xeon,ooffice,65536,5,session,and the distance race,583244,28052701,28111975
+Xeon,ooffice,65536,6,one call,6afcfc3,583215,29170771,29229869
+Xeon,ooffice,65536,6,one call,no call for empty literals,583215,29031285,29186829
+Xeon,ooffice,65536,6,one call,and the distance race,583215,28977268,29018305
+Xeon,ooffice,65536,6,session,6afcfc3,583215,29392559,29667894
+Xeon,ooffice,65536,6,session,no call for empty literals,583215,29372420,29487515
+Xeon,ooffice,65536,6,session,and the distance race,583215,29290155,29337943
+Xeon,ooffice,1048576,5,one call,6afcfc3,1056942,55104714,55575116
+Xeon,ooffice,1048576,5,one call,no call for empty literals,1056942,54909989,55263942
+Xeon,ooffice,1048576,5,one call,and the distance race,1056942,53992675,54358810
+Xeon,ooffice,1048576,5,session,6afcfc3,1056942,55835620,56083801
+Xeon,ooffice,1048576,5,session,no call for empty literals,1056942,55655618,55891293
+Xeon,ooffice,1048576,5,session,and the distance race,1056942,54753416,55332757
+Xeon,ooffice,1048576,6,one call,6afcfc3,1050981,61400224,61829289
+Xeon,ooffice,1048576,6,one call,no call for empty literals,1050981,63005465,63330670
+Xeon,ooffice,1048576,6,one call,and the distance race,1050981,60086586,60958395
+Xeon,ooffice,1048576,6,session,6afcfc3,1050981,62472353,63256052
+Xeon,ooffice,1048576,6,session,no call for empty literals,1050981,63709302,64567785
+Xeon,ooffice,1048576,6,session,and the distance race,1050981,60975969,61553426
+Xeon,osdb,512,5,one call,6afcfc3,933760,37395588,37520948
+Xeon,osdb,512,5,one call,no call for empty literals,933760,37270838,37338401
+Xeon,osdb,512,5,one call,and the distance race,933760,37471719,37576539
+Xeon,osdb,512,5,session,6afcfc3,933760,37056884,37183353
+Xeon,osdb,512,5,session,no call for empty literals,933760,36997288,37146107
+Xeon,osdb,512,5,session,and the distance race,933760,37141219,37319005
+Xeon,osdb,512,6,one call,6afcfc3,933760,38100526,38271775
+Xeon,osdb,512,6,one call,no call for empty literals,933760,38124223,38269806
+Xeon,osdb,512,6,one call,and the distance race,933760,38162705,38200426
+Xeon,osdb,512,6,session,6afcfc3,933760,37717553,37864357
+Xeon,osdb,512,6,session,no call for empty literals,933760,37709234,37771795
+Xeon,osdb,512,6,session,and the distance race,933760,37749912,37820147
+Xeon,osdb,4096,5,one call,6afcfc3,744204,24840800,24961510
+Xeon,osdb,4096,5,one call,no call for empty literals,744204,24745683,24882349
+Xeon,osdb,4096,5,one call,and the distance race,744204,24873665,24926804
+Xeon,osdb,4096,5,session,6afcfc3,744204,25166905,25245357
+Xeon,osdb,4096,5,session,no call for empty literals,744204,24831579,24932883
+Xeon,osdb,4096,5,session,and the distance race,744204,24985921,25112130
+Xeon,osdb,4096,6,one call,6afcfc3,744204,25613650,25652811
+Xeon,osdb,4096,6,one call,no call for empty literals,744204,25578461,25612643
+Xeon,osdb,4096,6,one call,and the distance race,744204,25429984,25464245
+Xeon,osdb,4096,6,session,6afcfc3,744204,25679815,25720200
+Xeon,osdb,4096,6,session,no call for empty literals,744204,25646471,25692456
+Xeon,osdb,4096,6,session,and the distance race,744204,25563330,25587941
+Xeon,osdb,65536,5,one call,6afcfc3,417771,17435055,17496809
+Xeon,osdb,65536,5,one call,no call for empty literals,417771,17169595,17210520
+Xeon,osdb,65536,5,one call,and the distance race,417771,17240694,17271757
+Xeon,osdb,65536,5,session,6afcfc3,417771,17753036,17830936
+Xeon,osdb,65536,5,session,no call for empty literals,417771,17536686,17576786
+Xeon,osdb,65536,5,session,and the distance race,417771,17536211,17591253
+Xeon,osdb,65536,6,one call,6afcfc3,417739,18194917,18301950
+Xeon,osdb,65536,6,one call,no call for empty literals,417739,18165220,18222801
+Xeon,osdb,65536,6,one call,and the distance race,417739,18037077,18085699
+Xeon,osdb,65536,6,session,6afcfc3,417739,18515781,18595991
+Xeon,osdb,65536,6,session,no call for empty literals,417739,18486359,18608742
+Xeon,osdb,65536,6,session,and the distance race,417739,18361326,18423396
+Xeon,osdb,1048576,5,one call,6afcfc3,681397,39488572,39798469
+Xeon,osdb,1048576,5,one call,no call for empty literals,681397,38978181,39315361
+Xeon,osdb,1048576,5,one call,and the distance race,681397,38857621,39255299
+Xeon,osdb,1048576,5,session,6afcfc3,681397,40311472,40872207
+Xeon,osdb,1048576,5,session,no call for empty literals,681397,39792592,40215284
+Xeon,osdb,1048576,5,session,and the distance race,681397,39287954,39851634
+Xeon,osdb,1048576,6,one call,6afcfc3,674497,44907968,45805461
+Xeon,osdb,1048576,6,one call,no call for empty literals,674497,47730389,48653397
+Xeon,osdb,1048576,6,one call,and the distance race,674497,44127403,45181439
+Xeon,osdb,1048576,6,session,6afcfc3,674497,45737687,46415486
+Xeon,osdb,1048576,6,session,no call for empty literals,674497,48561023,49223157
+Xeon,osdb,1048576,6,session,and the distance race,674497,45210389,45840142
+Xeon,reymont,512,5,one call,6afcfc3,568842,44864837,44945433
+Xeon,reymont,512,5,one call,no call for empty literals,568842,44541279,44683618
+Xeon,reymont,512,5,one call,and the distance race,568842,44596452,44705070
+Xeon,reymont,512,5,session,6afcfc3,568842,44848255,45036568
+Xeon,reymont,512,5,session,no call for empty literals,568842,44514252,44599799
+Xeon,reymont,512,5,session,and the distance race,568842,44591618,44726264
+Xeon,reymont,512,6,one call,6afcfc3,568842,45357009,45405605
+Xeon,reymont,512,6,one call,no call for empty literals,568842,45124022,45256417
+Xeon,reymont,512,6,one call,and the distance race,568842,44986226,45086423
+Xeon,reymont,512,6,session,6afcfc3,568842,45139628,45246343
+Xeon,reymont,512,6,session,no call for empty literals,568842,44875411,44995365
+Xeon,reymont,512,6,session,and the distance race,568842,44671740,44740077
+Xeon,reymont,4096,5,one call,6afcfc3,395348,28816965,28919863
+Xeon,reymont,4096,5,one call,no call for empty literals,395348,28427648,28470325
+Xeon,reymont,4096,5,one call,and the distance race,395348,28534965,28609789
+Xeon,reymont,4096,5,session,6afcfc3,395348,28836554,28906872
+Xeon,reymont,4096,5,session,no call for empty literals,395348,28494866,28519730
+Xeon,reymont,4096,5,session,and the distance race,395348,28584658,28608264
+Xeon,reymont,4096,6,one call,6afcfc3,395341,29003287,29151202
+Xeon,reymont,4096,6,one call,no call for empty literals,395341,28832516,28952060
+Xeon,reymont,4096,6,one call,and the distance race,395341,28834164,28916910
+Xeon,reymont,4096,6,session,6afcfc3,395341,29055490,29188613
+Xeon,reymont,4096,6,session,no call for empty literals,395341,28844958,29009222
+Xeon,reymont,4096,6,session,and the distance race,395341,28707751,28894662
+Xeon,reymont,65536,5,one call,6afcfc3,298148,24765095,24832960
+Xeon,reymont,65536,5,one call,no call for empty literals,298148,24176607,24316097
+Xeon,reymont,65536,5,one call,and the distance race,298148,24334233,24475467
+Xeon,reymont,65536,5,session,6afcfc3,298148,24858055,24908054
+Xeon,reymont,65536,5,session,no call for empty literals,298148,24418019,24483700
+Xeon,reymont,65536,5,session,and the distance race,298148,24489383,24539749
+Xeon,reymont,65536,6,one call,6afcfc3,297896,24809539,24901993
+Xeon,reymont,65536,6,one call,no call for empty literals,297896,24552695,24629853
+Xeon,reymont,65536,6,one call,and the distance race,297896,24569635,24668890
+Xeon,reymont,65536,6,session,6afcfc3,297896,25058776,25113109
+Xeon,reymont,65536,6,session,no call for empty literals,297896,24779842,24858857
+Xeon,reymont,65536,6,session,and the distance race,297896,24787287,24828560
+Xeon,reymont,1048576,5,one call,6afcfc3,530038,38047778,38102699
+Xeon,reymont,1048576,5,one call,no call for empty literals,530038,37388360,37490482
+Xeon,reymont,1048576,5,one call,and the distance race,530038,37129641,37194903
+Xeon,reymont,1048576,5,session,6afcfc3,530038,38538842,38613234
+Xeon,reymont,1048576,5,session,no call for empty literals,530038,37661131,37728683
+Xeon,reymont,1048576,5,session,and the distance race,530038,37404535,37535742
+Xeon,reymont,1048576,6,one call,6afcfc3,518590,42282984,42619247
+Xeon,reymont,1048576,6,one call,no call for empty literals,518590,44439905,44560338
+Xeon,reymont,1048576,6,one call,and the distance race,518590,41289701,41513503
+Xeon,reymont,1048576,6,session,6afcfc3,518590,42515246,42744244
+Xeon,reymont,1048576,6,session,no call for empty literals,518590,44487459,44667196
+Xeon,reymont,1048576,6,session,and the distance race,518590,41834482,41947058
+Xeon,samba,512,5,one call,6afcfc3,530005,37563825,37608028
+Xeon,samba,512,5,one call,no call for empty literals,530005,37571050,37615385
+Xeon,samba,512,5,one call,and the distance race,530005,37346502,37496002
+Xeon,samba,512,5,session,6afcfc3,530005,37543165,37612261
+Xeon,samba,512,5,session,no call for empty literals,530005,37470227,37519915
+Xeon,samba,512,5,session,and the distance race,530005,37421062,37504060
+Xeon,samba,512,6,one call,6afcfc3,530005,38079612,38135886
+Xeon,samba,512,6,one call,no call for empty literals,530005,38183273,38250343
+Xeon,samba,512,6,one call,and the distance race,530005,37783939,37926695
+Xeon,samba,512,6,session,6afcfc3,530005,38129197,38314765
+Xeon,samba,512,6,session,no call for empty literals,530005,38088626,38316012
+Xeon,samba,512,6,session,and the distance race,530005,37849320,38033017
+Xeon,samba,4096,5,one call,6afcfc3,381040,21264849,21342163
+Xeon,samba,4096,5,one call,no call for empty literals,381040,21190285,21248821
+Xeon,samba,4096,5,one call,and the distance race,381040,21130779,21176328
+Xeon,samba,4096,5,session,6afcfc3,381040,21303802,21377579
+Xeon,samba,4096,5,session,no call for empty literals,381040,21206561,21255064
+Xeon,samba,4096,5,session,and the distance race,381040,21233125,21280653
+Xeon,samba,4096,6,one call,6afcfc3,381040,21537168,21574208
+Xeon,samba,4096,6,one call,no call for empty literals,381040,21501079,21515570
+Xeon,samba,4096,6,one call,and the distance race,381040,21349016,21401234
+Xeon,samba,4096,6,session,6afcfc3,381040,21557320,21609784
+Xeon,samba,4096,6,session,no call for empty literals,381040,21557901,21618601
+Xeon,samba,4096,6,session,and the distance race,381040,21386748,21435066
+Xeon,samba,65536,5,one call,6afcfc3,320140,16603779,16667354
+Xeon,samba,65536,5,one call,no call for empty literals,320140,16473700,16502983
+Xeon,samba,65536,5,one call,and the distance race,320140,16479582,16496465
+Xeon,samba,65536,5,session,6afcfc3,320140,16884247,16972704
+Xeon,samba,65536,5,session,no call for empty literals,320140,16661108,16766059
+Xeon,samba,65536,5,session,and the distance race,320140,16719305,16772380
+Xeon,samba,65536,6,one call,6afcfc3,320100,17000606,17057663
+Xeon,samba,65536,6,one call,no call for empty literals,320100,16820297,16868549
+Xeon,samba,65536,6,one call,and the distance race,320100,16836837,16870451
+Xeon,samba,65536,6,session,6afcfc3,320100,17228760,17305275
+Xeon,samba,65536,6,session,no call for empty literals,320100,17091069,17140162
+Xeon,samba,65536,6,session,and the distance race,320100,17065890,17114231
+Xeon,samba,1048576,5,one call,6afcfc3,515020,30866461,31106077
+Xeon,samba,1048576,5,one call,no call for empty literals,515020,30527544,30907808
+Xeon,samba,1048576,5,one call,and the distance race,515020,29855433,30096370
+Xeon,samba,1048576,5,session,6afcfc3,515020,31390826,31554354
+Xeon,samba,1048576,5,session,no call for empty literals,515020,31025637,31279112
+Xeon,samba,1048576,5,session,and the distance race,515020,30326558,30491794
+Xeon,samba,1048576,6,one call,6afcfc3,511159,33794178,33927117
+Xeon,samba,1048576,6,one call,no call for empty literals,511159,35090790,35482885
+Xeon,samba,1048576,6,one call,and the distance race,511159,32948141,33272999
+Xeon,samba,1048576,6,session,6afcfc3,511159,34355932,34666741
+Xeon,samba,1048576,6,session,no call for empty literals,511159,35633530,35789772
+Xeon,samba,1048576,6,session,and the distance race,511159,33285175,33668781
+Xeon,sao,512,5,one call,6afcfc3,1013076,39640800,39747263
+Xeon,sao,512,5,one call,no call for empty literals,1013076,39699754,39762136
+Xeon,sao,512,5,one call,and the distance race,1013076,39712539,39802789
+Xeon,sao,512,5,session,6afcfc3,1013076,39488584,39536013
+Xeon,sao,512,5,session,no call for empty literals,1013076,39484687,39667333
+Xeon,sao,512,5,session,and the distance race,1013076,39506706,39642243
+Xeon,sao,512,6,one call,6afcfc3,1013076,42018353,42095610
+Xeon,sao,512,6,one call,no call for empty literals,1013076,42229124,42253485
+Xeon,sao,512,6,one call,and the distance race,1013076,41942907,42084261
+Xeon,sao,512,6,session,6afcfc3,1013076,41876747,41937303
+Xeon,sao,512,6,session,no call for empty literals,1013076,42095905,42225877
+Xeon,sao,512,6,session,and the distance race,1013076,41874148,42042065
+Xeon,sao,4096,5,one call,6afcfc3,842995,34325903,34420630
+Xeon,sao,4096,5,one call,no call for empty literals,842995,34195348,34287290
+Xeon,sao,4096,5,one call,and the distance race,842995,34131972,34194198
+Xeon,sao,4096,5,session,6afcfc3,842995,34507668,34575305
+Xeon,sao,4096,5,session,no call for empty literals,842995,34193184,34363243
+Xeon,sao,4096,5,session,and the distance race,842995,34224428,34252866
+Xeon,sao,4096,6,one call,6afcfc3,842997,35887540,36088523
+Xeon,sao,4096,6,one call,no call for empty literals,842997,36051949,36306365
+Xeon,sao,4096,6,one call,and the distance race,842997,35711938,35949133
+Xeon,sao,4096,6,session,6afcfc3,842997,36018288,36163710
+Xeon,sao,4096,6,session,no call for empty literals,842997,36095580,36148523
+Xeon,sao,4096,6,session,and the distance race,842997,35749102,35805570
+Xeon,sao,65536,5,one call,6afcfc3,761159,28336769,28689850
+Xeon,sao,65536,5,one call,no call for empty literals,761159,28201996,28300871
+Xeon,sao,65536,5,one call,and the distance race,761159,28103768,28165710
+Xeon,sao,65536,5,session,6afcfc3,761159,28734249,28831990
+Xeon,sao,65536,5,session,no call for empty literals,761159,28524499,28609305
+Xeon,sao,65536,5,session,and the distance race,761159,28517140,28649389
+Xeon,sao,65536,6,one call,6afcfc3,761084,29571757,29594533
+Xeon,sao,65536,6,one call,no call for empty literals,761084,29568517,29615300
+Xeon,sao,65536,6,one call,and the distance race,761084,29315753,29492542
+Xeon,sao,65536,6,session,6afcfc3,761084,29990918,30094176
+Xeon,sao,65536,6,session,no call for empty literals,761084,29868389,30002202
+Xeon,sao,65536,6,session,and the distance race,761084,29705847,29936949
+Xeon,sao,1048576,5,one call,6afcfc3,1499514,55575054,55860168
+Xeon,sao,1048576,5,one call,no call for empty literals,1499514,55257423,55515155
+Xeon,sao,1048576,5,one call,and the distance race,1499514,55052102,55427349
+Xeon,sao,1048576,5,session,6afcfc3,1499514,56636079,56801514
+Xeon,sao,1048576,5,session,no call for empty literals,1499514,56164008,56362304
+Xeon,sao,1048576,5,session,and the distance race,1499514,55932590,56244113
+Xeon,sao,1048576,6,one call,6afcfc3,1495507,63282551,63920696
+Xeon,sao,1048576,6,one call,no call for empty literals,1495507,64237049,65020276
+Xeon,sao,1048576,6,one call,and the distance race,1495507,62100561,62863149
+Xeon,sao,1048576,6,session,6afcfc3,1495507,64040197,65256076
+Xeon,sao,1048576,6,session,no call for empty literals,1495507,65218702,65665933
+Xeon,sao,1048576,6,session,and the distance race,1495507,63478844,63958988
+Xeon,webster,512,5,one call,6afcfc3,578334,47796865,47927687
+Xeon,webster,512,5,one call,no call for empty literals,578334,47754162,47838249
+Xeon,webster,512,5,one call,and the distance race,578334,47755787,47831977
+Xeon,webster,512,5,session,6afcfc3,578334,47811046,47883118
+Xeon,webster,512,5,session,no call for empty literals,578334,47648956,47681581
+Xeon,webster,512,5,session,and the distance race,578334,47598862,47656516
+Xeon,webster,512,6,one call,6afcfc3,578334,48043629,48116134
+Xeon,webster,512,6,one call,no call for empty literals,578334,48081255,48206910
+Xeon,webster,512,6,one call,and the distance race,578334,47923893,47978143
+Xeon,webster,512,6,session,6afcfc3,578334,48305033,48455669
+Xeon,webster,512,6,session,no call for empty literals,578334,48276400,48431606
+Xeon,webster,512,6,session,and the distance race,578334,47934563,48107301
+Xeon,webster,4096,5,one call,6afcfc3,387697,28733152,28782529
+Xeon,webster,4096,5,one call,no call for empty literals,387697,28493241,28542071
+Xeon,webster,4096,5,one call,and the distance race,387697,28499096,28549033
+Xeon,webster,4096,5,session,6afcfc3,387697,28897878,28991992
+Xeon,webster,4096,5,session,no call for empty literals,387697,28561190,28611713
+Xeon,webster,4096,5,session,and the distance race,387697,28708168,28774658
+Xeon,webster,4096,6,one call,6afcfc3,387696,29213375,29277755
+Xeon,webster,4096,6,one call,no call for empty literals,387696,29150049,29228736
+Xeon,webster,4096,6,one call,and the distance race,387696,28949008,29010572
+Xeon,webster,4096,6,session,6afcfc3,387696,29229430,29270110
+Xeon,webster,4096,6,session,no call for empty literals,387696,29202454,29250841
+Xeon,webster,4096,6,session,and the distance race,387696,28986571,29046734
+Xeon,webster,65536,5,one call,6afcfc3,304661,23207827,23244911
+Xeon,webster,65536,5,one call,no call for empty literals,304661,22785729,22928964
+Xeon,webster,65536,5,one call,and the distance race,304661,22902210,22981278
+Xeon,webster,65536,5,session,6afcfc3,304661,23441583,23512051
+Xeon,webster,65536,5,session,no call for empty literals,304661,23033537,23068373
+Xeon,webster,65536,5,session,and the distance race,304661,23101796,23155552
+Xeon,webster,65536,6,one call,6afcfc3,304520,23663226,23735479
+Xeon,webster,65536,6,one call,no call for empty literals,304520,23401175,23469560
+Xeon,webster,65536,6,one call,and the distance race,304520,23374138,23491505
+Xeon,webster,65536,6,session,6afcfc3,304520,23845444,23931001
+Xeon,webster,65536,6,session,no call for empty literals,304520,23609036,23671977
+Xeon,webster,65536,6,session,and the distance race,304520,23657822,23723981
+Xeon,webster,1048576,5,one call,6afcfc3,543085,38407705,38476613
+Xeon,webster,1048576,5,one call,no call for empty literals,543085,37810910,37931254
+Xeon,webster,1048576,5,one call,and the distance race,543085,37497164,37784814
+Xeon,webster,1048576,5,session,6afcfc3,543085,38820324,39029402
+Xeon,webster,1048576,5,session,no call for empty literals,543085,38346306,38565038
+Xeon,webster,1048576,5,session,and the distance race,543085,37954430,38158015
+Xeon,webster,1048576,6,one call,6afcfc3,536202,41631294,42204615
+Xeon,webster,1048576,6,one call,no call for empty literals,536202,43572357,44047305
+Xeon,webster,1048576,6,one call,and the distance race,536202,40804871,41315396
+Xeon,webster,1048576,6,session,6afcfc3,536202,42097517,42314088
+Xeon,webster,1048576,6,session,no call for empty literals,536202,44142804,44953620
+Xeon,webster,1048576,6,session,and the distance race,536202,41166136,41452507
+Xeon,x-ray,512,5,one call,6afcfc3,694958,55809759,55893558
+Xeon,x-ray,512,5,one call,no call for empty literals,694958,55687892,55828647
+Xeon,x-ray,512,5,one call,and the distance race,694958,55903211,56061891
+Xeon,x-ray,512,5,session,6afcfc3,694958,55589146,55806521
+Xeon,x-ray,512,5,session,no call for empty literals,694958,55660136,55909144
+Xeon,x-ray,512,5,session,and the distance race,694958,55793169,56050944
+Xeon,x-ray,512,6,one call,6afcfc3,694958,55767000,56034147
+Xeon,x-ray,512,6,one call,no call for empty literals,694958,55757742,55956647
+Xeon,x-ray,512,6,one call,and the distance race,694958,56084715,56186537
+Xeon,x-ray,512,6,session,6afcfc3,694958,55472616,55637043
+Xeon,x-ray,512,6,session,no call for empty literals,694958,55816998,55878163
+Xeon,x-ray,512,6,session,and the distance race,694958,55555068,55869126
+Xeon,x-ray,4096,5,one call,6afcfc3,651721,21255638,21293998
+Xeon,x-ray,4096,5,one call,no call for empty literals,651721,21065641,21087366
+Xeon,x-ray,4096,5,one call,and the distance race,651721,21086074,21114907
+Xeon,x-ray,4096,5,session,6afcfc3,651721,21369289,21405046
+Xeon,x-ray,4096,5,session,no call for empty literals,651721,21226181,21242603
+Xeon,x-ray,4096,5,session,and the distance race,651721,21207205,21240214
+Xeon,x-ray,4096,6,one call,6afcfc3,651721,21403050,21460562
+Xeon,x-ray,4096,6,one call,no call for empty literals,651721,21150596,21174434
+Xeon,x-ray,4096,6,one call,and the distance race,651721,21137695,21186441
+Xeon,x-ray,4096,6,session,6afcfc3,651721,21426435,21472248
+Xeon,x-ray,4096,6,session,no call for empty literals,651721,21311665,21345430
+Xeon,x-ray,4096,6,session,and the distance race,651721,21286983,21347478
+Xeon,x-ray,65536,5,one call,6afcfc3,616504,4600281,4612359
+Xeon,x-ray,65536,5,one call,no call for empty literals,616504,4430327,4452281
+Xeon,x-ray,65536,5,one call,and the distance race,616504,4419325,4439622
+Xeon,x-ray,65536,5,session,6afcfc3,616504,5190706,5215494
+Xeon,x-ray,65536,5,session,no call for empty literals,616504,5047049,5056220
+Xeon,x-ray,65536,5,session,and the distance race,616504,5035506,5051606
+Xeon,x-ray,65536,6,one call,6afcfc3,616504,4604511,4619075
+Xeon,x-ray,65536,6,one call,no call for empty literals,616504,4423350,4442184
+Xeon,x-ray,65536,6,one call,and the distance race,616504,4513889,4523310
+Xeon,x-ray,65536,6,session,6afcfc3,616504,5147803,5168144
+Xeon,x-ray,65536,6,session,no call for empty literals,616504,5019315,5037919
+Xeon,x-ray,65536,6,session,and the distance race,616504,5043249,5054656
+Xeon,x-ray,1048576,5,one call,6afcfc3,1239170,9167399,9179316
+Xeon,x-ray,1048576,5,one call,no call for empty literals,1239170,8850641,8882919
+Xeon,x-ray,1048576,5,one call,and the distance race,1239170,8976476,9015868
+Xeon,x-ray,1048576,5,session,6afcfc3,1239170,11858237,11889937
+Xeon,x-ray,1048576,5,session,no call for empty literals,1239170,11515681,11541116
+Xeon,x-ray,1048576,5,session,and the distance race,1239170,11365015,11389034
+Xeon,x-ray,1048576,6,one call,6afcfc3,1239170,9172764,9182399
+Xeon,x-ray,1048576,6,one call,no call for empty literals,1239170,8872931,8909638
+Xeon,x-ray,1048576,6,one call,and the distance race,1239170,8836213,8860993
+Xeon,x-ray,1048576,6,session,6afcfc3,1239170,12156239,12196159
+Xeon,x-ray,1048576,6,session,no call for empty literals,1239170,11923994,12012196
+Xeon,x-ray,1048576,6,session,and the distance race,1239170,11778316,11806898
+Xeon,xml,512,5,one call,6afcfc3,435828,37305164,37356679
+Xeon,xml,512,5,one call,no call for empty literals,435828,37149814,37194649
+Xeon,xml,512,5,one call,and the distance race,435828,37147001,37244360
+Xeon,xml,512,5,session,6afcfc3,435828,37230963,37306341
+Xeon,xml,512,5,session,no call for empty literals,435828,37104780,37153513
+Xeon,xml,512,5,session,and the distance race,435828,37175355,37231031
+Xeon,xml,512,6,one call,6afcfc3,435828,37485538,37642879
+Xeon,xml,512,6,one call,no call for empty literals,435828,37407866,37505302
+Xeon,xml,512,6,one call,and the distance race,435828,37249923,37400988
+Xeon,xml,512,6,session,6afcfc3,435828,37416574,37513276
+Xeon,xml,512,6,session,no call for empty literals,435828,37364665,37411000
+Xeon,xml,512,6,session,and the distance race,435828,37244245,37343288
+Xeon,xml,4096,5,one call,6afcfc3,229616,19104935,19122900
+Xeon,xml,4096,5,one call,no call for empty literals,229616,18962941,19013488
+Xeon,xml,4096,5,one call,and the distance race,229616,18945236,18963372
+Xeon,xml,4096,5,session,6afcfc3,229616,19101018,19140755
+Xeon,xml,4096,5,session,no call for empty literals,229616,18964245,18978838
+Xeon,xml,4096,5,session,and the distance race,229616,18994449,19009492
+Xeon,xml,4096,6,one call,6afcfc3,229616,19265865,19283653
+Xeon,xml,4096,6,one call,no call for empty literals,229616,19193432,19241763
+Xeon,xml,4096,6,one call,and the distance race,229616,19041121,19069033
+Xeon,xml,4096,6,session,6afcfc3,229616,19309559,19362062
+Xeon,xml,4096,6,session,no call for empty literals,229616,19180280,19272003
+Xeon,xml,4096,6,session,and the distance race,229616,19183631,19197957
+Xeon,xml,65536,5,one call,6afcfc3,151297,13097259,13137419
+Xeon,xml,65536,5,one call,no call for empty literals,151297,12855125,12886131
+Xeon,xml,65536,5,one call,and the distance race,151297,12924264,12948794
+Xeon,xml,65536,5,session,6afcfc3,151297,13209770,13242492
+Xeon,xml,65536,5,session,no call for empty literals,151297,13034875,13072134
+Xeon,xml,65536,5,session,and the distance race,151297,13051476,13087207
+Xeon,xml,65536,6,one call,6afcfc3,151300,13299643,13320427
+Xeon,xml,65536,6,one call,no call for empty literals,151300,13171207,13208097
+Xeon,xml,65536,6,one call,and the distance race,151300,13109221,13148222
+Xeon,xml,65536,6,session,6afcfc3,151300,13441661,13475843
+Xeon,xml,65536,6,session,no call for empty literals,151300,13303864,13343386
+Xeon,xml,65536,6,session,and the distance race,151300,13266772,13284491
+Xeon,xml,1048576,5,one call,6afcfc3,256584,22140506,22170052
+Xeon,xml,1048576,5,one call,no call for empty literals,256584,21840861,21879592
+Xeon,xml,1048576,5,one call,and the distance race,256584,21605437,21642952
+Xeon,xml,1048576,5,session,6afcfc3,256584,22629292,22734777
+Xeon,xml,1048576,5,session,no call for empty literals,256584,22317194,22453954
+Xeon,xml,1048576,5,session,and the distance race,256584,22065580,22124733
+Xeon,xml,1048576,6,one call,6afcfc3,252113,24113949,24342154
+Xeon,xml,1048576,6,one call,no call for empty literals,252113,24998661,25255491
+Xeon,xml,1048576,6,one call,and the distance race,252113,23592386,23799592
+Xeon,xml,1048576,6,session,6afcfc3,252113,24634008,24687247
+Xeon,xml,1048576,6,session,no call for empty literals,252113,25592796,25787910
+Xeon,xml,1048576,6,session,and the distance race,252113,24095609,24243340
+Xeon,twitter,512,5,one call,6afcfc3,283131,25416700,25501697
+Xeon,twitter,512,5,one call,no call for empty literals,283131,25404404,25477717
+Xeon,twitter,512,5,one call,and the distance race,283131,25552275,25630474
+Xeon,twitter,512,5,session,6afcfc3,283131,25431540,25470761
+Xeon,twitter,512,5,session,no call for empty literals,283131,25408525,25447210
+Xeon,twitter,512,5,session,and the distance race,283131,25494449,25525267
+Xeon,twitter,512,6,one call,6afcfc3,283131,25661056,25754310
+Xeon,twitter,512,6,one call,no call for empty literals,283131,25678082,25753759
+Xeon,twitter,512,6,one call,and the distance race,283131,25527086,25574259
+Xeon,twitter,512,6,session,6afcfc3,283131,25685646,25740496
+Xeon,twitter,512,6,session,no call for empty literals,283131,25698224,25807746
+Xeon,twitter,512,6,session,and the distance race,283131,25602002,25654018
+Xeon,twitter,4096,5,one call,6afcfc3,193315,14826094,14888780
+Xeon,twitter,4096,5,one call,no call for empty literals,193315,14773155,14843415
+Xeon,twitter,4096,5,one call,and the distance race,193315,14864498,14917054
+Xeon,twitter,4096,5,session,6afcfc3,193315,14819921,14847499
+Xeon,twitter,4096,5,session,no call for empty literals,193315,14760256,14812191
+Xeon,twitter,4096,5,session,and the distance race,193315,14850398,14874586
+Xeon,twitter,4096,6,one call,6afcfc3,193315,14886721,14947809
+Xeon,twitter,4096,6,one call,no call for empty literals,193315,14905486,14978528
+Xeon,twitter,4096,6,one call,and the distance race,193315,14754499,14785282
+Xeon,twitter,4096,6,session,6afcfc3,193315,14902127,14962538
+Xeon,twitter,4096,6,session,no call for empty literals,193315,14891006,14944528
+Xeon,twitter,4096,6,session,and the distance race,193315,14800063,14828857
+Xeon,twitter,65536,5,one call,6afcfc3,47740,5232776,5244267
+Xeon,twitter,65536,5,one call,no call for empty literals,47740,5204834,5221959
+Xeon,twitter,65536,5,one call,and the distance race,47740,5224543,5236038
+Xeon,twitter,65536,5,session,6afcfc3,47740,5355781,5375319
+Xeon,twitter,65536,5,session,no call for empty literals,47740,5276417,5305488
+Xeon,twitter,65536,5,session,and the distance race,47740,5293452,5313736
+Xeon,twitter,65536,6,one call,6afcfc3,47735,5331701,5366012
+Xeon,twitter,65536,6,one call,no call for empty literals,47735,5331289,5368040
+Xeon,twitter,65536,6,one call,and the distance race,47735,5314881,5334949
+Xeon,twitter,65536,6,session,6afcfc3,47735,5428700,5451091
+Xeon,twitter,65536,6,session,no call for empty literals,47735,5423489,5436471
+Xeon,twitter,65536,6,session,and the distance race,47735,5390493,5415686
+Xeon,twitter,1048576,5,one call,6afcfc3,0,21,22
+Xeon,twitter,1048576,5,one call,no call for empty literals,0,21,22
+Xeon,twitter,1048576,5,one call,and the distance race,0,21,22
+Xeon,twitter,1048576,5,session,6afcfc3,0,21,23
+Xeon,twitter,1048576,5,session,no call for empty literals,0,21,22
+Xeon,twitter,1048576,5,session,and the distance race,0,21,22
+Xeon,twitter,1048576,6,one call,6afcfc3,0,21,22
+Xeon,twitter,1048576,6,one call,no call for empty literals,0,21,22
+Xeon,twitter,1048576,6,one call,and the distance race,0,21,22
+Xeon,twitter,1048576,6,session,6afcfc3,0,21,23
+Xeon,twitter,1048576,6,session,no call for empty literals,0,21,22
+Xeon,twitter,1048576,6,session,and the distance race,0,20,21
+Xeon,citm_catalog,512,5,one call,6afcfc3,217837,19916331,19978009
+Xeon,citm_catalog,512,5,one call,no call for empty literals,217837,19814056,19937140
+Xeon,citm_catalog,512,5,one call,and the distance race,217837,19919200,20008279
+Xeon,citm_catalog,512,5,session,6afcfc3,217837,19922712,19954224
+Xeon,citm_catalog,512,5,session,no call for empty literals,217837,19900793,19913785
+Xeon,citm_catalog,512,5,session,and the distance race,217837,19917767,19960762
+Xeon,citm_catalog,512,6,one call,6afcfc3,217837,20039086,20084623
+Xeon,citm_catalog,512,6,one call,no call for empty literals,217837,20035696,20098799
+Xeon,citm_catalog,512,6,one call,and the distance race,217837,19953036,20066998
+Xeon,citm_catalog,512,6,session,6afcfc3,217837,20092536,20188530
+Xeon,citm_catalog,512,6,session,no call for empty literals,217837,20074775,20135932
+Xeon,citm_catalog,512,6,session,and the distance race,217837,20178990,20243538
+Xeon,citm_catalog,4096,5,one call,6afcfc3,70661,8232437,8260219
+Xeon,citm_catalog,4096,5,one call,no call for empty literals,70661,8207951,8241356
+Xeon,citm_catalog,4096,5,one call,and the distance race,70661,8306588,8345083
+Xeon,citm_catalog,4096,5,session,6afcfc3,70661,8222025,8264442
+Xeon,citm_catalog,4096,5,session,no call for empty literals,70661,8276022,8304264
+Xeon,citm_catalog,4096,5,session,and the distance race,70661,8343013,8378452
+Xeon,citm_catalog,4096,6,one call,6afcfc3,70661,8295562,8320185
+Xeon,citm_catalog,4096,6,one call,no call for empty literals,70661,8273178,8289036
+Xeon,citm_catalog,4096,6,one call,and the distance race,70661,8243971,8280468
+Xeon,citm_catalog,4096,6,session,6afcfc3,70661,8249273,8299856
+Xeon,citm_catalog,4096,6,session,no call for empty literals,70661,8285857,8324590
+Xeon,citm_catalog,4096,6,session,and the distance race,70661,8357894,8382096
+Xeon,citm_catalog,65536,5,one call,6afcfc3,16120,3705712,3722881
+Xeon,citm_catalog,65536,5,one call,no call for empty literals,16120,3677443,3718808
+Xeon,citm_catalog,65536,5,one call,and the distance race,16120,3691279,3715431
+Xeon,citm_catalog,65536,5,session,6afcfc3,16120,3787800,3807633
+Xeon,citm_catalog,65536,5,session,no call for empty literals,16120,3884402,3899538
+Xeon,citm_catalog,65536,5,session,and the distance race,16120,3818977,3838536
+Xeon,citm_catalog,65536,6,one call,6afcfc3,16120,3811479,3835815
+Xeon,citm_catalog,65536,6,one call,no call for empty literals,16120,3728592,3752008
+Xeon,citm_catalog,65536,6,one call,and the distance race,16120,3702249,3721862
+Xeon,citm_catalog,65536,6,session,6afcfc3,16120,3804071,3830202
+Xeon,citm_catalog,65536,6,session,no call for empty literals,16120,3831714,3839280
+Xeon,citm_catalog,65536,6,session,and the distance race,16120,3797930,3806755
+Xeon,citm_catalog,1048576,5,one call,6afcfc3,7912,2877200,2901315
+Xeon,citm_catalog,1048576,5,one call,no call for empty literals,7912,2894677,2914926
+Xeon,citm_catalog,1048576,5,one call,and the distance race,7912,2882425,2900880
+Xeon,citm_catalog,1048576,5,session,6afcfc3,7912,3043829,3051392
+Xeon,citm_catalog,1048576,5,session,no call for empty literals,7912,3081963,3095912
+Xeon,citm_catalog,1048576,5,session,and the distance race,7912,3013937,3028189
+Xeon,citm_catalog,1048576,6,one call,6afcfc3,7774,3030662,3046051
+Xeon,citm_catalog,1048576,6,one call,no call for empty literals,7774,3050499,3069703
+Xeon,citm_catalog,1048576,6,one call,and the distance race,7774,3016308,3024883
+Xeon,citm_catalog,1048576,6,session,6afcfc3,7774,3168037,3177905
+Xeon,citm_catalog,1048576,6,session,no call for empty literals,7774,3186482,3204608
+Xeon,citm_catalog,1048576,6,session,and the distance race,7774,3153610,3159627
+Xeon,canada,512,5,one call,6afcfc3,368569,39776429,39891186
+Xeon,canada,512,5,one call,no call for empty literals,368569,39878448,39906178
+Xeon,canada,512,5,one call,and the distance race,368569,39967233,40051195
+Xeon,canada,512,5,session,6afcfc3,368569,39822684,40044087
+Xeon,canada,512,5,session,no call for empty literals,368569,39836250,39964369
+Xeon,canada,512,5,session,and the distance race,368569,40052201,40205718
+Xeon,canada,512,6,one call,6afcfc3,368569,40450071,40665569
+Xeon,canada,512,6,one call,no call for empty literals,368569,40335507,40457486
+Xeon,canada,512,6,one call,and the distance race,368569,40058506,40193897
+Xeon,canada,512,6,session,6afcfc3,368569,40425660,40634756
+Xeon,canada,512,6,session,no call for empty literals,368569,40545125,40658170
+Xeon,canada,512,6,session,and the distance race,368569,40191319,40375929
+Xeon,canada,4096,5,one call,6afcfc3,297871,28428783,28515299
+Xeon,canada,4096,5,one call,no call for empty literals,297871,28420955,28486321
+Xeon,canada,4096,5,one call,and the distance race,297871,28442414,28524045
+Xeon,canada,4096,5,session,6afcfc3,297871,28434911,28489376
+Xeon,canada,4096,5,session,no call for empty literals,297871,28410985,28479095
+Xeon,canada,4096,5,session,and the distance race,297871,28376177,28484842
+Xeon,canada,4096,6,one call,6afcfc3,297872,28669775,28702384
+Xeon,canada,4096,6,one call,no call for empty literals,297872,28757429,28795836
+Xeon,canada,4096,6,one call,and the distance race,297872,28488321,28547426
+Xeon,canada,4096,6,session,6afcfc3,297872,28777871,28797323
+Xeon,canada,4096,6,session,no call for empty literals,297872,28790009,28946518
+Xeon,canada,4096,6,session,and the distance race,297872,28624315,28705898
+Xeon,canada,65536,5,one call,6afcfc3,272759,22241395,22331460
+Xeon,canada,65536,5,one call,no call for empty literals,272759,22011148,22055382
+Xeon,canada,65536,5,one call,and the distance race,272759,21951058,22063597
+Xeon,canada,65536,5,session,6afcfc3,272759,22441526,22544146
+Xeon,canada,65536,5,session,no call for empty literals,272759,22113028,22217965
+Xeon,canada,65536,5,session,and the distance race,272759,22171732,22250534
+Xeon,canada,65536,6,one call,6afcfc3,272721,22303283,22431321
+Xeon,canada,65536,6,one call,no call for empty literals,272721,22252049,22328020
+Xeon,canada,65536,6,one call,and the distance race,272721,22198995,22278217
+Xeon,canada,65536,6,session,6afcfc3,272721,22608501,22769319
+Xeon,canada,65536,6,session,no call for empty literals,272721,22474808,22628957
+Xeon,canada,65536,6,session,and the distance race,272721,22459624,22541095
+Xeon,canada,1048576,5,one call,6afcfc3,476645,37918544,38108184
+Xeon,canada,1048576,5,one call,no call for empty literals,476645,37583222,37871493
+Xeon,canada,1048576,5,one call,and the distance race,476645,37007589,37271803
+Xeon,canada,1048576,5,session,6afcfc3,476645,38140538,38358726
+Xeon,canada,1048576,5,session,no call for empty literals,476645,37729256,37949032
+Xeon,canada,1048576,5,session,and the distance race,476645,37419802,37681699
+Xeon,canada,1048576,6,one call,6afcfc3,472661,40944222,41263497
+Xeon,canada,1048576,6,one call,no call for empty literals,472661,43726101,44042753
+Xeon,canada,1048576,6,one call,and the distance race,472661,40163753,40395467
+Xeon,canada,1048576,6,session,6afcfc3,472661,41660574,42747198
+Xeon,canada,1048576,6,session,no call for empty literals,472661,44324356,45109956
+Xeon,canada,1048576,6,session,and the distance race,472661,40668648,41632122
+Graviton4,dickens,512,5,one call,6afcfc3,590824,53417937,53898982
+Graviton4,dickens,512,5,one call,no call for empty literals,590824,52833410,53279785
+Graviton4,dickens,512,5,one call,and the distance race,590824,53022380,53503739
+Graviton4,dickens,512,5,session,6afcfc3,590824,53589544,54147539
+Graviton4,dickens,512,5,session,no call for empty literals,590824,52740954,52980208
+Graviton4,dickens,512,5,session,and the distance race,590824,53284015,53848514
+Graviton4,dickens,512,6,one call,6afcfc3,590824,53549527,53699886
+Graviton4,dickens,512,6,one call,no call for empty literals,590824,53098492,53550681
+Graviton4,dickens,512,6,one call,and the distance race,590824,53348950,53678625
+Graviton4,dickens,512,6,session,6afcfc3,590824,53273609,53771565
+Graviton4,dickens,512,6,session,no call for empty literals,590824,53322466,53622928
+Graviton4,dickens,512,6,session,and the distance race,590824,53362543,53605494
+Graviton4,dickens,4096,5,one call,6afcfc3,468658,36120348,36355307
+Graviton4,dickens,4096,5,one call,no call for empty literals,468658,35774262,36057988
+Graviton4,dickens,4096,5,one call,and the distance race,468658,36123688,36264381
+Graviton4,dickens,4096,5,session,6afcfc3,468658,36351450,36415029
+Graviton4,dickens,4096,5,session,no call for empty literals,468658,35956609,36080504
+Graviton4,dickens,4096,5,session,and the distance race,468658,36103041,36244081
+Graviton4,dickens,4096,6,one call,6afcfc3,468657,36329842,36593577
+Graviton4,dickens,4096,6,one call,no call for empty literals,468657,36085006,36326722
+Graviton4,dickens,4096,6,one call,and the distance race,468657,36124386,36345279
+Graviton4,dickens,4096,6,session,6afcfc3,468657,36473951,36696650
+Graviton4,dickens,4096,6,session,no call for empty literals,468657,36106020,36252852
+Graviton4,dickens,4096,6,session,and the distance race,468657,36067762,36381423
+Graviton4,dickens,65536,5,one call,6afcfc3,390935,30358052,30445823
+Graviton4,dickens,65536,5,one call,no call for empty literals,390935,30337605,30388093
+Graviton4,dickens,65536,5,one call,and the distance race,390935,30349499,30486423
+Graviton4,dickens,65536,5,session,6afcfc3,390935,30778986,31023376
+Graviton4,dickens,65536,5,session,no call for empty literals,390935,30412199,30728427
+Graviton4,dickens,65536,5,session,and the distance race,390935,30662109,30891430
+Graviton4,dickens,65536,6,one call,6afcfc3,390760,30909667,31021783
+Graviton4,dickens,65536,6,one call,no call for empty literals,390760,30722290,31058709
+Graviton4,dickens,65536,6,one call,and the distance race,390760,30648686,30849888
+Graviton4,dickens,65536,6,session,6afcfc3,390760,31136918,31230660
+Graviton4,dickens,65536,6,session,no call for empty literals,390760,30988601,31327988
+Graviton4,dickens,65536,6,session,and the distance race,390760,30898154,31128075
+Graviton4,dickens,1048576,5,one call,6afcfc3,695456,45117535,45401923
+Graviton4,dickens,1048576,5,one call,no call for empty literals,695456,44878509,45135595
+Graviton4,dickens,1048576,5,one call,and the distance race,695456,44282632,44587147
+Graviton4,dickens,1048576,5,session,6afcfc3,695456,45190580,45507420
+Graviton4,dickens,1048576,5,session,no call for empty literals,695456,44884265,45213492
+Graviton4,dickens,1048576,5,session,and the distance race,695456,44180478,44530676
+Graviton4,dickens,1048576,6,one call,6afcfc3,686060,50552990,50947714
+Graviton4,dickens,1048576,6,one call,no call for empty literals,686060,50134472,50632267
+Graviton4,dickens,1048576,6,one call,and the distance race,686060,49451574,49708124
+Graviton4,dickens,1048576,6,session,6afcfc3,686060,50534945,50947321
+Graviton4,dickens,1048576,6,session,no call for empty literals,686060,50191070,50575377
+Graviton4,dickens,1048576,6,session,and the distance race,686060,49534395,50072767
+Graviton4,mozilla,512,5,one call,6afcfc3,749384,27631645,27781023
+Graviton4,mozilla,512,5,one call,no call for empty literals,749384,27377054,27521848
+Graviton4,mozilla,512,5,one call,and the distance race,749384,27556052,27685359
+Graviton4,mozilla,512,5,session,6afcfc3,749384,27456473,27511798
+Graviton4,mozilla,512,5,session,no call for empty literals,749384,27294455,27390568
+Graviton4,mozilla,512,5,session,and the distance race,749384,27464435,27587810
+Graviton4,mozilla,512,6,one call,6afcfc3,749384,28516409,28567557
+Graviton4,mozilla,512,6,one call,no call for empty literals,749384,28425171,28699002
+Graviton4,mozilla,512,6,one call,and the distance race,749384,28381644,28779520
+Graviton4,mozilla,512,6,session,6afcfc3,749384,28320780,28732192
+Graviton4,mozilla,512,6,session,no call for empty literals,749384,28455531,28655559
+Graviton4,mozilla,512,6,session,and the distance race,749384,28489829,28706897
+Graviton4,mozilla,4096,5,one call,6afcfc3,685404,14927568,15076767
+Graviton4,mozilla,4096,5,one call,no call for empty literals,685404,14784071,14891997
+Graviton4,mozilla,4096,5,one call,and the distance race,685404,14938907,15036074
+Graviton4,mozilla,4096,5,session,6afcfc3,685404,15036403,15104435
+Graviton4,mozilla,4096,5,session,no call for empty literals,685404,14938432,14989397
+Graviton4,mozilla,4096,5,session,and the distance race,685404,15019801,15073577
+Graviton4,mozilla,4096,6,one call,6afcfc3,685404,15210885,15316827
+Graviton4,mozilla,4096,6,one call,no call for empty literals,685404,15215049,15272585
+Graviton4,mozilla,4096,6,one call,and the distance race,685404,15268739,15412654
+Graviton4,mozilla,4096,6,session,6afcfc3,685404,15335900,15482903
+Graviton4,mozilla,4096,6,session,no call for empty literals,685404,15319887,15562327
+Graviton4,mozilla,4096,6,session,and the distance race,685404,15358612,15538252
+Graviton4,mozilla,65536,5,one call,6afcfc3,658657,9997559,10044445
+Graviton4,mozilla,65536,5,one call,no call for empty literals,658657,10012299,10069312
+Graviton4,mozilla,65536,5,one call,and the distance race,658657,10092299,10174107
+Graviton4,mozilla,65536,5,session,6afcfc3,658657,10424123,10478514
+Graviton4,mozilla,65536,5,session,no call for empty literals,658657,10458653,10501543
+Graviton4,mozilla,65536,5,session,and the distance race,658657,10413879,10504564
+Graviton4,mozilla,65536,6,one call,6afcfc3,658649,10363461,10439983
+Graviton4,mozilla,65536,6,one call,no call for empty literals,658649,10395320,10433361
+Graviton4,mozilla,65536,6,one call,and the distance race,658649,10376961,10462443
+Graviton4,mozilla,65536,6,session,6afcfc3,658649,10686741,10748593
+Graviton4,mozilla,65536,6,session,no call for empty literals,658649,10665806,10777342
+Graviton4,mozilla,65536,6,session,and the distance race,658649,10676870,10798210
+Graviton4,mozilla,1048576,5,one call,6afcfc3,1595745,16612466,16686123
+Graviton4,mozilla,1048576,5,one call,no call for empty literals,1595745,16531920,16701682
+Graviton4,mozilla,1048576,5,one call,and the distance race,1595745,16573086,16679819
+Graviton4,mozilla,1048576,5,session,6afcfc3,1595745,17534138,17721577
+Graviton4,mozilla,1048576,5,session,no call for empty literals,1595745,17437590,17597646
+Graviton4,mozilla,1048576,5,session,and the distance race,1595745,17330630,17376692
+Graviton4,mozilla,1048576,6,one call,6afcfc3,1595403,19776046,20069843
+Graviton4,mozilla,1048576,6,one call,no call for empty literals,1595403,19692123,20110544
+Graviton4,mozilla,1048576,6,one call,and the distance race,1595403,19486807,19969670
+Graviton4,mozilla,1048576,6,session,6afcfc3,1595403,20766026,21252678
+Graviton4,mozilla,1048576,6,session,no call for empty literals,1595403,20686778,21320927
+Graviton4,mozilla,1048576,6,session,and the distance race,1595403,20492447,21089745
+Graviton4,mr,512,5,one call,6afcfc3,439063,37993779,38358539
+Graviton4,mr,512,5,one call,no call for empty literals,439063,37924075,38135756
+Graviton4,mr,512,5,one call,and the distance race,439063,37848721,38080559
+Graviton4,mr,512,5,session,6afcfc3,439063,37927980,38305083
+Graviton4,mr,512,5,session,no call for empty literals,439063,37945490,38231877
+Graviton4,mr,512,5,session,and the distance race,439063,37934125,38113490
+Graviton4,mr,512,6,one call,6afcfc3,439063,38569063,38833974
+Graviton4,mr,512,6,one call,no call for empty literals,439063,38405382,38753963
+Graviton4,mr,512,6,one call,and the distance race,439063,38688203,38977601
+Graviton4,mr,512,6,session,6afcfc3,439063,38218879,39973557
+Graviton4,mr,512,6,session,no call for empty literals,439063,38209644,38898683
+Graviton4,mr,512,6,session,and the distance race,439063,38535296,39157975
+Graviton4,mr,4096,5,one call,6afcfc3,364713,24405700,24490143
+Graviton4,mr,4096,5,one call,no call for empty literals,364713,24235703,24324287
+Graviton4,mr,4096,5,one call,and the distance race,364713,24409548,24624428
+Graviton4,mr,4096,5,session,6afcfc3,364713,24535990,24726161
+Graviton4,mr,4096,5,session,no call for empty literals,364713,24456270,24614060
+Graviton4,mr,4096,5,session,and the distance race,364713,24402003,24516271
+Graviton4,mr,4096,6,one call,6afcfc3,364713,24642752,24916722
+Graviton4,mr,4096,6,one call,no call for empty literals,364713,24796451,25098490
+Graviton4,mr,4096,6,one call,and the distance race,364713,24582851,24742858
+Graviton4,mr,4096,6,session,6afcfc3,364713,24764954,25113193
+Graviton4,mr,4096,6,session,no call for empty literals,364713,24667020,25039610
+Graviton4,mr,4096,6,session,and the distance race,364713,24675639,24825447
+Graviton4,mr,65536,5,one call,6afcfc3,303102,19099214,19133507
+Graviton4,mr,65536,5,one call,no call for empty literals,303102,19046714,19121014
+Graviton4,mr,65536,5,one call,and the distance race,303102,19248420,19284507
+Graviton4,mr,65536,5,session,6afcfc3,303102,19451098,19538748
+Graviton4,mr,65536,5,session,no call for empty literals,303102,19351505,19411287
+Graviton4,mr,65536,5,session,and the distance race,303102,19528083,19575495
+Graviton4,mr,65536,6,one call,6afcfc3,303070,19387730,19677597
+Graviton4,mr,65536,6,one call,no call for empty literals,303070,19402807,19629893
+Graviton4,mr,65536,6,one call,and the distance race,303070,19269764,19632830
+Graviton4,mr,65536,6,session,6afcfc3,303070,19753534,20038872
+Graviton4,mr,65536,6,session,no call for empty literals,303070,19829006,19985422
+Graviton4,mr,65536,6,session,and the distance race,303070,19698608,19810349
+Graviton4,mr,1048576,5,one call,6afcfc3,604939,30255725,30818764
+Graviton4,mr,1048576,5,one call,no call for empty literals,604939,29913078,30457911
+Graviton4,mr,1048576,5,one call,and the distance race,604939,29704894,30368171
+Graviton4,mr,1048576,5,session,6afcfc3,604939,31205111,31454381
+Graviton4,mr,1048576,5,session,no call for empty literals,604939,30935690,31232942
+Graviton4,mr,1048576,5,session,and the distance race,604939,30639878,31190563
+Graviton4,mr,1048576,6,one call,6afcfc3,603645,34260033,34760149
+Graviton4,mr,1048576,6,one call,no call for empty literals,603645,34200057,34680728
+Graviton4,mr,1048576,6,one call,and the distance race,603645,34024435,34460709
+Graviton4,mr,1048576,6,session,6afcfc3,603645,34933225,35311719
+Graviton4,mr,1048576,6,session,no call for empty literals,603645,34832140,35156982
+Graviton4,mr,1048576,6,session,and the distance race,603645,34724660,34974888
+Graviton4,nci,512,5,one call,6afcfc3,236219,25072918,25288950
+Graviton4,nci,512,5,one call,no call for empty literals,236219,24992608,25162651
+Graviton4,nci,512,5,one call,and the distance race,236219,24736349,24897254
+Graviton4,nci,512,5,session,6afcfc3,236219,25019132,25228684
+Graviton4,nci,512,5,session,no call for empty literals,236219,24959886,25068409
+Graviton4,nci,512,5,session,and the distance race,236219,24724608,24819262
+Graviton4,nci,512,6,one call,6afcfc3,236219,25074086,25195071
+Graviton4,nci,512,6,one call,no call for empty literals,236219,25104313,25268423
+Graviton4,nci,512,6,one call,and the distance race,236219,25072631,25277815
+Graviton4,nci,512,6,session,6afcfc3,236219,25138671,25332996
+Graviton4,nci,512,6,session,no call for empty literals,236219,25144854,25296341
+Graviton4,nci,512,6,session,and the distance race,236219,25051204,25129756
+Graviton4,nci,4096,5,one call,6afcfc3,156486,17627718,17718601
+Graviton4,nci,4096,5,one call,no call for empty literals,156486,17611470,17723231
+Graviton4,nci,4096,5,one call,and the distance race,156486,17342194,17407212
+Graviton4,nci,4096,5,session,6afcfc3,156486,17684525,17748385
+Graviton4,nci,4096,5,session,no call for empty literals,156486,17702355,17791417
+Graviton4,nci,4096,5,session,and the distance race,156486,17398580,17473105
+Graviton4,nci,4096,6,one call,6afcfc3,156486,17766889,17924752
+Graviton4,nci,4096,6,one call,no call for empty literals,156486,17746858,17860454
+Graviton4,nci,4096,6,one call,and the distance race,156486,17721518,17894797
+Graviton4,nci,4096,6,session,6afcfc3,156486,17704493,17858841
+Graviton4,nci,4096,6,session,no call for empty literals,156486,17712000,17814376
+Graviton4,nci,4096,6,session,and the distance race,156486,17687188,17829938
+Graviton4,nci,65536,5,one call,6afcfc3,95307,12715182,12813512
+Graviton4,nci,65536,5,one call,no call for empty literals,95307,12793400,12864944
+Graviton4,nci,65536,5,one call,and the distance race,95307,12559976,12614078
+Graviton4,nci,65536,5,session,6afcfc3,95307,12928696,12989791
+Graviton4,nci,65536,5,session,no call for empty literals,95307,12988532,13022828
+Graviton4,nci,65536,5,session,and the distance race,95307,12751257,12819615
+Graviton4,nci,65536,6,one call,6afcfc3,95289,12847590,12958006
+Graviton4,nci,65536,6,one call,no call for empty literals,95289,12823262,12876436
+Graviton4,nci,65536,6,one call,and the distance race,95289,12850349,12894013
+Graviton4,nci,65536,6,session,6afcfc3,95289,12942417,13047393
+Graviton4,nci,65536,6,session,no call for empty literals,95289,12916490,12977288
+Graviton4,nci,65536,6,session,and the distance race,95289,12886811,13008448
+Graviton4,nci,1048576,5,one call,6afcfc3,163787,20194685,20457273
+Graviton4,nci,1048576,5,one call,no call for empty literals,163787,20178442,20520065
+Graviton4,nci,1048576,5,one call,and the distance race,163787,20241476,20673462
+Graviton4,nci,1048576,5,session,6afcfc3,163787,20444786,20598005
+Graviton4,nci,1048576,5,session,no call for empty literals,163787,20448519,20603605
+Graviton4,nci,1048576,5,session,and the distance race,163787,20492371,20682431
+Graviton4,nci,1048576,6,one call,6afcfc3,161583,22950632,23360688
+Graviton4,nci,1048576,6,one call,no call for empty literals,161583,23055694,23368424
+Graviton4,nci,1048576,6,one call,and the distance race,161583,22848557,23196844
+Graviton4,nci,1048576,6,session,6afcfc3,161583,23364110,23457976
+Graviton4,nci,1048576,6,session,no call for empty literals,161583,23409371,23608466
+Graviton4,nci,1048576,6,session,and the distance race,161583,23184673,23280509
+Graviton4,ooffice,512,5,one call,6afcfc3,845094,46789069,47139081
+Graviton4,ooffice,512,5,one call,no call for empty literals,845094,46387996,46521283
+Graviton4,ooffice,512,5,one call,and the distance race,845094,46744020,46843811
+Graviton4,ooffice,512,5,session,6afcfc3,845094,46665718,46758105
+Graviton4,ooffice,512,5,session,no call for empty literals,845094,46377458,46558608
+Graviton4,ooffice,512,5,session,and the distance race,845094,46336081,46515907
+Graviton4,ooffice,512,6,one call,6afcfc3,845094,47271890,47612344
+Graviton4,ooffice,512,6,one call,no call for empty literals,845094,47656797,48003429
+Graviton4,ooffice,512,6,one call,and the distance race,845094,47551476,47873386
+Graviton4,ooffice,512,6,session,6afcfc3,845094,47026043,47620493
+Graviton4,ooffice,512,6,session,no call for empty literals,845094,47489440,47742539
+Graviton4,ooffice,512,6,session,and the distance race,845094,47470758,47807917
+Graviton4,ooffice,4096,5,one call,6afcfc3,671667,32799921,32988500
+Graviton4,ooffice,4096,5,one call,no call for empty literals,671667,32980686,33038173
+Graviton4,ooffice,4096,5,one call,and the distance race,671667,32943043,32988700
+Graviton4,ooffice,4096,5,session,6afcfc3,671667,32990352,33122548
+Graviton4,ooffice,4096,5,session,no call for empty literals,671667,33000651,33090730
+Graviton4,ooffice,4096,5,session,and the distance race,671667,33086128,33194541
+Graviton4,ooffice,4096,6,one call,6afcfc3,671693,33611189,33777495
+Graviton4,ooffice,4096,6,one call,no call for empty literals,671693,33738904,33956346
+Graviton4,ooffice,4096,6,one call,and the distance race,671693,33667223,34014839
+Graviton4,ooffice,4096,6,session,6afcfc3,671693,33889128,34170034
+Graviton4,ooffice,4096,6,session,no call for empty literals,671693,33896644,34089551
+Graviton4,ooffice,4096,6,session,and the distance race,671693,33879833,34018878
+Graviton4,ooffice,65536,5,one call,6afcfc3,583244,29524438,29590710
+Graviton4,ooffice,65536,5,one call,no call for empty literals,583244,29784793,29883881
+Graviton4,ooffice,65536,5,one call,and the distance race,583244,29698269,29781718
+Graviton4,ooffice,65536,5,session,6afcfc3,583244,29839356,30083966
+Graviton4,ooffice,65536,5,session,no call for empty literals,583244,30108847,30252322
+Graviton4,ooffice,65536,5,session,and the distance race,583244,30051402,30250360
+Graviton4,ooffice,65536,6,one call,6afcfc3,583215,30729603,30941375
+Graviton4,ooffice,65536,6,one call,no call for empty literals,583215,30690103,31048067
+Graviton4,ooffice,65536,6,one call,and the distance race,583215,30797090,30999389
+Graviton4,ooffice,65536,6,session,6afcfc3,583215,31011613,31302500
+Graviton4,ooffice,65536,6,session,no call for empty literals,583215,31086947,31386004
+Graviton4,ooffice,65536,6,session,and the distance race,583215,31237525,31335020
+Graviton4,ooffice,1048576,5,one call,6afcfc3,1056942,55589399,55651270
+Graviton4,ooffice,1048576,5,one call,no call for empty literals,1056942,56049400,56170011
+Graviton4,ooffice,1048576,5,one call,and the distance race,1056942,54667389,54741626
+Graviton4,ooffice,1048576,5,session,6afcfc3,1056942,55544093,55714399
+Graviton4,ooffice,1048576,5,session,no call for empty literals,1056942,56271877,56423020
+Graviton4,ooffice,1048576,5,session,and the distance race,1056942,55219643,55413448
+Graviton4,ooffice,1048576,6,one call,6afcfc3,1050981,62816811,63159829
+Graviton4,ooffice,1048576,6,one call,no call for empty literals,1050981,63136154,63379935
+Graviton4,ooffice,1048576,6,one call,and the distance race,1050981,61847186,62087855
+Graviton4,ooffice,1048576,6,session,6afcfc3,1050981,63399114,63562052
+Graviton4,ooffice,1048576,6,session,no call for empty literals,1050981,63309113,63544320
+Graviton4,ooffice,1048576,6,session,and the distance race,1050981,62628285,62775498
+Graviton4,osdb,512,5,one call,6afcfc3,933760,39184814,39335155
+Graviton4,osdb,512,5,one call,no call for empty literals,933760,38881805,39057148
+Graviton4,osdb,512,5,one call,and the distance race,933760,38464985,38678461
+Graviton4,osdb,512,5,session,6afcfc3,933760,39211444,39415842
+Graviton4,osdb,512,5,session,no call for empty literals,933760,38824348,38956924
+Graviton4,osdb,512,5,session,and the distance race,933760,38468589,38665886
+Graviton4,osdb,512,6,one call,6afcfc3,933760,39402708,39844201
+Graviton4,osdb,512,6,one call,no call for empty literals,933760,39428959,39974861
+Graviton4,osdb,512,6,one call,and the distance race,933760,39677523,40078373
+Graviton4,osdb,512,6,session,6afcfc3,933760,38953486,39266119
+Graviton4,osdb,512,6,session,no call for empty literals,933760,39163165,39608011
+Graviton4,osdb,512,6,session,and the distance race,933760,39181580,39617831
+Graviton4,osdb,4096,5,one call,6afcfc3,744204,27003477,27146908
+Graviton4,osdb,4096,5,one call,no call for empty literals,744204,27049754,27146855
+Graviton4,osdb,4096,5,one call,and the distance race,744204,26978791,27213043
+Graviton4,osdb,4096,5,session,6afcfc3,744204,26959960,27157916
+Graviton4,osdb,4096,5,session,no call for empty literals,744204,26850312,26931281
+Graviton4,osdb,4096,5,session,and the distance race,744204,27024597,27146078
+Graviton4,osdb,4096,6,one call,6afcfc3,744204,27093567,27818094
+Graviton4,osdb,4096,6,one call,no call for empty literals,744204,27163984,27632551
+Graviton4,osdb,4096,6,one call,and the distance race,744204,27355315,27969283
+Graviton4,osdb,4096,6,session,6afcfc3,744204,27321572,27479064
+Graviton4,osdb,4096,6,session,no call for empty literals,744204,27174937,27357774
+Graviton4,osdb,4096,6,session,and the distance race,744204,27278196,27946362
+Graviton4,osdb,65536,5,one call,6afcfc3,417771,18497234,18541991
+Graviton4,osdb,65536,5,one call,no call for empty literals,417771,18684421,18727442
+Graviton4,osdb,65536,5,one call,and the distance race,417771,18550565,18628055
+Graviton4,osdb,65536,5,session,6afcfc3,417771,18906894,18949371
+Graviton4,osdb,65536,5,session,no call for empty literals,417771,18876815,18976752
+Graviton4,osdb,65536,5,session,and the distance race,417771,18755143,18861476
+Graviton4,osdb,65536,6,one call,6afcfc3,417739,19465117,19567484
+Graviton4,osdb,65536,6,one call,no call for empty literals,417739,19469369,19518948
+Graviton4,osdb,65536,6,one call,and the distance race,417739,19281292,19385092
+Graviton4,osdb,65536,6,session,6afcfc3,417739,19508011,19766936
+Graviton4,osdb,65536,6,session,no call for empty literals,417739,19415290,19620250
+Graviton4,osdb,65536,6,session,and the distance race,417739,19381294,19557147
+Graviton4,osdb,1048576,5,one call,6afcfc3,681397,40796379,40939420
+Graviton4,osdb,1048576,5,one call,no call for empty literals,681397,40859802,40996734
+Graviton4,osdb,1048576,5,one call,and the distance race,681397,40099742,40277727
+Graviton4,osdb,1048576,5,session,6afcfc3,681397,41085532,41405103
+Graviton4,osdb,1048576,5,session,no call for empty literals,681397,40849148,41229169
+Graviton4,osdb,1048576,5,session,and the distance race,681397,40587750,40871555
+Graviton4,osdb,1048576,6,one call,6afcfc3,674497,46835677,47122099
+Graviton4,osdb,1048576,6,one call,no call for empty literals,674497,46518674,46804291
+Graviton4,osdb,1048576,6,one call,and the distance race,674497,46320716,46682899
+Graviton4,osdb,1048576,6,session,6afcfc3,674497,47412242,47821108
+Graviton4,osdb,1048576,6,session,no call for empty literals,674497,47246897,47373932
+Graviton4,osdb,1048576,6,session,and the distance race,674497,46721069,46941593
+Graviton4,reymont,512,5,one call,6afcfc3,568842,45532592,45642870
+Graviton4,reymont,512,5,one call,no call for empty literals,568842,45162836,45469148
+Graviton4,reymont,512,5,one call,and the distance race,568842,45121804,45392462
+Graviton4,reymont,512,5,session,6afcfc3,568842,45277439,45538053
+Graviton4,reymont,512,5,session,no call for empty literals,568842,44952890,45210958
+Graviton4,reymont,512,5,session,and the distance race,568842,45315912,45453947
+Graviton4,reymont,512,6,one call,6afcfc3,568842,45568473,45780481
+Graviton4,reymont,512,6,one call,no call for empty literals,568842,45892947,46116141
+Graviton4,reymont,512,6,one call,and the distance race,568842,46073488,46252460
+Graviton4,reymont,512,6,session,6afcfc3,568842,45738555,45929819
+Graviton4,reymont,512,6,session,no call for empty literals,568842,45812522,46065065
+Graviton4,reymont,512,6,session,and the distance race,568842,45824123,46189302
+Graviton4,reymont,4096,5,one call,6afcfc3,395348,30791778,30953951
+Graviton4,reymont,4096,5,one call,no call for empty literals,395348,30624588,30937223
+Graviton4,reymont,4096,5,one call,and the distance race,395348,30690655,37740834
+Graviton4,reymont,4096,5,session,6afcfc3,395348,30831942,30930830
+Graviton4,reymont,4096,5,session,no call for empty literals,395348,30846171,30922124
+Graviton4,reymont,4096,5,session,and the distance race,395348,30843482,30969837
+Graviton4,reymont,4096,6,one call,6afcfc3,395341,30993403,31072120
+Graviton4,reymont,4096,6,one call,no call for empty literals,395341,30871337,30972874
+Graviton4,reymont,4096,6,one call,and the distance race,395341,30716890,30894918
+Graviton4,reymont,4096,6,session,6afcfc3,395341,30894719,31008959
+Graviton4,reymont,4096,6,session,no call for empty literals,395341,30838060,31018404
+Graviton4,reymont,4096,6,session,and the distance race,395341,30726512,30950402
+Graviton4,reymont,65536,5,one call,6afcfc3,298148,27144020,27331492
+Graviton4,reymont,65536,5,one call,no call for empty literals,298148,27046536,27169363
+Graviton4,reymont,65536,5,one call,and the distance race,298148,27269133,27366482
+Graviton4,reymont,65536,5,session,6afcfc3,298148,27264316,27351105
+Graviton4,reymont,65536,5,session,no call for empty literals,298148,27320678,27361229
+Graviton4,reymont,65536,5,session,and the distance race,298148,27319079,27364730
+Graviton4,reymont,65536,6,one call,6afcfc3,297896,27470372,27663437
+Graviton4,reymont,65536,6,one call,no call for empty literals,297896,27335116,27585026
+Graviton4,reymont,65536,6,one call,and the distance race,297896,27333082,27594760
+Graviton4,reymont,65536,6,session,6afcfc3,297896,27487610,27590203
+Graviton4,reymont,65536,6,session,no call for empty literals,297896,27371230,27601948
+Graviton4,reymont,65536,6,session,and the distance race,297896,27358246,27554006
+Graviton4,reymont,1048576,5,one call,6afcfc3,530038,39828530,40111968
+Graviton4,reymont,1048576,5,one call,no call for empty literals,530038,39721666,39909074
+Graviton4,reymont,1048576,5,one call,and the distance race,530038,38886262,39115610
+Graviton4,reymont,1048576,5,session,6afcfc3,530038,39538821,39765250
+Graviton4,reymont,1048576,5,session,no call for empty literals,530038,39589149,39851083
+Graviton4,reymont,1048576,5,session,and the distance race,530038,38799387,39040800
+Graviton4,reymont,1048576,6,one call,6afcfc3,518590,45235532,45316132
+Graviton4,reymont,1048576,6,one call,no call for empty literals,518590,45147100,45329308
+Graviton4,reymont,1048576,6,one call,and the distance race,518590,44367876,44670082
+Graviton4,reymont,1048576,6,session,6afcfc3,518590,45394994,45795346
+Graviton4,reymont,1048576,6,session,no call for empty literals,518590,45146808,45499720
+Graviton4,reymont,1048576,6,session,and the distance race,518590,44697181,45025682
+Graviton4,samba,512,5,one call,6afcfc3,530005,38342733,38647833
+Graviton4,samba,512,5,one call,no call for empty literals,530005,37920146,38048238
+Graviton4,samba,512,5,one call,and the distance race,530005,38279446,38354097
+Graviton4,samba,512,5,session,6afcfc3,530005,38370078,38621845
+Graviton4,samba,512,5,session,no call for empty literals,530005,37919103,38065637
+Graviton4,samba,512,5,session,and the distance race,530005,38166107,38366201
+Graviton4,samba,512,6,one call,6afcfc3,530005,38844392,39094165
+Graviton4,samba,512,6,one call,no call for empty literals,530005,38677218,38900702
+Graviton4,samba,512,6,one call,and the distance race,530005,38634541,38957664
+Graviton4,samba,512,6,session,6afcfc3,530005,38630703,38836249
+Graviton4,samba,512,6,session,no call for empty literals,530005,38677608,38962174
+Graviton4,samba,512,6,session,and the distance race,530005,38651972,39043365
+Graviton4,samba,4096,5,one call,6afcfc3,381040,22379750,22428380
+Graviton4,samba,4096,5,one call,no call for empty literals,381040,22257081,22308412
+Graviton4,samba,4096,5,one call,and the distance race,381040,22270644,22395310
+Graviton4,samba,4096,5,session,6afcfc3,381040,22381634,22448102
+Graviton4,samba,4096,5,session,no call for empty literals,381040,22341564,22417467
+Graviton4,samba,4096,5,session,and the distance race,381040,22358554,22485184
+Graviton4,samba,4096,6,one call,6afcfc3,381040,22469157,22695287
+Graviton4,samba,4096,6,one call,no call for empty literals,381040,22389373,22701275
+Graviton4,samba,4096,6,one call,and the distance race,381040,22424330,22755722
+Graviton4,samba,4096,6,session,6afcfc3,381040,22617364,22744644
+Graviton4,samba,4096,6,session,no call for empty literals,381040,22536054,22600623
+Graviton4,samba,4096,6,session,and the distance race,381040,22510562,22734677
+Graviton4,samba,65536,5,one call,6afcfc3,320140,17789589,17881045
+Graviton4,samba,65536,5,one call,no call for empty literals,320140,17733149,17783645
+Graviton4,samba,65536,5,one call,and the distance race,320140,17788046,17957031
+Graviton4,samba,65536,5,session,6afcfc3,320140,17951550,17995717
+Graviton4,samba,65536,5,session,no call for empty literals,320140,17894470,17945080
+Graviton4,samba,65536,5,session,and the distance race,320140,17810545,17866060
+Graviton4,samba,65536,6,one call,6afcfc3,320100,18147758,18443081
+Graviton4,samba,65536,6,one call,no call for empty literals,320100,18272531,18439356
+Graviton4,samba,65536,6,one call,and the distance race,320100,17943721,18146271
+Graviton4,samba,65536,6,session,6afcfc3,320100,18315158,18402331
+Graviton4,samba,65536,6,session,no call for empty literals,320100,18313007,18449915
+Graviton4,samba,65536,6,session,and the distance race,320100,18274863,18338767
+Graviton4,samba,1048576,5,one call,6afcfc3,515020,31732109,31885743
+Graviton4,samba,1048576,5,one call,no call for empty literals,515020,31459321,31777377
+Graviton4,samba,1048576,5,one call,and the distance race,515020,30644318,30933745
+Graviton4,samba,1048576,5,session,6afcfc3,515020,31880946,32237546
+Graviton4,samba,1048576,5,session,no call for empty literals,515020,32047096,32257829
+Graviton4,samba,1048576,5,session,and the distance race,515020,30871037,31066272
+Graviton4,samba,1048576,6,one call,6afcfc3,511159,35818210,35975371
+Graviton4,samba,1048576,6,one call,no call for empty literals,511159,35680839,35890718
+Graviton4,samba,1048576,6,one call,and the distance race,511159,34893246,35085482
+Graviton4,samba,1048576,6,session,6afcfc3,511159,35682028,36253399
+Graviton4,samba,1048576,6,session,no call for empty literals,511159,35757027,36193115
+Graviton4,samba,1048576,6,session,and the distance race,511159,34926126,35290717
+Graviton4,sao,512,5,one call,6afcfc3,1013076,42030582,42130031
+Graviton4,sao,512,5,one call,no call for empty literals,1013076,41615314,41910566
+Graviton4,sao,512,5,one call,and the distance race,1013076,41907537,42081309
+Graviton4,sao,512,5,session,6afcfc3,1013076,42136299,42216855
+Graviton4,sao,512,5,session,no call for empty literals,1013076,41770523,41920218
+Graviton4,sao,512,5,session,and the distance race,1013076,41910487,42071694
+Graviton4,sao,512,6,one call,6afcfc3,1013076,43701854,44003944
+Graviton4,sao,512,6,one call,no call for empty literals,1013076,43999717,44354859
+Graviton4,sao,512,6,one call,and the distance race,1013076,44177029,44500679
+Graviton4,sao,512,6,session,6afcfc3,1013076,44103517,44382366
+Graviton4,sao,512,6,session,no call for empty literals,1013076,44132253,44442065
+Graviton4,sao,512,6,session,and the distance race,1013076,44548895,44837239
+Graviton4,sao,4096,5,one call,6afcfc3,842995,36191484,36338438
+Graviton4,sao,4096,5,one call,no call for empty literals,842995,36129882,36336105
+Graviton4,sao,4096,5,one call,and the distance race,842995,36136057,36271351
+Graviton4,sao,4096,5,session,6afcfc3,842995,36164817,36327051
+Graviton4,sao,4096,5,session,no call for empty literals,842995,36238747,36416828
+Graviton4,sao,4096,5,session,and the distance race,842995,36237297,36390431
+Graviton4,sao,4096,6,one call,6afcfc3,842997,37321932,37493346
+Graviton4,sao,4096,6,one call,no call for empty literals,842997,37472736,37593597
+Graviton4,sao,4096,6,one call,and the distance race,842997,37251554,37516141
+Graviton4,sao,4096,6,session,6afcfc3,842997,37564877,37712518
+Graviton4,sao,4096,6,session,no call for empty literals,842997,37327294,37501615
+Graviton4,sao,4096,6,session,and the distance race,842997,37560516,37634721
+Graviton4,sao,65536,5,one call,6afcfc3,761159,30751296,30834745
+Graviton4,sao,65536,5,one call,no call for empty literals,761159,30792580,30882091
+Graviton4,sao,65536,5,one call,and the distance race,761159,31002222,31107075
+Graviton4,sao,65536,5,session,6afcfc3,761159,31355862,31500480
+Graviton4,sao,65536,5,session,no call for empty literals,761159,31503612,31761099
+Graviton4,sao,65536,5,session,and the distance race,761159,31724162,31797866
+Graviton4,sao,65536,6,one call,6afcfc3,761084,32239695,32391424
+Graviton4,sao,65536,6,one call,no call for empty literals,761084,32247755,32375522
+Graviton4,sao,65536,6,one call,and the distance race,761084,32241308,32359612
+Graviton4,sao,65536,6,session,6afcfc3,761084,32348390,32495116
+Graviton4,sao,65536,6,session,no call for empty literals,761084,32333070,32532217
+Graviton4,sao,65536,6,session,and the distance race,761084,32254800,32447704
+Graviton4,sao,1048576,5,one call,6afcfc3,1499514,56181994,56480344
+Graviton4,sao,1048576,5,one call,no call for empty literals,1499514,56513446,56726435
+Graviton4,sao,1048576,5,one call,and the distance race,1499514,55928891,56108550
+Graviton4,sao,1048576,5,session,6afcfc3,1499514,56546700,56753702
+Graviton4,sao,1048576,5,session,no call for empty literals,1499514,57432092,57665908
+Graviton4,sao,1048576,5,session,and the distance race,1499514,56664594,56752560
+Graviton4,sao,1048576,6,one call,6afcfc3,1495507,65509004,65607803
+Graviton4,sao,1048576,6,one call,no call for empty literals,1495507,65289736,65461291
+Graviton4,sao,1048576,6,one call,and the distance race,1495507,64959143,65239271
+Graviton4,sao,1048576,6,session,6afcfc3,1495507,66226472,66407537
+Graviton4,sao,1048576,6,session,no call for empty literals,1495507,66046765,66222266
+Graviton4,sao,1048576,6,session,and the distance race,1495507,65502265,65677064
+Graviton4,webster,512,5,one call,6afcfc3,578334,48311985,48513247
+Graviton4,webster,512,5,one call,no call for empty literals,578334,47453115,47761932
+Graviton4,webster,512,5,one call,and the distance race,578334,47970848,48110812
+Graviton4,webster,512,5,session,6afcfc3,578334,48229794,48424525
+Graviton4,webster,512,5,session,no call for empty literals,578334,47896899,48021288
+Graviton4,webster,512,5,session,and the distance race,578334,47789690,47913827
+Graviton4,webster,512,6,one call,6afcfc3,578334,48250590,48724691
+Graviton4,webster,512,6,one call,no call for empty literals,578334,48269188,48483136
+Graviton4,webster,512,6,one call,and the distance race,578334,48388811,48835576
+Graviton4,webster,512,6,session,6afcfc3,578334,48161800,48596030
+Graviton4,webster,512,6,session,no call for empty literals,578334,48331901,48607716
+Graviton4,webster,512,6,session,and the distance race,578334,48356462,48478322
+Graviton4,webster,4096,5,one call,6afcfc3,387697,29967422,30059136
+Graviton4,webster,4096,5,one call,no call for empty literals,387697,29851468,30075679
+Graviton4,webster,4096,5,one call,and the distance race,387697,29998578,30018096
+Graviton4,webster,4096,5,session,6afcfc3,387697,29786352,29919236
+Graviton4,webster,4096,5,session,no call for empty literals,387697,29714455,29799980
+Graviton4,webster,4096,5,session,and the distance race,387697,30001566,30214937
+Graviton4,webster,4096,6,one call,6afcfc3,387696,30183148,30318948
+Graviton4,webster,4096,6,one call,no call for empty literals,387696,30161828,30494042
+Graviton4,webster,4096,6,one call,and the distance race,387696,30114438,30308243
+Graviton4,webster,4096,6,session,6afcfc3,387696,30371103,30659047
+Graviton4,webster,4096,6,session,no call for empty literals,387696,30418587,30566296
+Graviton4,webster,4096,6,session,and the distance race,387696,29995246,30302829
+Graviton4,webster,65536,5,one call,6afcfc3,304661,24681122,24708261
+Graviton4,webster,65536,5,one call,no call for empty literals,304661,24620353,24686043
+Graviton4,webster,65536,5,one call,and the distance race,304661,24699589,24839255
+Graviton4,webster,65536,5,session,6afcfc3,304661,24663527,24943868
+Graviton4,webster,65536,5,session,no call for empty literals,304661,24659540,24934828
+Graviton4,webster,65536,5,session,and the distance race,304661,24842987,25099914
+Graviton4,webster,65536,6,one call,6afcfc3,304520,25127363,25402418
+Graviton4,webster,65536,6,one call,no call for empty literals,304520,25101312,25176852
+Graviton4,webster,65536,6,one call,and the distance race,304520,25036796,25147231
+Graviton4,webster,65536,6,session,6afcfc3,304520,25182594,25439156
+Graviton4,webster,65536,6,session,no call for empty literals,304520,25218083,25359734
+Graviton4,webster,65536,6,session,and the distance race,304520,25218569,25523210
+Graviton4,webster,1048576,5,one call,6afcfc3,543085,38840030,39033753
+Graviton4,webster,1048576,5,one call,no call for empty literals,543085,39020956,39210082
+Graviton4,webster,1048576,5,one call,and the distance race,543085,38124116,38265738
+Graviton4,webster,1048576,5,session,6afcfc3,543085,39088009,39176445
+Graviton4,webster,1048576,5,session,no call for empty literals,543085,38626618,38994735
+Graviton4,webster,1048576,5,session,and the distance race,543085,38652301,38875671
+Graviton4,webster,1048576,6,one call,6afcfc3,536202,43400506,43771595
+Graviton4,webster,1048576,6,one call,no call for empty literals,536202,43366802,43807043
+Graviton4,webster,1048576,6,one call,and the distance race,536202,43009885,43286989
+Graviton4,webster,1048576,6,session,6afcfc3,536202,43330720,43642038
+Graviton4,webster,1048576,6,session,no call for empty literals,536202,43139865,43619633
+Graviton4,webster,1048576,6,session,and the distance race,536202,42769645,43067615
+Graviton4,x-ray,512,5,one call,6afcfc3,694958,56136620,56177520
+Graviton4,x-ray,512,5,one call,no call for empty literals,694958,55985080,56014660
+Graviton4,x-ray,512,5,one call,and the distance race,694958,56235463,56380716
+Graviton4,x-ray,512,5,session,6afcfc3,694958,55928105,55995213
+Graviton4,x-ray,512,5,session,no call for empty literals,694958,55714912,55852307
+Graviton4,x-ray,512,5,session,and the distance race,694958,56075565,56167569
+Graviton4,x-ray,512,6,one call,6afcfc3,694958,56108744,56233416
+Graviton4,x-ray,512,6,one call,no call for empty literals,694958,56172338,56270881
+Graviton4,x-ray,512,6,one call,and the distance race,694958,56474732,56534183
+Graviton4,x-ray,512,6,session,6afcfc3,694958,55951038,56029915
+Graviton4,x-ray,512,6,session,no call for empty literals,694958,55937656,55970766
+Graviton4,x-ray,512,6,session,and the distance race,694958,56408113,56480421
+Graviton4,x-ray,4096,5,one call,6afcfc3,651721,20454741,20497161
+Graviton4,x-ray,4096,5,one call,no call for empty literals,651721,20442353,20451612
+Graviton4,x-ray,4096,5,one call,and the distance race,651721,20694844,20722328
+Graviton4,x-ray,4096,5,session,6afcfc3,651721,20546259,20563449
+Graviton4,x-ray,4096,5,session,no call for empty literals,651721,20472066,20511901
+Graviton4,x-ray,4096,5,session,and the distance race,651721,20762666,20786417
+Graviton4,x-ray,4096,6,one call,6afcfc3,651721,20438276,20460808
+Graviton4,x-ray,4096,6,one call,no call for empty literals,651721,20412611,20446584
+Graviton4,x-ray,4096,6,one call,and the distance race,651721,20727778,20753419
+Graviton4,x-ray,4096,6,session,6afcfc3,651721,20532380,20575018
+Graviton4,x-ray,4096,6,session,no call for empty literals,651721,20500907,20509067
+Graviton4,x-ray,4096,6,session,and the distance race,651721,20809484,20852724
+Graviton4,x-ray,65536,5,one call,6afcfc3,616504,4018042,4028784
+Graviton4,x-ray,65536,5,one call,no call for empty literals,616504,4004606,4011989
+Graviton4,x-ray,65536,5,one call,and the distance race,616504,4188878,4215437
+Graviton4,x-ray,65536,5,session,6afcfc3,616504,4567831,4582024
+Graviton4,x-ray,65536,5,session,no call for empty literals,616504,4571472,4589347
+Graviton4,x-ray,65536,5,session,and the distance race,616504,4739945,4765892
+Graviton4,x-ray,65536,6,one call,6afcfc3,616504,4020548,4030087
+Graviton4,x-ray,65536,6,one call,no call for empty literals,616504,4000112,4009237
+Graviton4,x-ray,65536,6,one call,and the distance race,616504,4193875,4215939
+Graviton4,x-ray,65536,6,session,6afcfc3,616504,4567544,4574868
+Graviton4,x-ray,65536,6,session,no call for empty literals,616504,4555718,4580076
+Graviton4,x-ray,65536,6,session,and the distance race,616504,4738125,4776219
+Graviton4,x-ray,1048576,5,one call,6afcfc3,1239170,8019024,8044830
+Graviton4,x-ray,1048576,5,one call,no call for empty literals,1239170,7986439,8011538
+Graviton4,x-ray,1048576,5,one call,and the distance race,1239170,8361171,8391668
+Graviton4,x-ray,1048576,5,session,6afcfc3,1239170,9981861,10000523
+Graviton4,x-ray,1048576,5,session,no call for empty literals,1239170,9944600,10039020
+Graviton4,x-ray,1048576,5,session,and the distance race,1239170,10323319,10404861
+Graviton4,x-ray,1048576,6,one call,6afcfc3,1239170,8015012,8048895
+Graviton4,x-ray,1048576,6,one call,no call for empty literals,1239170,7989202,8012183
+Graviton4,x-ray,1048576,6,one call,and the distance race,1239170,8370347,8417196
+Graviton4,x-ray,1048576,6,session,6afcfc3,1239170,10107966,10174360
+Graviton4,x-ray,1048576,6,session,no call for empty literals,1239170,10065267,10102250
+Graviton4,x-ray,1048576,6,session,and the distance race,1239170,10444013,10473648
+Graviton4,xml,512,5,one call,6afcfc3,435828,37465499,37924466
+Graviton4,xml,512,5,one call,no call for empty literals,435828,36995344,37230272
+Graviton4,xml,512,5,one call,and the distance race,435828,37248548,37620563
+Graviton4,xml,512,5,session,6afcfc3,435828,37539967,37943453
+Graviton4,xml,512,5,session,no call for empty literals,435828,37280483,37569647
+Graviton4,xml,512,5,session,and the distance race,435828,37142153,37437007
+Graviton4,xml,512,6,one call,6afcfc3,435828,37562384,37841614
+Graviton4,xml,512,6,one call,no call for empty literals,435828,37498965,37933795
+Graviton4,xml,512,6,one call,and the distance race,435828,37580463,37751928
+Graviton4,xml,512,6,session,6afcfc3,435828,37504738,37648302
+Graviton4,xml,512,6,session,no call for empty literals,435828,37631488,37885708
+Graviton4,xml,512,6,session,and the distance race,435828,37480195,37672614
+Graviton4,xml,4096,5,one call,6afcfc3,229616,20181550,20230644
+Graviton4,xml,4096,5,one call,no call for empty literals,229616,20071457,20147648
+Graviton4,xml,4096,5,one call,and the distance race,229616,20099761,20153287
+Graviton4,xml,4096,5,session,6afcfc3,229616,20296300,20440785
+Graviton4,xml,4096,5,session,no call for empty literals,229616,20211518,20301239
+Graviton4,xml,4096,5,session,and the distance race,229616,20148554,20249282
+Graviton4,xml,4096,6,one call,6afcfc3,229616,20188735,20328639
+Graviton4,xml,4096,6,one call,no call for empty literals,229616,20100201,20229391
+Graviton4,xml,4096,6,one call,and the distance race,229616,20224984,20262144
+Graviton4,xml,4096,6,session,6afcfc3,229616,20235954,20435856
+Graviton4,xml,4096,6,session,no call for empty literals,229616,20289273,20394090
+Graviton4,xml,4096,6,session,and the distance race,229616,20282964,20426144
+Graviton4,xml,65536,5,one call,6afcfc3,151297,14107914,14211664
+Graviton4,xml,65536,5,one call,no call for empty literals,151297,14108034,14164778
+Graviton4,xml,65536,5,one call,and the distance race,151297,14013004,14127143
+Graviton4,xml,65536,5,session,6afcfc3,151297,14302831,14489189
+Graviton4,xml,65536,5,session,no call for empty literals,151297,14304631,14424842
+Graviton4,xml,65536,5,session,and the distance race,151297,14266131,14348438
+Graviton4,xml,65536,6,one call,6afcfc3,151300,14354491,14532633
+Graviton4,xml,65536,6,one call,no call for empty literals,151300,14363476,14567552
+Graviton4,xml,65536,6,one call,and the distance race,151300,14308051,14499520
+Graviton4,xml,65536,6,session,6afcfc3,151300,14558627,14607913
+Graviton4,xml,65536,6,session,no call for empty literals,151300,14513503,14640137
+Graviton4,xml,65536,6,session,and the distance race,151300,14501869,14645434
+Graviton4,xml,1048576,5,one call,6afcfc3,256584,23053574,23376687
+Graviton4,xml,1048576,5,one call,no call for empty literals,256584,22864068,23139867
+Graviton4,xml,1048576,5,one call,and the distance race,256584,22615577,23059860
+Graviton4,xml,1048576,5,session,6afcfc3,256584,23085008,23485193
+Graviton4,xml,1048576,5,session,no call for empty literals,256584,23007763,23588130
+Graviton4,xml,1048576,5,session,and the distance race,256584,22934217,23452508
+Graviton4,xml,1048576,6,one call,6afcfc3,252113,25529537,26064975
+Graviton4,xml,1048576,6,one call,no call for empty literals,252113,25388161,25957011
+Graviton4,xml,1048576,6,one call,and the distance race,252113,25116832,25572993
+Graviton4,xml,1048576,6,session,6afcfc3,252113,25861750,26225813
+Graviton4,xml,1048576,6,session,no call for empty literals,252113,25898844,26054138
+Graviton4,xml,1048576,6,session,and the distance race,252113,25568460,25889045
+Graviton4,twitter,512,5,one call,6afcfc3,283131,26634296,26779146
+Graviton4,twitter,512,5,one call,no call for empty literals,283131,26230285,26422591
+Graviton4,twitter,512,5,one call,and the distance race,283131,26418251,26687092
+Graviton4,twitter,512,5,session,6afcfc3,283131,26384614,26612665
+Graviton4,twitter,512,5,session,no call for empty literals,283131,26128202,26276285
+Graviton4,twitter,512,5,session,and the distance race,283131,26436003,26656294
+Graviton4,twitter,512,6,one call,6afcfc3,283131,26392789,26605136
+Graviton4,twitter,512,6,one call,no call for empty literals,283131,26623693,26790160
+Graviton4,twitter,512,6,one call,and the distance race,283131,26642001,26786180
+Graviton4,twitter,512,6,session,6afcfc3,283131,26376662,26655053
+Graviton4,twitter,512,6,session,no call for empty literals,283131,26481340,26589341
+Graviton4,twitter,512,6,session,and the distance race,283131,26555051,26682511
+Graviton4,twitter,4096,5,one call,6afcfc3,193315,15604727,15749608
+Graviton4,twitter,4096,5,one call,no call for empty literals,193315,15603743,15695870
+Graviton4,twitter,4096,5,one call,and the distance race,193315,15778068,15860302
+Graviton4,twitter,4096,5,session,6afcfc3,193315,15728369,15841257
+Graviton4,twitter,4096,5,session,no call for empty literals,193315,15647096,15714744
+Graviton4,twitter,4096,5,session,and the distance race,193315,15795845,15890909
+Graviton4,twitter,4096,6,one call,6afcfc3,193315,16049312,16138668
+Graviton4,twitter,4096,6,one call,no call for empty literals,193315,15900779,16028767
+Graviton4,twitter,4096,6,one call,and the distance race,193315,15993046,16106691
+Graviton4,twitter,4096,6,session,6afcfc3,193315,15965611,16079831
+Graviton4,twitter,4096,6,session,no call for empty literals,193315,15897620,16021997
+Graviton4,twitter,4096,6,session,and the distance race,193315,15884605,16053525
+Graviton4,twitter,65536,5,one call,6afcfc3,47740,5863410,5894232
+Graviton4,twitter,65536,5,one call,no call for empty literals,47740,6140793,6151232
+Graviton4,twitter,65536,5,one call,and the distance race,47740,6022372,6054277
+Graviton4,twitter,65536,5,session,6afcfc3,47740,5953143,5981208
+Graviton4,twitter,65536,5,session,no call for empty literals,47740,6192689,6219486
+Graviton4,twitter,65536,5,session,and the distance race,47740,6109635,6139725
+Graviton4,twitter,65536,6,one call,6afcfc3,47735,5973008,6039596
+Graviton4,twitter,65536,6,one call,no call for empty literals,47735,5983306,6052338
+Graviton4,twitter,65536,6,one call,and the distance race,47735,6018009,6041363
+Graviton4,twitter,65536,6,session,6afcfc3,47735,6053121,6245009
+Graviton4,twitter,65536,6,session,no call for empty literals,47735,6038342,6152730
+Graviton4,twitter,65536,6,session,and the distance race,47735,6084420,6152221
+Graviton4,twitter,1048576,5,one call,6afcfc3,0,31,32
+Graviton4,twitter,1048576,5,one call,no call for empty literals,0,31,32
+Graviton4,twitter,1048576,5,one call,and the distance race,0,32,33
+Graviton4,twitter,1048576,5,session,6afcfc3,0,32,33
+Graviton4,twitter,1048576,5,session,no call for empty literals,0,31,33
+Graviton4,twitter,1048576,5,session,and the distance race,0,32,34
+Graviton4,twitter,1048576,6,one call,6afcfc3,0,32,33
+Graviton4,twitter,1048576,6,one call,no call for empty literals,0,31,34
+Graviton4,twitter,1048576,6,one call,and the distance race,0,32,34
+Graviton4,twitter,1048576,6,session,6afcfc3,0,32,33
+Graviton4,twitter,1048576,6,session,no call for empty literals,0,32,32
+Graviton4,twitter,1048576,6,session,and the distance race,0,31,32
+Graviton4,citm_catalog,512,5,one call,6afcfc3,217837,19899277,20226779
+Graviton4,citm_catalog,512,5,one call,no call for empty literals,217837,19632125,19804223
+Graviton4,citm_catalog,512,5,one call,and the distance race,217837,19736461,20049018
+Graviton4,citm_catalog,512,5,session,6afcfc3,217837,19898485,19944404
+Graviton4,citm_catalog,512,5,session,no call for empty literals,217837,19723931,19779035
+Graviton4,citm_catalog,512,5,session,and the distance race,217837,19644749,19722875
+Graviton4,citm_catalog,512,6,one call,6afcfc3,217837,19812509,19891804
+Graviton4,citm_catalog,512,6,one call,no call for empty literals,217837,19867543,19961892
+Graviton4,citm_catalog,512,6,one call,and the distance race,217837,19733003,19836754
+Graviton4,citm_catalog,512,6,session,6afcfc3,217837,19893851,19976979
+Graviton4,citm_catalog,512,6,session,no call for empty literals,217837,19847050,19895430
+Graviton4,citm_catalog,512,6,session,and the distance race,217837,19853507,19887727
+Graviton4,citm_catalog,4096,5,one call,6afcfc3,70661,8679351,8708328
+Graviton4,citm_catalog,4096,5,one call,no call for empty literals,70661,8571969,8615070
+Graviton4,citm_catalog,4096,5,one call,and the distance race,70661,8651305,8691003
+Graviton4,citm_catalog,4096,5,session,6afcfc3,70661,8643531,8665553
+Graviton4,citm_catalog,4096,5,session,no call for empty literals,70661,8678137,8697655
+Graviton4,citm_catalog,4096,5,session,and the distance race,70661,8602690,8637376
+Graviton4,citm_catalog,4096,6,one call,6afcfc3,70661,8637704,8672454
+Graviton4,citm_catalog,4096,6,one call,no call for empty literals,70661,8611261,8646827
+Graviton4,citm_catalog,4096,6,one call,and the distance race,70661,8554938,8584372
+Graviton4,citm_catalog,4096,6,session,6afcfc3,70661,8727121,8756468
+Graviton4,citm_catalog,4096,6,session,no call for empty literals,70661,8641687,8675638
+Graviton4,citm_catalog,4096,6,session,and the distance race,70661,8672719,8710755
+Graviton4,citm_catalog,65536,5,one call,6afcfc3,16120,4472589,4483504
+Graviton4,citm_catalog,65536,5,one call,no call for empty literals,16120,4466215,4482608
+Graviton4,citm_catalog,65536,5,one call,and the distance race,16120,4522750,4550484
+Graviton4,citm_catalog,65536,5,session,6afcfc3,16120,4595319,4645835
+Graviton4,citm_catalog,65536,5,session,no call for empty literals,16120,4614423,4647728
+Graviton4,citm_catalog,65536,5,session,and the distance race,16120,4596418,4635305
+Graviton4,citm_catalog,65536,6,one call,6afcfc3,16120,4385704,4403269
+Graviton4,citm_catalog,65536,6,one call,no call for empty literals,16120,4480828,4517381
+Graviton4,citm_catalog,65536,6,one call,and the distance race,16120,4448117,4468487
+Graviton4,citm_catalog,65536,6,session,6afcfc3,16120,4574913,4607049
+Graviton4,citm_catalog,65536,6,session,no call for empty literals,16120,4576117,4617007
+Graviton4,citm_catalog,65536,6,session,and the distance race,16120,4478863,4509797
+Graviton4,citm_catalog,1048576,5,one call,6afcfc3,7912,3738567,3766745
+Graviton4,citm_catalog,1048576,5,one call,no call for empty literals,7912,3662717,3673525
+Graviton4,citm_catalog,1048576,5,one call,and the distance race,7912,3743635,3772430
+Graviton4,citm_catalog,1048576,5,session,6afcfc3,7912,3864266,3899603
+Graviton4,citm_catalog,1048576,5,session,no call for empty literals,7912,3857956,3888983
+Graviton4,citm_catalog,1048576,5,session,and the distance race,7912,3774914,3803908
+Graviton4,citm_catalog,1048576,6,one call,6afcfc3,7774,3923605,3947122
+Graviton4,citm_catalog,1048576,6,one call,no call for empty literals,7774,3929492,3939991
+Graviton4,citm_catalog,1048576,6,one call,and the distance race,7774,3809570,3831320
+Graviton4,citm_catalog,1048576,6,session,6afcfc3,7774,3943076,3960053
+Graviton4,citm_catalog,1048576,6,session,no call for empty literals,7774,3931510,3957728
+Graviton4,citm_catalog,1048576,6,session,and the distance race,7774,3934140,3957848
+Graviton4,canada,512,5,one call,6afcfc3,368569,40617415,40737247
+Graviton4,canada,512,5,one call,no call for empty literals,368569,40440431,40573195
+Graviton4,canada,512,5,one call,and the distance race,368569,40387639,40655040
+Graviton4,canada,512,5,session,6afcfc3,368569,40183582,40268086
+Graviton4,canada,512,5,session,no call for empty literals,368569,40360145,40508105
+Graviton4,canada,512,5,session,and the distance race,368569,40112080,40395255
+Graviton4,canada,512,6,one call,6afcfc3,368569,40500369,40919471
+Graviton4,canada,512,6,one call,no call for empty literals,368569,40687083,41088370
+Graviton4,canada,512,6,one call,and the distance race,368569,40882328,41151249
+Graviton4,canada,512,6,session,6afcfc3,368569,40688493,40922891
+Graviton4,canada,512,6,session,no call for empty literals,368569,40990795,41334276
+Graviton4,canada,512,6,session,and the distance race,368569,41156121,41485059
+Graviton4,canada,4096,5,one call,6afcfc3,297871,29815636,29942448
+Graviton4,canada,4096,5,one call,no call for empty literals,297871,30051783,30152335
+Graviton4,canada,4096,5,one call,and the distance race,297871,29906154,30066699
+Graviton4,canada,4096,5,session,6afcfc3,297871,29969532,30089759
+Graviton4,canada,4096,5,session,no call for empty literals,297871,30125263,30260155
+Graviton4,canada,4096,5,session,and the distance race,297871,30010467,30141237
+Graviton4,canada,4096,6,one call,6afcfc3,297872,29802948,29839427
+Graviton4,canada,4096,6,one call,no call for empty literals,297872,30094415,30258127
+Graviton4,canada,4096,6,one call,and the distance race,297872,29930531,30191709
+Graviton4,canada,4096,6,session,6afcfc3,297872,30078936,30350449
+Graviton4,canada,4096,6,session,no call for empty literals,297872,30104956,30392655
+Graviton4,canada,4096,6,session,and the distance race,297872,30119339,30572060
+Graviton4,canada,65536,5,one call,6afcfc3,272759,23461074,23531946
+Graviton4,canada,65536,5,one call,no call for empty literals,272759,23535279,23573875
+Graviton4,canada,65536,5,one call,and the distance race,272759,23569578,23665003
+Graviton4,canada,65536,5,session,6afcfc3,272759,23618121,23664025
+Graviton4,canada,65536,5,session,no call for empty literals,272759,23625870,23721933
+Graviton4,canada,65536,5,session,and the distance race,272759,23661810,23728551
+Graviton4,canada,65536,6,one call,6afcfc3,272721,23660629,23868688
+Graviton4,canada,65536,6,one call,no call for empty literals,272721,23708526,23899286
+Graviton4,canada,65536,6,one call,and the distance race,272721,23605174,23786948
+Graviton4,canada,65536,6,session,6afcfc3,272721,23778055,24139796
+Graviton4,canada,65536,6,session,no call for empty literals,272721,23702415,23982423
+Graviton4,canada,65536,6,session,and the distance race,272721,23785750,23987920
+Graviton4,canada,1048576,5,one call,6afcfc3,476645,38543520,38669715
+Graviton4,canada,1048576,5,one call,no call for empty literals,476645,38593425,38800250
+Graviton4,canada,1048576,5,one call,and the distance race,476645,37815365,38009389
+Graviton4,canada,1048576,5,session,6afcfc3,476645,38807948,39223889
+Graviton4,canada,1048576,5,session,no call for empty literals,476645,38529336,38971683
+Graviton4,canada,1048576,5,session,and the distance race,476645,37743016,38146600
+Graviton4,canada,1048576,6,one call,6afcfc3,472661,42789783,42976929
+Graviton4,canada,1048576,6,one call,no call for empty literals,472661,42639908,42776822
+Graviton4,canada,1048576,6,one call,and the distance race,472661,41972624,42172828
+Graviton4,canada,1048576,6,session,6afcfc3,472661,42146516,42666995
+Graviton4,canada,1048576,6,session,no call for empty literals,472661,42142559,42469897
+Graviton4,canada,1048576,6,session,and the distance race,472661,41699917,41814087

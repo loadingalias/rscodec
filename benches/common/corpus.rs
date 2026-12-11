@@ -7,7 +7,7 @@ pub(crate) use aligned::Aligned;
 use std::{fs, path::Path, sync::LazyLock};
 
 /// Each input is the first bytes of one corpus file. A file shorter than a cut gives no input of that cut.
-const CUTS: [usize; 4] = [512, 4096, 65536, 1 << 20];
+pub(crate) const CUTS: [usize; 4] = [512, 4096, 65536, 1 << 20];
 /// The distinct input that a rotating cell cycles through, in chunks of its cut. One repeated input lets the
 /// branch predictor learn it, and a server never encodes or decodes one body twice in a row. A single input of
 /// 1 MiB was too long to learn, so a cell has at least two chunks.
@@ -61,11 +61,16 @@ pub(crate) struct Chunks {
     pub(crate) chunks: Vec<&'static [u8]>,
 }
 
+/// The number of complete chunks in one rotation of a file.
+pub(crate) fn rotation_chunks(bytes: usize, cut: usize) -> usize {
+    (ROTATION_BYTES / cut).max(2).min(bytes / cut)
+}
+
 pub(crate) static CHUNKS: LazyLock<Vec<Chunks>> = LazyLock::new(|| {
     let mut cells = Vec::new();
     for (name, bytes) in FILES.iter() {
         for cut in CUTS {
-            let count = (ROTATION_BYTES / cut).max(2).min(bytes.len() / cut);
+            let count = rotation_chunks(bytes.len(), cut);
             if count >= 2 {
                 cells.push(Chunks {
                     label: format!("{name}-{cut}"),

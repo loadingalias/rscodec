@@ -30,7 +30,7 @@ const WORD_MAX: usize = 24 + 5 + 8;
 pub(super) const WORD_BUFFER: usize = WORD_MAX.next_multiple_of(16);
 
 /// The base and the extra bits of each insert length code, RFC 7932 Section 5.
-const INSERT: [(u32, u32); 24] = [
+pub(super) const INSERT: [(u32, u32); 24] = [
     (0, 0),
     (1, 0),
     (2, 0),
@@ -58,7 +58,7 @@ const INSERT: [(u32, u32); 24] = [
 ];
 
 /// The base and the extra bits of each copy length code, RFC 7932 Section 5.
-const COPY: [(u32, u32); 24] = [
+pub(super) const COPY: [(u32, u32); 24] = [
     (2, 0),
     (3, 0),
     (4, 0),
@@ -168,6 +168,12 @@ pub(super) struct Command {
     pub(super) insert_bits: u8,
 }
 
+impl Command {
+    pub(super) fn extra_bits(self) -> u32 {
+        u32::from(self.insert_bits) + self.entry.copy_bits()
+    }
+}
+
 /// The lengths of each of the 704 insert-and-copy symbols, so one load decodes a symbol.
 pub(super) static COMMANDS: [Command; 704] = {
     let mut commands = [Command {
@@ -237,7 +243,7 @@ pub(super) static LITERAL_CLASSES: [u32; 256] = {
     table
 };
 
-const LUT0: [u8; 256] = [
+pub(super) const LUT0: [u8; 256] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 4, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 12, 16, 12, 12,
     20, 12, 16, 24, 28, 12, 12, 32, 12, 36, 12, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 32, 32, 24, 40, 28, 12, 12, 48,
     52, 52, 52, 48, 52, 52, 52, 48, 52, 52, 52, 52, 52, 48, 52, 52, 52, 52, 52, 48, 52, 52, 52, 52, 52, 24, 12, 28, 12,
@@ -248,7 +254,7 @@ const LUT0: [u8; 256] = [
     3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3,
 ];
 
-const LUT1: [u8; 256] = [
+pub(super) const LUT1: [u8; 256] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
     2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
@@ -258,7 +264,7 @@ const LUT1: [u8; 256] = [
     2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
 ];
 
-const LUT2: [u8; 256] = [
+pub(super) const LUT2: [u8; 256] = [
     0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
     2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,

@@ -5,7 +5,8 @@
 #[path = "brotli/mod.rs"]
 mod rivals;
 
-fn main() {
+fn main() -> Result<(), Box<dyn core::error::Error>> {
     #[cfg(not(target_family = "wasm"))]
-    rivals::main();
+    rivals::main()?;
+    Ok(())
 }
