@@ -2462,6 +2462,18 @@ Two distance candidates were tested and rejected:
   Its larger alphabet took 1.5% more time at 1 MiB and 1% more at 64 KiB on both hosts.
 - One candidate with no postfix bits grew `mr` by 2.2% and `sao` by 1.1%, and passed two Google limits at 64 KiB.
 
+### A Branch-Free Bit Writer
+
+The bit writer branched each time 32 bits filled. That branch follows the code lengths. A trial stored 8 bytes at each write, as Google's encoder and mbrotli do, with 8 bytes of slack after each buffer and a step of 32 bytes.
+A second trial also took the insert and copy length codes of the lengths below 134 from tables. Both kept every byte, and the M1 Pro retired 1.1% more instructions.
+
+| Against `e6ba586` | Xeon median | Graviton4 median | Worst cells |
+| --- | ---: | ---: | --- |
+| Branch-free writer | 0.988 | 0.993 | Xeon 1 MiB `canada`, `osdb`, and `mr` at quality 6: 1.05 to 1.07 |
+| Writer and length tables | 0.983 | 0.992 | 64 KiB `x-ray`: 1.09 to 1.10 on Xeon and 1.05 to 1.06 on Graviton4 |
+
+One-call 1 MiB `mozilla` at quality 5 took 1.02 on Graviton4 with both. The cells that lost differ between two builds of the same writer, so code placement sets part of the result. The encoder keeps its writer. [Paired times](results/c307-brotli-branch-free-writer-paired.csv)
+
 ### Depth of Quality 6 for Quality 5 Above 128 KiB
 
 A prototype gave quality 5 a long table of 32,768 rows of 32 positions, with the same workspace as 65,536 rows of 16.
