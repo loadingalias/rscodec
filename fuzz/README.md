@@ -135,3 +135,12 @@ cargo fuzz build --no-default-features --debug-assertions --target "$target"
 Each target fails on the seeds with a known wrong implementation, in one run each on M1 Pro (C318).
 A copy that ignores the end of the ring made the decoder panic on `zerosukkanooa`, which has a 10-bit window.
 A search that ignores the window gave a stream that the decoder refused with `Distance` at byte 21, on `backward65536` with 14 bits.
+
+On Linux, run the same build for the host triple. At `f6c426e`, cargo-fuzz 0.13.2 built both targets with
+AddressSanitizer on two hosts with 4 vCPUs. The two targets ran at the same time from the seeds, each with `-fork=2`
+for 600 s. No input failed, ran out of memory, or timed out:
+
+| Host                             | `brotli_decode` runs | Corpus | `brotli_encode` runs | Corpus |
+| -------------------------------- | -------------------: | -----: | -------------------: | -----: |
+| Xeon 6975P-C, with the BMI2 loop |               87,670 |  1,068 |               17,722 |  2,374 |
+| Graviton4 (Neoverse-V2)          |              121,858 |    980 |               18,514 |  2,625 |
