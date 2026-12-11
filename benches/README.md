@@ -2462,6 +2462,22 @@ Two distance candidates were tested and rejected:
   Its larger alphabet took 1.5% more time at 1 MiB and 1% more at 64 KiB on both hosts.
 - One candidate with no postfix bits grew `mr` by 2.2% and `sao` by 1.1%, and passed two Google limits at 64 KiB.
 
+### Resident Memory of Short Bodies
+
+`Encoder::new` cleared the whole hash workspace, so each page of the long match table was resident from the start. Only a stream past 64 KiB uses that table.
+The encoder now clears the long table when the data of a call first passes 64 KiB, before any store. A test lends the buffers of an earlier encoder to a new one: a copy without that clear failed it with an overflow.
+All 174 cells keep their bytes in both calling modes.
+
+| M1 Pro, one retained encoder at window 22, 1,000 bodies | Before | After |
+| --- | ---: | ---: |
+| Peak resident memory, quality 5, 4 KiB and 64 KiB bodies | 9.7 MiB | 4.7 MiB |
+| Peak resident memory, quality 6, 4 KiB and 64 KiB bodies | 15.9 MiB | 5.9 MiB |
+| Peak resident memory, 1 MiB bodies, quality 5 and 6 | 15.0 and 21.1 MiB | 15.0 and 21.1 MiB |
+| A new encoder with fresh zeroed buffers and one 4 KiB body, quality 5 | 274 µs | 200 µs |
+| The same at quality 6 | 393 µs | 264 µs |
+
+The process holds its 0.6 MiB input file and its output buffer. The buffers come from `vec![0; n]`, which the system maps at the first write. [Brotli guide](../docs/content/brotli.md#encode-a-stream)
+
 ### A Branch-Free Bit Writer
 
 The bit writer branched each time 32 bits filled. That branch follows the code lengths. A trial stored 8 bytes at each write, as Google's encoder and mbrotli do, with 8 bytes of slack after each buffer and a step of 32 bytes.

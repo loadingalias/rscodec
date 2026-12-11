@@ -24,7 +24,7 @@ fn encoder(quality: Quality, window_bits: u32) -> Lent {
 }
 
 /// The stream of one call with an output of the bound.
-fn once(encoder: &mut Lent, input: &[u8]) -> Vec<u8> {
+fn once<W: AsMut<[u32]>, B: AsMut<[u8]>>(encoder: &mut Encoder<W, B>, input: &[u8]) -> Vec<u8> {
     let mut out = vec![0; Lent::bound(input.len())];
     let progress = encoder.encode(input, &mut out, Flush::Finish);
     assert_eq!(
@@ -38,7 +38,12 @@ fn once(encoder: &mut Lent, input: &[u8]) -> Vec<u8> {
 
 /// The stream of a session that gives the input in pieces of `piece` bytes and has outputs of `output` bytes.
 /// Each call after a full output gives the unread input again.
-fn session(encoder: &mut Lent, input: &[u8], piece: usize, output: usize) -> Vec<u8> {
+fn session<W: AsMut<[u32]>, B: AsMut<[u8]>>(
+    encoder: &mut Encoder<W, B>,
+    input: &[u8],
+    piece: usize,
+    output: usize,
+) -> Vec<u8> {
     let mut stream = Vec::new();
     let mut buffer = vec![0; output];
     let (mut at, mut end) = (0, 0);
@@ -190,6 +195,29 @@ fn two_encodes_of_one_input_give_equal_bytes() {
             reused.reset();
         }
         assert!(once(&mut reused, &text) == first, "{quality:?}");
+    }
+}
+
+#[test]
+fn a_workspace_that_held_an_earlier_encoder_gives_the_bytes_of_a_zeroed_one() {
+    // A pool lends the same buffers to each new encoder. The stream passes the switch to the long table, which the
+    // encoder clears at its first use, and the entries of the earlier encoder fall inside the window of this stream.
+    let text = mixed();
+    for quality in QUALITIES {
+        let clean = once(&mut encoder(quality, 22), &text);
+        let (mut words, mut bytes) = (vec![0; Lent::words(quality)], vec![0; Lent::bytes(quality, 22)]);
+        fn lend<'a>(
+            quality: Quality,
+            words: &'a mut [u32],
+            bytes: &'a mut [u8],
+        ) -> Encoder<&'a mut [u32], &'a mut [u8]> {
+            Encoder::new(quality, 22, words, bytes).expect("buffers of the sizes that the encoder gives")
+        }
+        once(&mut lend(quality, &mut words, &mut bytes), &text);
+        let one_call = once(&mut lend(quality, &mut words, &mut bytes), &text);
+        assert!(one_call == clean, "{quality:?} in one call");
+        let pieces = session(&mut lend(quality, &mut words, &mut bytes), &text, 4097, 63);
+        assert!(pieces == clean, "{quality:?} in a session");
     }
 }
 

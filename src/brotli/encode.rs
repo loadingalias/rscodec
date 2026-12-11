@@ -124,6 +124,16 @@ impl Quality {
         }
     }
 
+    /// Clears the short match table, its tags, and the test words. A table that held other data would give other
+    /// copies, so two encodes of one input could differ. The long table waits for its first use.
+    fn clear_short(self, words: &mut [u32], bytes: &mut [u8]) {
+        let (short_keys, _) = self.tagged_shape();
+        let hash_words = self.hash_words();
+        words[..table_words(short_keys, TAG_SHORT_SLOTS)].fill(0);
+        words[hash_words..hash_words + TEST_WORDS].fill(0);
+        bytes[..short_keys * TAG_SHORT_SLOTS].fill(0);
+    }
+
     const fn tag_bytes(self) -> usize {
         let (short_keys, long_slots) = self.tagged_shape();
         short_keys * TAG_SHORT_SLOTS + TAG_LONG_KEYS * long_slots
@@ -238,6 +248,9 @@ pub struct Encoder<W, B> {
     window_bits: u32,
     s: State,
     block: BlockOutput,
+    /// The long match table holds no data of the caller. Only a stream past half the switch to that table uses it,
+    /// so the first such stream clears it, and an encoder of short bodies never writes its pages.
+    long_clean: bool,
 }
 
 impl<W, B> core::fmt::Debug for Encoder<W, B> {
@@ -292,9 +305,7 @@ where
         if bytes.as_mut().len() < Self::bytes(quality, window_bits) {
             return Err(SetupError::Bytes);
         }
-        // A table that held other data would give other copies, so two encodes of one input could differ.
-        words.as_mut()[..quality.hash_words() + TEST_WORDS].fill(0);
-        bytes.as_mut()[..quality.tag_bytes()].fill(0);
+        quality.clear_short(words.as_mut(), bytes.as_mut());
         let s = State::start(words.as_mut(), quality, window_bits, 1);
         Ok(Self {
             words,
@@ -307,6 +318,7 @@ where
                 cursor: Data::EMPTY,
                 codes: Scratch::NEW,
             },
+            long_clean: false,
         })
     }
 
@@ -318,9 +330,8 @@ where
             .and_then(|end| self.s.origin.checked_add(end))
             .filter(|&o| self.s.epoch == 0 && o < u32::MAX / 2)
             .unwrap_or_else(|| {
-                let quality = self.quality;
-                self.words.as_mut()[..quality.hash_words() + TEST_WORDS].fill(0);
-                self.bytes.as_mut()[..quality.tag_bytes()].fill(0);
+                self.quality.clear_short(self.words.as_mut(), self.bytes.as_mut());
+                self.long_clean = false;
                 1
             });
         self.s = State::start(self.words.as_mut(), self.quality, self.window_bits, origin);
@@ -503,6 +514,7 @@ where
         let (tags, rest) = bytes.split_at_mut(quality.tag_bytes());
         let (header, window) = rest.split_at_mut(HEADER_MAX);
         let s = &mut self.s;
+        let long_clean = &mut self.long_clean;
         let (first, second) = match input {
             Some(input) => (input, &[][..]),
             None => {
@@ -549,6 +561,12 @@ where
                 let switch_at: usize = $threshold;
                 let (short, long) = hash.split_at_mut(table_words($keys, TAG_SHORT_SLOTS));
                 let (short_tags, long_tags) = tags.split_at_mut($keys * TAG_SHORT_SLOTS);
+                // The long table takes positions from half the switch on, and only data of this call can reach them.
+                if !*long_clean && base + first.len() + second.len() > switch_at / 2 {
+                    long.fill(0);
+                    long_tags.fill(0);
+                    *long_clean = true;
+                }
                 let mut finder = Switch {
                     short: Tagged::<$keys, TAG_SHORT_SLOTS, 4>::new(
                         short,

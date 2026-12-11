@@ -87,6 +87,8 @@ A session can pass 4 GiB using the same workspace. Its history buffer reuses slo
 Quality 4 writes the same stream as quality 5 and needs the same workspace. Quality 6 needs more.
 Choose the quality and window bits before sizing both buffers. Window bits range from 10 to 24.
 Budget `4 * Encoder::words(quality) + Encoder::bytes(quality, window_bits)` bytes per encoder for its two caller-owned buffers.
+The encoder writes its long match table only for a stream past 64 KiB. Lend zeroed buffers that the system maps at the first write, such as `vec![0; n]`, and an encoder of shorter bodies leaves those pages unused.
+On macOS, a process that encoded 4 KiB bodies with one encoder at window 22 peaked at 4.7 MiB resident at quality 5 and 5.9 MiB at quality 6. [Measurements](../../benches/README.md#resident-memory-of-short-bodies)
 
 The caller allocates the workspace once. This example finishes a body in one call.
 
