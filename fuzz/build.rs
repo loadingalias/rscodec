@@ -1,8 +1,9 @@
 //! Builds simdjson and its shim `oracle.cpp`. README.md gives the command that fetches simdjson.
 
-use std::path::Path;
-
+#[cfg(feature = "json")]
 fn main() {
+    use std::path::Path;
+
     for file in ["simdjson/simdjson.h", "simdjson/simdjson.cpp"] {
         assert!(
             Path::new(file).exists(),
@@ -22,3 +23,6 @@ fn main() {
     println!("cargo::rerun-if-changed=oracle.cpp");
     println!("cargo::rerun-if-changed=simdjson");
 }
+
+#[cfg(not(feature = "json"))]
+fn main() {}
