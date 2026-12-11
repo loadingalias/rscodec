@@ -8,6 +8,7 @@ mod codecs;
 mod common;
 #[path = "../common/corpus.rs"]
 mod corpus;
+mod once;
 
 use core::ops::RangeInclusive;
 use std::sync::LazyLock;
@@ -662,7 +663,16 @@ fn session_encode(criterion: &mut Criterion) {
     }
 }
 
-pub(super) fn main() {
+pub(super) fn main() -> Result<(), Box<dyn core::error::Error>> {
+    let mut args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.last().is_some_and(|arg| arg == "--bench") {
+        args.pop();
+    }
+    if let Some((action, args)) = args.split_first()
+        && action == "--once"
+    {
+        return once::run(args);
+    }
     cross_check();
     common::run(&[
         encode,
@@ -674,4 +684,5 @@ pub(super) fn main() {
         encode_rotation,
         session_encode_rotation,
     ]);
+    Ok(())
 }

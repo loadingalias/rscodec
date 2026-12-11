@@ -28,6 +28,16 @@ It also encodes the last chunk once before the timer, so that each encoder start
 cargo bench --locked --bench brotli -- --once encode rscodec 4 benches/data/fetched/silesia/ooffice 4096 rotation --vs rscodec 5 --vs burli 5
 ```
 
+For DEFLATE decoder development, decode one raw rotation for a number of rounds with one decoder.
+
+```sh
+cargo bench --locked --bench deflate -- --once decode rscodec 6 benches/data/fetched/silesia/mr 1048576 400
+```
+
+zlib-rs writes the stream of each chunk at the given level, as for the rotation rows. Each stream must decode to its chunk before the timer starts.
+Use `decode` for one call or `session` for 4 KiB pieces. Select `rscodec`, `sirocco`, `zenflate`, or `libdeflate`. libdeflate has no session.
+The command prints the elapsed nanoseconds of all rounds. Counters of 0 rounds give the cost of the setup and the check.
+
 For statistical qualification, select the operation, library, and input with a Criterion filter.
 
 ```sh
