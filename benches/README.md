@@ -766,6 +766,16 @@ Two trials ran against a frozen copy of `3a13ebc` in one binary, with 100 altern
 
 The first form changes no code on Graviton4. There, all 49 of its cells took 0.994 to 1.011 of the time of the frozen copy, which bounds the noise of the pairing.
 
+A development screen then timed 18 open cells at the eight stack positions of qualification, with `deflate --once` and 80 rounds for each run.
+At each position, the decoders ran in turn as separate processes of one binary. It is not the release comparison, which uses Criterion.
+
+| Host | Cells | Wins | Ties | Losses | Over 5% |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Graviton4 | 18 | 3 | 4 | 11 | One call at 1 MiB: `reymont` level 6 at 1.064, `canada` level 6 at 1.062, and `dickens` level 9 at 1.057, each against sirocco |
+| Xeon 6975P-C | 18 | 2 | 2 | 14 | Level 1 at 64 KiB and 1 MiB: `mozilla` 1.054 to 1.060, `ooffice` 1.059 to 1.060, `sao` 1.054 to 1.056. `x-ray` level 9 at 1.057 to 1.058 |
+
+The Graviton4 gaps were larger than the cycle counts above gave: 5.7% against 3.5% on `dickens`. [All 1,104 runs](results/c311-deflate-screen8.csv)
+
 ## DEFLATE Buffer Alignment
 
 The DEFLATE benchmarks align caller inputs, outputs, and retained history to 64 bytes.
