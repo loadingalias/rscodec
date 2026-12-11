@@ -737,6 +737,35 @@ On Graviton4, the time relative to sirocco rose by a median 4% to 8% at each chu
 On Xeon, binary input at 64 KiB and 1 MiB gained 0.5% to 1.1%, and the 512 B and 4 KiB cases lost 1.8% to 6.3%.
 [Xeon rows of the trial](results/c311-deflate-fixed-wait-xeon.csv) · [Graviton4 rows of the trial](results/c311-deflate-fixed-wait-graviton4.csv)
 
+## Counters of the DEFLATE Main Loop at `3a13ebc`
+
+On December 11, 2026, each host ran `deflate --once` on six one-call cells, with rscodec, sirocco, and libdeflate on CPU 0.
+The counters of 0 rounds were subtracted from those of 300 to 600 rounds, so the setup and the check drop out. Each value is for one decoded byte.
+
+| Host | Cell | Cycles: rscodec, sirocco, libdeflate | Instructions: rscodec, sirocco, libdeflate | IPC: rscodec, sirocco |
+| --- | --- | --- | --- | --- |
+| Graviton4 | `dickens` 1 MiB, level 9 | 2.979, 2.877, 3.034 | 9.35, 10.59, 8.80 | 3.14, 3.68 |
+| Graviton4 | `reymont` 1 MiB, level 6 | 2.190, 2.090, 2.206 | 6.93, 7.80, 6.48 | 3.17, 3.73 |
+| Graviton4 | `mozilla` 1 MiB, level 1 | 4.628, 4.767, 4.870 | 10.26, 9.87, 9.67 | 2.22, 2.07 |
+| Xeon 6975P-C | `dickens` 1 MiB, level 9 | 4.090, 4.024, 3.887 | 11.48, 13.03, 10.38 | 2.81, 3.24 |
+| Xeon 6975P-C | `mozilla` 1 MiB, level 1 | 6.106, 5.698, 5.769 | 13.33, 12.35, 11.85 | 2.18, 2.17 |
+| Xeon 6975P-C | `ooffice` 1 MiB, level 1 | 7.278, 6.837, 6.828 | 13.66, 14.61, 12.49 | 1.88, 2.14 |
+
+On level-6 and level-9 text, rscodec retires fewer instructions than sirocco on both hosts and still uses more cycles.
+On Graviton4 `dickens`, rscodec had 0.076 more backend stall cycles per byte than sirocco, of a 0.102 difference. The guests have no precise sampling.
+On Xeon level-1 binary input, rscodec mispredicted 0.020 to 0.025 more branches per byte than both rivals. [All 36 rows](results/c311-deflate-loop-counters.csv)
+
+Two trials ran against a frozen copy of `3a13ebc` in one binary, with 100 alternating rounds for each cell. Neither stayed in the decoder.
+
+- A copy of 8-byte words for distances of 16 or more, as sirocco copies, in place of 16-byte pairs.
+  On the six level-6 and level-9 1 MiB targets it took 0.980 to 1.004 of the time on Graviton4 and 0.983 to 1.001 on Xeon.
+  On Xeon, level-1 `webster` at 1 MiB took 1.032 and the 512 B controls up to 1.016. [Paired rows](results/c311-deflate-copy-paired.csv)
+- Two forms of the four-literal group on 49 cells, mostly level 1. Without the group in the x86-64 loop, Xeon `mozilla`, `ooffice`, and `sao` took 0.964 to 0.983.
+  The same form took 1.17 to 1.40 on `osdb` and a median 1.09 on text at 512 B and 4 KiB.
+  A group selected without a branch took a median 1.04 to 1.06 on binary input on both hosts, and up to 1.17. [Paired rows](results/c311-deflate-group-paired.csv)
+
+The first form changes no code on Graviton4. There, all 49 of its cells took 0.994 to 1.011 of the time of the frozen copy, which bounds the noise of the pairing.
+
 ## DEFLATE Buffer Alignment
 
 The DEFLATE benchmarks align caller inputs, outputs, and retained history to 64 bytes.
