@@ -501,7 +501,7 @@ impl RscodecEncoder {
         }
     }
 
-    fn encode(&mut self, input: &[u8], out: &mut [u8], flush: rscodec::deflate::Flush) -> rscodec::deflate::Progress {
+    fn encode(&mut self, input: &[u8], out: &mut [u8], flush: rscodec::deflate::Flush) -> rscodec::stream::Progress {
         match self {
             Self::Raw(encoder) => encoder.encode(input, out, flush),
             Self::Zlib(encoder) => encoder.encode(input, out, flush),
@@ -525,7 +525,7 @@ impl Encode for RscodecEncode {
         let progress = self.1.encode(input, out, rscodec::deflate::Flush::Finish);
         assert_eq!(
             progress.status,
-            rscodec::deflate::Status::Done,
+            rscodec::stream::Status::Done,
             "one call with the bound finishes the stream"
         );
         progress.written
@@ -553,9 +553,9 @@ impl Session for RscodecEncode {
                 drain(&window[..progress.written]);
                 piece = &piece[progress.read..];
                 match progress.status {
-                    rscodec::deflate::Status::Done => return,
-                    rscodec::deflate::Status::Input => break,
-                    rscodec::deflate::Status::Output => {}
+                    rscodec::stream::Status::Done => return,
+                    rscodec::stream::Status::Input => break,
+                    rscodec::stream::Status::Output => {}
                 }
             }
         }
@@ -643,7 +643,7 @@ pub(super) trait RetainedDecoder: Sized {
         input: core::ops::Range<usize>,
         buf: &mut [u8],
         at: usize,
-    ) -> rscodec::deflate::Progress;
+    ) -> rscodec::stream::Progress;
     /// Returns the number of bytes retained at the front of a full buffer.
     fn slide(&mut self, buf: &mut [u8]) -> usize;
 }
@@ -680,7 +680,7 @@ impl RetainedDecoder for RscodecDecoder {
         input: core::ops::Range<usize>,
         buf: &mut [u8],
         at: usize,
-    ) -> rscodec::deflate::Progress {
+    ) -> rscodec::stream::Progress {
         let piece = &stream[input];
         match self {
             Self::Raw(decoder) => decoder.decode_at(piece, buf, at).expect("the reference stream decodes"),
@@ -711,19 +711,19 @@ impl RetainedDecoder for sirocco::inflate::Decoder {
         input: core::ops::Range<usize>,
         buf: &mut [u8],
         _at: usize,
-    ) -> rscodec::deflate::Progress {
+    ) -> rscodec::stream::Progress {
         let end = input.end == stream.len();
         let progress = self
             .decompress(&stream[input], buf, end)
             .expect("the reference stream decodes");
         let status = if progress.done {
-            rscodec::deflate::Status::Done
+            rscodec::stream::Status::Done
         } else if progress.full {
-            rscodec::deflate::Status::Output
+            rscodec::stream::Status::Output
         } else {
-            rscodec::deflate::Status::Input
+            rscodec::stream::Status::Input
         };
-        rscodec::deflate::Progress {
+        rscodec::stream::Progress {
             read: progress.consumed,
             written: progress.output.len(),
             status,
@@ -749,7 +749,7 @@ impl<D: RetainedDecoder> Decode for WholeDecode<D> {
         let progress = self.0.step(stream, 0..stream.len(), out, 0);
         assert_eq!(
             (progress.status, progress.read),
-            (rscodec::deflate::Status::Done, stream.len()),
+            (rscodec::stream::Status::Done, stream.len()),
             "one call decodes the complete stream"
         );
         &out[..progress.written]
@@ -777,18 +777,18 @@ impl<D: RetainedDecoder> Session for WindowDecode<D> {
             at += progress.written;
             start += progress.read;
             match progress.status {
-                rscodec::deflate::Status::Done => {
+                rscodec::stream::Status::Done => {
                     assert_eq!(start, stream.len(), "the decoder consumed the reference stream");
                     return;
                 }
-                rscodec::deflate::Status::Input => {
+                rscodec::stream::Status::Input => {
                     assert!(
                         start == end && end < stream.len(),
                         "the reference stream has more input"
                     );
                     end = (end + PIECE_BYTES).min(stream.len());
                 }
-                rscodec::deflate::Status::Output => {
+                rscodec::stream::Status::Output => {
                     if at == history.len() {
                         at = decoder.slide(history);
                         assert!(at < history.len(), "the decoder made room for the next output piece");

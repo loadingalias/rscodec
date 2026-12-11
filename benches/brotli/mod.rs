@@ -8,15 +8,17 @@ mod codecs;
 mod common;
 #[path = "../common/corpus.rs"]
 mod corpus;
+mod once;
 
 use std::sync::{LazyLock, OnceLock};
 
 use codecs::{
     BurliDecode, BurliDecodeCold, BurliEncode, BurliEncodeCold, BurliPush, BurliSession, Decode, Encode, GoogleDecode,
-    GoogleEncode, MbrotliDecode, MbrotliDecodeCold, MbrotliEncode, MbrotliEncodeCold, Session,
+    GoogleEncode, MbrotliDecode, MbrotliDecodeCold, MbrotliEncode, MbrotliEncodeCold, RscodecDecode, RscodecEncode,
+    RscodecSession, Session,
 };
 use common::Group;
-use corpus::{CHUNKS, Chunks, INPUTS};
+use corpus::{Aligned, CHUNKS, Chunks, INPUTS};
 use criterion::{Criterion, Throughput};
 
 /// The qualities of the decode cells.
@@ -26,6 +28,9 @@ const DECODE_QUALITIES: [u8; 5] = [0, 2, 5, 8, 11];
 const WINDOWS: [u8; 2] = [22, 24];
 /// The encode qualities of N614 (the user, 2026-12-02).
 const ENCODE_QUALITIES: [u8; 3] = [4, 5, 6];
+/// The warm rivals also run at every supported quality outside the N614 profile.
+/// For example, a higher quality can be the first to write as few bytes as rscodec.
+const OTHER_QUALITIES: [u8; 9] = [0, 1, 2, 3, 7, 8, 9, 10, 11];
 /// The window of the encode cells: the default of Google's encoder.
 const ENCODE_WINDOW: u8 = 22;
 /// The input of each session call.
@@ -43,9 +48,9 @@ const fn bound(len: usize) -> usize {
 }
 
 /// The stream of `mbrotli`, which writes Google's bytes, as an HTTP server that uses Google's library does.
-fn stream(input: &[u8], quality: u8, window: u8) -> Vec<u8> {
+fn stream(input: &[u8], quality: u8, window: u8) -> Aligned {
     encoded::<MbrotliEncode>(input, quality, window)
-        .map(|(_, stream)| stream)
+        .map(|(_, stream)| Aligned::new(&stream))
         .expect("mbrotli encodes each quality")
 }
 
@@ -55,7 +60,7 @@ struct Case {
     input: &'static [u8],
     quality: u8,
     window: u8,
-    stream: OnceLock<Vec<u8>>,
+    stream: OnceLock<Aligned>,
 }
 
 impl Case {
@@ -89,12 +94,12 @@ struct Rotation {
     chunks: &'static Chunks,
     quality: u8,
     window: u8,
-    streams: OnceLock<Vec<Vec<u8>>>,
+    streams: OnceLock<Vec<Aligned>>,
 }
 
 impl Rotation {
     /// The stream of each chunk.
-    fn streams(&self) -> &[Vec<u8>] {
+    fn streams(&self) -> &[Aligned] {
         self.streams.get_or_init(|| {
             self.chunks
                 .chunks
@@ -109,7 +114,7 @@ impl Rotation {
             .chunks
             .iter()
             .copied()
-            .zip(self.streams().iter().map(Vec::as_slice))
+            .zip(self.streams().iter().map(AsRef::as_ref))
     }
 }
 
@@ -173,22 +178,26 @@ fn session_decoded<S: Session>(stream: &[u8], len: usize) -> (&'static str, Vec<
 type Encoder = fn(&[u8], u8, u8) -> Option<(&'static str, Vec<u8>)>;
 type Decoder = fn(&[u8], usize) -> (&'static str, Vec<u8>);
 
-const ENCODERS: [Encoder; 6] = [
+const ENCODERS: [Encoder; 8] = [
+    encoded::<RscodecEncode>,
     encoded::<MbrotliEncode>,
     encoded::<BurliEncode>,
     encoded::<GoogleEncode>,
+    session_encoded::<RscodecEncode>,
     session_encoded::<MbrotliEncode>,
     session_encoded::<BurliSession>,
     session_encoded::<GoogleEncode>,
 ];
 
-const DECODERS: [Decoder; 6] = [
+const DECODERS: [Decoder; 8] = [
     decoded::<MbrotliDecode>,
     decoded::<BurliDecode>,
     decoded::<GoogleDecode>,
+    decoded::<RscodecDecode>,
     session_decoded::<MbrotliDecode>,
     session_decoded::<BurliPush>,
     session_decoded::<GoogleDecode>,
+    session_decoded::<RscodecSession>,
 ];
 
 /// Each decoder decodes the stream of each encoder back to its input, at each quality of a cell and each window,
@@ -247,7 +256,7 @@ fn decode_row<D: Decode>(group: &mut Group<'_>, case: &'static Case) {
     group.row(
         D::NAME,
         &case.label,
-        (D::new(), vec![0; case.input.len()]),
+        (D::new(), Aligned::zeroed(case.input.len())),
         |(decoder, out)| decoder.decode(case.stream(), out),
         |len, (_, out)| assert!(out[..len] == *case.input, "the stream decodes to its input"),
     );
@@ -258,7 +267,7 @@ fn decode_rotation_row<D: Decode>(group: &mut Group<'_>, rotation: &'static Rota
     group.row(
         D::NAME,
         &rotation.label,
-        (D::new(), vec![0; rotation.chunks.cut], 0),
+        (D::new(), Aligned::zeroed(rotation.chunks.cut), 0),
         |(decoder, out, next)| {
             let index = advance(next, rotation.chunks.chunks.len());
             decoder.decode(&rotation.streams()[index], out)
@@ -274,7 +283,12 @@ fn decode_rotation_row<D: Decode>(group: &mut Group<'_>, rotation: &'static Rota
 
 fn session_decode_rotation_row<S: Session>(group: &mut Group<'_>, rotation: &'static Rotation) {
     let session = S::new(0, 0).expect("each decoder session starts");
-    let state = (session, [0; BUFFER_BYTES], vec![0; rotation.chunks.cut], 0);
+    let state = (
+        session,
+        Aligned::zeroed(BUFFER_BYTES),
+        Aligned::zeroed(rotation.chunks.cut),
+        0,
+    );
     group.row(
         S::NAME,
         &rotation.label,
@@ -303,7 +317,7 @@ fn encode_rotation_row<E: Encode>(group: &mut Group<'_>, name: &'static str, chu
     group.row(
         E::NAME,
         &label,
-        (encoder, vec![0; bound(chunks.cut)], 0),
+        (encoder, Aligned::zeroed(bound(chunks.cut)), 0),
         |(encoder, out, next)| encoder.encode(chunks.chunks[advance(next, chunks.chunks.len())], out),
         move |_, (encoder, out, _)| {
             let mut total = 0;
@@ -328,7 +342,12 @@ fn session_encode_rotation_row<S: Session>(
     };
     let label = format!("{}-q{quality}", chunks.label);
     let check_label = label.clone();
-    let state = (session, [0; BUFFER_BYTES], vec![0; bound(chunks.cut)], 0);
+    let state = (
+        session,
+        Aligned::zeroed(BUFFER_BYTES),
+        Aligned::zeroed(bound(chunks.cut)),
+        0,
+    );
     group.row(
         S::NAME,
         &label,
@@ -351,6 +370,7 @@ fn decode(criterion: &mut Criterion) {
     let mut group = Group::new(criterion, "brotli-decode");
     for case in CASES.iter() {
         group.throughput(throughput(case.input.len()));
+        decode_row::<RscodecDecode>(&mut group, case);
         decode_row::<MbrotliDecode>(&mut group, case);
         decode_row::<BurliDecode>(&mut group, case);
         decode_row::<GoogleDecode>(&mut group, case);
@@ -361,6 +381,7 @@ fn decode_rotation(criterion: &mut Criterion) {
     let mut group = Group::new(criterion, "brotli-decode-rotation");
     for rotation in ROTATIONS.iter() {
         group.throughput(throughput(rotation.chunks.cut));
+        decode_rotation_row::<RscodecDecode>(&mut group, rotation);
         decode_rotation_row::<MbrotliDecode>(&mut group, rotation);
         decode_rotation_row::<MbrotliDecodeCold>(&mut group, rotation);
         decode_rotation_row::<BurliDecode>(&mut group, rotation);
@@ -373,6 +394,7 @@ fn session_decode_rotation(criterion: &mut Criterion) {
     let mut group = Group::new(criterion, "brotli-session-decode-rotation");
     for rotation in ROTATIONS.iter() {
         group.throughput(throughput(rotation.chunks.cut));
+        session_decode_rotation_row::<RscodecSession>(&mut group, rotation);
         session_decode_rotation_row::<MbrotliDecode>(&mut group, rotation);
         session_decode_rotation_row::<BurliPush>(&mut group, rotation);
         session_decode_rotation_row::<GoogleDecode>(&mut group, rotation);
@@ -385,11 +407,16 @@ fn encode_rotation(criterion: &mut Criterion) {
     for chunks in CHUNKS.iter() {
         group.throughput(throughput(chunks.cut));
         for quality in ENCODE_QUALITIES {
+            encode_rotation_row::<RscodecEncode>(&mut group, NAME, chunks, quality);
             encode_rotation_row::<MbrotliEncode>(&mut group, NAME, chunks, quality);
             encode_rotation_row::<MbrotliEncodeCold>(&mut group, NAME, chunks, quality);
             encode_rotation_row::<BurliEncode>(&mut group, NAME, chunks, quality);
             encode_rotation_row::<BurliEncodeCold>(&mut group, NAME, chunks, quality);
             encode_rotation_row::<GoogleEncode>(&mut group, NAME, chunks, quality);
+        }
+        for quality in OTHER_QUALITIES {
+            encode_rotation_row::<MbrotliEncode>(&mut group, NAME, chunks, quality);
+            encode_rotation_row::<BurliEncode>(&mut group, NAME, chunks, quality);
         }
     }
 }
@@ -400,15 +427,54 @@ fn session_encode_rotation(criterion: &mut Criterion) {
     for chunks in CHUNKS.iter() {
         group.throughput(throughput(chunks.cut));
         for quality in ENCODE_QUALITIES {
+            session_encode_rotation_row::<RscodecEncode>(&mut group, NAME, chunks, quality);
             session_encode_rotation_row::<MbrotliEncode>(&mut group, NAME, chunks, quality);
             session_encode_rotation_row::<BurliSession>(&mut group, NAME, chunks, quality);
             session_encode_rotation_row::<GoogleEncode>(&mut group, NAME, chunks, quality);
         }
+        for quality in OTHER_QUALITIES {
+            session_encode_rotation_row::<MbrotliEncode>(&mut group, NAME, chunks, quality);
+            session_encode_rotation_row::<BurliSession>(&mut group, NAME, chunks, quality);
+        }
     }
 }
 
-pub(super) fn main() {
-    cross_check();
+pub(super) fn main() -> Result<(), Box<dyn core::error::Error>> {
+    let mut args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.last().is_some_and(|arg| arg == "--bench") {
+        args.pop();
+    }
+    if let Some((action, args)) = args.split_first()
+        && action == "--once"
+    {
+        if let [_, _, _, _, _, tail @ ..] = args
+            && let Some(first) = tail.iter().position(|arg| arg == "--vs")
+        {
+            let (row, comparisons) = args.split_at(5 + first);
+            let (comparisons, trailing) = comparisons.as_chunks::<3>();
+            if !trailing.is_empty() || comparisons.iter().any(|[flag, _, _]| flag != "--vs") {
+                return Err(once::USAGE.into());
+            }
+            let mut row = row.to_vec();
+            let mut comparisons = comparisons.iter();
+            loop {
+                once::run(&row)?;
+                let Some([_, codec, quality]) = comparisons.next() else {
+                    break;
+                };
+                row[1].clone_from(codec);
+                row[2].clone_from(quality);
+            }
+            return Ok(());
+        }
+        return once::run(args);
+    }
+    if args.is_empty() {
+        return Err(once::USAGE.into());
+    }
+    if !args.iter().any(|arg| arg == "--help" || arg == "-h" || arg == "--list") {
+        cross_check();
+    }
     common::run(&[
         decode,
         decode_rotation,
@@ -416,4 +482,5 @@ pub(super) fn main() {
         encode_rotation,
         session_encode_rotation,
     ]);
+    Ok(())
 }

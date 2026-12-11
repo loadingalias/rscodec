@@ -11,7 +11,8 @@ use core::{fmt, num::NonZero};
 use rscrypto::checksum::{Checksum, Crc32};
 
 use crate::{
-    deflate::{self, Flush, Level, Progress, Status},
+    deflate::{self, Flush, Level},
+    stream::{Progress, Status},
     wrapper::{self, Body, Check, Frame},
 };
 
@@ -77,6 +78,18 @@ impl Encoder {
     #[must_use]
     pub fn new(level: Level) -> Self {
         Self(wrapper::Encoder::new(level))
+    }
+
+    /// Initializes the caller's box at `level`. The match tables and buffers stay off the thread stack.
+    #[cfg(feature = "std")]
+    #[must_use]
+    #[expect(unsafe_code, reason = "the wrapper initializes the only field of the boxed encoder")]
+    pub fn in_box(mut storage: std::boxed::Box<core::mem::MaybeUninit<Self>>, level: Level) -> std::boxed::Box<Self> {
+        // SAFETY: The box owns the whole encoder. Its single field occupies its final address.
+        unsafe {
+            wrapper::Encoder::write_at(&raw mut (*storage.as_mut_ptr()).0, level);
+            storage.assume_init()
+        }
     }
 
     /// The most bytes that a member of `len` input bytes takes, when no call gives [`Flush::Sync`]: the bound of

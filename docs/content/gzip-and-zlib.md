@@ -18,8 +18,9 @@ With the default feature, `std`, rscrypto selects the fastest checksum kernel fo
 
 HTTP `deflate` is zlib, not raw DEFLATE. The zlib decoder refuses a raw DEFLATE stream with `ErrorKind::Header`.
 
-Each module has an `Encoder` and a `Decoder`. They hold a `deflate::Encoder` of about 650 KiB or a `deflate::Decoder` of about 44 KiB, so keep each one on the heap, for example in a `Box`.
-Neither type allocates. Each call returns the `Progress` and the `Status` of `deflate`, so the loops of the [DEFLATE guide](deflate.md) also drive gzip and zlib.
+Each encoder holds about 650 KiB. With `std`, pass `Box::new_uninit()` to `Encoder::in_box` to construct it directly in your allocation.
+This fits a 2 MiB worker stack. Each decoder holds about 44 KiB.
+Neither type allocates. Each call returns the `Progress` and the `Status` of `rscodec::stream`, so the loops of the [DEFLATE guide](deflate.md) also drive gzip and zlib.
 Both formats have public-data timing. The DEFLATE guide tells what that means for a body that mixes a secret with data that an attacker controls.
 
 ## Encode in One Call
@@ -27,12 +28,15 @@ Both formats have public-data timing. The DEFLATE guide tells what that means fo
 Give the whole input, `Flush::Finish`, and an output of `Encoder::bound(input.len())` bytes. One call then returns `Status::Done`.
 
 ```rust
-use rscodec::deflate::{Flush, Level, Status};
+use rscodec::{
+    deflate::{Flush, Level},
+    stream::Status,
+};
 use rscodec::{gzip, zlib};
 
 fn main() {
     let input = b"hello hello hello hello";
-    let mut encoder = Box::new(gzip::Encoder::new(Level::L6));
+    let mut encoder = gzip::Encoder::in_box(Box::new_uninit(), Level::L6);
     let mut body = vec![0; gzip::Encoder::bound(input.len())];
     let progress = encoder.encode(input, &mut body, Flush::Finish);
     assert_eq!((progress.read, progress.status), (input.len(), Status::Done));
@@ -40,7 +44,7 @@ fn main() {
     // A gzip member starts with ID1 and ID2.
     assert_eq!(body[..2], [0x1f, 0x8b]);
 
-    let mut encoder = Box::new(zlib::Encoder::new(Level::L6));
+    let mut encoder = zlib::Encoder::in_box(Box::new_uninit(), Level::L6);
     let mut body = vec![0; zlib::Encoder::bound(input.len())];
     let progress = encoder.encode(input, &mut body, Flush::Finish);
     assert_eq!(progress.status, Status::Done);
@@ -116,7 +120,7 @@ For a check, the offset is the first byte of its field. For `Deflate`, it is the
 `Checksum` and `Length` are integrity failures: the stream is well formed, but its data does not match its checks. A body that ends before `Done` is truncated. The other kinds are format failures.
 
 ```rust
-use rscodec::deflate::Status;
+use rscodec::stream::Status;
 use rscodec::zlib::{Decoder, ErrorKind};
 
 fn main() {

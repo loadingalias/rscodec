@@ -3,7 +3,7 @@
 
 use core::num::NonZero;
 
-use rscodec::{deflate::Status, gzip::Decoder};
+use rscodec::{gzip::Decoder, stream::Status};
 
 /// A body of 40 JSON lines, from Python's `gzip.compress` at level 9 with MTIME 0.
 const BODY: [u8; 174] = [

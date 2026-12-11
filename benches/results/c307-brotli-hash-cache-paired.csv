@@ -1,0 +1,1441 @@
+host,input,chunk_bytes,quality,calling_mode,build,output_bytes,min_ns,median_ns
+Graviton4,dickens,512,5,one call,3362625,590824,52933671,53332060
+Graviton4,dickens,512,5,one call,3362625 control,590824,52726228,53048917
+Graviton4,dickens,512,5,one call,prefetch hash reused by the search,590824,53614901,53829517
+Graviton4,dickens,512,5,session,3362625,590824,53271699,53497694
+Graviton4,dickens,512,5,session,3362625 control,590824,53012889,53228519
+Graviton4,dickens,512,5,session,prefetch hash reused by the search,590824,53495870,53751428
+Graviton4,dickens,512,6,one call,3362625,590824,53648099,54187470
+Graviton4,dickens,512,6,one call,3362625 control,590824,53318646,53567553
+Graviton4,dickens,512,6,one call,prefetch hash reused by the search,590824,54104273,54475572
+Graviton4,dickens,512,6,session,3362625,590824,54178156,54554986
+Graviton4,dickens,512,6,session,3362625 control,590824,53861471,54542430
+Graviton4,dickens,512,6,session,prefetch hash reused by the search,590824,54217130,54889149
+Graviton4,dickens,4096,5,one call,3362625,468658,36708967,36787123
+Graviton4,dickens,4096,5,one call,3362625 control,468658,36425092,36490094
+Graviton4,dickens,4096,5,one call,prefetch hash reused by the search,468658,36439858,36551360
+Graviton4,dickens,4096,5,session,3362625,468658,36727968,36868714
+Graviton4,dickens,4096,5,session,3362625 control,468658,36616587,36771025
+Graviton4,dickens,4096,5,session,prefetch hash reused by the search,468658,36935163,37037065
+Graviton4,dickens,4096,6,one call,3362625,468657,36904420,37415268
+Graviton4,dickens,4096,6,one call,3362625 control,468657,37052811,37379611
+Graviton4,dickens,4096,6,one call,prefetch hash reused by the search,468657,37231266,37644668
+Graviton4,dickens,4096,6,session,3362625,468657,37088976,37431944
+Graviton4,dickens,4096,6,session,3362625 control,468657,37146038,37686810
+Graviton4,dickens,4096,6,session,prefetch hash reused by the search,468657,37220322,37483061
+Graviton4,dickens,65536,5,one call,3362625,390935,31815416,31972474
+Graviton4,dickens,65536,5,one call,3362625 control,390935,31773203,31836200
+Graviton4,dickens,65536,5,one call,prefetch hash reused by the search,390935,31675553,31904228
+Graviton4,dickens,65536,5,session,3362625,390935,31867632,32031681
+Graviton4,dickens,65536,5,session,3362625 control,390935,31884943,31985644
+Graviton4,dickens,65536,5,session,prefetch hash reused by the search,390935,32058297,32175755
+Graviton4,dickens,65536,6,one call,3362625,390760,32330558,32836120
+Graviton4,dickens,65536,6,one call,3362625 control,390760,32371604,32735448
+Graviton4,dickens,65536,6,one call,prefetch hash reused by the search,390760,32610732,32829117
+Graviton4,dickens,65536,6,session,3362625,390760,32713444,32974847
+Graviton4,dickens,65536,6,session,3362625 control,390760,32829268,33227634
+Graviton4,dickens,65536,6,session,prefetch hash reused by the search,390760,32620196,32876378
+Graviton4,dickens,1048576,5,one call,3362625,691414,49610685,49853357
+Graviton4,dickens,1048576,5,one call,3362625 control,691414,49185108,49795956
+Graviton4,dickens,1048576,5,one call,prefetch hash reused by the search,691414,49893034,50358459
+Graviton4,dickens,1048576,5,session,3362625,691414,50407069,50723580
+Graviton4,dickens,1048576,5,session,3362625 control,691414,50075834,50404401
+Graviton4,dickens,1048576,5,session,prefetch hash reused by the search,691414,50698436,50980836
+Graviton4,dickens,1048576,6,one call,3362625,684635,61411001,62080930
+Graviton4,dickens,1048576,6,one call,3362625 control,684635,61192510,62220818
+Graviton4,dickens,1048576,6,one call,prefetch hash reused by the search,684635,61311831,62364198
+Graviton4,dickens,1048576,6,session,3362625,684635,61182459,61864582
+Graviton4,dickens,1048576,6,session,3362625 control,684635,61369648,61997545
+Graviton4,dickens,1048576,6,session,prefetch hash reused by the search,684635,61222261,62135085
+Graviton4,mozilla,512,5,one call,3362625,749384,27921734,28030806
+Graviton4,mozilla,512,5,one call,3362625 control,749384,27864865,28000778
+Graviton4,mozilla,512,5,one call,prefetch hash reused by the search,749384,27964894,28147406
+Graviton4,mozilla,512,5,session,3362625,749384,27864750,27961977
+Graviton4,mozilla,512,5,session,3362625 control,749384,27889728,28060487
+Graviton4,mozilla,512,5,session,prefetch hash reused by the search,749384,27856843,28041423
+Graviton4,mozilla,512,6,one call,3362625,749384,29002279,29427345
+Graviton4,mozilla,512,6,one call,3362625 control,749384,28890408,29788574
+Graviton4,mozilla,512,6,one call,prefetch hash reused by the search,749384,29140442,29935608
+Graviton4,mozilla,512,6,session,3362625,749384,29138347,29474681
+Graviton4,mozilla,512,6,session,3362625 control,749384,29125639,29386420
+Graviton4,mozilla,512,6,session,prefetch hash reused by the search,749384,28985714,29868440
+Graviton4,mozilla,4096,5,one call,3362625,685404,15263096,15329261
+Graviton4,mozilla,4096,5,one call,3362625 control,685404,15175465,15310571
+Graviton4,mozilla,4096,5,one call,prefetch hash reused by the search,685404,15233128,15358344
+Graviton4,mozilla,4096,5,session,3362625,685404,15265801,15396908
+Graviton4,mozilla,4096,5,session,3362625 control,685404,15344376,15409143
+Graviton4,mozilla,4096,5,session,prefetch hash reused by the search,685404,15292748,15456914
+Graviton4,mozilla,4096,6,one call,3362625,685404,15991979,16494425
+Graviton4,mozilla,4096,6,one call,3362625 control,685404,15932222,16197829
+Graviton4,mozilla,4096,6,one call,prefetch hash reused by the search,685404,15729000,16150152
+Graviton4,mozilla,4096,6,session,3362625,685404,15764531,16468970
+Graviton4,mozilla,4096,6,session,3362625 control,685404,15785043,16667902
+Graviton4,mozilla,4096,6,session,prefetch hash reused by the search,685404,15764695,16285333
+Graviton4,mozilla,65536,5,one call,3362625,658657,10606734,10679312
+Graviton4,mozilla,65536,5,one call,3362625 control,658657,10488030,10665545
+Graviton4,mozilla,65536,5,one call,prefetch hash reused by the search,658657,10555375,10665400
+Graviton4,mozilla,65536,5,session,3362625,658657,10966499,11009933
+Graviton4,mozilla,65536,5,session,3362625 control,658657,10882423,10982532
+Graviton4,mozilla,65536,5,session,prefetch hash reused by the search,658657,10911426,11004556
+Graviton4,mozilla,65536,6,one call,3362625,658649,11076975,11175615
+Graviton4,mozilla,65536,6,one call,3362625 control,658649,11084048,11241994
+Graviton4,mozilla,65536,6,one call,prefetch hash reused by the search,658649,11128290,11263439
+Graviton4,mozilla,65536,6,session,3362625,658649,11294502,12155738
+Graviton4,mozilla,65536,6,session,3362625 control,658649,11365277,11802657
+Graviton4,mozilla,65536,6,session,prefetch hash reused by the search,658649,11320878,11935449
+Graviton4,mozilla,1048576,5,one call,3362625,1595630,22999104,34288693
+Graviton4,mozilla,1048576,5,one call,3362625 control,1595630,23299228,36449396
+Graviton4,mozilla,1048576,5,one call,prefetch hash reused by the search,1595630,23364302,36854520
+Graviton4,mozilla,1048576,5,session,3362625,1595630,20533565,20660206
+Graviton4,mozilla,1048576,5,session,3362625 control,1595630,20199756,21426363
+Graviton4,mozilla,1048576,5,session,prefetch hash reused by the search,1595630,20559123,21029956
+Graviton4,mozilla,1048576,6,one call,3362625,1595361,24904860,25272102
+Graviton4,mozilla,1048576,6,one call,3362625 control,1595361,23874259,25550473
+Graviton4,mozilla,1048576,6,one call,prefetch hash reused by the search,1595361,23871801,25580648
+Graviton4,mozilla,1048576,6,session,3362625,1595361,24961341,25820779
+Graviton4,mozilla,1048576,6,session,3362625 control,1595361,25010677,25989825
+Graviton4,mozilla,1048576,6,session,prefetch hash reused by the search,1595361,25444368,26248410
+Graviton4,mr,512,5,one call,3362625,439063,38600289,38950225
+Graviton4,mr,512,5,one call,3362625 control,439063,38394435,38597425
+Graviton4,mr,512,5,one call,prefetch hash reused by the search,439063,38622263,38780831
+Graviton4,mr,512,5,session,3362625,439063,38581123,38816511
+Graviton4,mr,512,5,session,3362625 control,439063,38449576,38650074
+Graviton4,mr,512,5,session,prefetch hash reused by the search,439063,38539043,38782884
+Graviton4,mr,512,6,one call,3362625,439063,39146788,39475520
+Graviton4,mr,512,6,one call,3362625 control,439063,39040782,39558111
+Graviton4,mr,512,6,one call,prefetch hash reused by the search,439063,39218333,39559584
+Graviton4,mr,512,6,session,3362625,439063,39033893,39523782
+Graviton4,mr,512,6,session,3362625 control,439063,39146263,39508816
+Graviton4,mr,512,6,session,prefetch hash reused by the search,439063,39392456,39724870
+Graviton4,mr,4096,5,one call,3362625,364713,25410492,25615154
+Graviton4,mr,4096,5,one call,3362625 control,364713,25308482,25488260
+Graviton4,mr,4096,5,one call,prefetch hash reused by the search,364713,25397159,25532821
+Graviton4,mr,4096,5,session,3362625,364713,25349170,25528358
+Graviton4,mr,4096,5,session,3362625 control,364713,25236046,25469621
+Graviton4,mr,4096,5,session,prefetch hash reused by the search,364713,25439111,25559373
+Graviton4,mr,4096,6,one call,3362625,364713,25978222,26510606
+Graviton4,mr,4096,6,one call,3362625 control,364713,25915824,26671645
+Graviton4,mr,4096,6,one call,prefetch hash reused by the search,364713,26026272,26799168
+Graviton4,mr,4096,6,session,3362625,364713,26146495,26560022
+Graviton4,mr,4096,6,session,3362625 control,364713,26000261,26449317
+Graviton4,mr,4096,6,session,prefetch hash reused by the search,364713,26136150,26524147
+Graviton4,mr,65536,5,one call,3362625,303102,20230860,20377813
+Graviton4,mr,65536,5,one call,3362625 control,303102,20085362,20276743
+Graviton4,mr,65536,5,one call,prefetch hash reused by the search,303102,20372074,20491129
+Graviton4,mr,65536,5,session,3362625,303102,20491464,20675307
+Graviton4,mr,65536,5,session,3362625 control,303102,20503189,20690139
+Graviton4,mr,65536,5,session,prefetch hash reused by the search,303102,20647756,20740279
+Graviton4,mr,65536,6,one call,3362625,303070,20641093,20779694
+Graviton4,mr,65536,6,one call,3362625 control,303070,20660095,20784786
+Graviton4,mr,65536,6,one call,prefetch hash reused by the search,303070,20674693,20833504
+Graviton4,mr,65536,6,session,3362625,303070,20937122,21309512
+Graviton4,mr,65536,6,session,3362625 control,303070,21122353,21313160
+Graviton4,mr,65536,6,session,prefetch hash reused by the search,303070,21053344,21233799
+Graviton4,mr,1048576,5,one call,3362625,604740,32890796,33378344
+Graviton4,mr,1048576,5,one call,3362625 control,604740,32960914,33261263
+Graviton4,mr,1048576,5,one call,prefetch hash reused by the search,604740,33049457,33753942
+Graviton4,mr,1048576,5,session,3362625,604740,33723615,34084686
+Graviton4,mr,1048576,5,session,3362625 control,604740,33273498,33824335
+Graviton4,mr,1048576,5,session,prefetch hash reused by the search,604740,33571098,34288776
+Graviton4,mr,1048576,6,one call,3362625,603553,39360004,40413746
+Graviton4,mr,1048576,6,one call,3362625 control,603553,39421610,40366451
+Graviton4,mr,1048576,6,one call,prefetch hash reused by the search,603553,39556190,40217674
+Graviton4,mr,1048576,6,session,3362625,603553,39767822,40758129
+Graviton4,mr,1048576,6,session,3362625 control,603553,39907923,41223747
+Graviton4,mr,1048576,6,session,prefetch hash reused by the search,603553,40354744,41050785
+Graviton4,nci,512,5,one call,3362625,236219,25637578,25711927
+Graviton4,nci,512,5,one call,3362625 control,236219,25485497,25646265
+Graviton4,nci,512,5,one call,prefetch hash reused by the search,236219,25476681,25618143
+Graviton4,nci,512,5,session,3362625,236219,25714157,25931329
+Graviton4,nci,512,5,session,3362625 control,236219,25627719,25813806
+Graviton4,nci,512,5,session,prefetch hash reused by the search,236219,25655981,25825469
+Graviton4,nci,512,6,one call,3362625,236219,25851982,26179281
+Graviton4,nci,512,6,one call,3362625 control,236219,25846443,26101657
+Graviton4,nci,512,6,one call,prefetch hash reused by the search,236219,25938630,26184429
+Graviton4,nci,512,6,session,3362625,236219,25884233,26063839
+Graviton4,nci,512,6,session,3362625 control,236219,25825653,26077482
+Graviton4,nci,512,6,session,prefetch hash reused by the search,236219,25807586,26117735
+Graviton4,nci,4096,5,one call,3362625,156486,18219066,18312186
+Graviton4,nci,4096,5,one call,3362625 control,156486,18069952,18153559
+Graviton4,nci,4096,5,one call,prefetch hash reused by the search,156486,18045082,18175097
+Graviton4,nci,4096,5,session,3362625,156486,18213487,18415613
+Graviton4,nci,4096,5,session,3362625 control,156486,18173516,18247140
+Graviton4,nci,4096,5,session,prefetch hash reused by the search,156486,18043493,18230745
+Graviton4,nci,4096,6,one call,3362625,156486,18365343,18521346
+Graviton4,nci,4096,6,one call,3362625 control,156486,18316134,18467073
+Graviton4,nci,4096,6,one call,prefetch hash reused by the search,156486,18391859,18513661
+Graviton4,nci,4096,6,session,3362625,156486,18326983,18566213
+Graviton4,nci,4096,6,session,3362625 control,156486,18320085,18423482
+Graviton4,nci,4096,6,session,prefetch hash reused by the search,156486,18332223,18509810
+Graviton4,nci,65536,5,one call,3362625,95307,13079927,13210583
+Graviton4,nci,65536,5,one call,3362625 control,95307,13019096,13084442
+Graviton4,nci,65536,5,one call,prefetch hash reused by the search,95307,12992744,13101054
+Graviton4,nci,65536,5,session,3362625,95307,13230065,13281309
+Graviton4,nci,65536,5,session,3362625 control,95307,13176090,13202087
+Graviton4,nci,65536,5,session,prefetch hash reused by the search,95307,13091855,13187716
+Graviton4,nci,65536,6,one call,3362625,95289,13161333,13341611
+Graviton4,nci,65536,6,one call,3362625 control,95289,13174176,13336839
+Graviton4,nci,65536,6,one call,prefetch hash reused by the search,95289,13337919,13428282
+Graviton4,nci,65536,6,session,3362625,95289,13346032,13491898
+Graviton4,nci,65536,6,session,3362625 control,95289,13251091,13486863
+Graviton4,nci,65536,6,session,prefetch hash reused by the search,95289,13442352,13560224
+Graviton4,nci,1048576,5,one call,3362625,163633,21560984,21739413
+Graviton4,nci,1048576,5,one call,3362625 control,163633,21418191,21629135
+Graviton4,nci,1048576,5,one call,prefetch hash reused by the search,163633,21477020,21726926
+Graviton4,nci,1048576,5,session,3362625,163633,21962678,22346606
+Graviton4,nci,1048576,5,session,3362625 control,163633,21787119,22341082
+Graviton4,nci,1048576,5,session,prefetch hash reused by the search,163633,21821831,22072617
+Graviton4,nci,1048576,6,one call,3362625,161528,25060593,25543649
+Graviton4,nci,1048576,6,one call,3362625 control,161528,25053604,25683898
+Graviton4,nci,1048576,6,one call,prefetch hash reused by the search,161528,25275207,25804926
+Graviton4,nci,1048576,6,session,3362625,161528,25652243,26123722
+Graviton4,nci,1048576,6,session,3362625 control,161528,25626423,26014605
+Graviton4,nci,1048576,6,session,prefetch hash reused by the search,161528,25794507,26324749
+Graviton4,ooffice,512,5,one call,3362625,845094,47960864,48244010
+Graviton4,ooffice,512,5,one call,3362625 control,845094,47879289,48101689
+Graviton4,ooffice,512,5,one call,prefetch hash reused by the search,845094,48273915,48420445
+Graviton4,ooffice,512,5,session,3362625,845094,47325370,47522246
+Graviton4,ooffice,512,5,session,3362625 control,845094,47370797,47660389
+Graviton4,ooffice,512,5,session,prefetch hash reused by the search,845094,47724972,47949589
+Graviton4,ooffice,512,6,one call,3362625,845094,48837425,50143669
+Graviton4,ooffice,512,6,one call,3362625 control,845094,48821934,49724450
+Graviton4,ooffice,512,6,one call,prefetch hash reused by the search,845094,49356487,50443700
+Graviton4,ooffice,512,6,session,3362625,845094,48889163,49497991
+Graviton4,ooffice,512,6,session,3362625 control,845094,49173315,49365794
+Graviton4,ooffice,512,6,session,prefetch hash reused by the search,845094,49030031,49588748
+Graviton4,ooffice,4096,5,one call,3362625,671667,34147881,34260015
+Graviton4,ooffice,4096,5,one call,3362625 control,671667,33972575,34028651
+Graviton4,ooffice,4096,5,one call,prefetch hash reused by the search,671667,34155042,34265812
+Graviton4,ooffice,4096,5,session,3362625,671667,34101088,34187356
+Graviton4,ooffice,4096,5,session,3362625 control,671667,33933027,34078281
+Graviton4,ooffice,4096,5,session,prefetch hash reused by the search,671667,34058783,34225779
+Graviton4,ooffice,4096,6,one call,3362625,671693,35329533,36035187
+Graviton4,ooffice,4096,6,one call,3362625 control,671693,35379274,35832305
+Graviton4,ooffice,4096,6,one call,prefetch hash reused by the search,671693,35673170,36167118
+Graviton4,ooffice,4096,6,session,3362625,671693,35386918,35772989
+Graviton4,ooffice,4096,6,session,3362625 control,671693,35183118,35616873
+Graviton4,ooffice,4096,6,session,prefetch hash reused by the search,671693,35499167,35819244
+Graviton4,ooffice,65536,5,one call,3362625,583244,30992797,31090734
+Graviton4,ooffice,65536,5,one call,3362625 control,583244,30882564,30978749
+Graviton4,ooffice,65536,5,one call,prefetch hash reused by the search,583244,31026600,31093063
+Graviton4,ooffice,65536,5,session,3362625,583244,31605164,31703050
+Graviton4,ooffice,65536,5,session,3362625 control,583244,31357742,31420353
+Graviton4,ooffice,65536,5,session,prefetch hash reused by the search,583244,31558568,31703415
+Graviton4,ooffice,65536,6,one call,3362625,583215,32734393,33210894
+Graviton4,ooffice,65536,6,one call,3362625 control,583215,32664120,32710570
+Graviton4,ooffice,65536,6,one call,prefetch hash reused by the search,583215,32870613,33037029
+Graviton4,ooffice,65536,6,session,3362625,583215,33176114,33550439
+Graviton4,ooffice,65536,6,session,3362625 control,583215,33136781,33546258
+Graviton4,ooffice,65536,6,session,prefetch hash reused by the search,583215,33169765,33699034
+Graviton4,ooffice,1048576,5,one call,3362625,1052908,65761422,66215561
+Graviton4,ooffice,1048576,5,one call,3362625 control,1052908,65814244,65900921
+Graviton4,ooffice,1048576,5,one call,prefetch hash reused by the search,1052908,66262687,66512349
+Graviton4,ooffice,1048576,5,session,3362625,1052908,65026983,65354940
+Graviton4,ooffice,1048576,5,session,3362625 control,1052908,64749831,65275166
+Graviton4,ooffice,1048576,5,session,prefetch hash reused by the search,1052908,65607753,65767336
+Graviton4,ooffice,1048576,6,one call,3362625,1050013,77592807,79015361
+Graviton4,ooffice,1048576,6,one call,3362625 control,1050013,78015108,79012247
+Graviton4,ooffice,1048576,6,one call,prefetch hash reused by the search,1050013,78620285,79831693
+Graviton4,ooffice,1048576,6,session,3362625,1050013,78346404,79768769
+Graviton4,ooffice,1048576,6,session,3362625 control,1050013,78891326,80185803
+Graviton4,ooffice,1048576,6,session,prefetch hash reused by the search,1050013,79415296,80183562
+Graviton4,osdb,512,5,one call,3362625,933760,39432829,39659230
+Graviton4,osdb,512,5,one call,3362625 control,933760,39619265,39715147
+Graviton4,osdb,512,5,one call,prefetch hash reused by the search,933760,39947508,40315198
+Graviton4,osdb,512,5,session,3362625,933760,39323558,39473663
+Graviton4,osdb,512,5,session,3362625 control,933760,39242086,39525504
+Graviton4,osdb,512,5,session,prefetch hash reused by the search,933760,39812634,40058480
+Graviton4,osdb,512,6,one call,3362625,933760,40519737,40689572
+Graviton4,osdb,512,6,one call,3362625 control,933760,40284784,40816938
+Graviton4,osdb,512,6,one call,prefetch hash reused by the search,933760,40752918,41347678
+Graviton4,osdb,512,6,session,3362625,933760,40218141,40706635
+Graviton4,osdb,512,6,session,3362625 control,933760,40341370,40947792
+Graviton4,osdb,512,6,session,prefetch hash reused by the search,933760,40293461,41199025
+Graviton4,osdb,4096,5,one call,3362625,744204,27893807,28086417
+Graviton4,osdb,4096,5,one call,3362625 control,744204,27633948,27864227
+Graviton4,osdb,4096,5,one call,prefetch hash reused by the search,744204,28054918,28139670
+Graviton4,osdb,4096,5,session,3362625,744204,27915318,28014007
+Graviton4,osdb,4096,5,session,3362625 control,744204,27706349,27917648
+Graviton4,osdb,4096,5,session,prefetch hash reused by the search,744204,28184420,28456568
+Graviton4,osdb,4096,6,one call,3362625,744204,28729052,29101663
+Graviton4,osdb,4096,6,one call,3362625 control,744204,28853405,29030202
+Graviton4,osdb,4096,6,one call,prefetch hash reused by the search,744204,29134097,29786574
+Graviton4,osdb,4096,6,session,3362625,744204,28946716,29339705
+Graviton4,osdb,4096,6,session,3362625 control,744204,28868779,29387213
+Graviton4,osdb,4096,6,session,prefetch hash reused by the search,744204,29051106,29562357
+Graviton4,osdb,65536,5,one call,3362625,417771,19644945,19684436
+Graviton4,osdb,65536,5,one call,3362625 control,417771,19540777,19604891
+Graviton4,osdb,65536,5,one call,prefetch hash reused by the search,417771,19518732,19588612
+Graviton4,osdb,65536,5,session,3362625,417771,19970606,20064518
+Graviton4,osdb,65536,5,session,3362625 control,417771,19796222,19923868
+Graviton4,osdb,65536,5,session,prefetch hash reused by the search,417771,19948837,20066638
+Graviton4,osdb,65536,6,one call,3362625,417739,20653490,20790676
+Graviton4,osdb,65536,6,one call,3362625 control,417739,20705640,20868121
+Graviton4,osdb,65536,6,one call,prefetch hash reused by the search,417739,20650617,20924254
+Graviton4,osdb,65536,6,session,3362625,417739,20962863,21327741
+Graviton4,osdb,65536,6,session,3362625 control,417739,20994770,21372665
+Graviton4,osdb,65536,6,session,prefetch hash reused by the search,417739,21142562,21405806
+Graviton4,osdb,1048576,5,one call,3362625,679885,46858216,48759769
+Graviton4,osdb,1048576,5,one call,3362625 control,679885,46562552,47381961
+Graviton4,osdb,1048576,5,one call,prefetch hash reused by the search,679885,47129511,48662973
+Graviton4,osdb,1048576,5,session,3362625,679885,47044348,47611273
+Graviton4,osdb,1048576,5,session,3362625 control,679885,46462329,47112558
+Graviton4,osdb,1048576,5,session,prefetch hash reused by the search,679885,46524706,47185234
+Graviton4,osdb,1048576,6,one call,3362625,673265,57026993,58705005
+Graviton4,osdb,1048576,6,one call,3362625 control,673265,56928546,58560194
+Graviton4,osdb,1048576,6,one call,prefetch hash reused by the search,673265,56625891,58202158
+Graviton4,osdb,1048576,6,session,3362625,673265,58304228,58966674
+Graviton4,osdb,1048576,6,session,3362625 control,673265,57627811,58889716
+Graviton4,osdb,1048576,6,session,prefetch hash reused by the search,673265,57765737,58952986
+Graviton4,reymont,512,5,one call,3362625,568842,46512900,46767675
+Graviton4,reymont,512,5,one call,3362625 control,568842,46332386,46511720
+Graviton4,reymont,512,5,one call,prefetch hash reused by the search,568842,46315645,46468546
+Graviton4,reymont,512,5,session,3362625,568842,46460772,46623917
+Graviton4,reymont,512,5,session,3362625 control,568842,46304091,46516173
+Graviton4,reymont,512,5,session,prefetch hash reused by the search,568842,46160302,46410896
+Graviton4,reymont,512,6,one call,3362625,568842,46935723,47184243
+Graviton4,reymont,512,6,one call,3362625 control,568842,46881502,47170240
+Graviton4,reymont,512,6,one call,prefetch hash reused by the search,568842,47046853,47460652
+Graviton4,reymont,512,6,session,3362625,568842,47394973,47685058
+Graviton4,reymont,512,6,session,3362625 control,568842,47199868,47501406
+Graviton4,reymont,512,6,session,prefetch hash reused by the search,568842,47282685,47542572
+Graviton4,reymont,4096,5,one call,3362625,395348,32274136,32366696
+Graviton4,reymont,4096,5,one call,3362625 control,395348,32007673,32067955
+Graviton4,reymont,4096,5,one call,prefetch hash reused by the search,395348,32038857,32157536
+Graviton4,reymont,4096,5,session,3362625,395348,32223326,32367359
+Graviton4,reymont,4096,5,session,3362625 control,395348,31964924,32157781
+Graviton4,reymont,4096,5,session,prefetch hash reused by the search,395348,32071280,32250952
+Graviton4,reymont,4096,6,one call,3362625,395341,32444610,32775867
+Graviton4,reymont,4096,6,one call,3362625 control,395341,32485441,32658978
+Graviton4,reymont,4096,6,one call,prefetch hash reused by the search,395341,32587985,32718327
+Graviton4,reymont,4096,6,session,3362625,395341,32482888,32716684
+Graviton4,reymont,4096,6,session,3362625 control,395341,32411587,32621547
+Graviton4,reymont,4096,6,session,prefetch hash reused by the search,395341,32699634,32851562
+Graviton4,reymont,65536,5,one call,3362625,298148,28832069,28921328
+Graviton4,reymont,65536,5,one call,3362625 control,298148,28603790,28657277
+Graviton4,reymont,65536,5,one call,prefetch hash reused by the search,298148,28749105,28822823
+Graviton4,reymont,65536,5,session,3362625,298148,28782763,28970722
+Graviton4,reymont,65536,5,session,3362625 control,298148,28625655,28761527
+Graviton4,reymont,65536,5,session,prefetch hash reused by the search,298148,28834840,28894505
+Graviton4,reymont,65536,6,one call,3362625,297896,29074847,29163260
+Graviton4,reymont,65536,6,one call,3362625 control,297896,28913242,29180317
+Graviton4,reymont,65536,6,one call,prefetch hash reused by the search,297896,28970488,29225773
+Graviton4,reymont,65536,6,session,3362625,297896,29063700,29341746
+Graviton4,reymont,65536,6,session,3362625 control,297896,29144391,29388943
+Graviton4,reymont,65536,6,session,prefetch hash reused by the search,297896,29403270,29514891
+Graviton4,reymont,1048576,5,one call,3362625,527804,43946161,44212398
+Graviton4,reymont,1048576,5,one call,3362625 control,527804,44237516,44565844
+Graviton4,reymont,1048576,5,one call,prefetch hash reused by the search,527804,43863757,44183191
+Graviton4,reymont,1048576,5,session,3362625,527804,44035636,44111589
+Graviton4,reymont,1048576,5,session,3362625 control,527804,43703378,44076840
+Graviton4,reymont,1048576,5,session,prefetch hash reused by the search,527804,44127082,44342683
+Graviton4,reymont,1048576,6,one call,3362625,517398,53242753,53705705
+Graviton4,reymont,1048576,6,one call,3362625 control,517398,53338555,53858686
+Graviton4,reymont,1048576,6,one call,prefetch hash reused by the search,517398,53259836,53925765
+Graviton4,reymont,1048576,6,session,3362625,517398,53161395,53681011
+Graviton4,reymont,1048576,6,session,3362625 control,517398,52715114,53490534
+Graviton4,reymont,1048576,6,session,prefetch hash reused by the search,517398,52798703,53744121
+Graviton4,samba,512,5,one call,3362625,530005,38417560,38727955
+Graviton4,samba,512,5,one call,3362625 control,530005,38561620,38806494
+Graviton4,samba,512,5,one call,prefetch hash reused by the search,530005,38961737,39128733
+Graviton4,samba,512,5,session,3362625,530005,38570509,38890150
+Graviton4,samba,512,5,session,3362625 control,530005,38690402,38865126
+Graviton4,samba,512,5,session,prefetch hash reused by the search,530005,38688773,38934548
+Graviton4,samba,512,6,one call,3362625,530005,39666246,40052995
+Graviton4,samba,512,6,one call,3362625 control,530005,39676861,40036852
+Graviton4,samba,512,6,one call,prefetch hash reused by the search,530005,39847352,40182416
+Graviton4,samba,512,6,session,3362625,530005,39546421,39705632
+Graviton4,samba,512,6,session,3362625 control,530005,39295952,39836505
+Graviton4,samba,512,6,session,prefetch hash reused by the search,530005,39684219,39935982
+Graviton4,samba,4096,5,one call,3362625,381040,23008415,23204163
+Graviton4,samba,4096,5,one call,3362625 control,381040,22873742,22993391
+Graviton4,samba,4096,5,one call,prefetch hash reused by the search,381040,22977918,23086273
+Graviton4,samba,4096,5,session,3362625,381040,23087888,23282165
+Graviton4,samba,4096,5,session,3362625 control,381040,22783027,23246918
+Graviton4,samba,4096,5,session,prefetch hash reused by the search,381040,23241511,23325713
+Graviton4,samba,4096,6,one call,3362625,381040,23288266,23664680
+Graviton4,samba,4096,6,one call,3362625 control,381040,23131952,23829319
+Graviton4,samba,4096,6,one call,prefetch hash reused by the search,381040,23435390,23983969
+Graviton4,samba,4096,6,session,3362625,381040,23224710,23477414
+Graviton4,samba,4096,6,session,3362625 control,381040,23208806,23669621
+Graviton4,samba,4096,6,session,prefetch hash reused by the search,381040,23352488,23708887
+Graviton4,samba,65536,5,one call,3362625,320140,18713057,18855768
+Graviton4,samba,65536,5,one call,3362625 control,320140,18533370,18674084
+Graviton4,samba,65536,5,one call,prefetch hash reused by the search,320140,18705492,18832366
+Graviton4,samba,65536,5,session,3362625,320140,18804589,18927152
+Graviton4,samba,65536,5,session,3362625 control,320140,18870623,18973117
+Graviton4,samba,65536,5,session,prefetch hash reused by the search,320140,18814341,18957473
+Graviton4,samba,65536,6,one call,3362625,320100,19263918,19554528
+Graviton4,samba,65536,6,one call,3362625 control,320100,19164400,19429039
+Graviton4,samba,65536,6,one call,prefetch hash reused by the search,320100,19176190,19470030
+Graviton4,samba,65536,6,session,3362625,320100,19350676,19650367
+Graviton4,samba,65536,6,session,3362625 control,320100,19383182,19834954
+Graviton4,samba,65536,6,session,prefetch hash reused by the search,320100,19452383,19793455
+Graviton4,samba,1048576,5,one call,3362625,513938,35733051,36099493
+Graviton4,samba,1048576,5,one call,3362625 control,513938,35822830,36205978
+Graviton4,samba,1048576,5,one call,prefetch hash reused by the search,513938,35757679,36144244
+Graviton4,samba,1048576,5,session,3362625,513938,35756054,36354548
+Graviton4,samba,1048576,5,session,3362625 control,513938,35864350,36661858
+Graviton4,samba,1048576,5,session,prefetch hash reused by the search,513938,35761241,36457075
+Graviton4,samba,1048576,6,one call,3362625,510676,42113751,42458187
+Graviton4,samba,1048576,6,one call,3362625 control,510676,42000886,42672311
+Graviton4,samba,1048576,6,one call,prefetch hash reused by the search,510676,42299332,42796984
+Graviton4,samba,1048576,6,session,3362625,510676,42599529,43203181
+Graviton4,samba,1048576,6,session,3362625 control,510676,42392617,42765867
+Graviton4,samba,1048576,6,session,prefetch hash reused by the search,510676,42578273,42965160
+Graviton4,sao,512,5,one call,3362625,1013076,42435959,42780530
+Graviton4,sao,512,5,one call,3362625 control,1013076,42433862,42670771
+Graviton4,sao,512,5,one call,prefetch hash reused by the search,1013076,42856953,43056265
+Graviton4,sao,512,5,session,3362625,1013076,42373077,42561952
+Graviton4,sao,512,5,session,3362625 control,1013076,42303109,42585182
+Graviton4,sao,512,5,session,prefetch hash reused by the search,1013076,42629335,42826025
+Graviton4,sao,512,6,one call,3362625,1013076,44869023,45664455
+Graviton4,sao,512,6,one call,3362625 control,1013076,44925812,45303659
+Graviton4,sao,512,6,one call,prefetch hash reused by the search,1013076,45152596,45450715
+Graviton4,sao,512,6,session,3362625,1013076,44580974,45037138
+Graviton4,sao,512,6,session,3362625 control,1013076,44691781,45430232
+Graviton4,sao,512,6,session,prefetch hash reused by the search,1013076,44900194,45325803
+Graviton4,sao,4096,5,one call,3362625,842995,36994029,37250292
+Graviton4,sao,4096,5,one call,3362625 control,842995,36903181,37034986
+Graviton4,sao,4096,5,one call,prefetch hash reused by the search,842995,37401227,37480982
+Graviton4,sao,4096,5,session,3362625,842995,37350351,37564314
+Graviton4,sao,4096,5,session,3362625 control,842995,37164900,37340386
+Graviton4,sao,4096,5,session,prefetch hash reused by the search,842995,37397038,37604523
+Graviton4,sao,4096,6,one call,3362625,842997,38480738,38973872
+Graviton4,sao,4096,6,one call,3362625 control,842997,38715928,39298721
+Graviton4,sao,4096,6,one call,prefetch hash reused by the search,842997,39354572,39725235
+Graviton4,sao,4096,6,session,3362625,842997,38551943,39136456
+Graviton4,sao,4096,6,session,3362625 control,842997,38652285,39120628
+Graviton4,sao,4096,6,session,prefetch hash reused by the search,842997,38871281,39376262
+Graviton4,sao,65536,5,one call,3362625,761159,32169384,32257669
+Graviton4,sao,65536,5,one call,3362625 control,761159,31951847,32042252
+Graviton4,sao,65536,5,one call,prefetch hash reused by the search,761159,32402057,32538176
+Graviton4,sao,65536,5,session,3362625,761159,32506570,32709956
+Graviton4,sao,65536,5,session,3362625 control,761159,32553621,32637583
+Graviton4,sao,65536,5,session,prefetch hash reused by the search,761159,32587118,32755957
+Graviton4,sao,65536,6,one call,3362625,761084,33159237,33489182
+Graviton4,sao,65536,6,one call,3362625 control,761084,33263091,33753020
+Graviton4,sao,65536,6,one call,prefetch hash reused by the search,761084,33406843,33895199
+Graviton4,sao,65536,6,session,3362625,761084,33855099,33986325
+Graviton4,sao,65536,6,session,3362625 control,761084,33860337,34096735
+Graviton4,sao,65536,6,session,prefetch hash reused by the search,761084,33837197,34147336
+Graviton4,sao,1048576,5,one call,3362625,1495424,62445072,62778605
+Graviton4,sao,1048576,5,one call,3362625 control,1495424,62637304,63114947
+Graviton4,sao,1048576,5,one call,prefetch hash reused by the search,1495424,63376012,63512578
+Graviton4,sao,1048576,5,session,3362625,1495424,63119710,63510146
+Graviton4,sao,1048576,5,session,3362625 control,1495424,63822504,64289399
+Graviton4,sao,1048576,5,session,prefetch hash reused by the search,1495424,64277694,64603940
+Graviton4,sao,1048576,6,one call,3362625,1494384,80599220,82655050
+Graviton4,sao,1048576,6,one call,3362625 control,1494384,80727758,82132388
+Graviton4,sao,1048576,6,one call,prefetch hash reused by the search,1494384,82167085,82809678
+Graviton4,sao,1048576,6,session,3362625,1494384,82644365,84507356
+Graviton4,sao,1048576,6,session,3362625 control,1494384,82372877,82883072
+Graviton4,sao,1048576,6,session,prefetch hash reused by the search,1494384,82971298,86108227
+Graviton4,webster,512,5,one call,3362625,578334,48245118,48688867
+Graviton4,webster,512,5,one call,3362625 control,578334,48461285,48519791
+Graviton4,webster,512,5,one call,prefetch hash reused by the search,578334,48456769,48761802
+Graviton4,webster,512,5,session,3362625,578334,49129517,49279395
+Graviton4,webster,512,5,session,3362625 control,578334,49020754,49322292
+Graviton4,webster,512,5,session,prefetch hash reused by the search,578334,49033065,49269662
+Graviton4,webster,512,6,one call,3362625,578334,48807980,49368968
+Graviton4,webster,512,6,one call,3362625 control,578334,48880771,49121486
+Graviton4,webster,512,6,one call,prefetch hash reused by the search,578334,49694777,49889447
+Graviton4,webster,512,6,session,3362625,578334,48966296,49484284
+Graviton4,webster,512,6,session,3362625 control,578334,49099041,49615333
+Graviton4,webster,512,6,session,prefetch hash reused by the search,578334,49204646,49809388
+Graviton4,webster,4096,5,one call,3362625,387697,30563937,30757087
+Graviton4,webster,4096,5,one call,3362625 control,387697,30494558,30723970
+Graviton4,webster,4096,5,one call,prefetch hash reused by the search,387697,30604192,30698155
+Graviton4,webster,4096,5,session,3362625,387697,30858472,31016264
+Graviton4,webster,4096,5,session,3362625 control,387697,30546600,30737051
+Graviton4,webster,4096,5,session,prefetch hash reused by the search,387697,30757847,30961602
+Graviton4,webster,4096,6,one call,3362625,387696,30949834,31335950
+Graviton4,webster,4096,6,one call,3362625 control,387696,30986358,31188806
+Graviton4,webster,4096,6,one call,prefetch hash reused by the search,387696,31213359,31511200
+Graviton4,webster,4096,6,session,3362625,387696,30961270,31195672
+Graviton4,webster,4096,6,session,3362625 control,387696,30992404,31613151
+Graviton4,webster,4096,6,session,prefetch hash reused by the search,387696,31389212,31638606
+Graviton4,webster,65536,5,one call,3362625,304661,25852575,25960614
+Graviton4,webster,65536,5,one call,3362625 control,304661,25776151,25982139
+Graviton4,webster,65536,5,one call,prefetch hash reused by the search,304661,25814473,25960662
+Graviton4,webster,65536,5,session,3362625,304661,26055942,26203181
+Graviton4,webster,65536,5,session,3362625 control,304661,26043920,26278117
+Graviton4,webster,65536,5,session,prefetch hash reused by the search,304661,25999682,26259053
+Graviton4,webster,65536,6,one call,3362625,304520,26387525,26825799
+Graviton4,webster,65536,6,one call,3362625 control,304520,26400809,26736477
+Graviton4,webster,65536,6,one call,prefetch hash reused by the search,304520,26590092,26762228
+Graviton4,webster,65536,6,session,3362625,304520,26455081,26616909
+Graviton4,webster,65536,6,session,3362625 control,304520,26373978,26478575
+Graviton4,webster,65536,6,session,prefetch hash reused by the search,304520,26553531,26815968
+Graviton4,webster,1048576,5,one call,3362625,540802,42896749,43482333
+Graviton4,webster,1048576,5,one call,3362625 control,540802,42507924,43081021
+Graviton4,webster,1048576,5,one call,prefetch hash reused by the search,540802,43290764,43728838
+Graviton4,webster,1048576,5,session,3362625,540802,43249158,43838782
+Graviton4,webster,1048576,5,session,3362625 control,540802,42900045,43435547
+Graviton4,webster,1048576,5,session,prefetch hash reused by the search,540802,43571637,44037044
+Graviton4,webster,1048576,6,one call,3362625,534926,51158019,51642701
+Graviton4,webster,1048576,6,one call,3362625 control,534926,50615116,51264798
+Graviton4,webster,1048576,6,one call,prefetch hash reused by the search,534926,51440668,51952385
+Graviton4,webster,1048576,6,session,3362625,534926,51518766,52074760
+Graviton4,webster,1048576,6,session,3362625 control,534926,51217230,52091655
+Graviton4,webster,1048576,6,session,prefetch hash reused by the search,534926,51784108,52415870
+Graviton4,x-ray,512,5,one call,3362625,694958,56252517,56354587
+Graviton4,x-ray,512,5,one call,3362625 control,694958,56218253,56271291
+Graviton4,x-ray,512,5,one call,prefetch hash reused by the search,694958,56469520,56541690
+Graviton4,x-ray,512,5,session,3362625,694958,56014613,56090038
+Graviton4,x-ray,512,5,session,3362625 control,694958,56031344,56152962
+Graviton4,x-ray,512,5,session,prefetch hash reused by the search,694958,56162592,56273244
+Graviton4,x-ray,512,6,one call,3362625,694958,56321211,56470190
+Graviton4,x-ray,512,6,one call,3362625 control,694958,56428289,56545062
+Graviton4,x-ray,512,6,one call,prefetch hash reused by the search,694958,56559827,56689720
+Graviton4,x-ray,512,6,session,3362625,694958,56258867,56395359
+Graviton4,x-ray,512,6,session,3362625 control,694958,56350043,56469503
+Graviton4,x-ray,512,6,session,prefetch hash reused by the search,694958,56468345,56521280
+Graviton4,x-ray,4096,5,one call,3362625,651721,20443693,20467607
+Graviton4,x-ray,4096,5,one call,3362625 control,651721,20431231,20458200
+Graviton4,x-ray,4096,5,one call,prefetch hash reused by the search,651721,20661289,20678417
+Graviton4,x-ray,4096,5,session,3362625,651721,20530775,20563151
+Graviton4,x-ray,4096,5,session,3362625 control,651721,20521818,20538855
+Graviton4,x-ray,4096,5,session,prefetch hash reused by the search,651721,20727581,20755461
+Graviton4,x-ray,4096,6,one call,3362625,651721,20463528,20493423
+Graviton4,x-ray,4096,6,one call,3362625 control,651721,20437322,20456549
+Graviton4,x-ray,4096,6,one call,prefetch hash reused by the search,651721,20638316,20649452
+Graviton4,x-ray,4096,6,session,3362625,651721,20524131,20539398
+Graviton4,x-ray,4096,6,session,3362625 control,651721,20518371,20550165
+Graviton4,x-ray,4096,6,session,prefetch hash reused by the search,651721,20729340,20753928
+Graviton4,x-ray,65536,5,one call,3362625,616504,3987496,4012095
+Graviton4,x-ray,65536,5,one call,3362625 control,616504,3969982,3973286
+Graviton4,x-ray,65536,5,one call,prefetch hash reused by the search,616504,4190956,4205551
+Graviton4,x-ray,65536,5,session,3362625,616504,4545870,4550555
+Graviton4,x-ray,65536,5,session,3362625 control,616504,4531790,4549371
+Graviton4,x-ray,65536,5,session,prefetch hash reused by the search,616504,4723869,4750256
+Graviton4,x-ray,65536,6,one call,3362625,616504,3989986,3995457
+Graviton4,x-ray,65536,6,one call,3362625 control,616504,3969956,3985271
+Graviton4,x-ray,65536,6,one call,prefetch hash reused by the search,616504,4180754,4204986
+Graviton4,x-ray,65536,6,session,3362625,616504,4543413,4559724
+Graviton4,x-ray,65536,6,session,3362625 control,616504,4525357,4539068
+Graviton4,x-ray,65536,6,session,prefetch hash reused by the search,616504,4721897,4749285
+Graviton4,x-ray,1048576,5,one call,3362625,1239170,7963348,7987904
+Graviton4,x-ray,1048576,5,one call,3362625 control,1239170,7917447,7954743
+Graviton4,x-ray,1048576,5,one call,prefetch hash reused by the search,1239170,8361749,8396708
+Graviton4,x-ray,1048576,5,session,3362625,1239170,10130329,10170442
+Graviton4,x-ray,1048576,5,session,3362625 control,1239170,10111280,10174788
+Graviton4,x-ray,1048576,5,session,prefetch hash reused by the search,1239170,10526777,10611947
+Graviton4,x-ray,1048576,6,one call,3362625,1239170,7949128,7981907
+Graviton4,x-ray,1048576,6,one call,3362625 control,1239170,7918749,7942597
+Graviton4,x-ray,1048576,6,one call,prefetch hash reused by the search,1239170,8350259,8384485
+Graviton4,x-ray,1048576,6,session,3362625,1239170,10230241,10438017
+Graviton4,x-ray,1048576,6,session,3362625 control,1239170,10210826,10338818
+Graviton4,x-ray,1048576,6,session,prefetch hash reused by the search,1239170,10656304,10812194
+Graviton4,xml,512,5,one call,3362625,435828,37769353,38240005
+Graviton4,xml,512,5,one call,3362625 control,435828,38004226,38297409
+Graviton4,xml,512,5,one call,prefetch hash reused by the search,435828,38029592,38296067
+Graviton4,xml,512,5,session,3362625,435828,37961364,38148720
+Graviton4,xml,512,5,session,3362625 control,435828,37769190,38007835
+Graviton4,xml,512,5,session,prefetch hash reused by the search,435828,38153440,38349592
+Graviton4,xml,512,6,one call,3362625,435828,38421748,38688885
+Graviton4,xml,512,6,one call,3362625 control,435828,38864456,39064452
+Graviton4,xml,512,6,one call,prefetch hash reused by the search,435828,38424622,38892822
+Graviton4,xml,512,6,session,3362625,435828,38332107,38660163
+Graviton4,xml,512,6,session,3362625 control,435828,38252659,38489489
+Graviton4,xml,512,6,session,prefetch hash reused by the search,435828,38538712,38741558
+Graviton4,xml,4096,5,one call,3362625,229616,20558072,20691882
+Graviton4,xml,4096,5,one call,3362625 control,229616,20567711,20672426
+Graviton4,xml,4096,5,one call,prefetch hash reused by the search,229616,20669502,20774176
+Graviton4,xml,4096,5,session,3362625,229616,20676954,20763194
+Graviton4,xml,4096,5,session,3362625 control,229616,20697142,20847822
+Graviton4,xml,4096,5,session,prefetch hash reused by the search,229616,20859347,20925845
+Graviton4,xml,4096,6,one call,3362625,229616,20960014,21341648
+Graviton4,xml,4096,6,one call,3362625 control,229616,20992587,21272320
+Graviton4,xml,4096,6,one call,prefetch hash reused by the search,229616,21078755,21223717
+Graviton4,xml,4096,6,session,3362625,229616,21222767,21379497
+Graviton4,xml,4096,6,session,3362625 control,229616,21156240,21339770
+Graviton4,xml,4096,6,session,prefetch hash reused by the search,229616,21216255,21427478
+Graviton4,xml,65536,5,one call,3362625,151297,15039919,15187568
+Graviton4,xml,65536,5,one call,3362625 control,151297,14977292,15163980
+Graviton4,xml,65536,5,one call,prefetch hash reused by the search,151297,14987211,15172894
+Graviton4,xml,65536,5,session,3362625,151297,15095835,15191918
+Graviton4,xml,65536,5,session,3362625 control,151297,15037656,15117783
+Graviton4,xml,65536,5,session,prefetch hash reused by the search,151297,15131340,15223581
+Graviton4,xml,65536,6,one call,3362625,151300,15478081,15574238
+Graviton4,xml,65536,6,one call,3362625 control,151300,15346978,15548912
+Graviton4,xml,65536,6,one call,prefetch hash reused by the search,151300,15512286,15654355
+Graviton4,xml,65536,6,session,3362625,151300,15632079,15896082
+Graviton4,xml,65536,6,session,3362625 control,151300,15669882,15958529
+Graviton4,xml,65536,6,session,prefetch hash reused by the search,151300,15629001,16023091
+Graviton4,xml,1048576,5,one call,3362625,256225,26425268,26948906
+Graviton4,xml,1048576,5,one call,3362625 control,256225,26308629,26614623
+Graviton4,xml,1048576,5,one call,prefetch hash reused by the search,256225,26696972,26937562
+Graviton4,xml,1048576,5,session,3362625,256225,26517856,27142195
+Graviton4,xml,1048576,5,session,3362625 control,256225,26695882,26920482
+Graviton4,xml,1048576,5,session,prefetch hash reused by the search,256225,26951167,27322383
+Graviton4,xml,1048576,6,one call,3362625,251954,30683446,31597184
+Graviton4,xml,1048576,6,one call,3362625 control,251954,30740221,31324352
+Graviton4,xml,1048576,6,one call,prefetch hash reused by the search,251954,30763243,31673619
+Graviton4,xml,1048576,6,session,3362625,251954,31458325,31868655
+Graviton4,xml,1048576,6,session,3362625 control,251954,31353581,31715276
+Graviton4,xml,1048576,6,session,prefetch hash reused by the search,251954,31505550,32083974
+Graviton4,twitter,512,5,one call,3362625,283131,27171226,27253584
+Graviton4,twitter,512,5,one call,3362625 control,283131,27067641,27172127
+Graviton4,twitter,512,5,one call,prefetch hash reused by the search,283131,27137923,27215906
+Graviton4,twitter,512,5,session,3362625,283131,26708078,26926781
+Graviton4,twitter,512,5,session,3362625 control,283131,26816858,26934348
+Graviton4,twitter,512,5,session,prefetch hash reused by the search,283131,26783507,26908138
+Graviton4,twitter,512,6,one call,3362625,283131,27192666,27502900
+Graviton4,twitter,512,6,one call,3362625 control,283131,27132794,27368431
+Graviton4,twitter,512,6,one call,prefetch hash reused by the search,283131,27383462,27644201
+Graviton4,twitter,512,6,session,3362625,283131,27140457,27519928
+Graviton4,twitter,512,6,session,3362625 control,283131,27070226,27473202
+Graviton4,twitter,512,6,session,prefetch hash reused by the search,283131,27305037,27505939
+Graviton4,twitter,4096,5,one call,3362625,193315,16057581,16159770
+Graviton4,twitter,4096,5,one call,3362625 control,193315,15959147,16029859
+Graviton4,twitter,4096,5,one call,prefetch hash reused by the search,193315,16083239,16228446
+Graviton4,twitter,4096,5,session,3362625,193315,16107942,16197373
+Graviton4,twitter,4096,5,session,3362625 control,193315,16049688,16149933
+Graviton4,twitter,4096,5,session,prefetch hash reused by the search,193315,16128030,16284156
+Graviton4,twitter,4096,6,one call,3362625,193315,16297906,16499664
+Graviton4,twitter,4096,6,one call,3362625 control,193315,16199000,16508915
+Graviton4,twitter,4096,6,one call,prefetch hash reused by the search,193315,16378887,16707687
+Graviton4,twitter,4096,6,session,3362625,193315,16409442,16558952
+Graviton4,twitter,4096,6,session,3362625 control,193315,16393707,16456618
+Graviton4,twitter,4096,6,session,prefetch hash reused by the search,193315,16555564,16681696
+Graviton4,twitter,65536,5,one call,3362625,47740,5860032,5878063
+Graviton4,twitter,65536,5,one call,3362625 control,47740,5895133,5925765
+Graviton4,twitter,65536,5,one call,prefetch hash reused by the search,47740,5879241,5929252
+Graviton4,twitter,65536,5,session,3362625,47740,5993866,6041642
+Graviton4,twitter,65536,5,session,3362625 control,47740,5964366,6018646
+Graviton4,twitter,65536,5,session,prefetch hash reused by the search,47740,5970931,6035327
+Graviton4,twitter,65536,6,one call,3362625,47735,6069735,6106400
+Graviton4,twitter,65536,6,one call,3362625 control,47735,6079665,6130747
+Graviton4,twitter,65536,6,one call,prefetch hash reused by the search,47735,6113210,6220339
+Graviton4,twitter,65536,6,session,3362625,47735,6157925,6264447
+Graviton4,twitter,65536,6,session,3362625 control,47735,6165603,6243062
+Graviton4,twitter,65536,6,session,prefetch hash reused by the search,47735,6268569,6359357
+Graviton4,twitter,1048576,5,one call,3362625,0,32,33
+Graviton4,twitter,1048576,5,one call,3362625 control,0,32,33
+Graviton4,twitter,1048576,5,one call,prefetch hash reused by the search,0,32,33
+Graviton4,twitter,1048576,5,session,3362625,0,31,33
+Graviton4,twitter,1048576,5,session,3362625 control,0,31,32
+Graviton4,twitter,1048576,5,session,prefetch hash reused by the search,0,31,33
+Graviton4,twitter,1048576,6,one call,3362625,0,32,33
+Graviton4,twitter,1048576,6,one call,3362625 control,0,31,33
+Graviton4,twitter,1048576,6,one call,prefetch hash reused by the search,0,31,32
+Graviton4,twitter,1048576,6,session,3362625,0,31,32
+Graviton4,twitter,1048576,6,session,3362625 control,0,32,33
+Graviton4,twitter,1048576,6,session,prefetch hash reused by the search,0,32,33
+Graviton4,citm_catalog,512,5,one call,3362625,217837,20385346,20458507
+Graviton4,citm_catalog,512,5,one call,3362625 control,217837,20180655,20263837
+Graviton4,citm_catalog,512,5,one call,prefetch hash reused by the search,217837,20431980,20496020
+Graviton4,citm_catalog,512,5,session,3362625,217837,20461879,20528405
+Graviton4,citm_catalog,512,5,session,3362625 control,217837,20347388,20407653
+Graviton4,citm_catalog,512,5,session,prefetch hash reused by the search,217837,20328781,20402978
+Graviton4,citm_catalog,512,6,one call,3362625,217837,20444270,20582579
+Graviton4,citm_catalog,512,6,one call,3362625 control,217837,20494141,20630794
+Graviton4,citm_catalog,512,6,one call,prefetch hash reused by the search,217837,20551116,20632412
+Graviton4,citm_catalog,512,6,session,3362625,217837,20388115,20445541
+Graviton4,citm_catalog,512,6,session,3362625 control,217837,20481872,20550343
+Graviton4,citm_catalog,512,6,session,prefetch hash reused by the search,217837,20456192,20572507
+Graviton4,citm_catalog,4096,5,one call,3362625,70661,8981390,9002481
+Graviton4,citm_catalog,4096,5,one call,3362625 control,70661,8962747,8996764
+Graviton4,citm_catalog,4096,5,one call,prefetch hash reused by the search,70661,9024293,9059055
+Graviton4,citm_catalog,4096,5,session,3362625,70661,9115810,9180215
+Graviton4,citm_catalog,4096,5,session,3362625 control,70661,9071569,9128738
+Graviton4,citm_catalog,4096,5,session,prefetch hash reused by the search,70661,9073776,9118385
+Graviton4,citm_catalog,4096,6,one call,3362625,70661,9151794,9200988
+Graviton4,citm_catalog,4096,6,one call,3362625 control,70661,9168552,9211842
+Graviton4,citm_catalog,4096,6,one call,prefetch hash reused by the search,70661,9159913,9207298
+Graviton4,citm_catalog,4096,6,session,3362625,70661,9204477,9238190
+Graviton4,citm_catalog,4096,6,session,3362625 control,70661,9218499,9262913
+Graviton4,citm_catalog,4096,6,session,prefetch hash reused by the search,70661,9228650,9253745
+Graviton4,citm_catalog,65536,5,one call,3362625,16120,4688445,4716116
+Graviton4,citm_catalog,65536,5,one call,3362625 control,16120,4728626,4750081
+Graviton4,citm_catalog,65536,5,one call,prefetch hash reused by the search,16120,4698317,4712379
+Graviton4,citm_catalog,65536,5,session,3362625,16120,4807159,4830923
+Graviton4,citm_catalog,65536,5,session,3362625 control,16120,4806366,4830246
+Graviton4,citm_catalog,65536,5,session,prefetch hash reused by the search,16120,4822031,4842498
+Graviton4,citm_catalog,65536,6,one call,3362625,16120,5134023,5164001
+Graviton4,citm_catalog,65536,6,one call,3362625 control,16120,5137213,5159389
+Graviton4,citm_catalog,65536,6,one call,prefetch hash reused by the search,16120,5168896,5189452
+Graviton4,citm_catalog,65536,6,session,3362625,16120,5264876,5280404
+Graviton4,citm_catalog,65536,6,session,3362625 control,16120,5247919,5279542
+Graviton4,citm_catalog,65536,6,session,prefetch hash reused by the search,16120,5240722,5267380
+Graviton4,citm_catalog,1048576,5,one call,3362625,7907,5043482,5054729
+Graviton4,citm_catalog,1048576,5,one call,3362625 control,7907,5029414,5041315
+Graviton4,citm_catalog,1048576,5,one call,prefetch hash reused by the search,7907,4998885,5024164
+Graviton4,citm_catalog,1048576,5,session,3362625,7907,5170750,5197372
+Graviton4,citm_catalog,1048576,5,session,3362625 control,7907,5159650,5182387
+Graviton4,citm_catalog,1048576,5,session,prefetch hash reused by the search,7907,5185682,5217617
+Graviton4,citm_catalog,1048576,6,one call,3362625,7772,5388199,5440859
+Graviton4,citm_catalog,1048576,6,one call,3362625 control,7772,5400561,5483701
+Graviton4,citm_catalog,1048576,6,one call,prefetch hash reused by the search,7772,5407873,5423692
+Graviton4,citm_catalog,1048576,6,session,3362625,7772,5507322,5538762
+Graviton4,citm_catalog,1048576,6,session,3362625 control,7772,5497699,5542080
+Graviton4,citm_catalog,1048576,6,session,prefetch hash reused by the search,7772,5522179,5566720
+Graviton4,canada,512,5,one call,3362625,368569,41837731,42158746
+Graviton4,canada,512,5,one call,3362625 control,368569,41849908,42033561
+Graviton4,canada,512,5,one call,prefetch hash reused by the search,368569,41839092,42092797
+Graviton4,canada,512,5,session,3362625,368569,41795128,42021540
+Graviton4,canada,512,5,session,3362625 control,368569,41516710,41684570
+Graviton4,canada,512,5,session,prefetch hash reused by the search,368569,41939757,42108880
+Graviton4,canada,512,6,one call,3362625,368569,42571795,42842482
+Graviton4,canada,512,6,one call,3362625 control,368569,42628537,42844819
+Graviton4,canada,512,6,one call,prefetch hash reused by the search,368569,42469802,42995614
+Graviton4,canada,512,6,session,3362625,368569,42446033,42607511
+Graviton4,canada,512,6,session,3362625 control,368569,42581002,42742333
+Graviton4,canada,512,6,session,prefetch hash reused by the search,368569,42366893,42560058
+Graviton4,canada,4096,5,one call,3362625,297871,31472302,31676592
+Graviton4,canada,4096,5,one call,3362625 control,297871,31295200,31373193
+Graviton4,canada,4096,5,one call,prefetch hash reused by the search,297871,31425828,31533106
+Graviton4,canada,4096,5,session,3362625,297871,31469179,31554198
+Graviton4,canada,4096,5,session,3362625 control,297871,31416696,31443566
+Graviton4,canada,4096,5,session,prefetch hash reused by the search,297871,31369519,31548380
+Graviton4,canada,4096,6,one call,3362625,297872,31756890,32224224
+Graviton4,canada,4096,6,one call,3362625 control,297872,31649976,32148646
+Graviton4,canada,4096,6,one call,prefetch hash reused by the search,297872,31914318,32314576
+Graviton4,canada,4096,6,session,3362625,297872,31785311,31979523
+Graviton4,canada,4096,6,session,3362625 control,297872,31678503,31967498
+Graviton4,canada,4096,6,session,prefetch hash reused by the search,297872,31796328,32166186
+Graviton4,canada,65536,5,one call,3362625,272759,24896109,24971996
+Graviton4,canada,65536,5,one call,3362625 control,272759,24829376,24913183
+Graviton4,canada,65536,5,one call,prefetch hash reused by the search,272759,24925212,25020187
+Graviton4,canada,65536,5,session,3362625,272759,25065585,25166571
+Graviton4,canada,65536,5,session,3362625 control,272759,24830235,24980768
+Graviton4,canada,65536,5,session,prefetch hash reused by the search,272759,25208872,25250562
+Graviton4,canada,65536,6,one call,3362625,272721,25404088,25479467
+Graviton4,canada,65536,6,one call,3362625 control,272721,25325597,25562599
+Graviton4,canada,65536,6,one call,prefetch hash reused by the search,272721,25509477,25661850
+Graviton4,canada,65536,6,session,3362625,272721,25427347,25735623
+Graviton4,canada,65536,6,session,3362625 control,272721,25247991,25613267
+Graviton4,canada,65536,6,session,prefetch hash reused by the search,272721,25658467,25936128
+Graviton4,canada,1048576,5,one call,3362625,476645,41055462,41413148
+Graviton4,canada,1048576,5,one call,3362625 control,476645,41460262,41800657
+Graviton4,canada,1048576,5,one call,prefetch hash reused by the search,476645,41238698,41565083
+Graviton4,canada,1048576,5,session,3362625,476645,41179974,41595948
+Graviton4,canada,1048576,5,session,3362625 control,476645,41074942,41385002
+Graviton4,canada,1048576,5,session,prefetch hash reused by the search,476645,41251973,41746678
+Graviton4,canada,1048576,6,one call,3362625,472661,48238567,48970163
+Graviton4,canada,1048576,6,one call,3362625 control,472661,48405123,49011873
+Graviton4,canada,1048576,6,one call,prefetch hash reused by the search,472661,49017753,49364225
+Graviton4,canada,1048576,6,session,3362625,472661,48192550,49077017
+Graviton4,canada,1048576,6,session,3362625 control,472661,48432269,48654719
+Graviton4,canada,1048576,6,session,prefetch hash reused by the search,472661,48883411,49206901
+Xeon,dickens,512,5,one call,3362625,590824,53788843,53936836
+Xeon,dickens,512,5,one call,3362625 control,590824,53650516,53901499
+Xeon,dickens,512,5,one call,prefetch hash reused by the search,590824,53400128,53578847
+Xeon,dickens,512,5,session,3362625,590824,53897359,54049091
+Xeon,dickens,512,5,session,3362625 control,590824,53462474,53638476
+Xeon,dickens,512,5,session,prefetch hash reused by the search,590824,53153304,53394285
+Xeon,dickens,512,6,one call,3362625,590824,53448406,53770612
+Xeon,dickens,512,6,one call,3362625 control,590824,53460394,53587191
+Xeon,dickens,512,6,one call,prefetch hash reused by the search,590824,53470974,53703931
+Xeon,dickens,512,6,session,3362625,590824,53530292,53727419
+Xeon,dickens,512,6,session,3362625 control,590824,53563274,53796121
+Xeon,dickens,512,6,session,prefetch hash reused by the search,590824,53661335,53893189
+Xeon,dickens,4096,5,one call,3362625,468658,36048641,36234910
+Xeon,dickens,4096,5,one call,3362625 control,468658,35768953,35891573
+Xeon,dickens,4096,5,one call,prefetch hash reused by the search,468658,35300546,35387919
+Xeon,dickens,4096,5,session,3362625,468658,36087043,36340472
+Xeon,dickens,4096,5,session,3362625 control,468658,35870915,36014027
+Xeon,dickens,4096,5,session,prefetch hash reused by the search,468658,35418066,35581496
+Xeon,dickens,4096,6,one call,3362625,468657,35717131,35858029
+Xeon,dickens,4096,6,one call,3362625 control,468657,35609058,35764411
+Xeon,dickens,4096,6,one call,prefetch hash reused by the search,468657,35518544,35583474
+Xeon,dickens,4096,6,session,3362625,468657,35682423,35831517
+Xeon,dickens,4096,6,session,3362625 control,468657,35445121,35532654
+Xeon,dickens,4096,6,session,prefetch hash reused by the search,468657,35402848,35581252
+Xeon,dickens,65536,5,one call,3362625,390935,31315272,31411669
+Xeon,dickens,65536,5,one call,3362625 control,390935,30896208,30960044
+Xeon,dickens,65536,5,one call,prefetch hash reused by the search,390935,29749640,29775626
+Xeon,dickens,65536,5,session,3362625,390935,31622695,31675914
+Xeon,dickens,65536,5,session,3362625 control,390935,31184659,31256998
+Xeon,dickens,65536,5,session,prefetch hash reused by the search,390935,29963044,30045268
+Xeon,dickens,65536,6,one call,3362625,390760,30829295,30884277
+Xeon,dickens,65536,6,one call,3362625 control,390760,30712537,30759230
+Xeon,dickens,65536,6,one call,prefetch hash reused by the search,390760,30197287,30287342
+Xeon,dickens,65536,6,session,3362625,390760,31029347,31114986
+Xeon,dickens,65536,6,session,3362625 control,390760,30890833,30973904
+Xeon,dickens,65536,6,session,prefetch hash reused by the search,390760,30478681,30522521
+Xeon,dickens,1048576,5,one call,3362625,691414,49791164,50530061
+Xeon,dickens,1048576,5,one call,3362625 control,691414,49444915,50382518
+Xeon,dickens,1048576,5,one call,prefetch hash reused by the search,691414,50178228,50679901
+Xeon,dickens,1048576,5,session,3362625,691414,50455468,51219787
+Xeon,dickens,1048576,5,session,3362625 control,691414,50410987,51099748
+Xeon,dickens,1048576,5,session,prefetch hash reused by the search,691414,50519358,50951385
+Xeon,dickens,1048576,6,one call,3362625,684635,59878670,62015983
+Xeon,dickens,1048576,6,one call,3362625 control,684635,59382313,59996524
+Xeon,dickens,1048576,6,one call,prefetch hash reused by the search,684635,60543785,61174869
+Xeon,dickens,1048576,6,session,3362625,684635,60956304,61608845
+Xeon,dickens,1048576,6,session,3362625 control,684635,60404385,61639998
+Xeon,dickens,1048576,6,session,prefetch hash reused by the search,684635,60957935,61722894
+Xeon,mozilla,512,5,one call,3362625,749384,26646933,26748540
+Xeon,mozilla,512,5,one call,3362625 control,749384,26576518,26659352
+Xeon,mozilla,512,5,one call,prefetch hash reused by the search,749384,26218354,26288905
+Xeon,mozilla,512,5,session,3362625,749384,26695628,26739228
+Xeon,mozilla,512,5,session,3362625 control,749384,26539783,26636666
+Xeon,mozilla,512,5,session,prefetch hash reused by the search,749384,26121865,26180328
+Xeon,mozilla,512,6,one call,3362625,749384,27454977,27481493
+Xeon,mozilla,512,6,one call,3362625 control,749384,27334587,27426091
+Xeon,mozilla,512,6,one call,prefetch hash reused by the search,749384,27277623,27331072
+Xeon,mozilla,512,6,session,3362625,749384,27399761,27487843
+Xeon,mozilla,512,6,session,3362625 control,749384,27397757,27511674
+Xeon,mozilla,512,6,session,prefetch hash reused by the search,749384,27372101,27448014
+Xeon,mozilla,4096,5,one call,3362625,685404,14717410,14797475
+Xeon,mozilla,4096,5,one call,3362625 control,685404,14617739,14701320
+Xeon,mozilla,4096,5,one call,prefetch hash reused by the search,685404,14210952,14241115
+Xeon,mozilla,4096,5,session,3362625,685404,14881478,14934038
+Xeon,mozilla,4096,5,session,3362625 control,685404,14709709,14806180
+Xeon,mozilla,4096,5,session,prefetch hash reused by the search,685404,14418137,14500546
+Xeon,mozilla,4096,6,one call,3362625,685404,15017901,15054066
+Xeon,mozilla,4096,6,one call,3362625 control,685404,14981293,15024710
+Xeon,mozilla,4096,6,one call,prefetch hash reused by the search,685404,14902259,14945267
+Xeon,mozilla,4096,6,session,3362625,685404,15039147,15075104
+Xeon,mozilla,4096,6,session,3362625 control,685404,15012544,15029069
+Xeon,mozilla,4096,6,session,prefetch hash reused by the search,685404,14914997,14936588
+Xeon,mozilla,65536,5,one call,3362625,658657,10053789,10215424
+Xeon,mozilla,65536,5,one call,3362625 control,658657,9960649,9979202
+Xeon,mozilla,65536,5,one call,prefetch hash reused by the search,658657,9631514,9692581
+Xeon,mozilla,65536,5,session,3362625,658657,10474812,10608281
+Xeon,mozilla,65536,5,session,3362625 control,658657,10332623,10376991
+Xeon,mozilla,65536,5,session,prefetch hash reused by the search,658657,10014929,10066543
+Xeon,mozilla,65536,6,one call,3362625,658649,10439190,10518739
+Xeon,mozilla,65536,6,one call,3362625 control,658649,10485976,10518232
+Xeon,mozilla,65536,6,one call,prefetch hash reused by the search,658649,10293585,10348377
+Xeon,mozilla,65536,6,session,3362625,658649,10850008,10918664
+Xeon,mozilla,65536,6,session,3362625 control,658649,10790282,10851175
+Xeon,mozilla,65536,6,session,prefetch hash reused by the search,658649,10689424,10750865
+Xeon,mozilla,1048576,5,one call,3362625,1595630,18668112,18781164
+Xeon,mozilla,1048576,5,one call,3362625 control,1595630,18532112,18667368
+Xeon,mozilla,1048576,5,one call,prefetch hash reused by the search,1595630,18781996,18949207
+Xeon,mozilla,1048576,5,session,3362625,1595630,19827736,19989333
+Xeon,mozilla,1048576,5,session,3362625 control,1595630,19808117,19952432
+Xeon,mozilla,1048576,5,session,prefetch hash reused by the search,1595630,19900308,20122927
+Xeon,mozilla,1048576,6,one call,3362625,1595361,21214295,21572407
+Xeon,mozilla,1048576,6,one call,3362625 control,1595361,21196723,21564728
+Xeon,mozilla,1048576,6,one call,prefetch hash reused by the search,1595361,21335354,21750010
+Xeon,mozilla,1048576,6,session,3362625,1595361,22298105,22609926
+Xeon,mozilla,1048576,6,session,3362625 control,1595361,22041365,22522534
+Xeon,mozilla,1048576,6,session,prefetch hash reused by the search,1595361,22476337,23000205
+Xeon,mr,512,5,one call,3362625,439063,38399133,38609745
+Xeon,mr,512,5,one call,3362625 control,439063,38180210,38293058
+Xeon,mr,512,5,one call,prefetch hash reused by the search,439063,38083112,38214339
+Xeon,mr,512,5,session,3362625,439063,38277867,38334210
+Xeon,mr,512,5,session,3362625 control,439063,38076369,38128957
+Xeon,mr,512,5,session,prefetch hash reused by the search,439063,37991906,38137026
+Xeon,mr,512,6,one call,3362625,439063,38328622,38439525
+Xeon,mr,512,6,one call,3362625 control,439063,38054844,38223987
+Xeon,mr,512,6,one call,prefetch hash reused by the search,439063,38122409,38298695
+Xeon,mr,512,6,session,3362625,439063,38250733,38355267
+Xeon,mr,512,6,session,3362625 control,439063,37991281,38121911
+Xeon,mr,512,6,session,prefetch hash reused by the search,439063,38069970,38225580
+Xeon,mr,4096,5,one call,3362625,364713,24716178,24825626
+Xeon,mr,4096,5,one call,3362625 control,364713,24350542,24431283
+Xeon,mr,4096,5,one call,prefetch hash reused by the search,364713,24376533,24431752
+Xeon,mr,4096,5,session,3362625,364713,24843161,24890137
+Xeon,mr,4096,5,session,3362625 control,364713,24451798,24513299
+Xeon,mr,4096,5,session,prefetch hash reused by the search,364713,24367234,24418780
+Xeon,mr,4096,6,one call,3362625,364713,24859074,24904754
+Xeon,mr,4096,6,one call,3362625 control,364713,24624861,24714987
+Xeon,mr,4096,6,one call,prefetch hash reused by the search,364713,24535407,24686231
+Xeon,mr,4096,6,session,3362625,364713,24945860,25089893
+Xeon,mr,4096,6,session,3362625 control,364713,24699276,24874674
+Xeon,mr,4096,6,session,prefetch hash reused by the search,364713,24578016,24656919
+Xeon,mr,65536,5,one call,3362625,303102,19975276,24191605
+Xeon,mr,65536,5,one call,3362625 control,303102,19659309,20487449
+Xeon,mr,65536,5,one call,prefetch hash reused by the search,303102,19473433,20338229
+Xeon,mr,65536,5,session,3362625,303102,20277268,20420418
+Xeon,mr,65536,5,session,3362625 control,303102,19938685,19966812
+Xeon,mr,65536,5,session,prefetch hash reused by the search,303102,19625969,19667188
+Xeon,mr,65536,6,one call,3362625,303070,19975878,20061823
+Xeon,mr,65536,6,one call,3362625 control,303070,19840910,19944981
+Xeon,mr,65536,6,one call,prefetch hash reused by the search,303070,19558218,19646671
+Xeon,mr,65536,6,session,3362625,303070,20260962,20351198
+Xeon,mr,65536,6,session,3362625 control,303070,20061237,20176528
+Xeon,mr,65536,6,session,prefetch hash reused by the search,303070,19806042,19905927
+Xeon,mr,1048576,5,one call,3362625,604740,31288948,32018423
+Xeon,mr,1048576,5,one call,3362625 control,604740,31193664,31621351
+Xeon,mr,1048576,5,one call,prefetch hash reused by the search,604740,31993065,32120603
+Xeon,mr,1048576,5,session,3362625,604740,32088008,32620820
+Xeon,mr,1048576,5,session,3362625 control,604740,31891145,32342254
+Xeon,mr,1048576,5,session,prefetch hash reused by the search,604740,32385012,33036080
+Xeon,mr,1048576,6,one call,3362625,603553,37035628,37812231
+Xeon,mr,1048576,6,one call,3362625 control,603553,36575315,37678535
+Xeon,mr,1048576,6,one call,prefetch hash reused by the search,603553,37512030,37919629
+Xeon,mr,1048576,6,session,3362625,603553,37466708,38008438
+Xeon,mr,1048576,6,session,3362625 control,603553,37393138,37732792
+Xeon,mr,1048576,6,session,prefetch hash reused by the search,603553,38330171,38567418
+Xeon,nci,512,5,one call,3362625,236219,27841628,27936887
+Xeon,nci,512,5,one call,3362625 control,236219,27606479,27746615
+Xeon,nci,512,5,one call,prefetch hash reused by the search,236219,26229830,26340106
+Xeon,nci,512,5,session,3362625,236219,27948515,28112305
+Xeon,nci,512,5,session,3362625 control,236219,27715092,27802616
+Xeon,nci,512,5,session,prefetch hash reused by the search,236219,26216509,26338486
+Xeon,nci,512,6,one call,3362625,236219,26189264,26278031
+Xeon,nci,512,6,one call,3362625 control,236219,26164783,26216132
+Xeon,nci,512,6,one call,prefetch hash reused by the search,236219,26216754,26305774
+Xeon,nci,512,6,session,3362625,236219,26284557,26445736
+Xeon,nci,512,6,session,3362625 control,236219,26322346,26442469
+Xeon,nci,512,6,session,prefetch hash reused by the search,236219,26342434,26439185
+Xeon,nci,4096,5,one call,3362625,156486,18693280,18813166
+Xeon,nci,4096,5,one call,3362625 control,156486,18395944,18471465
+Xeon,nci,4096,5,one call,prefetch hash reused by the search,156486,18028036,18083589
+Xeon,nci,4096,5,session,3362625,156486,18712617,18803683
+Xeon,nci,4096,5,session,3362625 control,156486,18386503,18550930
+Xeon,nci,4096,5,session,prefetch hash reused by the search,156486,18125329,18195996
+Xeon,nci,4096,6,one call,3362625,156486,18333496,18498667
+Xeon,nci,4096,6,one call,3362625 control,156486,18233103,18348678
+Xeon,nci,4096,6,one call,prefetch hash reused by the search,156486,18143038,18304122
+Xeon,nci,4096,6,session,3362625,156486,18389803,18479794
+Xeon,nci,4096,6,session,3362625 control,156486,18139970,18251842
+Xeon,nci,4096,6,session,prefetch hash reused by the search,156486,18119510,18181593
+Xeon,nci,65536,5,one call,3362625,95307,13467934,13560641
+Xeon,nci,65536,5,one call,3362625 control,95307,13203836,13261627
+Xeon,nci,65536,5,one call,prefetch hash reused by the search,95307,13059825,13129969
+Xeon,nci,65536,5,session,3362625,95307,13769874,13877238
+Xeon,nci,65536,5,session,3362625 control,95307,13410624,13511866
+Xeon,nci,65536,5,session,prefetch hash reused by the search,95307,13196106,13241355
+Xeon,nci,65536,6,one call,3362625,95289,13288656,13349657
+Xeon,nci,65536,6,one call,3362625 control,95289,13189083,13277979
+Xeon,nci,65536,6,one call,prefetch hash reused by the search,95289,13105509,13129780
+Xeon,nci,65536,6,session,3362625,95289,13489717,13532466
+Xeon,nci,65536,6,session,3362625 control,95289,13354640,13446076
+Xeon,nci,65536,6,session,prefetch hash reused by the search,95289,13269419,13323235
+Xeon,nci,1048576,5,one call,3362625,163633,21572557,21736966
+Xeon,nci,1048576,5,one call,3362625 control,163633,21228257,21746665
+Xeon,nci,1048576,5,one call,prefetch hash reused by the search,163633,21697351,22026339
+Xeon,nci,1048576,5,session,3362625,163633,21938688,22315558
+Xeon,nci,1048576,5,session,3362625 control,163633,21690269,22256214
+Xeon,nci,1048576,5,session,prefetch hash reused by the search,163633,22090430,22333112
+Xeon,nci,1048576,6,one call,3362625,161528,25241825,26118641
+Xeon,nci,1048576,6,one call,3362625 control,161528,24767257,25973000
+Xeon,nci,1048576,6,one call,prefetch hash reused by the search,161528,25378271,26230427
+Xeon,nci,1048576,6,session,3362625,161528,25035081,25296132
+Xeon,nci,1048576,6,session,3362625 control,161528,24531647,24777008
+Xeon,nci,1048576,6,session,prefetch hash reused by the search,161528,25026824,25412518
+Xeon,ooffice,512,5,one call,3362625,845094,46351228,46454052
+Xeon,ooffice,512,5,one call,3362625 control,845094,45881587,45994137
+Xeon,ooffice,512,5,one call,prefetch hash reused by the search,845094,46031821,46119534
+Xeon,ooffice,512,5,session,3362625,845094,46084692,46209468
+Xeon,ooffice,512,5,session,3362625 control,845094,45727568,45828258
+Xeon,ooffice,512,5,session,prefetch hash reused by the search,845094,45777407,45825927
+Xeon,ooffice,512,6,one call,3362625,845094,47489372,47812160
+Xeon,ooffice,512,6,one call,3362625 control,845094,47116395,47362420
+Xeon,ooffice,512,6,one call,prefetch hash reused by the search,845094,47281839,47502297
+Xeon,ooffice,512,6,session,3362625,845094,47483305,47737033
+Xeon,ooffice,512,6,session,3362625 control,845094,47444411,47782756
+Xeon,ooffice,512,6,session,prefetch hash reused by the search,845094,47306005,47433434
+Xeon,ooffice,4096,5,one call,3362625,671667,32450460,32515136
+Xeon,ooffice,4096,5,one call,3362625 control,671667,32135392,32222049
+Xeon,ooffice,4096,5,one call,prefetch hash reused by the search,671667,32190703,32245110
+Xeon,ooffice,4096,5,session,3362625,671667,32502505,32711390
+Xeon,ooffice,4096,5,session,3362625 control,671667,32359359,32468591
+Xeon,ooffice,4096,5,session,prefetch hash reused by the search,671667,32174543,32237215
+Xeon,ooffice,4096,6,one call,3362625,671693,33481923,33598766
+Xeon,ooffice,4096,6,one call,3362625 control,671693,33418635,33528226
+Xeon,ooffice,4096,6,one call,prefetch hash reused by the search,671693,33296093,33395069
+Xeon,ooffice,4096,6,session,3362625,671693,33400845,33543966
+Xeon,ooffice,4096,6,session,3362625 control,671693,33286792,33413444
+Xeon,ooffice,4096,6,session,prefetch hash reused by the search,671693,33188402,33337458
+Xeon,ooffice,65536,5,one call,3362625,583244,29886513,30035139
+Xeon,ooffice,65536,5,one call,3362625 control,583244,29798845,29866041
+Xeon,ooffice,65536,5,one call,prefetch hash reused by the search,583244,29590173,29665029
+Xeon,ooffice,65536,5,session,3362625,583244,30247876,30321816
+Xeon,ooffice,65536,5,session,3362625 control,583244,30058432,30138594
+Xeon,ooffice,65536,5,session,prefetch hash reused by the search,583244,29846427,29967928
+Xeon,ooffice,65536,6,one call,3362625,583215,30932073,31236497
+Xeon,ooffice,65536,6,one call,3362625 control,583215,30943953,31187878
+Xeon,ooffice,65536,6,one call,prefetch hash reused by the search,583215,30839757,30961228
+Xeon,ooffice,65536,6,session,3362625,583215,31313049,31395526
+Xeon,ooffice,65536,6,session,3362625 control,583215,31200352,31426706
+Xeon,ooffice,65536,6,session,prefetch hash reused by the search,583215,31126751,31339475
+Xeon,ooffice,1048576,5,one call,3362625,1052908,65160079,65744082
+Xeon,ooffice,1048576,5,one call,3362625 control,1052908,64763730,65595184
+Xeon,ooffice,1048576,5,one call,prefetch hash reused by the search,1052908,65694350,66274264
+Xeon,ooffice,1048576,5,session,3362625,1052908,65843021,66404770
+Xeon,ooffice,1048576,5,session,3362625 control,1052908,65381789,66107561
+Xeon,ooffice,1048576,5,session,prefetch hash reused by the search,1052908,66166061,66759062
+Xeon,ooffice,1048576,6,one call,3362625,1050013,74388400,75739953
+Xeon,ooffice,1048576,6,one call,3362625 control,1050013,74056958,75906302
+Xeon,ooffice,1048576,6,one call,prefetch hash reused by the search,1050013,75246745,76615616
+Xeon,ooffice,1048576,6,session,3362625,1050013,76833176,79179930
+Xeon,ooffice,1048576,6,session,3362625 control,1050013,75294806,78292796
+Xeon,ooffice,1048576,6,session,prefetch hash reused by the search,1050013,77581871,78902860
+Xeon,osdb,512,5,one call,3362625,933760,38794643,38854915
+Xeon,osdb,512,5,one call,3362625 control,933760,38327007,38520220
+Xeon,osdb,512,5,one call,prefetch hash reused by the search,933760,38478970,38663513
+Xeon,osdb,512,5,session,3362625,933760,38312176,38448285
+Xeon,osdb,512,5,session,3362625 control,933760,37951086,38115533
+Xeon,osdb,512,5,session,prefetch hash reused by the search,933760,38084073,38227999
+Xeon,osdb,512,6,one call,3362625,933760,39590410,39717884
+Xeon,osdb,512,6,one call,3362625 control,933760,39259700,39351522
+Xeon,osdb,512,6,one call,prefetch hash reused by the search,933760,39223394,39433221
+Xeon,osdb,512,6,session,3362625,933760,39112839,39380222
+Xeon,osdb,512,6,session,3362625 control,933760,38897479,39037926
+Xeon,osdb,512,6,session,prefetch hash reused by the search,933760,38912117,39009243
+Xeon,osdb,4096,5,one call,3362625,744204,26698564,26869904
+Xeon,osdb,4096,5,one call,3362625 control,744204,26576463,26713351
+Xeon,osdb,4096,5,one call,prefetch hash reused by the search,744204,26572136,26689037
+Xeon,osdb,4096,5,session,3362625,744204,27179966,27325697
+Xeon,osdb,4096,5,session,3362625 control,744204,26785431,26825963
+Xeon,osdb,4096,5,session,prefetch hash reused by the search,744204,26949635,27124067
+Xeon,osdb,4096,6,one call,3362625,744204,27857987,28187590
+Xeon,osdb,4096,6,one call,3362625 control,744204,27648340,28235273
+Xeon,osdb,4096,6,one call,prefetch hash reused by the search,744204,27485549,27969024
+Xeon,osdb,4096,6,session,3362625,744204,27712177,28133575
+Xeon,osdb,4096,6,session,3362625 control,744204,27685843,28244248
+Xeon,osdb,4096,6,session,prefetch hash reused by the search,744204,27395774,27628756
+Xeon,osdb,65536,5,one call,3362625,417771,18908554,19018585
+Xeon,osdb,65536,5,one call,3362625 control,417771,18900369,18998262
+Xeon,osdb,65536,5,one call,prefetch hash reused by the search,417771,18690820,18744427
+Xeon,osdb,65536,5,session,3362625,417771,19444355,19610951
+Xeon,osdb,65536,5,session,3362625 control,417771,19075720,19186805
+Xeon,osdb,65536,5,session,prefetch hash reused by the search,417771,18828006,18985143
+Xeon,osdb,65536,6,one call,3362625,417739,19546772,19715882
+Xeon,osdb,65536,6,one call,3362625 control,417739,19567762,19663460
+Xeon,osdb,65536,6,one call,prefetch hash reused by the search,417739,19467273,19588537
+Xeon,osdb,65536,6,session,3362625,417739,19960286,20178379
+Xeon,osdb,65536,6,session,3362625 control,417739,19866177,20105309
+Xeon,osdb,65536,6,session,prefetch hash reused by the search,417739,19732606,19902207
+Xeon,osdb,1048576,5,one call,3362625,679885,43951940,44611332
+Xeon,osdb,1048576,5,one call,3362625 control,679885,44086818,44829964
+Xeon,osdb,1048576,5,one call,prefetch hash reused by the search,679885,44601794,45026166
+Xeon,osdb,1048576,5,session,3362625,679885,44793175,45156526
+Xeon,osdb,1048576,5,session,3362625 control,679885,44578253,45553044
+Xeon,osdb,1048576,5,session,prefetch hash reused by the search,679885,44909761,45567889
+Xeon,osdb,1048576,6,one call,3362625,673265,53392081,55331637
+Xeon,osdb,1048576,6,one call,3362625 control,673265,52144280,54148381
+Xeon,osdb,1048576,6,one call,prefetch hash reused by the search,673265,53896781,54895165
+Xeon,osdb,1048576,6,session,3362625,673265,54175572,55005267
+Xeon,osdb,1048576,6,session,3362625 control,673265,53736894,55136786
+Xeon,osdb,1048576,6,session,prefetch hash reused by the search,673265,54470244,56672368
+Xeon,reymont,512,5,one call,3362625,568842,46113092,46245913
+Xeon,reymont,512,5,one call,3362625 control,568842,46127141,46218351
+Xeon,reymont,512,5,one call,prefetch hash reused by the search,568842,46047126,46213013
+Xeon,reymont,512,5,session,3362625,568842,46252047,46374823
+Xeon,reymont,512,5,session,3362625 control,568842,46086855,46250874
+Xeon,reymont,512,5,session,prefetch hash reused by the search,568842,46152715,46232462
+Xeon,reymont,512,6,one call,3362625,568842,46093980,46191836
+Xeon,reymont,512,6,one call,3362625 control,568842,46161205,46250060
+Xeon,reymont,512,6,one call,prefetch hash reused by the search,568842,46077047,46169829
+Xeon,reymont,512,6,session,3362625,568842,46270836,46510797
+Xeon,reymont,512,6,session,3362625 control,568842,46347120,46690166
+Xeon,reymont,512,6,session,prefetch hash reused by the search,568842,46226200,46305920
+Xeon,reymont,4096,5,one call,3362625,395348,30850558,31018228
+Xeon,reymont,4096,5,one call,3362625 control,395348,30489097,30532289
+Xeon,reymont,4096,5,one call,prefetch hash reused by the search,395348,30344017,30446531
+Xeon,reymont,4096,5,session,3362625,395348,30812963,31009342
+Xeon,reymont,4096,5,session,3362625 control,395348,30524141,30586115
+Xeon,reymont,4096,5,session,prefetch hash reused by the search,395348,30450389,30502596
+Xeon,reymont,4096,6,one call,3362625,395341,30918188,30983988
+Xeon,reymont,4096,6,one call,3362625 control,395341,30657038,30740545
+Xeon,reymont,4096,6,one call,prefetch hash reused by the search,395341,30422921,30562329
+Xeon,reymont,4096,6,session,3362625,395341,30770040,30908260
+Xeon,reymont,4096,6,session,3362625 control,395341,30587815,30718088
+Xeon,reymont,4096,6,session,prefetch hash reused by the search,395341,30557751,30656133
+Xeon,reymont,65536,5,one call,3362625,298148,28063531,28388889
+Xeon,reymont,65536,5,one call,3362625 control,298148,27674649,27744217
+Xeon,reymont,65536,5,one call,prefetch hash reused by the search,298148,27073583,27147835
+Xeon,reymont,65536,5,session,3362625,298148,28285370,28513926
+Xeon,reymont,65536,5,session,3362625 control,298148,27697297,27746503
+Xeon,reymont,65536,5,session,prefetch hash reused by the search,298148,27225200,27301803
+Xeon,reymont,65536,6,one call,3362625,297896,27932584,28019606
+Xeon,reymont,65536,6,one call,3362625 control,297896,27882486,28012612
+Xeon,reymont,65536,6,one call,prefetch hash reused by the search,297896,27252061,27270821
+Xeon,reymont,65536,6,session,3362625,297896,28109143,28163172
+Xeon,reymont,65536,6,session,3362625 control,297896,27909709,27966416
+Xeon,reymont,65536,6,session,prefetch hash reused by the search,297896,27409016,27493070
+Xeon,reymont,1048576,5,one call,3362625,527804,43075334,43332485
+Xeon,reymont,1048576,5,one call,3362625 control,527804,42803829,43166861
+Xeon,reymont,1048576,5,one call,prefetch hash reused by the search,527804,43731093,43931760
+Xeon,reymont,1048576,5,session,3362625,527804,43846687,44998625
+Xeon,reymont,1048576,5,session,3362625 control,527804,43866598,44683018
+Xeon,reymont,1048576,5,session,prefetch hash reused by the search,527804,44326350,45693087
+Xeon,reymont,1048576,6,one call,3362625,517398,51964130,52674319
+Xeon,reymont,1048576,6,one call,3362625 control,517398,51056063,51999210
+Xeon,reymont,1048576,6,one call,prefetch hash reused by the search,517398,52782423,53132844
+Xeon,reymont,1048576,6,session,3362625,517398,52293364,53185656
+Xeon,reymont,1048576,6,session,3362625 control,517398,51459969,51820598
+Xeon,reymont,1048576,6,session,prefetch hash reused by the search,517398,53227475,53490051
+Xeon,samba,512,5,one call,3362625,530005,39102537,39188935
+Xeon,samba,512,5,one call,3362625 control,530005,38815527,38924208
+Xeon,samba,512,5,one call,prefetch hash reused by the search,530005,38021144,38069953
+Xeon,samba,512,5,session,3362625,530005,39212125,39329526
+Xeon,samba,512,5,session,3362625 control,530005,38889988,39031228
+Xeon,samba,512,5,session,prefetch hash reused by the search,530005,38167154,38226548
+Xeon,samba,512,6,one call,3362625,530005,38589780,38772315
+Xeon,samba,512,6,one call,3362625 control,530005,38318684,38424074
+Xeon,samba,512,6,one call,prefetch hash reused by the search,530005,38379467,38658787
+Xeon,samba,512,6,session,3362625,530005,38525972,38622317
+Xeon,samba,512,6,session,3362625 control,530005,38291627,38405810
+Xeon,samba,512,6,session,prefetch hash reused by the search,530005,38399700,38518750
+Xeon,samba,4096,5,one call,3362625,381040,23066517,23141344
+Xeon,samba,4096,5,one call,3362625 control,381040,22824061,22918666
+Xeon,samba,4096,5,one call,prefetch hash reused by the search,381040,22024104,22070395
+Xeon,samba,4096,5,session,3362625,381040,23341278,23387935
+Xeon,samba,4096,5,session,3362625 control,381040,22756536,22898692
+Xeon,samba,4096,5,session,prefetch hash reused by the search,381040,22107729,22176910
+Xeon,samba,4096,6,one call,3362625,381040,22395781,22448147
+Xeon,samba,4096,6,one call,3362625 control,381040,22291001,22373248
+Xeon,samba,4096,6,one call,prefetch hash reused by the search,381040,22266106,22344547
+Xeon,samba,4096,6,session,3362625,381040,22454942,22541808
+Xeon,samba,4096,6,session,3362625 control,381040,22338604,22423914
+Xeon,samba,4096,6,session,prefetch hash reused by the search,381040,22299602,22357059
+Xeon,samba,65536,5,one call,3362625,320140,19099366,19212381
+Xeon,samba,65536,5,one call,3362625 control,320140,18541133,18635411
+Xeon,samba,65536,5,one call,prefetch hash reused by the search,320140,17865409,17916514
+Xeon,samba,65536,5,session,3362625,320140,19128241,19269828
+Xeon,samba,65536,5,session,3362625 control,320140,18780388,18801318
+Xeon,samba,65536,5,session,prefetch hash reused by the search,320140,18100256,18130792
+Xeon,samba,65536,6,one call,3362625,320100,18411801,18457079
+Xeon,samba,65536,6,one call,3362625 control,320100,18327277,18360753
+Xeon,samba,65536,6,one call,prefetch hash reused by the search,320100,18094549,18138197
+Xeon,samba,65536,6,session,3362625,320100,18718741,18762660
+Xeon,samba,65536,6,session,3362625 control,320100,18546899,18663492
+Xeon,samba,65536,6,session,prefetch hash reused by the search,320100,18422490,18471478
+Xeon,samba,1048576,5,one call,3362625,513938,34877065,35180323
+Xeon,samba,1048576,5,one call,3362625 control,513938,34727402,35522923
+Xeon,samba,1048576,5,one call,prefetch hash reused by the search,513938,35293706,35756310
+Xeon,samba,1048576,5,session,3362625,513938,35700471,35798857
+Xeon,samba,1048576,5,session,3362625 control,513938,35215957,35435182
+Xeon,samba,1048576,5,session,prefetch hash reused by the search,513938,35681295,35799311
+Xeon,samba,1048576,6,one call,3362625,510676,39935766,40617386
+Xeon,samba,1048576,6,one call,3362625 control,510676,39819270,40660721
+Xeon,samba,1048576,6,one call,prefetch hash reused by the search,510676,40060747,40995952
+Xeon,samba,1048576,6,session,3362625,510676,40830587,41485475
+Xeon,samba,1048576,6,session,3362625 control,510676,40955430,41834029
+Xeon,samba,1048576,6,session,prefetch hash reused by the search,510676,41591675,42140892
+Xeon,sao,512,5,one call,3362625,1013076,40658562,40827349
+Xeon,sao,512,5,one call,3362625 control,1013076,40265971,40420674
+Xeon,sao,512,5,one call,prefetch hash reused by the search,1013076,40479898,40664928
+Xeon,sao,512,5,session,3362625,1013076,40656078,40903948
+Xeon,sao,512,5,session,3362625 control,1013076,40331048,40450438
+Xeon,sao,512,5,session,prefetch hash reused by the search,1013076,40347800,40590731
+Xeon,sao,512,6,one call,3362625,1013076,42726368,44040411
+Xeon,sao,512,6,one call,3362625 control,1013076,42701061,43276638
+Xeon,sao,512,6,one call,prefetch hash reused by the search,1013076,42610344,42823275
+Xeon,sao,512,6,session,3362625,1013076,42382916,42558637
+Xeon,sao,512,6,session,3362625 control,1013076,42251668,42389525
+Xeon,sao,512,6,session,prefetch hash reused by the search,1013076,42228264,42402593
+Xeon,sao,4096,5,one call,3362625,842995,35834408,35905036
+Xeon,sao,4096,5,one call,3362625 control,842995,35557866,35673089
+Xeon,sao,4096,5,one call,prefetch hash reused by the search,842995,35637960,35814763
+Xeon,sao,4096,5,session,3362625,842995,36083019,36238562
+Xeon,sao,4096,5,session,3362625 control,842995,35622125,35714706
+Xeon,sao,4096,5,session,prefetch hash reused by the search,842995,35684761,35827124
+Xeon,sao,4096,6,one call,3362625,842997,37487819,37639398
+Xeon,sao,4096,6,one call,3362625 control,842997,37153311,37297816
+Xeon,sao,4096,6,one call,prefetch hash reused by the search,842997,37257362,37348699
+Xeon,sao,4096,6,session,3362625,842997,37544028,37698724
+Xeon,sao,4096,6,session,3362625 control,842997,37174618,37289528
+Xeon,sao,4096,6,session,prefetch hash reused by the search,842997,37160237,37366711
+Xeon,sao,65536,5,one call,3362625,761159,30723098,30795430
+Xeon,sao,65536,5,one call,3362625 control,761159,30613215,30652385
+Xeon,sao,65536,5,one call,prefetch hash reused by the search,761159,30305899,30385456
+Xeon,sao,65536,5,session,3362625,761159,31102453,31119311
+Xeon,sao,65536,5,session,3362625 control,761159,30965999,31008580
+Xeon,sao,65536,5,session,prefetch hash reused by the search,761159,30696815,30730504
+Xeon,sao,65536,6,one call,3362625,761084,31735658,31899864
+Xeon,sao,65536,6,one call,3362625 control,761084,31740722,31778317
+Xeon,sao,65536,6,one call,prefetch hash reused by the search,761084,31524876,31726866
+Xeon,sao,65536,6,session,3362625,761084,32095346,32211170
+Xeon,sao,65536,6,session,3362625 control,761084,32044646,32111043
+Xeon,sao,65536,6,session,prefetch hash reused by the search,761084,31831230,31913658
+Xeon,sao,1048576,5,one call,3362625,1495424,63121316,63444707
+Xeon,sao,1048576,5,one call,3362625 control,1495424,62920714,63115225
+Xeon,sao,1048576,5,one call,prefetch hash reused by the search,1495424,63592726,63781728
+Xeon,sao,1048576,5,session,3362625,1495424,64183630,64859337
+Xeon,sao,1048576,5,session,3362625 control,1495424,63934120,64228747
+Xeon,sao,1048576,5,session,prefetch hash reused by the search,1495424,64711893,65254827
+Xeon,sao,1048576,6,one call,3362625,1494384,79041710,82420393
+Xeon,sao,1048576,6,one call,3362625 control,1494384,78240669,80369782
+Xeon,sao,1048576,6,one call,prefetch hash reused by the search,1494384,78541371,83319699
+Xeon,sao,1048576,6,session,3362625,1494384,79113716,80585424
+Xeon,sao,1048576,6,session,3362625 control,1494384,78031614,80841941
+Xeon,sao,1048576,6,session,prefetch hash reused by the search,1494384,79187036,80530670
+Xeon,webster,512,5,one call,3362625,578334,49211968,49322884
+Xeon,webster,512,5,one call,3362625 control,578334,48884641,49119075
+Xeon,webster,512,5,one call,prefetch hash reused by the search,578334,48115524,48177431
+Xeon,webster,512,5,session,3362625,578334,49309901,49516617
+Xeon,webster,512,5,session,3362625 control,578334,49060914,49180193
+Xeon,webster,512,5,session,prefetch hash reused by the search,578334,48172349,48354970
+Xeon,webster,512,6,one call,3362625,578334,48491103,48602076
+Xeon,webster,512,6,one call,3362625 control,578334,48234803,48319243
+Xeon,webster,512,6,one call,prefetch hash reused by the search,578334,48357542,48449636
+Xeon,webster,512,6,session,3362625,578334,48777071,48985760
+Xeon,webster,512,6,session,3362625 control,578334,48360569,48816814
+Xeon,webster,512,6,session,prefetch hash reused by the search,578334,48501734,49024252
+Xeon,webster,4096,5,one call,3362625,387697,31010580,31099953
+Xeon,webster,4096,5,one call,3362625 control,387697,30628129,30822707
+Xeon,webster,4096,5,one call,prefetch hash reused by the search,387697,29466770,29569989
+Xeon,webster,4096,5,session,3362625,387697,31029401,31100603
+Xeon,webster,4096,5,session,3362625 control,387697,30653375,30707270
+Xeon,webster,4096,5,session,prefetch hash reused by the search,387697,29455020,29513328
+Xeon,webster,4096,6,one call,3362625,387696,29881306,29902747
+Xeon,webster,4096,6,one call,3362625 control,387696,29724968,29763630
+Xeon,webster,4096,6,one call,prefetch hash reused by the search,387696,29653911,29738719
+Xeon,webster,4096,6,session,3362625,387696,29840938,29903248
+Xeon,webster,4096,6,session,3362625 control,387696,29710726,29785206
+Xeon,webster,4096,6,session,prefetch hash reused by the search,387696,29653741,29711224
+Xeon,webster,65536,5,one call,3362625,304661,26610301,26730622
+Xeon,webster,65536,5,one call,3362625 control,304661,26025643,26154807
+Xeon,webster,65536,5,one call,prefetch hash reused by the search,304661,24627343,24712370
+Xeon,webster,65536,5,session,3362625,304661,26647136,26777910
+Xeon,webster,65536,5,session,3362625 control,304661,26074952,26192712
+Xeon,webster,65536,5,session,prefetch hash reused by the search,304661,24780164,24795122
+Xeon,webster,65536,6,one call,3362625,304520,25374388,27316089
+Xeon,webster,65536,6,one call,3362625 control,304520,25221890,25621766
+Xeon,webster,65536,6,one call,prefetch hash reused by the search,304520,24893073,28336518
+Xeon,webster,65536,6,session,3362625,304520,25650074,25736282
+Xeon,webster,65536,6,session,3362625 control,304520,25375685,25453445
+Xeon,webster,65536,6,session,prefetch hash reused by the search,304520,25131213,25161824
+Xeon,webster,1048576,5,one call,3362625,540802,42530476,42679680
+Xeon,webster,1048576,5,one call,3362625 control,540802,42273318,42395575
+Xeon,webster,1048576,5,one call,prefetch hash reused by the search,540802,42820338,43086009
+Xeon,webster,1048576,5,session,3362625,540802,43165643,43338105
+Xeon,webster,1048576,5,session,3362625 control,540802,43046738,43167391
+Xeon,webster,1048576,5,session,prefetch hash reused by the search,540802,43339971,43497893
+Xeon,webster,1048576,6,one call,3362625,534926,49310720,50225891
+Xeon,webster,1048576,6,one call,3362625 control,534926,49007196,49975935
+Xeon,webster,1048576,6,one call,prefetch hash reused by the search,534926,49860196,50839295
+Xeon,webster,1048576,6,session,3362625,534926,51415371,52596993
+Xeon,webster,1048576,6,session,3362625 control,534926,50556604,51142666
+Xeon,webster,1048576,6,session,prefetch hash reused by the search,534926,51726823,53071755
+Xeon,x-ray,512,5,one call,3362625,694958,56060659,56277105
+Xeon,x-ray,512,5,one call,3362625 control,694958,55921379,56061798
+Xeon,x-ray,512,5,one call,prefetch hash reused by the search,694958,55973974,56092299
+Xeon,x-ray,512,5,session,3362625,694958,55715191,55892562
+Xeon,x-ray,512,5,session,3362625 control,694958,56010517,56240721
+Xeon,x-ray,512,5,session,prefetch hash reused by the search,694958,55889800,56154038
+Xeon,x-ray,512,6,one call,3362625,694958,56366084,56532613
+Xeon,x-ray,512,6,one call,3362625 control,694958,56273065,56379281
+Xeon,x-ray,512,6,one call,prefetch hash reused by the search,694958,56300333,56426649
+Xeon,x-ray,512,6,session,3362625,694958,56407295,56586431
+Xeon,x-ray,512,6,session,3362625 control,694958,56090925,56298557
+Xeon,x-ray,512,6,session,prefetch hash reused by the search,694958,56019278,56203066
+Xeon,x-ray,4096,5,one call,3362625,651721,21124928,21170033
+Xeon,x-ray,4096,5,one call,3362625 control,651721,21371056,21403321
+Xeon,x-ray,4096,5,one call,prefetch hash reused by the search,651721,21188269,21224382
+Xeon,x-ray,4096,5,session,3362625,651721,21367561,21424329
+Xeon,x-ray,4096,5,session,3362625 control,651721,21293717,21333217
+Xeon,x-ray,4096,5,session,prefetch hash reused by the search,651721,21384202,21397224
+Xeon,x-ray,4096,6,one call,3362625,651721,21194128,21209969
+Xeon,x-ray,4096,6,one call,3362625 control,651721,21201040,21212158
+Xeon,x-ray,4096,6,one call,prefetch hash reused by the search,651721,21121764,21153825
+Xeon,x-ray,4096,6,session,3362625,651721,21188232,21242021
+Xeon,x-ray,4096,6,session,3362625 control,651721,21247892,21286058
+Xeon,x-ray,4096,6,session,prefetch hash reused by the search,651721,21214743,21233446
+Xeon,x-ray,65536,5,one call,3362625,616504,4441412,4459736
+Xeon,x-ray,65536,5,one call,3362625 control,616504,4599265,4618510
+Xeon,x-ray,65536,5,one call,prefetch hash reused by the search,616504,4669440,4702472
+Xeon,x-ray,65536,5,session,3362625,616504,4954458,4971732
+Xeon,x-ray,65536,5,session,3362625 control,616504,5177984,5187888
+Xeon,x-ray,65536,5,session,prefetch hash reused by the search,616504,5171192,5186116
+Xeon,x-ray,65536,6,one call,3362625,616504,4426485,4446676
+Xeon,x-ray,65536,6,one call,3362625 control,616504,4605520,4623961
+Xeon,x-ray,65536,6,one call,prefetch hash reused by the search,616504,4612728,4624374
+Xeon,x-ray,65536,6,session,3362625,616504,5056995,5070153
+Xeon,x-ray,65536,6,session,3362625 control,616504,5148284,5162136
+Xeon,x-ray,65536,6,session,prefetch hash reused by the search,616504,5172844,5179320
+Xeon,x-ray,1048576,5,one call,3362625,1239170,8886957,8907577
+Xeon,x-ray,1048576,5,one call,3362625 control,1239170,9219855,9238383
+Xeon,x-ray,1048576,5,one call,prefetch hash reused by the search,1239170,9229123,9241943
+Xeon,x-ray,1048576,5,session,3362625,1239170,11784742,11846842
+Xeon,x-ray,1048576,5,session,3362625 control,1239170,12149681,12226873
+Xeon,x-ray,1048576,5,session,prefetch hash reused by the search,1239170,12176731,12207417
+Xeon,x-ray,1048576,6,one call,3362625,1239170,8884425,8920128
+Xeon,x-ray,1048576,6,one call,3362625 control,1239170,9196608,9226905
+Xeon,x-ray,1048576,6,one call,prefetch hash reused by the search,1239170,9200842,9217096
+Xeon,x-ray,1048576,6,session,3362625,1239170,11921954,12028214
+Xeon,x-ray,1048576,6,session,3362625 control,1239170,12357763,12443305
+Xeon,x-ray,1048576,6,session,prefetch hash reused by the search,1239170,12310768,12430512
+Xeon,xml,512,5,one call,3362625,435828,39241449,39318589
+Xeon,xml,512,5,one call,3362625 control,435828,39335800,39398532
+Xeon,xml,512,5,one call,prefetch hash reused by the search,435828,37964625,38120756
+Xeon,xml,512,5,session,3362625,435828,39458835,39517864
+Xeon,xml,512,5,session,3362625 control,435828,39107598,39182124
+Xeon,xml,512,5,session,prefetch hash reused by the search,435828,37954956,37984717
+Xeon,xml,512,6,one call,3362625,435828,38054572,38178266
+Xeon,xml,512,6,one call,3362625 control,435828,37842118,37993469
+Xeon,xml,512,6,one call,prefetch hash reused by the search,435828,37991126,38146665
+Xeon,xml,512,6,session,3362625,435828,38102976,38258656
+Xeon,xml,512,6,session,3362625 control,435828,37981037,38057258
+Xeon,xml,512,6,session,prefetch hash reused by the search,435828,38120486,38220826
+Xeon,xml,4096,5,one call,3362625,229616,21122179,21206475
+Xeon,xml,4096,5,one call,3362625 control,229616,20874436,20961044
+Xeon,xml,4096,5,one call,prefetch hash reused by the search,229616,20005132,20075771
+Xeon,xml,4096,5,session,3362625,229616,21240801,21279601
+Xeon,xml,4096,5,session,3362625 control,229616,20966675,21044173
+Xeon,xml,4096,5,session,prefetch hash reused by the search,229616,20030878,20049481
+Xeon,xml,4096,6,one call,3362625,229616,20168585,20215677
+Xeon,xml,4096,6,one call,3362625 control,229616,20046697,20142072
+Xeon,xml,4096,6,one call,prefetch hash reused by the search,229616,20040005,20096670
+Xeon,xml,4096,6,session,3362625,229616,20325165,20421472
+Xeon,xml,4096,6,session,3362625 control,229616,20228019,20401577
+Xeon,xml,4096,6,session,prefetch hash reused by the search,229616,20154370,20209878
+Xeon,xml,65536,5,one call,3362625,151297,15379449,15550991
+Xeon,xml,65536,5,one call,3362625 control,151297,15195946,15305505
+Xeon,xml,65536,5,one call,prefetch hash reused by the search,151297,14313496,14369148
+Xeon,xml,65536,5,session,3362625,151297,15512832,15544580
+Xeon,xml,65536,5,session,3362625 control,151297,15228564,15273833
+Xeon,xml,65536,5,session,prefetch hash reused by the search,151297,14534412,14602323
+Xeon,xml,65536,6,one call,3362625,151300,14730050,14758124
+Xeon,xml,65536,6,one call,3362625 control,151300,14626744,14679755
+Xeon,xml,65536,6,one call,prefetch hash reused by the search,151300,14523930,14623456
+Xeon,xml,65536,6,session,3362625,151300,14890780,14904743
+Xeon,xml,65536,6,session,3362625 control,151300,14790623,14841580
+Xeon,xml,65536,6,session,prefetch hash reused by the search,151300,14637437,14672423
+Xeon,xml,1048576,5,one call,3362625,256225,25112650,25273076
+Xeon,xml,1048576,5,one call,3362625 control,256225,25089021,25289650
+Xeon,xml,1048576,5,one call,prefetch hash reused by the search,256225,25462516,25633314
+Xeon,xml,1048576,5,session,3362625,256225,25749761,25911214
+Xeon,xml,1048576,5,session,3362625 control,256225,25577385,25746234
+Xeon,xml,1048576,5,session,prefetch hash reused by the search,256225,25859661,25995454
+Xeon,xml,1048576,6,one call,3362625,251954,28863722,29772975
+Xeon,xml,1048576,6,one call,3362625 control,251954,29052767,29498722
+Xeon,xml,1048576,6,one call,prefetch hash reused by the search,251954,29087791,30126894
+Xeon,xml,1048576,6,session,3362625,251954,29060710,31147157
+Xeon,xml,1048576,6,session,3362625 control,251954,29120704,30423775
+Xeon,xml,1048576,6,session,prefetch hash reused by the search,251954,29065135,29790364
+Xeon,twitter,512,5,one call,3362625,283131,26925585,27044589
+Xeon,twitter,512,5,one call,3362625 control,283131,26775811,26874272
+Xeon,twitter,512,5,one call,prefetch hash reused by the search,283131,26085887,26227709
+Xeon,twitter,512,5,session,3362625,283131,26986759,27062296
+Xeon,twitter,512,5,session,3362625 control,283131,26828449,26935178
+Xeon,twitter,512,5,session,prefetch hash reused by the search,283131,26057353,26220164
+Xeon,twitter,512,6,one call,3362625,283131,26262556,26390643
+Xeon,twitter,512,6,one call,3362625 control,283131,26023230,26205050
+Xeon,twitter,512,6,one call,prefetch hash reused by the search,283131,26202735,26362468
+Xeon,twitter,512,6,session,3362625,283131,26199894,26547894
+Xeon,twitter,512,6,session,3362625 control,283131,26388721,26460730
+Xeon,twitter,512,6,session,prefetch hash reused by the search,283131,26269253,26490513
+Xeon,twitter,4096,5,one call,3362625,193315,16256300,16339774
+Xeon,twitter,4096,5,one call,3362625 control,193315,16040584,16068841
+Xeon,twitter,4096,5,one call,prefetch hash reused by the search,193315,15350809,15466693
+Xeon,twitter,4096,5,session,3362625,193315,16253360,16339362
+Xeon,twitter,4096,5,session,3362625 control,193315,15961793,16009538
+Xeon,twitter,4096,5,session,prefetch hash reused by the search,193315,15358139,15419590
+Xeon,twitter,4096,6,one call,3362625,193315,15532864,15635066
+Xeon,twitter,4096,6,one call,3362625 control,193315,15422318,15526994
+Xeon,twitter,4096,6,one call,prefetch hash reused by the search,193315,15369477,15491189
+Xeon,twitter,4096,6,session,3362625,193315,15562081,15618096
+Xeon,twitter,4096,6,session,3362625 control,193315,15538234,15615595
+Xeon,twitter,4096,6,session,prefetch hash reused by the search,193315,15403888,15490539
+Xeon,twitter,65536,5,one call,3362625,47740,6138242,6174262
+Xeon,twitter,65536,5,one call,3362625 control,47740,6059577,6072780
+Xeon,twitter,65536,5,one call,prefetch hash reused by the search,47740,5908500,5927791
+Xeon,twitter,65536,5,session,3362625,47740,6262438,6281061
+Xeon,twitter,65536,5,session,3362625 control,47740,6178632,6211060
+Xeon,twitter,65536,5,session,prefetch hash reused by the search,47740,6022103,6048084
+Xeon,twitter,65536,6,one call,3362625,47735,6070689,6113439
+Xeon,twitter,65536,6,one call,3362625 control,47735,5992472,6032271
+Xeon,twitter,65536,6,one call,prefetch hash reused by the search,47735,5956518,5968568
+Xeon,twitter,65536,6,session,3362625,47735,6129025,6166500
+Xeon,twitter,65536,6,session,3362625 control,47735,6081826,6128163
+Xeon,twitter,65536,6,session,prefetch hash reused by the search,47735,6078922,6098575
+Xeon,twitter,1048576,5,one call,3362625,0,21,22
+Xeon,twitter,1048576,5,one call,3362625 control,0,22,22
+Xeon,twitter,1048576,5,one call,prefetch hash reused by the search,0,21,22
+Xeon,twitter,1048576,5,session,3362625,0,21,22
+Xeon,twitter,1048576,5,session,3362625 control,0,20,22
+Xeon,twitter,1048576,5,session,prefetch hash reused by the search,0,21,22
+Xeon,twitter,1048576,6,one call,3362625,0,21,22
+Xeon,twitter,1048576,6,one call,3362625 control,0,21,22
+Xeon,twitter,1048576,6,one call,prefetch hash reused by the search,0,21,23
+Xeon,twitter,1048576,6,session,3362625,0,21,22
+Xeon,twitter,1048576,6,session,3362625 control,0,21,22
+Xeon,twitter,1048576,6,session,prefetch hash reused by the search,0,21,22
+Xeon,citm_catalog,512,5,one call,3362625,217837,22091929,22231551
+Xeon,citm_catalog,512,5,one call,3362625 control,217837,21715138,21857895
+Xeon,citm_catalog,512,5,one call,prefetch hash reused by the search,217837,20435898,20496869
+Xeon,citm_catalog,512,5,session,3362625,217837,21812557,21895480
+Xeon,citm_catalog,512,5,session,3362625 control,217837,21581804,21697652
+Xeon,citm_catalog,512,5,session,prefetch hash reused by the search,217837,20414292,20561323
+Xeon,citm_catalog,512,6,one call,3362625,217837,20433635,20558613
+Xeon,citm_catalog,512,6,one call,3362625 control,217837,20375224,20484744
+Xeon,citm_catalog,512,6,one call,prefetch hash reused by the search,217837,20487728,20556424
+Xeon,citm_catalog,512,6,session,3362625,217837,20413264,20532449
+Xeon,citm_catalog,512,6,session,3362625 control,217837,20359764,20442765
+Xeon,citm_catalog,512,6,session,prefetch hash reused by the search,217837,20502490,20549985
+Xeon,citm_catalog,4096,5,one call,3362625,70661,9613415,9673289
+Xeon,citm_catalog,4096,5,one call,3362625 control,70661,9429367,9455731
+Xeon,citm_catalog,4096,5,one call,prefetch hash reused by the search,70661,8978025,9007249
+Xeon,citm_catalog,4096,5,session,3362625,70661,9657656,9691462
+Xeon,citm_catalog,4096,5,session,3362625 control,70661,9481215,9529685
+Xeon,citm_catalog,4096,5,session,prefetch hash reused by the search,70661,9015530,9046120
+Xeon,citm_catalog,4096,6,one call,3362625,70661,9099014,9143193
+Xeon,citm_catalog,4096,6,one call,3362625 control,70661,8946347,8978544
+Xeon,citm_catalog,4096,6,one call,prefetch hash reused by the search,70661,8997271,9028158
+Xeon,citm_catalog,4096,6,session,3362625,70661,9140726,9173199
+Xeon,citm_catalog,4096,6,session,3362625 control,70661,8992709,9028514
+Xeon,citm_catalog,4096,6,session,prefetch hash reused by the search,70661,9203088,9256908
+Xeon,citm_catalog,65536,5,one call,3362625,16120,5008984,5026555
+Xeon,citm_catalog,65536,5,one call,3362625 control,16120,4966731,4988386
+Xeon,citm_catalog,65536,5,one call,prefetch hash reused by the search,16120,4811466,4837387
+Xeon,citm_catalog,65536,5,session,3362625,16120,5107890,5139365
+Xeon,citm_catalog,65536,5,session,3362625 control,16120,5066946,5093394
+Xeon,citm_catalog,65536,5,session,prefetch hash reused by the search,16120,4934180,4948124
+Xeon,citm_catalog,65536,6,one call,3362625,16120,4964683,4969548
+Xeon,citm_catalog,65536,6,one call,3362625 control,16120,4939597,4962948
+Xeon,citm_catalog,65536,6,one call,prefetch hash reused by the search,16120,4923417,4952133
+Xeon,citm_catalog,65536,6,session,3362625,16120,8269825,8313121
+Xeon,citm_catalog,65536,6,session,3362625 control,16120,5124109,5135245
+Xeon,citm_catalog,65536,6,session,prefetch hash reused by the search,16120,5038690,5056097
+Xeon,citm_catalog,1048576,5,one call,3362625,7907,4783269,4809966
+Xeon,citm_catalog,1048576,5,one call,3362625 control,7907,4734426,4759920
+Xeon,citm_catalog,1048576,5,one call,prefetch hash reused by the search,7907,4744987,4768835
+Xeon,citm_catalog,1048576,5,session,3362625,7907,4972999,5002128
+Xeon,citm_catalog,1048576,5,session,3362625 control,7907,4859486,4886324
+Xeon,citm_catalog,1048576,5,session,prefetch hash reused by the search,7907,4889129,4910042
+Xeon,citm_catalog,1048576,6,one call,3362625,7772,5192679,5205789
+Xeon,citm_catalog,1048576,6,one call,3362625 control,7772,5089718,5115583
+Xeon,citm_catalog,1048576,6,one call,prefetch hash reused by the search,7772,5420898,5442439
+Xeon,citm_catalog,1048576,6,session,3362625,7772,5750516,5786903
+Xeon,citm_catalog,1048576,6,session,3362625 control,7772,5357225,5387181
+Xeon,citm_catalog,1048576,6,session,prefetch hash reused by the search,7772,7919263,7963640
+Xeon,canada,512,5,one call,3362625,368569,41689694,41751678
+Xeon,canada,512,5,one call,3362625 control,368569,41311538,41423092
+Xeon,canada,512,5,one call,prefetch hash reused by the search,368569,41404795,41478282
+Xeon,canada,512,5,session,3362625,368569,41706848,41818419
+Xeon,canada,512,5,session,3362625 control,368569,41372972,41486536
+Xeon,canada,512,5,session,prefetch hash reused by the search,368569,41380042,41470613
+Xeon,canada,512,6,one call,3362625,368569,42111880,42194380
+Xeon,canada,512,6,one call,3362625 control,368569,41843091,41942526
+Xeon,canada,512,6,one call,prefetch hash reused by the search,368569,41717345,41785249
+Xeon,canada,512,6,session,3362625,368569,42213803,42321874
+Xeon,canada,512,6,session,3362625 control,368569,41769707,41926044
+Xeon,canada,512,6,session,prefetch hash reused by the search,368569,41959959,42022049
+Xeon,canada,4096,5,one call,3362625,297871,30721426,30760906
+Xeon,canada,4096,5,one call,3362625 control,297871,30321901,30386763
+Xeon,canada,4096,5,one call,prefetch hash reused by the search,297871,30277445,30364339
+Xeon,canada,4096,5,session,3362625,297871,30682070,30770964
+Xeon,canada,4096,5,session,3362625 control,297871,30404471,30555238
+Xeon,canada,4096,5,session,prefetch hash reused by the search,297871,30840297,30929549
+Xeon,canada,4096,6,one call,3362625,297872,31227836,31318811
+Xeon,canada,4096,6,one call,3362625 control,297872,30818977,30913587
+Xeon,canada,4096,6,one call,prefetch hash reused by the search,297872,30658985,30772196
+Xeon,canada,4096,6,session,3362625,297872,31342492,31443517
+Xeon,canada,4096,6,session,3362625 control,297872,30956138,31131515
+Xeon,canada,4096,6,session,prefetch hash reused by the search,297872,30813867,30893617
+Xeon,canada,65536,5,one call,3362625,272759,24345915,24413403
+Xeon,canada,65536,5,one call,3362625 control,272759,24176760,24201418
+Xeon,canada,65536,5,one call,prefetch hash reused by the search,272759,23838954,23875259
+Xeon,canada,65536,5,session,3362625,272759,24540589,24636029
+Xeon,canada,65536,5,session,3362625 control,272759,24388185,24423099
+Xeon,canada,65536,5,session,prefetch hash reused by the search,272759,24086397,24163760
+Xeon,canada,65536,6,one call,3362625,272721,24805248,24856641
+Xeon,canada,65536,6,one call,3362625 control,272721,24604330,24653673
+Xeon,canada,65536,6,one call,prefetch hash reused by the search,272721,24291237,24329190
+Xeon,canada,65536,6,session,3362625,272721,24877319,25007723
+Xeon,canada,65536,6,session,3362625 control,272721,24780303,24825839
+Xeon,canada,65536,6,session,prefetch hash reused by the search,272721,24422138,24501582
+Xeon,canada,1048576,5,one call,3362625,476645,40896246,41332194
+Xeon,canada,1048576,5,one call,3362625 control,476645,40581871,41139779
+Xeon,canada,1048576,5,one call,prefetch hash reused by the search,476645,41493702,41631407
+Xeon,canada,1048576,5,session,3362625,476645,41112608,41266655
+Xeon,canada,1048576,5,session,3362625 control,476645,40751770,40907108
+Xeon,canada,1048576,5,session,prefetch hash reused by the search,476645,41419112,41654577
+Xeon,canada,1048576,6,one call,3362625,472661,47122843,47521523
+Xeon,canada,1048576,6,one call,3362625 control,472661,46267252,47300087
+Xeon,canada,1048576,6,one call,prefetch hash reused by the search,472661,47264126,48271817
+Xeon,canada,1048576,6,session,3362625,472661,48580216,49252954
+Xeon,canada,1048576,6,session,3362625 control,472661,47093034,48229160
+Xeon,canada,1048576,6,session,prefetch hash reused by the search,472661,48162744,48696613

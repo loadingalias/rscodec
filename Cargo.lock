@@ -1063,8 +1063,9 @@ dependencies = [
 
 [[package]]
 name = "rscrypto"
-version = "0.13.0"
-source = "git+https://github.com/loadingalias/rscrypto?branch=main#7a483aef2b37721942fa57e8c954834bc7c36dbb"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d64971473ba58aeb34de2cbeaf46bfeba23c3afadde50d825eca588ebd93da82"
 
 [[package]]
 name = "rustversion"

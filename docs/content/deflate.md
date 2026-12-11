@@ -10,7 +10,8 @@ rscodec = { git = "https://github.com/loadingalias/rscodec", features = ["deflat
 `deflate::Encoder` writes raw DEFLATE streams ([RFC 1951](https://www.rfc-editor.org/rfc/rfc1951.html)), and `deflate::Decoder` reads them. A raw stream has no zlib or gzip header and no checksum.
 For gzip, or for zlib, which is HTTP `deflate`, use the `gzip` and `zlib` features. [gzip and zlib guide](gzip-and-zlib.md)
 
-Neither type allocates. You own the encoder or the decoder, the input, and the output. Keep each one on the heap, for example in a `Box`:
+You own the encoder or decoder, the input, and the output. With `std`, pass `Box::new_uninit()` to `Encoder::in_box` on a worker thread.
+The constructor writes the workspace directly into your allocation. A caller with space for the complete value can use `Encoder::new`.
 
 | Type      | Size          | What it holds                                                         |
 | --------- | ------------- | --------------------------------------------------------------------- |
@@ -28,11 +29,14 @@ In each of the 58 benchmark inputs, level 9 wrote the fewest bytes.
 Give the whole input, `Flush::Finish`, and an output of `Encoder::bound(input.len())` bytes. One call then returns `Status::Done` and reads the input in place, with no copy.
 
 ```rust
-use rscodec::deflate::{Decoder, Encoder, Flush, Level, Status};
+use rscodec::{
+    deflate::{Decoder, Encoder, Flush, Level},
+    stream::Status,
+};
 
 fn main() -> Result<(), rscodec::deflate::Error> {
     let input = b"hello hello hello hello";
-    let mut encoder = Box::new(Encoder::new(Level::L6));
+    let mut encoder = Encoder::in_box(Box::new_uninit(), Level::L6);
     let mut stream = vec![0; Encoder::bound(input.len())];
     let progress = encoder.encode(input, &mut stream, Flush::Finish);
     assert_eq!((progress.read, progress.status), (input.len(), Status::Done));
@@ -70,12 +74,15 @@ A flush takes effect when a call reads all of its input. After that, a call with
 A sync flush costs a few bytes and ends a block, so do not flush after each small piece.
 
 ```rust
-use rscodec::deflate::{Decoder, Encoder, Flush, Level, Status};
+use rscodec::{
+    deflate::{Decoder, Encoder, Flush, Level},
+    stream::Status,
+};
 
 fn main() -> Result<(), rscodec::deflate::Error> {
     // The pieces stand in for the chunks of a response.
     let pieces: [&[u8]; 3] = [b"event: a\n\n", b"event: b\n\n", b"event: c\n\n"];
-    let mut encoder = Box::new(Encoder::new(Level::L1));
+    let mut encoder = Encoder::in_box(Box::new_uninit(), Level::L1);
     let mut window = [0; 64];
     let mut body = Vec::new();
     for (i, piece) in pieces.iter().enumerate() {
@@ -110,7 +117,7 @@ Give the whole stream and an output that holds all of the decoded bytes. One cal
 `written` is the decoded length, and `read` ends at the last byte of the stream. Bytes after the stream stay unread.
 
 ```rust
-use rscodec::deflate::{Decoder, Status};
+use rscodec::{deflate::Decoder, stream::Status};
 
 fn main() -> Result<(), rscodec::deflate::Error> {
     // The raw stream of "a" from zlib, then 2 bytes that follow the stream.
@@ -161,7 +168,7 @@ If you keep the decoded bytes in one buffer, call `decode_at` in place of `decod
 Use a buffer of more than 32 KiB, so that `slide` can make room. To use a smaller buffer, grow it when it is full: copy it into a larger buffer, and keep `at`.
 
 ```rust
-use rscodec::deflate::{Decoder, Status};
+use rscodec::{deflate::Decoder, stream::Status};
 
 fn main() -> Result<(), rscodec::deflate::Error> {
     // The raw stream of "a" from zlib, in two pieces.

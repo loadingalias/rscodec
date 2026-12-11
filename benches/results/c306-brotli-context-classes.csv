@@ -1,0 +1,7 @@
+input,chunk_bytes,quality,window_bits,chunks,context_mode,nonempty_runs,looked_up_literals,three_literal_groups,one_lookup_runs,two_lookup_runs,runs_with_lookups,output_literals
+mr,65536,11,22,4,Signed,14273,57370,0,7615,146,14273,57370
+x-ray,1048576,11,22,2,UTF8,132261,365940,0,85168,1319,132261,365940
+x-ray,1048576,11,22,2,Signed,129127,346320,0,91398,1389,129127,346320
+reymont,1048576,11,22,2,UTF8,46684,68698,0,31315,11012,46684,68698
+mozilla,1048576,11,22,2,Signed,16267,121846,464933,6600,4714,14651,1516645
+dickens,1048576,11,22,2,UTF8,45372,110538,0,15069,14591,45372,110538

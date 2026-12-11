@@ -1,0 +1,1441 @@
+host,input,chunk_bytes,quality,calling_mode,build,output_bytes,min_ns,median_ns
+Graviton4,dickens,512,5,one call,lazy sample,590824,52993427,53112286
+Graviton4,dickens,512,5,one call,lazy sample with the row mask,590824,52713898,52955603
+Graviton4,dickens,512,5,one call,row mask with a 2-postfix distance candidate,590824,53124451,53460001
+Graviton4,dickens,512,5,session,lazy sample,590824,53126486,53409617
+Graviton4,dickens,512,5,session,lazy sample with the row mask,590824,53052527,53218325
+Graviton4,dickens,512,5,session,row mask with a 2-postfix distance candidate,590824,53242738,53438161
+Graviton4,dickens,512,6,one call,lazy sample,590824,53591810,53910540
+Graviton4,dickens,512,6,one call,lazy sample with the row mask,590824,53363747,53715591
+Graviton4,dickens,512,6,one call,row mask with a 2-postfix distance candidate,590824,53504488,53886552
+Graviton4,dickens,512,6,session,lazy sample,590824,53260419,53712106
+Graviton4,dickens,512,6,session,lazy sample with the row mask,590824,53383500,53813149
+Graviton4,dickens,512,6,session,row mask with a 2-postfix distance candidate,590824,53681974,54167588
+Graviton4,dickens,4096,5,one call,lazy sample,468658,35896205,35980226
+Graviton4,dickens,4096,5,one call,lazy sample with the row mask,468658,36045982,36118632
+Graviton4,dickens,4096,5,one call,row mask with a 2-postfix distance candidate,468659,36748388,36961077
+Graviton4,dickens,4096,5,session,lazy sample,468658,35918270,36112160
+Graviton4,dickens,4096,5,session,lazy sample with the row mask,468658,36208159,36413799
+Graviton4,dickens,4096,5,session,row mask with a 2-postfix distance candidate,468659,37020075,37099635
+Graviton4,dickens,4096,6,one call,lazy sample,468657,36253934,36473854
+Graviton4,dickens,4096,6,one call,lazy sample with the row mask,468657,36000379,36170933
+Graviton4,dickens,4096,6,one call,row mask with a 2-postfix distance candidate,468658,36780137,37094203
+Graviton4,dickens,4096,6,session,lazy sample,468657,36175443,36539378
+Graviton4,dickens,4096,6,session,lazy sample with the row mask,468657,36059077,36249522
+Graviton4,dickens,4096,6,session,row mask with a 2-postfix distance candidate,468658,37084739,37206428
+Graviton4,dickens,65536,5,one call,lazy sample,390935,30308676,30503985
+Graviton4,dickens,65536,5,one call,lazy sample with the row mask,390935,30637847,30821902
+Graviton4,dickens,65536,5,one call,row mask with a 2-postfix distance candidate,390935,31008082,31223583
+Graviton4,dickens,65536,5,session,lazy sample,390935,30676207,30929241
+Graviton4,dickens,65536,5,session,lazy sample with the row mask,390935,30722007,30811318
+Graviton4,dickens,65536,5,session,row mask with a 2-postfix distance candidate,390935,31348865,31585685
+Graviton4,dickens,65536,6,one call,lazy sample,390760,30892426,31294197
+Graviton4,dickens,65536,6,one call,lazy sample with the row mask,390760,30792492,31136274
+Graviton4,dickens,65536,6,one call,row mask with a 2-postfix distance candidate,390760,31496990,31851988
+Graviton4,dickens,65536,6,session,lazy sample,390760,31182442,31345635
+Graviton4,dickens,65536,6,session,lazy sample with the row mask,390760,31136974,31602043
+Graviton4,dickens,65536,6,session,row mask with a 2-postfix distance candidate,390760,31573598,31806525
+Graviton4,dickens,1048576,5,one call,lazy sample,691414,46510859,46981217
+Graviton4,dickens,1048576,5,one call,lazy sample with the row mask,695456,45025694,45373284
+Graviton4,dickens,1048576,5,one call,row mask with a 2-postfix distance candidate,695456,46171577,46623166
+Graviton4,dickens,1048576,5,session,lazy sample,691414,46748706,47413319
+Graviton4,dickens,1048576,5,session,lazy sample with the row mask,695456,45268553,45524296
+Graviton4,dickens,1048576,5,session,row mask with a 2-postfix distance candidate,695456,46128341,46542203
+Graviton4,dickens,1048576,6,one call,lazy sample,684635,52586360,53235496
+Graviton4,dickens,1048576,6,one call,lazy sample with the row mask,686060,50989832,51183222
+Graviton4,dickens,1048576,6,one call,row mask with a 2-postfix distance candidate,686060,51883927,52191481
+Graviton4,dickens,1048576,6,session,lazy sample,684635,52392104,52673888
+Graviton4,dickens,1048576,6,session,lazy sample with the row mask,686060,50336212,50637433
+Graviton4,dickens,1048576,6,session,row mask with a 2-postfix distance candidate,686060,51177577,51490758
+Graviton4,mozilla,512,5,one call,lazy sample,749384,27624243,27759181
+Graviton4,mozilla,512,5,one call,lazy sample with the row mask,749384,27529733,27606199
+Graviton4,mozilla,512,5,one call,row mask with a 2-postfix distance candidate,749384,27401126,27663404
+Graviton4,mozilla,512,5,session,lazy sample,749384,27604222,27688567
+Graviton4,mozilla,512,5,session,lazy sample with the row mask,749384,27511635,27600486
+Graviton4,mozilla,512,5,session,row mask with a 2-postfix distance candidate,749384,27550506,27876516
+Graviton4,mozilla,512,6,one call,lazy sample,749384,28516876,29093000
+Graviton4,mozilla,512,6,one call,lazy sample with the row mask,749384,28613429,28842422
+Graviton4,mozilla,512,6,one call,row mask with a 2-postfix distance candidate,749384,28623399,29044994
+Graviton4,mozilla,512,6,session,lazy sample,749384,28185891,28955768
+Graviton4,mozilla,512,6,session,lazy sample with the row mask,749384,28406734,28791145
+Graviton4,mozilla,512,6,session,row mask with a 2-postfix distance candidate,749384,28484361,29166964
+Graviton4,mozilla,4096,5,one call,lazy sample,685404,15079584,15143563
+Graviton4,mozilla,4096,5,one call,lazy sample with the row mask,685404,15098034,15181616
+Graviton4,mozilla,4096,5,one call,row mask with a 2-postfix distance candidate,685404,14966921,15091862
+Graviton4,mozilla,4096,5,session,lazy sample,685404,15002686,15263653
+Graviton4,mozilla,4096,5,session,lazy sample with the row mask,685404,15003793,15134728
+Graviton4,mozilla,4096,5,session,row mask with a 2-postfix distance candidate,685404,14974379,15066872
+Graviton4,mozilla,4096,6,one call,lazy sample,685404,15187102,15308161
+Graviton4,mozilla,4096,6,one call,lazy sample with the row mask,685404,15270010,15361285
+Graviton4,mozilla,4096,6,one call,row mask with a 2-postfix distance candidate,685404,15250076,15327530
+Graviton4,mozilla,4096,6,session,lazy sample,685404,15240369,15305772
+Graviton4,mozilla,4096,6,session,lazy sample with the row mask,685404,15341833,15423964
+Graviton4,mozilla,4096,6,session,row mask with a 2-postfix distance candidate,685404,15335538,15442485
+Graviton4,mozilla,65536,5,one call,lazy sample,658657,10108768,10171634
+Graviton4,mozilla,65536,5,one call,lazy sample with the row mask,658657,10148642,10201938
+Graviton4,mozilla,65536,5,one call,row mask with a 2-postfix distance candidate,658541,10154564,10188372
+Graviton4,mozilla,65536,5,session,lazy sample,658657,10397787,10488823
+Graviton4,mozilla,65536,5,session,lazy sample with the row mask,658657,10436601,10533411
+Graviton4,mozilla,65536,5,session,row mask with a 2-postfix distance candidate,658541,10625738,10721128
+Graviton4,mozilla,65536,6,one call,lazy sample,658649,10429138,10517027
+Graviton4,mozilla,65536,6,one call,lazy sample with the row mask,658649,10402133,10511409
+Graviton4,mozilla,65536,6,one call,row mask with a 2-postfix distance candidate,658533,10571441,10624864
+Graviton4,mozilla,65536,6,session,lazy sample,658649,10723033,10910030
+Graviton4,mozilla,65536,6,session,lazy sample with the row mask,658649,10753674,10849378
+Graviton4,mozilla,65536,6,session,row mask with a 2-postfix distance candidate,658533,10824880,10924048
+Graviton4,mozilla,1048576,5,one call,lazy sample,1595630,18193697,18308099
+Graviton4,mozilla,1048576,5,one call,lazy sample with the row mask,1595745,16817743,16980831
+Graviton4,mozilla,1048576,5,one call,row mask with a 2-postfix distance candidate,1595622,16780309,16873410
+Graviton4,mozilla,1048576,5,session,lazy sample,1595630,18886044,19332116
+Graviton4,mozilla,1048576,5,session,lazy sample with the row mask,1595745,17399058,17681846
+Graviton4,mozilla,1048576,5,session,row mask with a 2-postfix distance candidate,1595622,17710980,17865411
+Graviton4,mozilla,1048576,6,one call,lazy sample,1595361,21378868,21732702
+Graviton4,mozilla,1048576,6,one call,lazy sample with the row mask,1595403,19715453,20436656
+Graviton4,mozilla,1048576,6,one call,row mask with a 2-postfix distance candidate,1595280,19777004,20673154
+Graviton4,mozilla,1048576,6,session,lazy sample,1595361,21572521,22714687
+Graviton4,mozilla,1048576,6,session,lazy sample with the row mask,1595403,20898918,21326653
+Graviton4,mozilla,1048576,6,session,row mask with a 2-postfix distance candidate,1595280,20599812,21582095
+Graviton4,mr,512,5,one call,lazy sample,439063,38319670,40828768
+Graviton4,mr,512,5,one call,lazy sample with the row mask,439063,37892551,38218082
+Graviton4,mr,512,5,one call,row mask with a 2-postfix distance candidate,439063,38031619,38627183
+Graviton4,mr,512,5,session,lazy sample,439063,37976992,38298072
+Graviton4,mr,512,5,session,lazy sample with the row mask,439063,37931642,38184634
+Graviton4,mr,512,5,session,row mask with a 2-postfix distance candidate,439063,37871660,38087606
+Graviton4,mr,512,6,one call,lazy sample,439063,38289658,38725671
+Graviton4,mr,512,6,one call,lazy sample with the row mask,439063,38077061,38438920
+Graviton4,mr,512,6,one call,row mask with a 2-postfix distance candidate,439063,38376073,38760324
+Graviton4,mr,512,6,session,lazy sample,439063,38352127,38662749
+Graviton4,mr,512,6,session,lazy sample with the row mask,439063,38249085,38665341
+Graviton4,mr,512,6,session,row mask with a 2-postfix distance candidate,439063,38281938,38504244
+Graviton4,mr,4096,5,one call,lazy sample,364713,24340567,24466769
+Graviton4,mr,4096,5,one call,lazy sample with the row mask,364713,24368032,24426646
+Graviton4,mr,4096,5,one call,row mask with a 2-postfix distance candidate,364713,24565765,24749237
+Graviton4,mr,4096,5,session,lazy sample,364713,24520490,24682787
+Graviton4,mr,4096,5,session,lazy sample with the row mask,364713,24531482,24683834
+Graviton4,mr,4096,5,session,row mask with a 2-postfix distance candidate,364713,24648151,24762731
+Graviton4,mr,4096,6,one call,lazy sample,364713,24623796,25285906
+Graviton4,mr,4096,6,one call,lazy sample with the row mask,364713,24653769,25011569
+Graviton4,mr,4096,6,one call,row mask with a 2-postfix distance candidate,364713,24805159,25345578
+Graviton4,mr,4096,6,session,lazy sample,364713,24697610,24863728
+Graviton4,mr,4096,6,session,lazy sample with the row mask,364713,24593474,24813152
+Graviton4,mr,4096,6,session,row mask with a 2-postfix distance candidate,364713,24822229,24929779
+Graviton4,mr,65536,5,one call,lazy sample,303102,19133810,19200610
+Graviton4,mr,65536,5,one call,lazy sample with the row mask,303102,19222417,19344608
+Graviton4,mr,65536,5,one call,row mask with a 2-postfix distance candidate,303518,19386086,19442257
+Graviton4,mr,65536,5,session,lazy sample,303102,19483458,19559031
+Graviton4,mr,65536,5,session,lazy sample with the row mask,303102,19533826,19677901
+Graviton4,mr,65536,5,session,row mask with a 2-postfix distance candidate,303518,19780405,19899598
+Graviton4,mr,65536,6,one call,lazy sample,303070,19248813,19379615
+Graviton4,mr,65536,6,one call,lazy sample with the row mask,303070,19299441,19399391
+Graviton4,mr,65536,6,one call,row mask with a 2-postfix distance candidate,303484,19484656,19593717
+Graviton4,mr,65536,6,session,lazy sample,303070,19684947,20070091
+Graviton4,mr,65536,6,session,lazy sample with the row mask,303070,19609973,19991061
+Graviton4,mr,65536,6,session,row mask with a 2-postfix distance candidate,303484,19815055,20099285
+Graviton4,mr,1048576,5,one call,lazy sample,604740,31791383,31959037
+Graviton4,mr,1048576,5,one call,lazy sample with the row mask,604939,30452923,30827800
+Graviton4,mr,1048576,5,one call,row mask with a 2-postfix distance candidate,605722,30748175,30972804
+Graviton4,mr,1048576,5,session,lazy sample,604740,31508023,32000956
+Graviton4,mr,1048576,5,session,lazy sample with the row mask,604939,30789043,31445601
+Graviton4,mr,1048576,5,session,row mask with a 2-postfix distance candidate,605722,31059672,31563650
+Graviton4,mr,1048576,6,one call,lazy sample,603553,35237237,35625637
+Graviton4,mr,1048576,6,one call,lazy sample with the row mask,603645,34709000,35281471
+Graviton4,mr,1048576,6,one call,row mask with a 2-postfix distance candidate,604401,34736646,35262939
+Graviton4,mr,1048576,6,session,lazy sample,603553,35941253,36381616
+Graviton4,mr,1048576,6,session,lazy sample with the row mask,603645,34922393,35638514
+Graviton4,mr,1048576,6,session,row mask with a 2-postfix distance candidate,604401,35149116,35555680
+Graviton4,nci,512,5,one call,lazy sample,236219,24936935,25043412
+Graviton4,nci,512,5,one call,lazy sample with the row mask,236219,24977303,25052922
+Graviton4,nci,512,5,one call,row mask with a 2-postfix distance candidate,236219,24788216,24883621
+Graviton4,nci,512,5,session,lazy sample,236219,24929522,25311414
+Graviton4,nci,512,5,session,lazy sample with the row mask,236219,24881442,25294017
+Graviton4,nci,512,5,session,row mask with a 2-postfix distance candidate,236219,24849499,25029023
+Graviton4,nci,512,6,one call,lazy sample,236219,25115671,25230467
+Graviton4,nci,512,6,one call,lazy sample with the row mask,236219,24930597,25284480
+Graviton4,nci,512,6,one call,row mask with a 2-postfix distance candidate,236219,25029428,25137664
+Graviton4,nci,512,6,session,lazy sample,236219,25231083,25390805
+Graviton4,nci,512,6,session,lazy sample with the row mask,236219,25170847,25323771
+Graviton4,nci,512,6,session,row mask with a 2-postfix distance candidate,236219,25408311,25508441
+Graviton4,nci,4096,5,one call,lazy sample,156486,17547611,17633993
+Graviton4,nci,4096,5,one call,lazy sample with the row mask,156486,17566581,17643850
+Graviton4,nci,4096,5,one call,row mask with a 2-postfix distance candidate,156486,17343471,17420488
+Graviton4,nci,4096,5,session,lazy sample,156486,17554064,17648190
+Graviton4,nci,4096,5,session,lazy sample with the row mask,156486,17617085,17729520
+Graviton4,nci,4096,5,session,row mask with a 2-postfix distance candidate,156486,17462897,17502835
+Graviton4,nci,4096,6,one call,lazy sample,156486,17704004,17918257
+Graviton4,nci,4096,6,one call,lazy sample with the row mask,156486,17633162,17737552
+Graviton4,nci,4096,6,one call,row mask with a 2-postfix distance candidate,156486,17694850,17950449
+Graviton4,nci,4096,6,session,lazy sample,156486,17666971,17809849
+Graviton4,nci,4096,6,session,lazy sample with the row mask,156486,17587315,17730230
+Graviton4,nci,4096,6,session,row mask with a 2-postfix distance candidate,156486,17712567,17790812
+Graviton4,nci,65536,5,one call,lazy sample,95307,12731647,12760711
+Graviton4,nci,65536,5,one call,lazy sample with the row mask,95307,12790508,12860203
+Graviton4,nci,65536,5,one call,row mask with a 2-postfix distance candidate,95603,12779840,12817457
+Graviton4,nci,65536,5,session,lazy sample,95307,12864656,12957385
+Graviton4,nci,65536,5,session,lazy sample with the row mask,95307,12919150,12966419
+Graviton4,nci,65536,5,session,row mask with a 2-postfix distance candidate,95603,12906200,12921231
+Graviton4,nci,65536,6,one call,lazy sample,95289,12878932,12925697
+Graviton4,nci,65536,6,one call,lazy sample with the row mask,95289,12832973,12926345
+Graviton4,nci,65536,6,one call,row mask with a 2-postfix distance candidate,95589,13101964,13199579
+Graviton4,nci,65536,6,session,lazy sample,95289,12988726,13103500
+Graviton4,nci,65536,6,session,lazy sample with the row mask,95289,12963733,13047430
+Graviton4,nci,65536,6,session,row mask with a 2-postfix distance candidate,95589,13149827,13285308
+Graviton4,nci,1048576,5,one call,lazy sample,163633,20931965,21350087
+Graviton4,nci,1048576,5,one call,lazy sample with the row mask,163787,20541815,20931344
+Graviton4,nci,1048576,5,one call,row mask with a 2-postfix distance candidate,164440,20572178,20935602
+Graviton4,nci,1048576,5,session,lazy sample,163633,21296413,21773995
+Graviton4,nci,1048576,5,session,lazy sample with the row mask,163787,20785088,21129761
+Graviton4,nci,1048576,5,session,row mask with a 2-postfix distance candidate,164440,20806225,21160873
+Graviton4,nci,1048576,6,one call,lazy sample,161528,23793183,24199107
+Graviton4,nci,1048576,6,one call,lazy sample with the row mask,161583,22754707,22899749
+Graviton4,nci,1048576,6,one call,row mask with a 2-postfix distance candidate,162155,22792865,23137097
+Graviton4,nci,1048576,6,session,lazy sample,161528,23591802,23769524
+Graviton4,nci,1048576,6,session,lazy sample with the row mask,161583,23246175,23389732
+Graviton4,nci,1048576,6,session,row mask with a 2-postfix distance candidate,162155,23428790,23654404
+Graviton4,ooffice,512,5,one call,lazy sample,845094,46454467,46915425
+Graviton4,ooffice,512,5,one call,lazy sample with the row mask,845094,46574601,46795423
+Graviton4,ooffice,512,5,one call,row mask with a 2-postfix distance candidate,845094,46297723,46843687
+Graviton4,ooffice,512,5,session,lazy sample,845094,46431678,46611281
+Graviton4,ooffice,512,5,session,lazy sample with the row mask,845094,46172677,46429593
+Graviton4,ooffice,512,5,session,row mask with a 2-postfix distance candidate,845094,45852030,46111766
+Graviton4,ooffice,512,6,one call,lazy sample,845094,47312065,47767951
+Graviton4,ooffice,512,6,one call,lazy sample with the row mask,845094,47654291,47999712
+Graviton4,ooffice,512,6,one call,row mask with a 2-postfix distance candidate,845094,47789067,48086594
+Graviton4,ooffice,512,6,session,lazy sample,845094,47192117,47514654
+Graviton4,ooffice,512,6,session,lazy sample with the row mask,845094,47528218,47964692
+Graviton4,ooffice,512,6,session,row mask with a 2-postfix distance candidate,845094,47620433,47878714
+Graviton4,ooffice,4096,5,one call,lazy sample,671667,32873487,32962631
+Graviton4,ooffice,4096,5,one call,lazy sample with the row mask,671667,32969404,33083731
+Graviton4,ooffice,4096,5,one call,row mask with a 2-postfix distance candidate,671667,32864712,32967117
+Graviton4,ooffice,4096,5,session,lazy sample,671667,32818483,32968844
+Graviton4,ooffice,4096,5,session,lazy sample with the row mask,671667,33006116,33144577
+Graviton4,ooffice,4096,5,session,row mask with a 2-postfix distance candidate,671667,32774943,32915683
+Graviton4,ooffice,4096,6,one call,lazy sample,671693,33615593,34133932
+Graviton4,ooffice,4096,6,one call,lazy sample with the row mask,671693,33762676,34160374
+Graviton4,ooffice,4096,6,one call,row mask with a 2-postfix distance candidate,671693,33675330,34155527
+Graviton4,ooffice,4096,6,session,lazy sample,671693,33828474,34110408
+Graviton4,ooffice,4096,6,session,lazy sample with the row mask,671693,33778716,34274495
+Graviton4,ooffice,4096,6,session,row mask with a 2-postfix distance candidate,671693,33813754,34107273
+Graviton4,ooffice,65536,5,one call,lazy sample,583244,29519540,29593853
+Graviton4,ooffice,65536,5,one call,lazy sample with the row mask,583244,29636505,29696391
+Graviton4,ooffice,65536,5,one call,row mask with a 2-postfix distance candidate,583247,30202742,30270915
+Graviton4,ooffice,65536,5,session,lazy sample,583244,29772421,29820919
+Graviton4,ooffice,65536,5,session,lazy sample with the row mask,583244,29971567,30028080
+Graviton4,ooffice,65536,5,session,row mask with a 2-postfix distance candidate,583247,30318589,30400416
+Graviton4,ooffice,65536,6,one call,lazy sample,583215,30666340,30833725
+Graviton4,ooffice,65536,6,one call,lazy sample with the row mask,583215,30548060,30662471
+Graviton4,ooffice,65536,6,one call,row mask with a 2-postfix distance candidate,583215,31084814,31257775
+Graviton4,ooffice,65536,6,session,lazy sample,583215,31128389,31570466
+Graviton4,ooffice,65536,6,session,lazy sample with the row mask,583215,31058020,31374264
+Graviton4,ooffice,65536,6,session,row mask with a 2-postfix distance candidate,583215,31592457,31958031
+Graviton4,ooffice,1048576,5,one call,lazy sample,1052908,59245769,59678579
+Graviton4,ooffice,1048576,5,one call,lazy sample with the row mask,1056942,55762601,55894081
+Graviton4,ooffice,1048576,5,one call,row mask with a 2-postfix distance candidate,1056942,57110233,57230731
+Graviton4,ooffice,1048576,5,session,lazy sample,1052908,59335911,59956606
+Graviton4,ooffice,1048576,5,session,lazy sample with the row mask,1056942,56270564,56409083
+Graviton4,ooffice,1048576,5,session,row mask with a 2-postfix distance candidate,1056942,57171376,57301188
+Graviton4,ooffice,1048576,6,one call,lazy sample,1050013,65610276,66413700
+Graviton4,ooffice,1048576,6,one call,lazy sample with the row mask,1050981,62862796,62949620
+Graviton4,ooffice,1048576,6,one call,row mask with a 2-postfix distance candidate,1050981,64492573,64787207
+Graviton4,ooffice,1048576,6,session,lazy sample,1050013,66194166,66736668
+Graviton4,ooffice,1048576,6,session,lazy sample with the row mask,1050981,63293033,63447210
+Graviton4,ooffice,1048576,6,session,row mask with a 2-postfix distance candidate,1050981,64968691,65104524
+Graviton4,osdb,512,5,one call,lazy sample,933760,38971518,39086592
+Graviton4,osdb,512,5,one call,lazy sample with the row mask,933760,38642440,38842775
+Graviton4,osdb,512,5,one call,row mask with a 2-postfix distance candidate,933760,38686724,39033480
+Graviton4,osdb,512,5,session,lazy sample,933760,38613740,38819481
+Graviton4,osdb,512,5,session,lazy sample with the row mask,933760,38380608,38872520
+Graviton4,osdb,512,5,session,row mask with a 2-postfix distance candidate,933760,38468200,38660691
+Graviton4,osdb,512,6,one call,lazy sample,933760,38980608,39395614
+Graviton4,osdb,512,6,one call,lazy sample with the row mask,933760,39115602,39308579
+Graviton4,osdb,512,6,one call,row mask with a 2-postfix distance candidate,933760,39318677,39823469
+Graviton4,osdb,512,6,session,lazy sample,933760,38937400,39324274
+Graviton4,osdb,512,6,session,lazy sample with the row mask,933760,38867081,39406510
+Graviton4,osdb,512,6,session,row mask with a 2-postfix distance candidate,933760,39051725,39287142
+Graviton4,osdb,4096,5,one call,lazy sample,744204,26796213,26888226
+Graviton4,osdb,4096,5,one call,lazy sample with the row mask,744204,26939816,27048770
+Graviton4,osdb,4096,5,one call,row mask with a 2-postfix distance candidate,744204,26841350,27005229
+Graviton4,osdb,4096,5,session,lazy sample,744204,26840210,26981381
+Graviton4,osdb,4096,5,session,lazy sample with the row mask,744204,27000678,27158150
+Graviton4,osdb,4096,5,session,row mask with a 2-postfix distance candidate,744204,26755281,26917347
+Graviton4,osdb,4096,6,one call,lazy sample,744204,27063854,27349857
+Graviton4,osdb,4096,6,one call,lazy sample with the row mask,744204,27138348,27445214
+Graviton4,osdb,4096,6,one call,row mask with a 2-postfix distance candidate,744204,27455323,27854457
+Graviton4,osdb,4096,6,session,lazy sample,744204,27413463,27800273
+Graviton4,osdb,4096,6,session,lazy sample with the row mask,744204,27537084,27777850
+Graviton4,osdb,4096,6,session,row mask with a 2-postfix distance candidate,744204,27453472,27712450
+Graviton4,osdb,65536,5,one call,lazy sample,417771,18506777,18611686
+Graviton4,osdb,65536,5,one call,lazy sample with the row mask,417771,18776052,18899294
+Graviton4,osdb,65536,5,one call,row mask with a 2-postfix distance candidate,416379,18935107,19055436
+Graviton4,osdb,65536,5,session,lazy sample,417771,18995999,19069680
+Graviton4,osdb,65536,5,session,lazy sample with the row mask,417771,19127859,19256971
+Graviton4,osdb,65536,5,session,row mask with a 2-postfix distance candidate,416379,19465736,19599205
+Graviton4,osdb,65536,6,one call,lazy sample,417739,19156628,19468212
+Graviton4,osdb,65536,6,one call,lazy sample with the row mask,417739,19212132,19405976
+Graviton4,osdb,65536,6,one call,row mask with a 2-postfix distance candidate,416346,19788306,19921382
+Graviton4,osdb,65536,6,session,lazy sample,417739,19452522,19638445
+Graviton4,osdb,65536,6,session,lazy sample with the row mask,417739,19429207,19544612
+Graviton4,osdb,65536,6,session,row mask with a 2-postfix distance candidate,416346,19840413,19997300
+Graviton4,osdb,1048576,5,one call,lazy sample,679885,43185510,43817177
+Graviton4,osdb,1048576,5,one call,lazy sample with the row mask,681397,41119071,41274991
+Graviton4,osdb,1048576,5,one call,row mask with a 2-postfix distance candidate,677595,40847196,41010728
+Graviton4,osdb,1048576,5,session,lazy sample,679885,42943511,43978123
+Graviton4,osdb,1048576,5,session,lazy sample with the row mask,681397,41198800,41388833
+Graviton4,osdb,1048576,5,session,row mask with a 2-postfix distance candidate,677595,41639478,41807542
+Graviton4,osdb,1048576,6,one call,lazy sample,673265,49380290,50540816
+Graviton4,osdb,1048576,6,one call,lazy sample with the row mask,674497,47408416,47695865
+Graviton4,osdb,1048576,6,one call,row mask with a 2-postfix distance candidate,670939,47453288,47779183
+Graviton4,osdb,1048576,6,session,lazy sample,673265,51241691,51918194
+Graviton4,osdb,1048576,6,session,lazy sample with the row mask,674497,48062789,48477192
+Graviton4,osdb,1048576,6,session,row mask with a 2-postfix distance candidate,670939,48089834,48374658
+Graviton4,reymont,512,5,one call,lazy sample,568842,45396675,45469528
+Graviton4,reymont,512,5,one call,lazy sample with the row mask,568842,45495937,45528549
+Graviton4,reymont,512,5,one call,row mask with a 2-postfix distance candidate,568842,45215511,45321705
+Graviton4,reymont,512,5,session,lazy sample,568842,45371958,45583317
+Graviton4,reymont,512,5,session,lazy sample with the row mask,568842,45446855,45744100
+Graviton4,reymont,512,5,session,row mask with a 2-postfix distance candidate,568842,45768883,46071503
+Graviton4,reymont,512,6,one call,lazy sample,568842,45723741,45938554
+Graviton4,reymont,512,6,one call,lazy sample with the row mask,568842,45832818,45920066
+Graviton4,reymont,512,6,one call,row mask with a 2-postfix distance candidate,568842,46243170,46561231
+Graviton4,reymont,512,6,session,lazy sample,568842,45799081,45973608
+Graviton4,reymont,512,6,session,lazy sample with the row mask,568842,46100411,46270371
+Graviton4,reymont,512,6,session,row mask with a 2-postfix distance candidate,568842,46468973,46564741
+Graviton4,reymont,4096,5,one call,lazy sample,395348,30782751,30944972
+Graviton4,reymont,4096,5,one call,lazy sample with the row mask,395348,30648043,30904607
+Graviton4,reymont,4096,5,one call,row mask with a 2-postfix distance candidate,395349,30691262,30760740
+Graviton4,reymont,4096,5,session,lazy sample,395348,30752707,30851753
+Graviton4,reymont,4096,5,session,lazy sample with the row mask,395348,30940041,31030297
+Graviton4,reymont,4096,5,session,row mask with a 2-postfix distance candidate,395349,30864767,30916217
+Graviton4,reymont,4096,6,one call,lazy sample,395341,31150211,31291733
+Graviton4,reymont,4096,6,one call,lazy sample with the row mask,395341,31108437,31231953
+Graviton4,reymont,4096,6,one call,row mask with a 2-postfix distance candidate,395342,31308630,31474319
+Graviton4,reymont,4096,6,session,lazy sample,395341,31065439,31188083
+Graviton4,reymont,4096,6,session,lazy sample with the row mask,395341,31026953,31131699
+Graviton4,reymont,4096,6,session,row mask with a 2-postfix distance candidate,395342,31182617,31364591
+Graviton4,reymont,65536,5,one call,lazy sample,298148,27340783,27397689
+Graviton4,reymont,65536,5,one call,lazy sample with the row mask,298148,27428375,27520168
+Graviton4,reymont,65536,5,one call,row mask with a 2-postfix distance candidate,298151,27692625,27793651
+Graviton4,reymont,65536,5,session,lazy sample,298148,27513367,27583237
+Graviton4,reymont,65536,5,session,lazy sample with the row mask,298148,27437300,27494183
+Graviton4,reymont,65536,5,session,row mask with a 2-postfix distance candidate,298151,27728369,27788522
+Graviton4,reymont,65536,6,one call,lazy sample,297896,27443682,27548242
+Graviton4,reymont,65536,6,one call,lazy sample with the row mask,297896,27432069,27565382
+Graviton4,reymont,65536,6,one call,row mask with a 2-postfix distance candidate,297896,27880052,27940330
+Graviton4,reymont,65536,6,session,lazy sample,297896,27642924,27796112
+Graviton4,reymont,65536,6,session,lazy sample with the row mask,297896,27745520,27928456
+Graviton4,reymont,65536,6,session,row mask with a 2-postfix distance candidate,297896,28114700,28231579
+Graviton4,reymont,1048576,5,one call,lazy sample,527804,41656703,41875535
+Graviton4,reymont,1048576,5,one call,lazy sample with the row mask,530038,40418160,40506878
+Graviton4,reymont,1048576,5,one call,row mask with a 2-postfix distance candidate,530038,41451128,41566715
+Graviton4,reymont,1048576,5,session,lazy sample,527804,41195477,41574523
+Graviton4,reymont,1048576,5,session,lazy sample with the row mask,530038,40041189,40218989
+Graviton4,reymont,1048576,5,session,row mask with a 2-postfix distance candidate,530038,41136840,41239551
+Graviton4,reymont,1048576,6,one call,lazy sample,517398,47167479,47450151
+Graviton4,reymont,1048576,6,one call,lazy sample with the row mask,518590,46075393,46170809
+Graviton4,reymont,1048576,6,one call,row mask with a 2-postfix distance candidate,518590,46711106,46936443
+Graviton4,reymont,1048576,6,session,lazy sample,517398,50459196,50731686
+Graviton4,reymont,1048576,6,session,lazy sample with the row mask,518590,45893115,46077671
+Graviton4,reymont,1048576,6,session,row mask with a 2-postfix distance candidate,518590,46598069,46796025
+Graviton4,samba,512,5,one call,lazy sample,530005,38284100,38430824
+Graviton4,samba,512,5,one call,lazy sample with the row mask,530005,38541155,38673895
+Graviton4,samba,512,5,one call,row mask with a 2-postfix distance candidate,530005,38305790,38408671
+Graviton4,samba,512,5,session,lazy sample,530005,38582304,38720972
+Graviton4,samba,512,5,session,lazy sample with the row mask,530005,38376660,38420457
+Graviton4,samba,512,5,session,row mask with a 2-postfix distance candidate,530005,38715421,38774722
+Graviton4,samba,512,6,one call,lazy sample,530005,39101541,39226167
+Graviton4,samba,512,6,one call,lazy sample with the row mask,530005,39190393,39357430
+Graviton4,samba,512,6,one call,row mask with a 2-postfix distance candidate,530005,39454417,39561742
+Graviton4,samba,512,6,session,lazy sample,530005,39014735,39098614
+Graviton4,samba,512,6,session,lazy sample with the row mask,530005,38830559,39037426
+Graviton4,samba,512,6,session,row mask with a 2-postfix distance candidate,530005,39147876,39449522
+Graviton4,samba,4096,5,one call,lazy sample,381040,22264815,22345696
+Graviton4,samba,4096,5,one call,lazy sample with the row mask,381040,22538662,22592263
+Graviton4,samba,4096,5,one call,row mask with a 2-postfix distance candidate,381040,22346692,22533502
+Graviton4,samba,4096,5,session,lazy sample,381040,22949069,23034697
+Graviton4,samba,4096,5,session,lazy sample with the row mask,381040,22441473,22584387
+Graviton4,samba,4096,5,session,row mask with a 2-postfix distance candidate,381040,22650091,22728759
+Graviton4,samba,4096,6,one call,lazy sample,381040,22564290,22793077
+Graviton4,samba,4096,6,one call,lazy sample with the row mask,381040,22652809,22766186
+Graviton4,samba,4096,6,one call,row mask with a 2-postfix distance candidate,381040,22839738,22965305
+Graviton4,samba,4096,6,session,lazy sample,381040,22830554,23114466
+Graviton4,samba,4096,6,session,lazy sample with the row mask,381040,22893228,23118253
+Graviton4,samba,4096,6,session,row mask with a 2-postfix distance candidate,381040,22970073,23112327
+Graviton4,samba,65536,5,one call,lazy sample,320140,17894944,17993572
+Graviton4,samba,65536,5,one call,lazy sample with the row mask,320140,18065754,18327540
+Graviton4,samba,65536,5,one call,row mask with a 2-postfix distance candidate,320107,18255213,18407318
+Graviton4,samba,65536,5,session,lazy sample,320140,17969414,18029341
+Graviton4,samba,65536,5,session,lazy sample with the row mask,320140,18132176,18221311
+Graviton4,samba,65536,5,session,row mask with a 2-postfix distance candidate,320107,18294953,18368918
+Graviton4,samba,65536,6,one call,lazy sample,320100,18276583,18560094
+Graviton4,samba,65536,6,one call,lazy sample with the row mask,320100,18284441,18578463
+Graviton4,samba,65536,6,one call,row mask with a 2-postfix distance candidate,320066,18818814,18966132
+Graviton4,samba,65536,6,session,lazy sample,320100,18634184,18930936
+Graviton4,samba,65536,6,session,lazy sample with the row mask,320100,18791112,18934111
+Graviton4,samba,65536,6,session,row mask with a 2-postfix distance candidate,320066,19037158,19275311
+Graviton4,samba,1048576,5,one call,lazy sample,513938,33867247,34131871
+Graviton4,samba,1048576,5,one call,lazy sample with the row mask,515020,32348539,32534294
+Graviton4,samba,1048576,5,one call,row mask with a 2-postfix distance candidate,515020,32963132,33184187
+Graviton4,samba,1048576,5,session,lazy sample,513938,34199652,34495933
+Graviton4,samba,1048576,5,session,lazy sample with the row mask,515020,32628965,32853998
+Graviton4,samba,1048576,5,session,row mask with a 2-postfix distance candidate,515020,33417524,33605385
+Graviton4,samba,1048576,6,one call,lazy sample,510676,38033619,38407861
+Graviton4,samba,1048576,6,one call,lazy sample with the row mask,511159,36608237,36760884
+Graviton4,samba,1048576,6,one call,row mask with a 2-postfix distance candidate,511159,37299232,37546002
+Graviton4,samba,1048576,6,session,lazy sample,510676,37829554,38221302
+Graviton4,samba,1048576,6,session,lazy sample with the row mask,511159,36509534,36693641
+Graviton4,samba,1048576,6,session,row mask with a 2-postfix distance candidate,511159,37299309,37502956
+Graviton4,sao,512,5,one call,lazy sample,1013076,41969544,42428596
+Graviton4,sao,512,5,one call,lazy sample with the row mask,1013076,41876592,42226094
+Graviton4,sao,512,5,one call,row mask with a 2-postfix distance candidate,1013076,41942071,42165933
+Graviton4,sao,512,5,session,lazy sample,1013076,41978615,42058315
+Graviton4,sao,512,5,session,lazy sample with the row mask,1013076,41909456,41974012
+Graviton4,sao,512,5,session,row mask with a 2-postfix distance candidate,1013076,42006374,42080906
+Graviton4,sao,512,6,one call,lazy sample,1013076,44294483,44406943
+Graviton4,sao,512,6,one call,lazy sample with the row mask,1013076,44286724,44585110
+Graviton4,sao,512,6,one call,row mask with a 2-postfix distance candidate,1013076,44759612,44927424
+Graviton4,sao,512,6,session,lazy sample,1013076,44276057,44452700
+Graviton4,sao,512,6,session,lazy sample with the row mask,1013076,44118000,44478449
+Graviton4,sao,512,6,session,row mask with a 2-postfix distance candidate,1013076,44385452,44633118
+Graviton4,sao,4096,5,one call,lazy sample,842995,36037452,36096652
+Graviton4,sao,4096,5,one call,lazy sample with the row mask,842995,36423407,36508850
+Graviton4,sao,4096,5,one call,row mask with a 2-postfix distance candidate,842995,36168159,36241457
+Graviton4,sao,4096,5,session,lazy sample,842995,36205990,36281892
+Graviton4,sao,4096,5,session,lazy sample with the row mask,842995,36215588,36235882
+Graviton4,sao,4096,5,session,row mask with a 2-postfix distance candidate,842995,36010899,36062721
+Graviton4,sao,4096,6,one call,lazy sample,842997,37648615,37691515
+Graviton4,sao,4096,6,one call,lazy sample with the row mask,842997,37929821,38060752
+Graviton4,sao,4096,6,one call,row mask with a 2-postfix distance candidate,842997,37749118,37895811
+Graviton4,sao,4096,6,session,lazy sample,842997,37631006,37794237
+Graviton4,sao,4096,6,session,lazy sample with the row mask,842997,37613221,37835676
+Graviton4,sao,4096,6,session,row mask with a 2-postfix distance candidate,842997,37629629,37752463
+Graviton4,sao,65536,5,one call,lazy sample,761159,30850968,30960021
+Graviton4,sao,65536,5,one call,lazy sample with the row mask,761159,31248634,31275552
+Graviton4,sao,65536,5,one call,row mask with a 2-postfix distance candidate,751710,31140313,31257557
+Graviton4,sao,65536,5,session,lazy sample,761159,31410636,31468733
+Graviton4,sao,65536,5,session,lazy sample with the row mask,761159,31607313,31660301
+Graviton4,sao,65536,5,session,row mask with a 2-postfix distance candidate,751710,31779806,31843039
+Graviton4,sao,65536,6,one call,lazy sample,761084,32169672,32247576
+Graviton4,sao,65536,6,one call,lazy sample with the row mask,761084,31962902,32125003
+Graviton4,sao,65536,6,one call,row mask with a 2-postfix distance candidate,751628,32148875,32218631
+Graviton4,sao,65536,6,session,lazy sample,761084,32556493,32622586
+Graviton4,sao,65536,6,session,lazy sample with the row mask,761084,32297261,32422721
+Graviton4,sao,65536,6,session,row mask with a 2-postfix distance candidate,751628,32431512,32610247
+Graviton4,sao,1048576,5,one call,lazy sample,1495424,59663243,59889979
+Graviton4,sao,1048576,5,one call,lazy sample with the row mask,1499514,56751788,56849901
+Graviton4,sao,1048576,5,one call,row mask with a 2-postfix distance candidate,1482486,56612108,56703368
+Graviton4,sao,1048576,5,session,lazy sample,1495424,60600958,60854382
+Graviton4,sao,1048576,5,session,lazy sample with the row mask,1499514,57452134,57634084
+Graviton4,sao,1048576,5,session,row mask with a 2-postfix distance candidate,1482486,57299186,57475044
+Graviton4,sao,1048576,6,one call,lazy sample,1494384,70017651,70908137
+Graviton4,sao,1048576,6,one call,lazy sample with the row mask,1495507,66054762,66280059
+Graviton4,sao,1048576,6,one call,row mask with a 2-postfix distance candidate,1478683,66172631,66482469
+Graviton4,sao,1048576,6,session,lazy sample,1494384,70365673,72308993
+Graviton4,sao,1048576,6,session,lazy sample with the row mask,1495507,66710793,66850325
+Graviton4,sao,1048576,6,session,row mask with a 2-postfix distance candidate,1478683,66470317,66727222
+Graviton4,webster,512,5,one call,lazy sample,578334,47971967,48169884
+Graviton4,webster,512,5,one call,lazy sample with the row mask,578334,47886529,48039810
+Graviton4,webster,512,5,one call,row mask with a 2-postfix distance candidate,578334,48100985,48306391
+Graviton4,webster,512,5,session,lazy sample,578334,48167799,48522008
+Graviton4,webster,512,5,session,lazy sample with the row mask,578334,47949676,48157099
+Graviton4,webster,512,5,session,row mask with a 2-postfix distance candidate,578334,48458521,48676103
+Graviton4,webster,512,6,one call,lazy sample,578334,48545327,48977196
+Graviton4,webster,512,6,one call,lazy sample with the row mask,578334,48416026,48601415
+Graviton4,webster,512,6,one call,row mask with a 2-postfix distance candidate,578334,48891292,49389276
+Graviton4,webster,512,6,session,lazy sample,578334,48323318,48681570
+Graviton4,webster,512,6,session,lazy sample with the row mask,578334,48138386,48511571
+Graviton4,webster,512,6,session,row mask with a 2-postfix distance candidate,578334,48514545,48758934
+Graviton4,webster,4096,5,one call,lazy sample,387697,29930102,30063920
+Graviton4,webster,4096,5,one call,lazy sample with the row mask,387697,29925030,30105230
+Graviton4,webster,4096,5,one call,row mask with a 2-postfix distance candidate,387697,30314724,30380012
+Graviton4,webster,4096,5,session,lazy sample,387697,30009028,30150486
+Graviton4,webster,4096,5,session,lazy sample with the row mask,387697,30104394,30304457
+Graviton4,webster,4096,5,session,row mask with a 2-postfix distance candidate,387697,30163501,30375158
+Graviton4,webster,4096,6,one call,lazy sample,387696,30046188,30347600
+Graviton4,webster,4096,6,one call,lazy sample with the row mask,387696,30041829,30252723
+Graviton4,webster,4096,6,one call,row mask with a 2-postfix distance candidate,387696,30456172,30703132
+Graviton4,webster,4096,6,session,lazy sample,387696,30087329,30463889
+Graviton4,webster,4096,6,session,lazy sample with the row mask,387696,30041994,30207490
+Graviton4,webster,4096,6,session,row mask with a 2-postfix distance candidate,387696,30323830,30440553
+Graviton4,webster,65536,5,one call,lazy sample,304661,24921503,25137059
+Graviton4,webster,65536,5,one call,lazy sample with the row mask,304661,24756947,25062721
+Graviton4,webster,65536,5,one call,row mask with a 2-postfix distance candidate,304661,25591380,25961701
+Graviton4,webster,65536,5,session,lazy sample,304661,24957517,25120046
+Graviton4,webster,65536,5,session,lazy sample with the row mask,304661,25239096,25281262
+Graviton4,webster,65536,5,session,row mask with a 2-postfix distance candidate,304661,25646454,25901251
+Graviton4,webster,65536,6,one call,lazy sample,304520,26350200,26883882
+Graviton4,webster,65536,6,one call,lazy sample with the row mask,304520,25070992,25268783
+Graviton4,webster,65536,6,one call,row mask with a 2-postfix distance candidate,304520,25730091,25908741
+Graviton4,webster,65536,6,session,lazy sample,304520,25434689,25878961
+Graviton4,webster,65536,6,session,lazy sample with the row mask,304520,25548466,25945312
+Graviton4,webster,65536,6,session,row mask with a 2-postfix distance candidate,304520,26087893,26667300
+Graviton4,webster,1048576,5,one call,lazy sample,540802,40308223,40701961
+Graviton4,webster,1048576,5,one call,lazy sample with the row mask,543085,39344196,39470583
+Graviton4,webster,1048576,5,one call,row mask with a 2-postfix distance candidate,543085,40851245,41091115
+Graviton4,webster,1048576,5,session,lazy sample,540802,40457541,40808364
+Graviton4,webster,1048576,5,session,lazy sample with the row mask,543085,39414741,39705605
+Graviton4,webster,1048576,5,session,row mask with a 2-postfix distance candidate,543085,41253501,41446861
+Graviton4,webster,1048576,6,one call,lazy sample,534926,44540848,45726732
+Graviton4,webster,1048576,6,one call,lazy sample with the row mask,536202,43710380,44130356
+Graviton4,webster,1048576,6,one call,row mask with a 2-postfix distance candidate,536202,45142316,45652855
+Graviton4,webster,1048576,6,session,lazy sample,534926,44394386,45083466
+Graviton4,webster,1048576,6,session,lazy sample with the row mask,536202,43500469,43895742
+Graviton4,webster,1048576,6,session,row mask with a 2-postfix distance candidate,536202,44970330,45264129
+Graviton4,x-ray,512,5,one call,lazy sample,694958,55934320,56021176
+Graviton4,x-ray,512,5,one call,lazy sample with the row mask,694958,56103557,56163251
+Graviton4,x-ray,512,5,one call,row mask with a 2-postfix distance candidate,694958,56180480,56233778
+Graviton4,x-ray,512,5,session,lazy sample,694958,55797289,55884647
+Graviton4,x-ray,512,5,session,lazy sample with the row mask,694958,55937102,56036556
+Graviton4,x-ray,512,5,session,row mask with a 2-postfix distance candidate,694958,55970805,56057124
+Graviton4,x-ray,512,6,one call,lazy sample,694958,56285427,56424194
+Graviton4,x-ray,512,6,one call,lazy sample with the row mask,694958,56227899,56357423
+Graviton4,x-ray,512,6,one call,row mask with a 2-postfix distance candidate,694958,56437047,56538419
+Graviton4,x-ray,512,6,session,lazy sample,694958,56200043,56271631
+Graviton4,x-ray,512,6,session,lazy sample with the row mask,694958,56246640,56273310
+Graviton4,x-ray,512,6,session,row mask with a 2-postfix distance candidate,694958,56241246,56273377
+Graviton4,x-ray,4096,5,one call,lazy sample,651721,20480277,20492464
+Graviton4,x-ray,4096,5,one call,lazy sample with the row mask,651721,20611695,20630258
+Graviton4,x-ray,4096,5,one call,row mask with a 2-postfix distance candidate,651721,20448898,20463701
+Graviton4,x-ray,4096,5,session,lazy sample,651721,20531371,20558275
+Graviton4,x-ray,4096,5,session,lazy sample with the row mask,651721,20690412,20717182
+Graviton4,x-ray,4096,5,session,row mask with a 2-postfix distance candidate,651721,20537854,20557937
+Graviton4,x-ray,4096,6,one call,lazy sample,651721,20485989,20522455
+Graviton4,x-ray,4096,6,one call,lazy sample with the row mask,651721,20619695,20650771
+Graviton4,x-ray,4096,6,one call,row mask with a 2-postfix distance candidate,651721,20447973,20485069
+Graviton4,x-ray,4096,6,session,lazy sample,651721,20668845,20711661
+Graviton4,x-ray,4096,6,session,lazy sample with the row mask,651721,20814715,20859358
+Graviton4,x-ray,4096,6,session,row mask with a 2-postfix distance candidate,651721,20649176,20689189
+Graviton4,x-ray,65536,5,one call,lazy sample,616504,4011379,4036815
+Graviton4,x-ray,65536,5,one call,lazy sample with the row mask,616504,4175968,4200967
+Graviton4,x-ray,65536,5,one call,row mask with a 2-postfix distance candidate,616504,3991636,4013217
+Graviton4,x-ray,65536,5,session,lazy sample,616504,4541473,4561836
+Graviton4,x-ray,65536,5,session,lazy sample with the row mask,616504,4729257,4763264
+Graviton4,x-ray,65536,5,session,row mask with a 2-postfix distance candidate,616504,4538930,4552057
+Graviton4,x-ray,65536,6,one call,lazy sample,616504,3989177,4008218
+Graviton4,x-ray,65536,6,one call,lazy sample with the row mask,616504,4179614,4209737
+Graviton4,x-ray,65536,6,one call,row mask with a 2-postfix distance candidate,616504,3999580,4016077
+Graviton4,x-ray,65536,6,session,lazy sample,616504,4544722,4565970
+Graviton4,x-ray,65536,6,session,lazy sample with the row mask,616504,4719607,4771114
+Graviton4,x-ray,65536,6,session,row mask with a 2-postfix distance candidate,616504,4543815,4552943
+Graviton4,x-ray,1048576,5,one call,lazy sample,1239170,7963397,7978841
+Graviton4,x-ray,1048576,5,one call,lazy sample with the row mask,1239170,8359305,8385860
+Graviton4,x-ray,1048576,5,one call,row mask with a 2-postfix distance candidate,1239170,7965670,7983934
+Graviton4,x-ray,1048576,5,session,lazy sample,1239170,10147124,10223218
+Graviton4,x-ray,1048576,5,session,lazy sample with the row mask,1239170,10302488,10350334
+Graviton4,x-ray,1048576,5,session,row mask with a 2-postfix distance candidate,1239170,9944080,9965564
+Graviton4,x-ray,1048576,6,one call,lazy sample,1239170,7974814,8001485
+Graviton4,x-ray,1048576,6,one call,lazy sample with the row mask,1239170,8345883,8382192
+Graviton4,x-ray,1048576,6,one call,row mask with a 2-postfix distance candidate,1239170,7966894,7983757
+Graviton4,x-ray,1048576,6,session,lazy sample,1239170,10248752,10305424
+Graviton4,x-ray,1048576,6,session,lazy sample with the row mask,1239170,10407414,10522546
+Graviton4,x-ray,1048576,6,session,row mask with a 2-postfix distance candidate,1239170,10028232,10049168
+Graviton4,xml,512,5,one call,lazy sample,435828,37288107,37545732
+Graviton4,xml,512,5,one call,lazy sample with the row mask,435828,37206594,37483480
+Graviton4,xml,512,5,one call,row mask with a 2-postfix distance candidate,435828,37269821,37517824
+Graviton4,xml,512,5,session,lazy sample,435828,37510238,37564518
+Graviton4,xml,512,5,session,lazy sample with the row mask,435828,37304706,37562069
+Graviton4,xml,512,5,session,row mask with a 2-postfix distance candidate,435828,37424388,37600403
+Graviton4,xml,512,6,one call,lazy sample,435828,37834752,37974676
+Graviton4,xml,512,6,one call,lazy sample with the row mask,435828,37652135,37788573
+Graviton4,xml,512,6,one call,row mask with a 2-postfix distance candidate,435828,38082649,38260418
+Graviton4,xml,512,6,session,lazy sample,435828,37500448,37792511
+Graviton4,xml,512,6,session,lazy sample with the row mask,435828,37425396,37953278
+Graviton4,xml,512,6,session,row mask with a 2-postfix distance candidate,435828,37711104,38010706
+Graviton4,xml,4096,5,one call,lazy sample,229616,19907452,20014311
+Graviton4,xml,4096,5,one call,lazy sample with the row mask,229616,20046584,20149994
+Graviton4,xml,4096,5,one call,row mask with a 2-postfix distance candidate,229616,20142920,20202394
+Graviton4,xml,4096,5,session,lazy sample,229616,20146137,20220653
+Graviton4,xml,4096,5,session,lazy sample with the row mask,229616,20205379,20315046
+Graviton4,xml,4096,5,session,row mask with a 2-postfix distance candidate,229616,20219909,20370084
+Graviton4,xml,4096,6,one call,lazy sample,229616,20233793,20383231
+Graviton4,xml,4096,6,one call,lazy sample with the row mask,229616,20010785,20125264
+Graviton4,xml,4096,6,one call,row mask with a 2-postfix distance candidate,229616,20357954,20495043
+Graviton4,xml,4096,6,session,lazy sample,229616,20141138,20237909
+Graviton4,xml,4096,6,session,lazy sample with the row mask,229616,20178215,20354266
+Graviton4,xml,4096,6,session,row mask with a 2-postfix distance candidate,229616,20236218,20394542
+Graviton4,xml,65536,5,one call,lazy sample,151297,14191220,14257631
+Graviton4,xml,65536,5,one call,lazy sample with the row mask,151297,14255933,14350568
+Graviton4,xml,65536,5,one call,row mask with a 2-postfix distance candidate,151297,14332515,14423399
+Graviton4,xml,65536,5,session,lazy sample,151297,14234769,14352099
+Graviton4,xml,65536,5,session,lazy sample with the row mask,151297,14293411,14395390
+Graviton4,xml,65536,5,session,row mask with a 2-postfix distance candidate,151297,14628615,14728848
+Graviton4,xml,65536,6,one call,lazy sample,151300,14366159,14545401
+Graviton4,xml,65536,6,one call,lazy sample with the row mask,151300,14372180,14471160
+Graviton4,xml,65536,6,one call,row mask with a 2-postfix distance candidate,151300,14668854,14747351
+Graviton4,xml,65536,6,session,lazy sample,151300,14666900,14919799
+Graviton4,xml,65536,6,session,lazy sample with the row mask,151300,14632584,14870617
+Graviton4,xml,65536,6,session,row mask with a 2-postfix distance candidate,151300,14851945,14976933
+Graviton4,xml,1048576,5,one call,lazy sample,256225,23959241,24516142
+Graviton4,xml,1048576,5,one call,lazy sample with the row mask,256584,23431589,23770015
+Graviton4,xml,1048576,5,one call,row mask with a 2-postfix distance candidate,256584,23633136,23792876
+Graviton4,xml,1048576,5,session,lazy sample,256225,23951164,24608076
+Graviton4,xml,1048576,5,session,lazy sample with the row mask,256584,23292186,23578663
+Graviton4,xml,1048576,5,session,row mask with a 2-postfix distance candidate,256584,23710653,24034998
+Graviton4,xml,1048576,6,one call,lazy sample,251954,26624899,27170206
+Graviton4,xml,1048576,6,one call,lazy sample with the row mask,252113,25718225,26582714
+Graviton4,xml,1048576,6,one call,row mask with a 2-postfix distance candidate,252113,25939539,26729592
+Graviton4,xml,1048576,6,session,lazy sample,251954,27058211,27370893
+Graviton4,xml,1048576,6,session,lazy sample with the row mask,252113,26015729,26963572
+Graviton4,xml,1048576,6,session,row mask with a 2-postfix distance candidate,252113,26737741,27012906
+Graviton4,twitter,512,5,one call,lazy sample,283131,26332222,26666638
+Graviton4,twitter,512,5,one call,lazy sample with the row mask,283131,26190420,26393820
+Graviton4,twitter,512,5,one call,row mask with a 2-postfix distance candidate,283131,26448794,26592173
+Graviton4,twitter,512,5,session,lazy sample,283131,26407960,26656043
+Graviton4,twitter,512,5,session,lazy sample with the row mask,283131,26432217,26480484
+Graviton4,twitter,512,5,session,row mask with a 2-postfix distance candidate,283131,26328981,26580597
+Graviton4,twitter,512,6,one call,lazy sample,283131,26502367,26794065
+Graviton4,twitter,512,6,one call,lazy sample with the row mask,283131,26507208,26724912
+Graviton4,twitter,512,6,one call,row mask with a 2-postfix distance candidate,283131,26670133,26926265
+Graviton4,twitter,512,6,session,lazy sample,283131,26641257,26793536
+Graviton4,twitter,512,6,session,lazy sample with the row mask,283131,26514512,26645029
+Graviton4,twitter,512,6,session,row mask with a 2-postfix distance candidate,283131,26734386,26898226
+Graviton4,twitter,4096,5,one call,lazy sample,193315,15791465,15931422
+Graviton4,twitter,4096,5,one call,lazy sample with the row mask,193315,15827161,15914704
+Graviton4,twitter,4096,5,one call,row mask with a 2-postfix distance candidate,193315,15770735,15907331
+Graviton4,twitter,4096,5,session,lazy sample,193315,15680288,15902704
+Graviton4,twitter,4096,5,session,lazy sample with the row mask,193315,15687503,15937996
+Graviton4,twitter,4096,5,session,row mask with a 2-postfix distance candidate,193315,15666874,15837522
+Graviton4,twitter,4096,6,one call,lazy sample,193315,15836930,15918623
+Graviton4,twitter,4096,6,one call,lazy sample with the row mask,193315,15763353,15969186
+Graviton4,twitter,4096,6,one call,row mask with a 2-postfix distance candidate,193315,15895601,16067874
+Graviton4,twitter,4096,6,session,lazy sample,193315,15844997,15950305
+Graviton4,twitter,4096,6,session,lazy sample with the row mask,193315,15746622,15869613
+Graviton4,twitter,4096,6,session,row mask with a 2-postfix distance candidate,193315,15933066,16000773
+Graviton4,twitter,65536,5,one call,lazy sample,47740,5863041,5906748
+Graviton4,twitter,65536,5,one call,lazy sample with the row mask,47740,6146493,6218204
+Graviton4,twitter,65536,5,one call,row mask with a 2-postfix distance candidate,47740,6006768,6044786
+Graviton4,twitter,65536,5,session,lazy sample,47740,5911265,5948487
+Graviton4,twitter,65536,5,session,lazy sample with the row mask,47740,6200735,6222326
+Graviton4,twitter,65536,5,session,row mask with a 2-postfix distance candidate,47740,5989021,6020998
+Graviton4,twitter,65536,6,one call,lazy sample,47735,6033304,6159033
+Graviton4,twitter,65536,6,one call,lazy sample with the row mask,47735,5999920,6056792
+Graviton4,twitter,65536,6,one call,row mask with a 2-postfix distance candidate,47735,6100911,6139178
+Graviton4,twitter,65536,6,session,lazy sample,47735,6102944,6191380
+Graviton4,twitter,65536,6,session,lazy sample with the row mask,47735,6053148,6096956
+Graviton4,twitter,65536,6,session,row mask with a 2-postfix distance candidate,47735,6280116,6370141
+Graviton4,twitter,1048576,5,one call,lazy sample,0,36,37
+Graviton4,twitter,1048576,5,one call,lazy sample with the row mask,0,36,37
+Graviton4,twitter,1048576,5,one call,row mask with a 2-postfix distance candidate,0,36,37
+Graviton4,twitter,1048576,5,session,lazy sample,0,31,32
+Graviton4,twitter,1048576,5,session,lazy sample with the row mask,0,31,33
+Graviton4,twitter,1048576,5,session,row mask with a 2-postfix distance candidate,0,31,33
+Graviton4,twitter,1048576,6,one call,lazy sample,0,31,33
+Graviton4,twitter,1048576,6,one call,lazy sample with the row mask,0,31,32
+Graviton4,twitter,1048576,6,one call,row mask with a 2-postfix distance candidate,0,32,33
+Graviton4,twitter,1048576,6,session,lazy sample,0,31,34
+Graviton4,twitter,1048576,6,session,lazy sample with the row mask,0,31,33
+Graviton4,twitter,1048576,6,session,row mask with a 2-postfix distance candidate,0,31,32
+Graviton4,citm_catalog,512,5,one call,lazy sample,217837,19817685,19865703
+Graviton4,citm_catalog,512,5,one call,lazy sample with the row mask,217837,19776903,19846439
+Graviton4,citm_catalog,512,5,one call,row mask with a 2-postfix distance candidate,217837,19855960,19867411
+Graviton4,citm_catalog,512,5,session,lazy sample,217837,19872749,19959038
+Graviton4,citm_catalog,512,5,session,lazy sample with the row mask,217837,19817537,19889554
+Graviton4,citm_catalog,512,5,session,row mask with a 2-postfix distance candidate,217837,19794686,19889014
+Graviton4,citm_catalog,512,6,one call,lazy sample,217837,19957704,19986450
+Graviton4,citm_catalog,512,6,one call,lazy sample with the row mask,217837,19874732,19908381
+Graviton4,citm_catalog,512,6,one call,row mask with a 2-postfix distance candidate,217837,20010835,20068047
+Graviton4,citm_catalog,512,6,session,lazy sample,217837,19880497,19959178
+Graviton4,citm_catalog,512,6,session,lazy sample with the row mask,217837,20003707,20073987
+Graviton4,citm_catalog,512,6,session,row mask with a 2-postfix distance candidate,217837,19831005,19902240
+Graviton4,citm_catalog,4096,5,one call,lazy sample,70661,8590110,8608742
+Graviton4,citm_catalog,4096,5,one call,lazy sample with the row mask,70661,8681165,8703645
+Graviton4,citm_catalog,4096,5,one call,row mask with a 2-postfix distance candidate,70661,8599980,8631751
+Graviton4,citm_catalog,4096,5,session,lazy sample,70661,8689065,8708194
+Graviton4,citm_catalog,4096,5,session,lazy sample with the row mask,70661,8691418,8729663
+Graviton4,citm_catalog,4096,5,session,row mask with a 2-postfix distance candidate,70661,8659753,8700987
+Graviton4,citm_catalog,4096,6,one call,lazy sample,70661,8670796,8695623
+Graviton4,citm_catalog,4096,6,one call,lazy sample with the row mask,70661,8657279,8685105
+Graviton4,citm_catalog,4096,6,one call,row mask with a 2-postfix distance candidate,70661,8710249,8741633
+Graviton4,citm_catalog,4096,6,session,lazy sample,70661,8671545,8687361
+Graviton4,citm_catalog,4096,6,session,lazy sample with the row mask,70661,8679587,8722679
+Graviton4,citm_catalog,4096,6,session,row mask with a 2-postfix distance candidate,70661,8634051,8661258
+Graviton4,citm_catalog,65536,5,one call,lazy sample,16120,4506441,4527154
+Graviton4,citm_catalog,65536,5,one call,lazy sample with the row mask,16120,4536773,4553233
+Graviton4,citm_catalog,65536,5,one call,row mask with a 2-postfix distance candidate,16120,4399123,4414524
+Graviton4,citm_catalog,65536,5,session,lazy sample,16120,4595709,4631051
+Graviton4,citm_catalog,65536,5,session,lazy sample with the row mask,16120,4613779,4621612
+Graviton4,citm_catalog,65536,5,session,row mask with a 2-postfix distance candidate,16120,4615452,4630631
+Graviton4,citm_catalog,65536,6,one call,lazy sample,16120,4427150,4441785
+Graviton4,citm_catalog,65536,6,one call,lazy sample with the row mask,16120,4394371,4426267
+Graviton4,citm_catalog,65536,6,one call,row mask with a 2-postfix distance candidate,16120,4488426,4524531
+Graviton4,citm_catalog,65536,6,session,lazy sample,16120,4440790,4465430
+Graviton4,citm_catalog,65536,6,session,lazy sample with the row mask,16120,4612542,4630044
+Graviton4,citm_catalog,65536,6,session,row mask with a 2-postfix distance candidate,16120,4535097,4569449
+Graviton4,citm_catalog,1048576,5,one call,lazy sample,7907,3745153,3766137
+Graviton4,citm_catalog,1048576,5,one call,lazy sample with the row mask,7912,3734111,3752496
+Graviton4,citm_catalog,1048576,5,one call,row mask with a 2-postfix distance candidate,7912,3779867,3803710
+Graviton4,citm_catalog,1048576,5,session,lazy sample,7907,3837594,3880685
+Graviton4,citm_catalog,1048576,5,session,lazy sample with the row mask,7912,3775006,3810658
+Graviton4,citm_catalog,1048576,5,session,row mask with a 2-postfix distance candidate,7912,3898343,3918378
+Graviton4,citm_catalog,1048576,6,one call,lazy sample,7772,3917480,3973257
+Graviton4,citm_catalog,1048576,6,one call,lazy sample with the row mask,7774,3953886,3982962
+Graviton4,citm_catalog,1048576,6,one call,row mask with a 2-postfix distance candidate,7774,3982644,4032091
+Graviton4,citm_catalog,1048576,6,session,lazy sample,7772,3970051,3991968
+Graviton4,citm_catalog,1048576,6,session,lazy sample with the row mask,7774,3935035,3943141
+Graviton4,citm_catalog,1048576,6,session,row mask with a 2-postfix distance candidate,7774,3955373,3981437
+Graviton4,canada,512,5,one call,lazy sample,368569,39827430,40010449
+Graviton4,canada,512,5,one call,lazy sample with the row mask,368569,40197221,40407738
+Graviton4,canada,512,5,one call,row mask with a 2-postfix distance candidate,368569,39790005,39975571
+Graviton4,canada,512,5,session,lazy sample,368569,40053101,40264931
+Graviton4,canada,512,5,session,lazy sample with the row mask,368569,40228137,40475826
+Graviton4,canada,512,5,session,row mask with a 2-postfix distance candidate,368569,40274077,40406172
+Graviton4,canada,512,6,one call,lazy sample,368569,40698787,40926459
+Graviton4,canada,512,6,one call,lazy sample with the row mask,368569,40822440,41144705
+Graviton4,canada,512,6,one call,row mask with a 2-postfix distance candidate,368569,40492360,40771607
+Graviton4,canada,512,6,session,lazy sample,368569,40567497,40641418
+Graviton4,canada,512,6,session,lazy sample with the row mask,368569,40568829,40877563
+Graviton4,canada,512,6,session,row mask with a 2-postfix distance candidate,368569,40724005,40990350
+Graviton4,canada,4096,5,one call,lazy sample,297871,29712296,29861658
+Graviton4,canada,4096,5,one call,lazy sample with the row mask,297871,29850077,29955137
+Graviton4,canada,4096,5,one call,row mask with a 2-postfix distance candidate,297871,29651195,29721743
+Graviton4,canada,4096,5,session,lazy sample,297871,29823820,29889380
+Graviton4,canada,4096,5,session,lazy sample with the row mask,297871,29867485,30053335
+Graviton4,canada,4096,5,session,row mask with a 2-postfix distance candidate,297871,29833050,29891487
+Graviton4,canada,4096,6,one call,lazy sample,297872,29853013,30003668
+Graviton4,canada,4096,6,one call,lazy sample with the row mask,297872,29835933,29912063
+Graviton4,canada,4096,6,one call,row mask with a 2-postfix distance candidate,297872,30015437,30148512
+Graviton4,canada,4096,6,session,lazy sample,297872,29815510,30094991
+Graviton4,canada,4096,6,session,lazy sample with the row mask,297872,29945716,30145089
+Graviton4,canada,4096,6,session,row mask with a 2-postfix distance candidate,297872,30017109,30270244
+Graviton4,canada,65536,5,one call,lazy sample,272759,23479109,23649324
+Graviton4,canada,65536,5,one call,lazy sample with the row mask,272759,23407064,23524647
+Graviton4,canada,65536,5,one call,row mask with a 2-postfix distance candidate,272751,23789048,23881653
+Graviton4,canada,65536,5,session,lazy sample,272759,23657214,23744626
+Graviton4,canada,65536,5,session,lazy sample with the row mask,272759,23763313,23844592
+Graviton4,canada,65536,5,session,row mask with a 2-postfix distance candidate,272751,24062414,24147616
+Graviton4,canada,65536,6,one call,lazy sample,272721,23524978,23617248
+Graviton4,canada,65536,6,one call,lazy sample with the row mask,272721,23555714,23626563
+Graviton4,canada,65536,6,one call,row mask with a 2-postfix distance candidate,272713,23775152,23862752
+Graviton4,canada,65536,6,session,lazy sample,272721,23758451,24044888
+Graviton4,canada,65536,6,session,lazy sample with the row mask,272721,23890926,24224362
+Graviton4,canada,65536,6,session,row mask with a 2-postfix distance candidate,272713,23955999,24303493
+Graviton4,canada,1048576,5,one call,lazy sample,476645,38426593,38803655
+Graviton4,canada,1048576,5,one call,lazy sample with the row mask,476645,38442735,38951718
+Graviton4,canada,1048576,5,one call,row mask with a 2-postfix distance candidate,476645,39987926,40268848
+Graviton4,canada,1048576,5,session,lazy sample,476645,38661084,39068592
+Graviton4,canada,1048576,5,session,lazy sample with the row mask,476645,38716062,39054372
+Graviton4,canada,1048576,5,session,row mask with a 2-postfix distance candidate,476645,39174434,39544970
+Graviton4,canada,1048576,6,one call,lazy sample,472661,42764207,43025654
+Graviton4,canada,1048576,6,one call,lazy sample with the row mask,472661,42690852,42886404
+Graviton4,canada,1048576,6,one call,row mask with a 2-postfix distance candidate,472661,43570031,43821451
+Graviton4,canada,1048576,6,session,lazy sample,472661,42286195,42852863
+Graviton4,canada,1048576,6,session,lazy sample with the row mask,472661,42423740,42798175
+Graviton4,canada,1048576,6,session,row mask with a 2-postfix distance candidate,472661,43603153,43871686
+Xeon,dickens,512,5,one call,lazy sample,590824,53564174,53685804
+Xeon,dickens,512,5,one call,lazy sample with the row mask,590824,53404562,53482000
+Xeon,dickens,512,5,one call,row mask with a 2-postfix distance candidate,590824,53307450,53505616
+Xeon,dickens,512,5,session,lazy sample,590824,53845920,53918465
+Xeon,dickens,512,5,session,lazy sample with the row mask,590824,53383835,53502611
+Xeon,dickens,512,5,session,row mask with a 2-postfix distance candidate,590824,53430513,53551285
+Xeon,dickens,512,6,one call,lazy sample,590824,54215205,55213389
+Xeon,dickens,512,6,one call,lazy sample with the row mask,590824,54476215,54764405
+Xeon,dickens,512,6,one call,row mask with a 2-postfix distance candidate,590824,54111521,54415346
+Xeon,dickens,512,6,session,lazy sample,590824,54191944,54427414
+Xeon,dickens,512,6,session,lazy sample with the row mask,590824,54443671,54572689
+Xeon,dickens,512,6,session,row mask with a 2-postfix distance candidate,590824,54286417,54354745
+Xeon,dickens,4096,5,one call,lazy sample,468658,34945190,35169267
+Xeon,dickens,4096,5,one call,lazy sample with the row mask,468658,34764227,34899055
+Xeon,dickens,4096,5,one call,row mask with a 2-postfix distance candidate,468659,35135817,35307996
+Xeon,dickens,4096,5,session,lazy sample,468658,35048457,35074702
+Xeon,dickens,4096,5,session,lazy sample with the row mask,468658,34879054,34998718
+Xeon,dickens,4096,5,session,row mask with a 2-postfix distance candidate,468659,35656195,35794744
+Xeon,dickens,4096,6,one call,lazy sample,468657,35549585,35770173
+Xeon,dickens,4096,6,one call,lazy sample with the row mask,468657,35670139,35880067
+Xeon,dickens,4096,6,one call,row mask with a 2-postfix distance candidate,468658,35983609,36175258
+Xeon,dickens,4096,6,session,lazy sample,468657,35734407,35886984
+Xeon,dickens,4096,6,session,lazy sample with the row mask,468657,35858565,36098538
+Xeon,dickens,4096,6,session,row mask with a 2-postfix distance candidate,468658,36045948,36400026
+Xeon,dickens,65536,5,one call,lazy sample,390935,28649255,28765137
+Xeon,dickens,65536,5,one call,lazy sample with the row mask,390935,28047833,28235985
+Xeon,dickens,65536,5,one call,row mask with a 2-postfix distance candidate,390935,28935901,29096780
+Xeon,dickens,65536,5,session,lazy sample,390935,29194731,29325040
+Xeon,dickens,65536,5,session,lazy sample with the row mask,390935,28221818,28458828
+Xeon,dickens,65536,5,session,row mask with a 2-postfix distance candidate,390935,28886835,29040939
+Xeon,dickens,65536,6,one call,lazy sample,390760,28989125,29268316
+Xeon,dickens,65536,6,one call,lazy sample with the row mask,390760,28798909,29199973
+Xeon,dickens,65536,6,one call,row mask with a 2-postfix distance candidate,390760,29478595,29646305
+Xeon,dickens,65536,6,session,lazy sample,390760,29169647,29250853
+Xeon,dickens,65536,6,session,lazy sample with the row mask,390760,29098882,29361188
+Xeon,dickens,65536,6,session,row mask with a 2-postfix distance candidate,390760,29756842,29911843
+Xeon,dickens,1048576,5,one call,lazy sample,691414,46778969,47669368
+Xeon,dickens,1048576,5,one call,lazy sample with the row mask,695456,44685023,45167204
+Xeon,dickens,1048576,5,one call,row mask with a 2-postfix distance candidate,695456,45798659,46105050
+Xeon,dickens,1048576,5,session,lazy sample,691414,48037137,48731602
+Xeon,dickens,1048576,5,session,lazy sample with the row mask,695456,46214959,46422299
+Xeon,dickens,1048576,5,session,row mask with a 2-postfix distance candidate,695456,47210056,47392138
+Xeon,dickens,1048576,6,one call,lazy sample,684635,52933141,53953210
+Xeon,dickens,1048576,6,one call,lazy sample with the row mask,686060,50388876,51024597
+Xeon,dickens,1048576,6,one call,row mask with a 2-postfix distance candidate,686060,51004084,51780782
+Xeon,dickens,1048576,6,session,lazy sample,684635,53957545,54450603
+Xeon,dickens,1048576,6,session,lazy sample with the row mask,686060,51618134,51859120
+Xeon,dickens,1048576,6,session,row mask with a 2-postfix distance candidate,686060,52668371,52990698
+Xeon,mozilla,512,5,one call,lazy sample,749384,26211730,26296933
+Xeon,mozilla,512,5,one call,lazy sample with the row mask,749384,25990148,26046681
+Xeon,mozilla,512,5,one call,row mask with a 2-postfix distance candidate,749384,26084690,26149335
+Xeon,mozilla,512,5,session,lazy sample,749384,26225962,26325752
+Xeon,mozilla,512,5,session,lazy sample with the row mask,749384,25955367,26050588
+Xeon,mozilla,512,5,session,row mask with a 2-postfix distance candidate,749384,25954142,26043898
+Xeon,mozilla,512,6,one call,lazy sample,749384,27174886,27496362
+Xeon,mozilla,512,6,one call,lazy sample with the row mask,749384,27613051,27802772
+Xeon,mozilla,512,6,one call,row mask with a 2-postfix distance candidate,749384,27453749,27627030
+Xeon,mozilla,512,6,session,lazy sample,749384,27277087,27500904
+Xeon,mozilla,512,6,session,lazy sample with the row mask,749384,27311233,27603993
+Xeon,mozilla,512,6,session,row mask with a 2-postfix distance candidate,749384,27151749,27304479
+Xeon,mozilla,4096,5,one call,lazy sample,685404,13982011,14090915
+Xeon,mozilla,4096,5,one call,lazy sample with the row mask,685404,13845404,13991248
+Xeon,mozilla,4096,5,one call,row mask with a 2-postfix distance candidate,685404,13945034,14045328
+Xeon,mozilla,4096,5,session,lazy sample,685404,14189789,14412116
+Xeon,mozilla,4096,5,session,lazy sample with the row mask,685404,13936040,14073068
+Xeon,mozilla,4096,5,session,row mask with a 2-postfix distance candidate,685404,14283475,14380625
+Xeon,mozilla,4096,6,one call,lazy sample,685404,14281568,14425763
+Xeon,mozilla,4096,6,one call,lazy sample with the row mask,685404,14366886,14589045
+Xeon,mozilla,4096,6,one call,row mask with a 2-postfix distance candidate,685404,14463620,14574251
+Xeon,mozilla,4096,6,session,lazy sample,685404,14487420,14611294
+Xeon,mozilla,4096,6,session,lazy sample with the row mask,685404,14639018,14714419
+Xeon,mozilla,4096,6,session,row mask with a 2-postfix distance candidate,685404,14480865,14548567
+Xeon,mozilla,65536,5,one call,lazy sample,658657,9229763,9342744
+Xeon,mozilla,65536,5,one call,lazy sample with the row mask,658657,9108906,9186710
+Xeon,mozilla,65536,5,one call,row mask with a 2-postfix distance candidate,658541,9225531,9311173
+Xeon,mozilla,65536,5,session,lazy sample,658657,9728431,9774808
+Xeon,mozilla,65536,5,session,lazy sample with the row mask,658657,9553319,9603819
+Xeon,mozilla,65536,5,session,row mask with a 2-postfix distance candidate,658541,9614427,9680021
+Xeon,mozilla,65536,6,one call,lazy sample,658649,9601260,9707836
+Xeon,mozilla,65536,6,one call,lazy sample with the row mask,658649,9625395,9757379
+Xeon,mozilla,65536,6,one call,row mask with a 2-postfix distance candidate,658533,9742796,9823179
+Xeon,mozilla,65536,6,session,lazy sample,658649,10068191,10153433
+Xeon,mozilla,65536,6,session,lazy sample with the row mask,658649,10047166,10138154
+Xeon,mozilla,65536,6,session,row mask with a 2-postfix distance candidate,658533,10091842,10173998
+Xeon,mozilla,1048576,5,one call,lazy sample,1595630,17635163,18018248
+Xeon,mozilla,1048576,5,one call,lazy sample with the row mask,1595745,15697829,15889250
+Xeon,mozilla,1048576,5,one call,row mask with a 2-postfix distance candidate,1595622,16023837,16207659
+Xeon,mozilla,1048576,5,session,lazy sample,1595630,18615032,19134077
+Xeon,mozilla,1048576,5,session,lazy sample with the row mask,1595745,17012241,17396871
+Xeon,mozilla,1048576,5,session,row mask with a 2-postfix distance candidate,1595622,17054540,17412992
+Xeon,mozilla,1048576,6,one call,lazy sample,1595361,20052801,21360779
+Xeon,mozilla,1048576,6,one call,lazy sample with the row mask,1595403,19306695,19408239
+Xeon,mozilla,1048576,6,one call,row mask with a 2-postfix distance candidate,1595280,18964775,19779088
+Xeon,mozilla,1048576,6,session,lazy sample,1595361,22353377,23022045
+Xeon,mozilla,1048576,6,session,lazy sample with the row mask,1595403,20445372,21148125
+Xeon,mozilla,1048576,6,session,row mask with a 2-postfix distance candidate,1595280,20546863,21130136
+Xeon,mr,512,5,one call,lazy sample,439063,37995378,38054319
+Xeon,mr,512,5,one call,lazy sample with the row mask,439063,37991521,38084917
+Xeon,mr,512,5,one call,row mask with a 2-postfix distance candidate,439063,37908831,38037459
+Xeon,mr,512,5,session,lazy sample,439063,37756027,37979553
+Xeon,mr,512,5,session,lazy sample with the row mask,439063,37820451,37956042
+Xeon,mr,512,5,session,row mask with a 2-postfix distance candidate,439063,37803747,37908257
+Xeon,mr,512,6,one call,lazy sample,439063,38432184,38698208
+Xeon,mr,512,6,one call,lazy sample with the row mask,439063,38523148,38835758
+Xeon,mr,512,6,one call,row mask with a 2-postfix distance candidate,439063,38020502,38633362
+Xeon,mr,512,6,session,lazy sample,439063,38227540,38687018
+Xeon,mr,512,6,session,lazy sample with the row mask,439063,38637228,38768300
+Xeon,mr,512,6,session,row mask with a 2-postfix distance candidate,439063,38335605,38569665
+Xeon,mr,4096,5,one call,lazy sample,364713,23429548,23616814
+Xeon,mr,4096,5,one call,lazy sample with the row mask,364713,23263626,23374213
+Xeon,mr,4096,5,one call,row mask with a 2-postfix distance candidate,364713,23227202,23385323
+Xeon,mr,4096,5,session,lazy sample,364713,23645650,27870588
+Xeon,mr,4096,5,session,lazy sample with the row mask,364713,23353103,25171096
+Xeon,mr,4096,5,session,row mask with a 2-postfix distance candidate,364713,23597001,26005572
+Xeon,mr,4096,6,one call,lazy sample,364713,23610694,23901559
+Xeon,mr,4096,6,one call,lazy sample with the row mask,364713,23673741,23845239
+Xeon,mr,4096,6,one call,row mask with a 2-postfix distance candidate,364713,23672938,23825128
+Xeon,mr,4096,6,session,lazy sample,364713,23751795,24061579
+Xeon,mr,4096,6,session,lazy sample with the row mask,364713,23728713,24061656
+Xeon,mr,4096,6,session,row mask with a 2-postfix distance candidate,364713,23761507,24009533
+Xeon,mr,65536,5,one call,lazy sample,303102,17783553,17917586
+Xeon,mr,65536,5,one call,lazy sample with the row mask,303102,17465486,17545513
+Xeon,mr,65536,5,one call,row mask with a 2-postfix distance candidate,303518,17612314,17770812
+Xeon,mr,65536,5,session,lazy sample,303102,18114356,18192618
+Xeon,mr,65536,5,session,lazy sample with the row mask,303102,17780056,17846155
+Xeon,mr,65536,5,session,row mask with a 2-postfix distance candidate,303518,17917740,17983055
+Xeon,mr,65536,6,one call,lazy sample,303070,17844676,18111536
+Xeon,mr,65536,6,one call,lazy sample with the row mask,303070,17592046,17754573
+Xeon,mr,65536,6,one call,row mask with a 2-postfix distance candidate,303484,17909758,18120236
+Xeon,mr,65536,6,session,lazy sample,303070,18088652,18252115
+Xeon,mr,65536,6,session,lazy sample with the row mask,303070,17908927,18038883
+Xeon,mr,65536,6,session,row mask with a 2-postfix distance candidate,303484,18209594,18305154
+Xeon,mr,1048576,5,one call,lazy sample,604740,29668858,30181398
+Xeon,mr,1048576,5,one call,lazy sample with the row mask,604939,28350369,28580652
+Xeon,mr,1048576,5,one call,row mask with a 2-postfix distance candidate,605722,28670688,28782862
+Xeon,mr,1048576,5,session,lazy sample,604740,30655134,31328127
+Xeon,mr,1048576,5,session,lazy sample with the row mask,604939,29036088,29435400
+Xeon,mr,1048576,5,session,row mask with a 2-postfix distance candidate,605722,29304967,29713177
+Xeon,mr,1048576,6,one call,lazy sample,603553,33736108,34271831
+Xeon,mr,1048576,6,one call,lazy sample with the row mask,603645,32172058,32436812
+Xeon,mr,1048576,6,one call,row mask with a 2-postfix distance candidate,604401,32699014,32889883
+Xeon,mr,1048576,6,session,lazy sample,603553,34145387,35171007
+Xeon,mr,1048576,6,session,lazy sample with the row mask,603645,33010632,33545156
+Xeon,mr,1048576,6,session,row mask with a 2-postfix distance candidate,604401,33433954,33851240
+Xeon,nci,512,5,one call,lazy sample,236219,26334019,26411458
+Xeon,nci,512,5,one call,lazy sample with the row mask,236219,25664957,25778906
+Xeon,nci,512,5,one call,row mask with a 2-postfix distance candidate,236219,25463219,25534108
+Xeon,nci,512,5,session,lazy sample,236219,26260839,26370512
+Xeon,nci,512,5,session,lazy sample with the row mask,236219,25526687,25616745
+Xeon,nci,512,5,session,row mask with a 2-postfix distance candidate,236219,25485239,25561278
+Xeon,nci,512,6,one call,lazy sample,236219,25772582,26017967
+Xeon,nci,512,6,one call,lazy sample with the row mask,236219,25832988,26037210
+Xeon,nci,512,6,one call,row mask with a 2-postfix distance candidate,236219,25630943,25779414
+Xeon,nci,512,6,session,lazy sample,236219,25759142,25852024
+Xeon,nci,512,6,session,lazy sample with the row mask,236219,25835876,26009053
+Xeon,nci,512,6,session,row mask with a 2-postfix distance candidate,236219,25652170,25843607
+Xeon,nci,4096,5,one call,lazy sample,156486,17609567,17723894
+Xeon,nci,4096,5,one call,lazy sample with the row mask,156486,17195739,17291299
+Xeon,nci,4096,5,one call,row mask with a 2-postfix distance candidate,156486,17147233,17198534
+Xeon,nci,4096,5,session,lazy sample,156486,17657574,17736169
+Xeon,nci,4096,5,session,lazy sample with the row mask,156486,17334628,17522433
+Xeon,nci,4096,5,session,row mask with a 2-postfix distance candidate,156486,17200214,17272275
+Xeon,nci,4096,6,one call,lazy sample,156486,17320486,17460246
+Xeon,nci,4096,6,one call,lazy sample with the row mask,156486,17271669,17453701
+Xeon,nci,4096,6,one call,row mask with a 2-postfix distance candidate,156486,17383502,17527996
+Xeon,nci,4096,6,session,lazy sample,156486,17379346,17409675
+Xeon,nci,4096,6,session,lazy sample with the row mask,156486,17463541,17550265
+Xeon,nci,4096,6,session,row mask with a 2-postfix distance candidate,156486,17300232,17427273
+Xeon,nci,65536,5,one call,lazy sample,95307,12283131,12336977
+Xeon,nci,65536,5,one call,lazy sample with the row mask,95307,12057665,12106531
+Xeon,nci,65536,5,one call,row mask with a 2-postfix distance candidate,95603,12245768,12349400
+Xeon,nci,65536,5,session,lazy sample,95307,12448229,12579259
+Xeon,nci,65536,5,session,lazy sample with the row mask,95307,12139836,12226690
+Xeon,nci,65536,5,session,row mask with a 2-postfix distance candidate,95603,12393652,12523325
+Xeon,nci,65536,6,one call,lazy sample,95289,12178313,12307398
+Xeon,nci,65536,6,one call,lazy sample with the row mask,95289,12179917,12384477
+Xeon,nci,65536,6,one call,row mask with a 2-postfix distance candidate,95589,12389703,12493696
+Xeon,nci,65536,6,session,lazy sample,95289,12227317,12337861
+Xeon,nci,65536,6,session,lazy sample with the row mask,95289,12285474,12383380
+Xeon,nci,65536,6,session,row mask with a 2-postfix distance candidate,95589,12488364,12616912
+Xeon,nci,1048576,5,one call,lazy sample,163633,19687676,19911649
+Xeon,nci,1048576,5,one call,lazy sample with the row mask,163787,19437369,19634754
+Xeon,nci,1048576,5,one call,row mask with a 2-postfix distance candidate,164440,19569532,19705549
+Xeon,nci,1048576,5,session,lazy sample,163633,20119132,20307720
+Xeon,nci,1048576,5,session,lazy sample with the row mask,163787,19671555,19818674
+Xeon,nci,1048576,5,session,row mask with a 2-postfix distance candidate,164440,19965031,20082127
+Xeon,nci,1048576,6,one call,lazy sample,161528,22584483,22880576
+Xeon,nci,1048576,6,one call,lazy sample with the row mask,161583,22280609,22422645
+Xeon,nci,1048576,6,one call,row mask with a 2-postfix distance candidate,162155,22355485,22622106
+Xeon,nci,1048576,6,session,lazy sample,161528,22924958,23247793
+Xeon,nci,1048576,6,session,lazy sample with the row mask,161583,22578470,22911979
+Xeon,nci,1048576,6,session,row mask with a 2-postfix distance candidate,162155,23048174,23117281
+Xeon,ooffice,512,5,one call,lazy sample,845094,45283099,45414556
+Xeon,ooffice,512,5,one call,lazy sample with the row mask,845094,45571684,45706602
+Xeon,ooffice,512,5,one call,row mask with a 2-postfix distance candidate,845094,45481314,45578913
+Xeon,ooffice,512,5,session,lazy sample,845094,45298411,45428617
+Xeon,ooffice,512,5,session,lazy sample with the row mask,845094,45584481,45634049
+Xeon,ooffice,512,5,session,row mask with a 2-postfix distance candidate,845094,45356140,45523047
+Xeon,ooffice,512,6,one call,lazy sample,845094,47420287,47676474
+Xeon,ooffice,512,6,one call,lazy sample with the row mask,845094,47757181,47967101
+Xeon,ooffice,512,6,one call,row mask with a 2-postfix distance candidate,845094,47411028,47576137
+Xeon,ooffice,512,6,session,lazy sample,845094,46946497,47384970
+Xeon,ooffice,512,6,session,lazy sample with the row mask,845094,47629879,47741063
+Xeon,ooffice,512,6,session,row mask with a 2-postfix distance candidate,845094,47302986,47523477
+Xeon,ooffice,4096,5,one call,lazy sample,671667,31388464,31536900
+Xeon,ooffice,4096,5,one call,lazy sample with the row mask,671667,31368001,31442600
+Xeon,ooffice,4096,5,one call,row mask with a 2-postfix distance candidate,671667,31361276,31514937
+Xeon,ooffice,4096,5,session,lazy sample,671667,31576699,31691442
+Xeon,ooffice,4096,5,session,lazy sample with the row mask,671667,31405644,31488565
+Xeon,ooffice,4096,5,session,row mask with a 2-postfix distance candidate,671667,31578007,31652376
+Xeon,ooffice,4096,6,one call,lazy sample,671693,32691843,33162983
+Xeon,ooffice,4096,6,one call,lazy sample with the row mask,671693,32793557,33065372
+Xeon,ooffice,4096,6,one call,row mask with a 2-postfix distance candidate,671693,32693927,33138535
+Xeon,ooffice,4096,6,session,lazy sample,671693,32776032,33172233
+Xeon,ooffice,4096,6,session,lazy sample with the row mask,671693,32825763,33181818
+Xeon,ooffice,4096,6,session,row mask with a 2-postfix distance candidate,671693,32772652,33063971
+Xeon,ooffice,65536,5,one call,lazy sample,583244,28442188,28551969
+Xeon,ooffice,65536,5,one call,lazy sample with the row mask,583244,28210092,28305293
+Xeon,ooffice,65536,5,one call,row mask with a 2-postfix distance candidate,583247,28741824,28810319
+Xeon,ooffice,65536,5,session,lazy sample,583244,28669459,28719533
+Xeon,ooffice,65536,5,session,lazy sample with the row mask,583244,28459187,28503256
+Xeon,ooffice,65536,5,session,row mask with a 2-postfix distance candidate,583247,29025423,29160672
+Xeon,ooffice,65536,6,one call,lazy sample,583215,29408431,29594123
+Xeon,ooffice,65536,6,one call,lazy sample with the row mask,583215,29448955,29636594
+Xeon,ooffice,65536,6,one call,row mask with a 2-postfix distance candidate,583215,29906574,29985085
+Xeon,ooffice,65536,6,session,lazy sample,583215,29898133,30134179
+Xeon,ooffice,65536,6,session,lazy sample with the row mask,583215,29939162,30256869
+Xeon,ooffice,65536,6,session,row mask with a 2-postfix distance candidate,583215,30197589,31025720
+Xeon,ooffice,1048576,5,one call,lazy sample,1052908,60604307,61338016
+Xeon,ooffice,1048576,5,one call,lazy sample with the row mask,1056942,56416181,56740821
+Xeon,ooffice,1048576,5,one call,row mask with a 2-postfix distance candidate,1056942,57834444,58065785
+Xeon,ooffice,1048576,5,session,lazy sample,1052908,62484255,63127534
+Xeon,ooffice,1048576,5,session,lazy sample with the row mask,1056942,57931341,58098773
+Xeon,ooffice,1048576,5,session,row mask with a 2-postfix distance candidate,1056942,59482957,59723468
+Xeon,ooffice,1048576,6,one call,lazy sample,1050013,67901091,69104090
+Xeon,ooffice,1048576,6,one call,lazy sample with the row mask,1050981,64691215,65301279
+Xeon,ooffice,1048576,6,one call,row mask with a 2-postfix distance candidate,1050981,66368875,66696011
+Xeon,ooffice,1048576,6,session,lazy sample,1050013,69837540,69972139
+Xeon,ooffice,1048576,6,session,lazy sample with the row mask,1050981,66081218,67076845
+Xeon,ooffice,1048576,6,session,row mask with a 2-postfix distance candidate,1050981,67813795,68235753
+Xeon,osdb,512,5,one call,lazy sample,933760,37665687,37788831
+Xeon,osdb,512,5,one call,lazy sample with the row mask,933760,37900243,38051988
+Xeon,osdb,512,5,one call,row mask with a 2-postfix distance candidate,933760,37833832,38077915
+Xeon,osdb,512,5,session,lazy sample,933760,37209016,37351133
+Xeon,osdb,512,5,session,lazy sample with the row mask,933760,37547351,37737287
+Xeon,osdb,512,5,session,row mask with a 2-postfix distance candidate,933760,37446436,37619411
+Xeon,osdb,512,6,one call,lazy sample,933760,39199024,39525226
+Xeon,osdb,512,6,one call,lazy sample with the row mask,933760,39263704,39600634
+Xeon,osdb,512,6,one call,row mask with a 2-postfix distance candidate,933760,39385655,39583030
+Xeon,osdb,512,6,session,lazy sample,933760,38531795,39019324
+Xeon,osdb,512,6,session,lazy sample with the row mask,933760,38828421,39263147
+Xeon,osdb,512,6,session,row mask with a 2-postfix distance candidate,933760,38803414,39189399
+Xeon,osdb,4096,5,one call,lazy sample,744204,25360656,25460827
+Xeon,osdb,4096,5,one call,lazy sample with the row mask,744204,25241204,25373775
+Xeon,osdb,4096,5,one call,row mask with a 2-postfix distance candidate,744204,25361024,25479112
+Xeon,osdb,4096,5,session,lazy sample,744204,25414077,25541447
+Xeon,osdb,4096,5,session,lazy sample with the row mask,744204,25317413,25423635
+Xeon,osdb,4096,5,session,row mask with a 2-postfix distance candidate,744204,25375775,25511596
+Xeon,osdb,4096,6,one call,lazy sample,744204,26228039,26638513
+Xeon,osdb,4096,6,one call,lazy sample with the row mask,744204,26227262,26538795
+Xeon,osdb,4096,6,one call,row mask with a 2-postfix distance candidate,744204,26026545,26744488
+Xeon,osdb,4096,6,session,lazy sample,744204,26282922,26624320
+Xeon,osdb,4096,6,session,lazy sample with the row mask,744204,26444535,26756818
+Xeon,osdb,4096,6,session,row mask with a 2-postfix distance candidate,744204,26079928,26635149
+Xeon,osdb,65536,5,one call,lazy sample,417771,18375692,18470065
+Xeon,osdb,65536,5,one call,lazy sample with the row mask,417771,17541961,17629818
+Xeon,osdb,65536,5,one call,row mask with a 2-postfix distance candidate,416379,17858922,18026633
+Xeon,osdb,65536,5,session,lazy sample,417771,18654573,18760811
+Xeon,osdb,65536,5,session,lazy sample with the row mask,417771,17820572,17917868
+Xeon,osdb,65536,5,session,row mask with a 2-postfix distance candidate,416379,18188153,18254490
+Xeon,osdb,65536,6,one call,lazy sample,417739,18589974,18926538
+Xeon,osdb,65536,6,one call,lazy sample with the row mask,417739,18588325,18835353
+Xeon,osdb,65536,6,one call,row mask with a 2-postfix distance candidate,416346,18770536,18950803
+Xeon,osdb,65536,6,session,lazy sample,417739,18865733,19090584
+Xeon,osdb,65536,6,session,lazy sample with the row mask,417739,18975057,19297653
+Xeon,osdb,65536,6,session,row mask with a 2-postfix distance candidate,416346,19063418,19106430
+Xeon,osdb,1048576,5,one call,lazy sample,679885,42915370,43481821
+Xeon,osdb,1048576,5,one call,lazy sample with the row mask,681397,40509774,40709885
+Xeon,osdb,1048576,5,one call,row mask with a 2-postfix distance candidate,677595,40698293,41049418
+Xeon,osdb,1048576,5,session,lazy sample,679885,43505149,44229406
+Xeon,osdb,1048576,5,session,lazy sample with the row mask,681397,41366008,41703780
+Xeon,osdb,1048576,5,session,row mask with a 2-postfix distance candidate,677595,41975189,42088327
+Xeon,osdb,1048576,6,one call,lazy sample,673265,50453022,51378691
+Xeon,osdb,1048576,6,one call,lazy sample with the row mask,674497,47773839,48542867
+Xeon,osdb,1048576,6,one call,row mask with a 2-postfix distance candidate,670939,47634303,48490777
+Xeon,osdb,1048576,6,session,lazy sample,673265,52191397,52456913
+Xeon,osdb,1048576,6,session,lazy sample with the row mask,674497,48913541,49466552
+Xeon,osdb,1048576,6,session,row mask with a 2-postfix distance candidate,670939,49194664,49563956
+Xeon,reymont,512,5,one call,lazy sample,568842,45153020,45228766
+Xeon,reymont,512,5,one call,lazy sample with the row mask,568842,45126815,45183997
+Xeon,reymont,512,5,one call,row mask with a 2-postfix distance candidate,568842,45141776,45278030
+Xeon,reymont,512,5,session,lazy sample,568842,45464787,45570165
+Xeon,reymont,512,5,session,lazy sample with the row mask,568842,45066524,45169536
+Xeon,reymont,512,5,session,row mask with a 2-postfix distance candidate,568842,45091320,45252056
+Xeon,reymont,512,6,one call,lazy sample,568842,45636517,45763827
+Xeon,reymont,512,6,one call,lazy sample with the row mask,568842,45546729,45796843
+Xeon,reymont,512,6,one call,row mask with a 2-postfix distance candidate,568842,45497725,45657434
+Xeon,reymont,512,6,session,lazy sample,568842,45497955,45786514
+Xeon,reymont,512,6,session,lazy sample with the row mask,568842,45633996,45838070
+Xeon,reymont,512,6,session,row mask with a 2-postfix distance candidate,568842,45369051,45574871
+Xeon,reymont,4096,5,one call,lazy sample,395348,29630683,29693347
+Xeon,reymont,4096,5,one call,lazy sample with the row mask,395348,29044098,29176433
+Xeon,reymont,4096,5,one call,row mask with a 2-postfix distance candidate,395349,28934977,29026797
+Xeon,reymont,4096,5,session,lazy sample,395348,29769435,33056522
+Xeon,reymont,4096,5,session,lazy sample with the row mask,395348,29221853,29577790
+Xeon,reymont,4096,5,session,row mask with a 2-postfix distance candidate,395349,29193405,31108498
+Xeon,reymont,4096,6,one call,lazy sample,395341,29547370,29625878
+Xeon,reymont,4096,6,one call,lazy sample with the row mask,395341,29547833,29670043
+Xeon,reymont,4096,6,one call,row mask with a 2-postfix distance candidate,395342,29268431,29533090
+Xeon,reymont,4096,6,session,lazy sample,395341,29464055,29508258
+Xeon,reymont,4096,6,session,lazy sample with the row mask,395341,29378298,29548776
+Xeon,reymont,4096,6,session,row mask with a 2-postfix distance candidate,395342,29227239,29314992
+Xeon,reymont,65536,5,one call,lazy sample,298148,25369530,25433427
+Xeon,reymont,65536,5,one call,lazy sample with the row mask,298148,24789203,24816739
+Xeon,reymont,65536,5,one call,row mask with a 2-postfix distance candidate,298151,25039376,25126387
+Xeon,reymont,65536,5,session,lazy sample,298148,25605313,25669324
+Xeon,reymont,65536,5,session,lazy sample with the row mask,298148,25103794,25188954
+Xeon,reymont,65536,5,session,row mask with a 2-postfix distance candidate,298151,25214971,25247770
+Xeon,reymont,65536,6,one call,lazy sample,297896,25283035,25544883
+Xeon,reymont,65536,6,one call,lazy sample with the row mask,297896,25197176,25357950
+Xeon,reymont,65536,6,one call,row mask with a 2-postfix distance candidate,297896,25455277,25611707
+Xeon,reymont,65536,6,session,lazy sample,297896,25582853,25635342
+Xeon,reymont,65536,6,session,lazy sample with the row mask,297896,25393078,25559606
+Xeon,reymont,65536,6,session,row mask with a 2-postfix distance candidate,297896,25770293,25915747
+Xeon,reymont,1048576,5,one call,lazy sample,527804,40001261,40200920
+Xeon,reymont,1048576,5,one call,lazy sample with the row mask,530038,38606928,38797269
+Xeon,reymont,1048576,5,one call,row mask with a 2-postfix distance candidate,530038,39423154,39649259
+Xeon,reymont,1048576,5,session,lazy sample,527804,41005540,41231715
+Xeon,reymont,1048576,5,session,lazy sample with the row mask,530038,39372209,39560463
+Xeon,reymont,1048576,5,session,row mask with a 2-postfix distance candidate,530038,40488584,40566581
+Xeon,reymont,1048576,6,one call,lazy sample,517398,45127461,46008870
+Xeon,reymont,1048576,6,one call,lazy sample with the row mask,518590,43885726,44201941
+Xeon,reymont,1048576,6,one call,row mask with a 2-postfix distance candidate,518590,44820622,45126982
+Xeon,reymont,1048576,6,session,lazy sample,517398,46638097,46916750
+Xeon,reymont,1048576,6,session,lazy sample with the row mask,518590,44893245,45221969
+Xeon,reymont,1048576,6,session,row mask with a 2-postfix distance candidate,518590,45203344,45855563
+Xeon,samba,512,5,one call,lazy sample,530005,38374480,38533484
+Xeon,samba,512,5,one call,lazy sample with the row mask,530005,37918148,38116477
+Xeon,samba,512,5,one call,row mask with a 2-postfix distance candidate,530005,37879882,38038994
+Xeon,samba,512,5,session,lazy sample,530005,38483733,38618765
+Xeon,samba,512,5,session,lazy sample with the row mask,530005,37903769,38055473
+Xeon,samba,512,5,session,row mask with a 2-postfix distance candidate,530005,38038277,38189974
+Xeon,samba,512,6,one call,lazy sample,530005,38732638,38961249
+Xeon,samba,512,6,one call,lazy sample with the row mask,530005,38522580,38878275
+Xeon,samba,512,6,one call,row mask with a 2-postfix distance candidate,530005,38544094,38815756
+Xeon,samba,512,6,session,lazy sample,530005,38738713,38991504
+Xeon,samba,512,6,session,lazy sample with the row mask,530005,38619346,38951850
+Xeon,samba,512,6,session,row mask with a 2-postfix distance candidate,530005,38614682,38792475
+Xeon,samba,4096,5,one call,lazy sample,381040,21657441,21770413
+Xeon,samba,4096,5,one call,lazy sample with the row mask,381040,21487671,21533677
+Xeon,samba,4096,5,one call,row mask with a 2-postfix distance candidate,381040,21364489,21468334
+Xeon,samba,4096,5,session,lazy sample,381040,21760501,21938646
+Xeon,samba,4096,5,session,lazy sample with the row mask,381040,21591784,21698920
+Xeon,samba,4096,5,session,row mask with a 2-postfix distance candidate,381040,21475314,21545731
+Xeon,samba,4096,6,one call,lazy sample,381040,21738614,21838701
+Xeon,samba,4096,6,one call,lazy sample with the row mask,381040,21723489,21892973
+Xeon,samba,4096,6,one call,row mask with a 2-postfix distance candidate,381040,21719502,21901032
+Xeon,samba,4096,6,session,lazy sample,381040,21830787,22024335
+Xeon,samba,4096,6,session,lazy sample with the row mask,381040,21890176,21977462
+Xeon,samba,4096,6,session,row mask with a 2-postfix distance candidate,381040,21830251,22133654
+Xeon,samba,65536,5,one call,lazy sample,320140,16982730,17008221
+Xeon,samba,65536,5,one call,lazy sample with the row mask,320140,16749678,16804321
+Xeon,samba,65536,5,one call,row mask with a 2-postfix distance candidate,320107,17051548,17117968
+Xeon,samba,65536,5,session,lazy sample,320140,17245574,17329315
+Xeon,samba,65536,5,session,lazy sample with the row mask,320140,17052085,17122107
+Xeon,samba,65536,5,session,row mask with a 2-postfix distance candidate,320107,17304479,17403942
+Xeon,samba,65536,6,one call,lazy sample,320100,17131782,17198887
+Xeon,samba,65536,6,one call,lazy sample with the row mask,320100,17127812,17202500
+Xeon,samba,65536,6,one call,row mask with a 2-postfix distance candidate,320066,17465943,17532944
+Xeon,samba,65536,6,session,lazy sample,320100,17410347,17489269
+Xeon,samba,65536,6,session,lazy sample with the row mask,320100,17433505,17506714
+Xeon,samba,65536,6,session,row mask with a 2-postfix distance candidate,320066,17778401,17837418
+Xeon,samba,1048576,5,one call,lazy sample,513938,33119652,33458577
+Xeon,samba,1048576,5,one call,lazy sample with the row mask,515020,31727694,31944031
+Xeon,samba,1048576,5,one call,row mask with a 2-postfix distance candidate,515020,32559746,33106210
+Xeon,samba,1048576,5,session,lazy sample,513938,34054137,34869196
+Xeon,samba,1048576,5,session,lazy sample with the row mask,515020,32347711,33054036
+Xeon,samba,1048576,5,session,row mask with a 2-postfix distance candidate,515020,32857719,33645452
+Xeon,samba,1048576,6,one call,lazy sample,510676,37942445,38533122
+Xeon,samba,1048576,6,one call,lazy sample with the row mask,511159,35784058,36150250
+Xeon,samba,1048576,6,one call,row mask with a 2-postfix distance candidate,511159,36535334,37082056
+Xeon,samba,1048576,6,session,lazy sample,510676,38432229,39204196
+Xeon,samba,1048576,6,session,lazy sample with the row mask,511159,36225955,37032520
+Xeon,samba,1048576,6,session,row mask with a 2-postfix distance candidate,511159,37151571,37978559
+Xeon,sao,512,5,one call,lazy sample,1013076,39988968,40105345
+Xeon,sao,512,5,one call,lazy sample with the row mask,1013076,40089395,40209169
+Xeon,sao,512,5,one call,row mask with a 2-postfix distance candidate,1013076,39983694,40231688
+Xeon,sao,512,5,session,lazy sample,1013076,39815071,39884436
+Xeon,sao,512,5,session,lazy sample with the row mask,1013076,39873209,39924754
+Xeon,sao,512,5,session,row mask with a 2-postfix distance candidate,1013076,39780301,39953268
+Xeon,sao,512,6,one call,lazy sample,1013076,42718324,43050311
+Xeon,sao,512,6,one call,lazy sample with the row mask,1013076,42954137,43246985
+Xeon,sao,512,6,one call,row mask with a 2-postfix distance candidate,1013076,42592584,43120699
+Xeon,sao,512,6,session,lazy sample,1013076,42594778,43073134
+Xeon,sao,512,6,session,lazy sample with the row mask,1013076,42662057,43184336
+Xeon,sao,512,6,session,row mask with a 2-postfix distance candidate,1013076,42741393,42817554
+Xeon,sao,4096,5,one call,lazy sample,842995,34574662,34674884
+Xeon,sao,4096,5,one call,lazy sample with the row mask,842995,34851974,35059152
+Xeon,sao,4096,5,one call,row mask with a 2-postfix distance candidate,842995,34757420,35001933
+Xeon,sao,4096,5,session,lazy sample,842995,34700584,35028215
+Xeon,sao,4096,5,session,lazy sample with the row mask,842995,35118131,35242503
+Xeon,sao,4096,5,session,row mask with a 2-postfix distance candidate,842995,34904490,35064707
+Xeon,sao,4096,6,one call,lazy sample,842997,36291935,36714000
+Xeon,sao,4096,6,one call,lazy sample with the row mask,842997,36654757,36819667
+Xeon,sao,4096,6,one call,row mask with a 2-postfix distance candidate,842997,36679073,36877717
+Xeon,sao,4096,6,session,lazy sample,842997,36284893,36821306
+Xeon,sao,4096,6,session,lazy sample with the row mask,842997,36889191,37269280
+Xeon,sao,4096,6,session,row mask with a 2-postfix distance candidate,842997,37281890,37556109
+Xeon,sao,65536,5,one call,lazy sample,761159,28652071,28681440
+Xeon,sao,65536,5,one call,lazy sample with the row mask,761159,28494553,28652085
+Xeon,sao,65536,5,one call,row mask with a 2-postfix distance candidate,751710,28624331,28729794
+Xeon,sao,65536,5,session,lazy sample,761159,28947737,29039019
+Xeon,sao,65536,5,session,lazy sample with the row mask,761159,28937025,28971740
+Xeon,sao,65536,5,session,row mask with a 2-postfix distance candidate,751710,29062015,29208137
+Xeon,sao,65536,6,one call,lazy sample,761084,29794408,30042826
+Xeon,sao,65536,6,one call,lazy sample with the row mask,761084,29799644,30009559
+Xeon,sao,65536,6,one call,row mask with a 2-postfix distance candidate,751628,29945825,30305602
+Xeon,sao,65536,6,session,lazy sample,761084,30145186,30533585
+Xeon,sao,65536,6,session,lazy sample with the row mask,761084,30325634,30659208
+Xeon,sao,65536,6,session,row mask with a 2-postfix distance candidate,751628,30323567,30659717
+Xeon,sao,1048576,5,one call,lazy sample,1495424,60295786,60790003
+Xeon,sao,1048576,5,one call,lazy sample with the row mask,1499514,56351280,56805068
+Xeon,sao,1048576,5,one call,row mask with a 2-postfix distance candidate,1482486,56853308,57180587
+Xeon,sao,1048576,5,session,lazy sample,1495424,62245852,62528415
+Xeon,sao,1048576,5,session,lazy sample with the row mask,1499514,58541607,58679337
+Xeon,sao,1048576,5,session,row mask with a 2-postfix distance candidate,1482486,58499469,58706460
+Xeon,sao,1048576,6,one call,lazy sample,1494384,71957463,72922048
+Xeon,sao,1048576,6,one call,lazy sample with the row mask,1495507,66203140,67227146
+Xeon,sao,1048576,6,one call,row mask with a 2-postfix distance candidate,1478683,66451338,67151248
+Xeon,sao,1048576,6,session,lazy sample,1494384,72885888,74022205
+Xeon,sao,1048576,6,session,lazy sample with the row mask,1495507,68497736,69140061
+Xeon,sao,1048576,6,session,row mask with a 2-postfix distance candidate,1478683,67909060,68863645
+Xeon,webster,512,5,one call,lazy sample,578334,48578226,48725413
+Xeon,webster,512,5,one call,lazy sample with the row mask,578334,48253385,48324802
+Xeon,webster,512,5,one call,row mask with a 2-postfix distance candidate,578334,48219713,48317575
+Xeon,webster,512,5,session,lazy sample,578334,48445301,48505566
+Xeon,webster,512,5,session,lazy sample with the row mask,578334,47979976,48204252
+Xeon,webster,512,5,session,row mask with a 2-postfix distance candidate,578334,48186876,48246767
+Xeon,webster,512,6,one call,lazy sample,578334,48862730,48984630
+Xeon,webster,512,6,one call,lazy sample with the row mask,578334,48921217,49092415
+Xeon,webster,512,6,one call,row mask with a 2-postfix distance candidate,578334,48860755,48987974
+Xeon,webster,512,6,session,lazy sample,578334,48795213,49013254
+Xeon,webster,512,6,session,lazy sample with the row mask,578334,48727755,49049467
+Xeon,webster,512,6,session,row mask with a 2-postfix distance candidate,578334,48851584,49103378
+Xeon,webster,4096,5,one call,lazy sample,387697,29464852,29515663
+Xeon,webster,4096,5,one call,lazy sample with the row mask,387697,28922140,29026094
+Xeon,webster,4096,5,one call,row mask with a 2-postfix distance candidate,387697,28989983,29072326
+Xeon,webster,4096,5,session,lazy sample,387697,29496342,29617541
+Xeon,webster,4096,5,session,lazy sample with the row mask,387697,29130801,29223666
+Xeon,webster,4096,5,session,row mask with a 2-postfix distance candidate,387697,29000606,29055217
+Xeon,webster,4096,6,one call,lazy sample,387696,29586691,29680766
+Xeon,webster,4096,6,one call,lazy sample with the row mask,387696,29530087,29712974
+Xeon,webster,4096,6,one call,row mask with a 2-postfix distance candidate,387696,29544818,29726990
+Xeon,webster,4096,6,session,lazy sample,387696,29618802,29810767
+Xeon,webster,4096,6,session,lazy sample with the row mask,387696,29586923,29818584
+Xeon,webster,4096,6,session,row mask with a 2-postfix distance candidate,387696,29626033,29767494
+Xeon,webster,65536,5,one call,lazy sample,304661,23770365,23840529
+Xeon,webster,65536,5,one call,lazy sample with the row mask,304661,23253221,23391943
+Xeon,webster,65536,5,one call,row mask with a 2-postfix distance candidate,304661,23809926,23913190
+Xeon,webster,65536,5,session,lazy sample,304661,24124690,24229687
+Xeon,webster,65536,5,session,lazy sample with the row mask,304661,23598799,23669257
+Xeon,webster,65536,5,session,row mask with a 2-postfix distance candidate,304661,24079057,24205896
+Xeon,webster,65536,6,one call,lazy sample,304520,24030080,24219930
+Xeon,webster,65536,6,one call,lazy sample with the row mask,304520,23843512,24008857
+Xeon,webster,65536,6,one call,row mask with a 2-postfix distance candidate,304520,24430945,24660604
+Xeon,webster,65536,6,session,lazy sample,304520,24202263,24387506
+Xeon,webster,65536,6,session,lazy sample with the row mask,304520,24159144,24423223
+Xeon,webster,65536,6,session,row mask with a 2-postfix distance candidate,304520,24754727,24915575
+Xeon,webster,1048576,5,one call,lazy sample,540802,40676238,41271109
+Xeon,webster,1048576,5,one call,lazy sample with the row mask,543085,39149697,39394316
+Xeon,webster,1048576,5,one call,row mask with a 2-postfix distance candidate,543085,40553533,41109482
+Xeon,webster,1048576,5,session,lazy sample,540802,42065581,42160178
+Xeon,webster,1048576,5,session,lazy sample with the row mask,543085,39860226,40373777
+Xeon,webster,1048576,5,session,row mask with a 2-postfix distance candidate,543085,42018405,42300729
+Xeon,webster,1048576,6,one call,lazy sample,534926,46170241,47172226
+Xeon,webster,1048576,6,one call,lazy sample with the row mask,536202,43652654,44879802
+Xeon,webster,1048576,6,one call,row mask with a 2-postfix distance candidate,536202,45275262,46048825
+Xeon,webster,1048576,6,session,lazy sample,534926,46967459,47262335
+Xeon,webster,1048576,6,session,lazy sample with the row mask,536202,45075766,45354181
+Xeon,webster,1048576,6,session,row mask with a 2-postfix distance candidate,536202,46074746,46557671
+Xeon,x-ray,512,5,one call,lazy sample,694958,56019028,56083717
+Xeon,x-ray,512,5,one call,lazy sample with the row mask,694958,56201947,56257151
+Xeon,x-ray,512,5,one call,row mask with a 2-postfix distance candidate,694958,56075067,56159580
+Xeon,x-ray,512,5,session,lazy sample,694958,55854738,55980426
+Xeon,x-ray,512,5,session,lazy sample with the row mask,694958,56066585,56198037
+Xeon,x-ray,512,5,session,row mask with a 2-postfix distance candidate,694958,56123196,56266328
+Xeon,x-ray,512,6,one call,lazy sample,694958,56415766,56492925
+Xeon,x-ray,512,6,one call,lazy sample with the row mask,694958,56703192,56888937
+Xeon,x-ray,512,6,one call,row mask with a 2-postfix distance candidate,694958,56185313,56396553
+Xeon,x-ray,512,6,session,lazy sample,694958,56039981,56097917
+Xeon,x-ray,512,6,session,lazy sample with the row mask,694958,56154247,56242928
+Xeon,x-ray,512,6,session,row mask with a 2-postfix distance candidate,694958,55926982,55982202
+Xeon,x-ray,4096,5,one call,lazy sample,651721,21727715,21749338
+Xeon,x-ray,4096,5,one call,lazy sample with the row mask,651721,21243331,21286674
+Xeon,x-ray,4096,5,one call,row mask with a 2-postfix distance candidate,651721,21342810,21366068
+Xeon,x-ray,4096,5,session,lazy sample,651721,21441306,21473269
+Xeon,x-ray,4096,5,session,lazy sample with the row mask,651721,21374436,21406177
+Xeon,x-ray,4096,5,session,row mask with a 2-postfix distance candidate,651721,21517690,21571368
+Xeon,x-ray,4096,6,one call,lazy sample,651721,21321960,21356022
+Xeon,x-ray,4096,6,one call,lazy sample with the row mask,651721,21250512,21268048
+Xeon,x-ray,4096,6,one call,row mask with a 2-postfix distance candidate,651721,21339132,21367839
+Xeon,x-ray,4096,6,session,lazy sample,651721,21425341,21463357
+Xeon,x-ray,4096,6,session,lazy sample with the row mask,651721,21422699,21447423
+Xeon,x-ray,4096,6,session,row mask with a 2-postfix distance candidate,651721,21458923,21511560
+Xeon,x-ray,65536,5,one call,lazy sample,616504,4611212,4618095
+Xeon,x-ray,65536,5,one call,lazy sample with the row mask,616504,4625332,4636520
+Xeon,x-ray,65536,5,one call,row mask with a 2-postfix distance candidate,616504,4598467,4617451
+Xeon,x-ray,65536,5,session,lazy sample,616504,5141867,5171885
+Xeon,x-ray,65536,5,session,lazy sample with the row mask,616504,5191144,5204608
+Xeon,x-ray,65536,5,session,row mask with a 2-postfix distance candidate,616504,5156724,5168470
+Xeon,x-ray,65536,6,one call,lazy sample,616504,4605493,4615112
+Xeon,x-ray,65536,6,one call,lazy sample with the row mask,616504,4609757,4628654
+Xeon,x-ray,65536,6,one call,row mask with a 2-postfix distance candidate,616504,5028891,5039359
+Xeon,x-ray,65536,6,session,lazy sample,616504,5150537,5161009
+Xeon,x-ray,65536,6,session,lazy sample with the row mask,616504,5176099,5195308
+Xeon,x-ray,65536,6,session,row mask with a 2-postfix distance candidate,616504,5158100,5169654
+Xeon,x-ray,1048576,5,one call,lazy sample,1239170,9861404,9891019
+Xeon,x-ray,1048576,5,one call,lazy sample with the row mask,1239170,9186207,9214851
+Xeon,x-ray,1048576,5,one call,row mask with a 2-postfix distance candidate,1239170,9224309,9239978
+Xeon,x-ray,1048576,5,session,lazy sample,1239170,12585987,12626588
+Xeon,x-ray,1048576,5,session,lazy sample with the row mask,1239170,11933497,11974101
+Xeon,x-ray,1048576,5,session,row mask with a 2-postfix distance candidate,1239170,11814780,11866933
+Xeon,x-ray,1048576,6,one call,lazy sample,1239170,9197949,9223110
+Xeon,x-ray,1048576,6,one call,lazy sample with the row mask,1239170,9180391,9213160
+Xeon,x-ray,1048576,6,one call,row mask with a 2-postfix distance candidate,1239170,9866371,9898335
+Xeon,x-ray,1048576,6,session,lazy sample,1239170,12815153,12911470
+Xeon,x-ray,1048576,6,session,lazy sample with the row mask,1239170,12365539,12500026
+Xeon,x-ray,1048576,6,session,row mask with a 2-postfix distance candidate,1239170,12264338,12390293
+Xeon,xml,512,5,one call,lazy sample,435828,38359612,38544986
+Xeon,xml,512,5,one call,lazy sample with the row mask,435828,37625122,37822308
+Xeon,xml,512,5,one call,row mask with a 2-postfix distance candidate,435828,37614145,37731758
+Xeon,xml,512,5,session,lazy sample,435828,38388888,38477432
+Xeon,xml,512,5,session,lazy sample with the row mask,435828,37544488,37689940
+Xeon,xml,512,5,session,row mask with a 2-postfix distance candidate,435828,37557795,37695231
+Xeon,xml,512,6,one call,lazy sample,435828,38212463,38401819
+Xeon,xml,512,6,one call,lazy sample with the row mask,435828,38187409,38384098
+Xeon,xml,512,6,one call,row mask with a 2-postfix distance candidate,435828,37916888,38140915
+Xeon,xml,512,6,session,lazy sample,435828,37896423,38300308
+Xeon,xml,512,6,session,lazy sample with the row mask,435828,38108019,38277260
+Xeon,xml,512,6,session,row mask with a 2-postfix distance candidate,435828,37832053,38009327
+Xeon,xml,4096,5,one call,lazy sample,229616,19700912,19860253
+Xeon,xml,4096,5,one call,lazy sample with the row mask,229616,19268186,19320284
+Xeon,xml,4096,5,one call,row mask with a 2-postfix distance candidate,229616,19196450,19305787
+Xeon,xml,4096,5,session,lazy sample,229616,19732457,19798673
+Xeon,xml,4096,5,session,lazy sample with the row mask,229616,19439726,19494428
+Xeon,xml,4096,5,session,row mask with a 2-postfix distance candidate,229616,19272262,19428567
+Xeon,xml,4096,6,one call,lazy sample,229616,19526289,19753910
+Xeon,xml,4096,6,one call,lazy sample with the row mask,229616,19448095,19751435
+Xeon,xml,4096,6,one call,row mask with a 2-postfix distance candidate,229616,19482473,19699833
+Xeon,xml,4096,6,session,lazy sample,229616,19604701,19787356
+Xeon,xml,4096,6,session,lazy sample with the row mask,229616,19507014,19744062
+Xeon,xml,4096,6,session,row mask with a 2-postfix distance candidate,229616,19471129,19640513
+Xeon,xml,65536,5,one call,lazy sample,151297,13463024,13531481
+Xeon,xml,65536,5,one call,lazy sample with the row mask,151297,13097756,13184822
+Xeon,xml,65536,5,one call,row mask with a 2-postfix distance candidate,151297,13358260,13421571
+Xeon,xml,65536,5,session,lazy sample,151297,13633785,13713820
+Xeon,xml,65536,5,session,lazy sample with the row mask,151297,13341849,13392140
+Xeon,xml,65536,5,session,row mask with a 2-postfix distance candidate,151297,13579100,13629686
+Xeon,xml,65536,6,one call,lazy sample,151300,13435502,13463223
+Xeon,xml,65536,6,one call,lazy sample with the row mask,151300,13451618,13484556
+Xeon,xml,65536,6,one call,row mask with a 2-postfix distance candidate,151300,13660123,13693029
+Xeon,xml,65536,6,session,lazy sample,151300,13603541,13667713
+Xeon,xml,65536,6,session,lazy sample with the row mask,151300,13582541,13674166
+Xeon,xml,65536,6,session,row mask with a 2-postfix distance candidate,151300,13803566,13898754
+Xeon,xml,1048576,5,one call,lazy sample,256225,23407965,23703633
+Xeon,xml,1048576,5,one call,lazy sample with the row mask,256584,22623694,22871893
+Xeon,xml,1048576,5,one call,row mask with a 2-postfix distance candidate,256584,22849412,23220798
+Xeon,xml,1048576,5,session,lazy sample,256225,24053185,24380603
+Xeon,xml,1048576,5,session,lazy sample with the row mask,256584,23247811,23581016
+Xeon,xml,1048576,5,session,row mask with a 2-postfix distance candidate,256584,23496852,23933999
+Xeon,xml,1048576,6,one call,lazy sample,251954,26624652,26826026
+Xeon,xml,1048576,6,one call,lazy sample with the row mask,252113,25513688,25776555
+Xeon,xml,1048576,6,one call,row mask with a 2-postfix distance candidate,252113,25738211,26081396
+Xeon,xml,1048576,6,session,lazy sample,251954,26745205,27669929
+Xeon,xml,1048576,6,session,lazy sample with the row mask,252113,26095520,26498441
+Xeon,xml,1048576,6,session,row mask with a 2-postfix distance candidate,252113,26363875,26956885
+Xeon,twitter,512,5,one call,lazy sample,283131,26160800,26276654
+Xeon,twitter,512,5,one call,lazy sample with the row mask,283131,25922637,26020945
+Xeon,twitter,512,5,one call,row mask with a 2-postfix distance candidate,283131,25644713,25767516
+Xeon,twitter,512,5,session,lazy sample,283131,26358308,26531059
+Xeon,twitter,512,5,session,lazy sample with the row mask,283131,25950768,25988090
+Xeon,twitter,512,5,session,row mask with a 2-postfix distance candidate,283131,25743266,25857763
+Xeon,twitter,512,6,one call,lazy sample,283131,26004520,26162421
+Xeon,twitter,512,6,one call,lazy sample with the row mask,283131,26014571,26200614
+Xeon,twitter,512,6,one call,row mask with a 2-postfix distance candidate,283131,25810522,26067368
+Xeon,twitter,512,6,session,lazy sample,283131,25943309,26145589
+Xeon,twitter,512,6,session,lazy sample with the row mask,283131,26070622,26342017
+Xeon,twitter,512,6,session,row mask with a 2-postfix distance candidate,283131,25751979,26066887
+Xeon,twitter,4096,5,one call,lazy sample,193315,15362531,15485737
+Xeon,twitter,4096,5,one call,lazy sample with the row mask,193315,14943181,15032551
+Xeon,twitter,4096,5,one call,row mask with a 2-postfix distance candidate,193315,14983641,15104174
+Xeon,twitter,4096,5,session,lazy sample,193315,15307887,15443192
+Xeon,twitter,4096,5,session,lazy sample with the row mask,193315,15055163,15166014
+Xeon,twitter,4096,5,session,row mask with a 2-postfix distance candidate,193315,14994330,15084613
+Xeon,twitter,4096,6,one call,lazy sample,193315,15185622,15287785
+Xeon,twitter,4096,6,one call,lazy sample with the row mask,193315,15135896,15193185
+Xeon,twitter,4096,6,one call,row mask with a 2-postfix distance candidate,193315,15016419,15119213
+Xeon,twitter,4096,6,session,lazy sample,193315,15149541,15257422
+Xeon,twitter,4096,6,session,lazy sample with the row mask,193315,15188099,15306946
+Xeon,twitter,4096,6,session,row mask with a 2-postfix distance candidate,193315,15040926,15174554
+Xeon,twitter,65536,5,one call,lazy sample,47740,5343789,5367138
+Xeon,twitter,65536,5,one call,lazy sample with the row mask,47740,5253299,5303811
+Xeon,twitter,65536,5,one call,row mask with a 2-postfix distance candidate,47740,5317723,5353429
+Xeon,twitter,65536,5,session,lazy sample,47740,5459016,5577659
+Xeon,twitter,65536,5,session,lazy sample with the row mask,47740,5376409,5498217
+Xeon,twitter,65536,5,session,row mask with a 2-postfix distance candidate,47740,5442416,5499272
+Xeon,twitter,65536,6,one call,lazy sample,47735,5415738,5559351
+Xeon,twitter,65536,6,one call,lazy sample with the row mask,47735,5428738,5555258
+Xeon,twitter,65536,6,one call,row mask with a 2-postfix distance candidate,47735,5521020,5627257
+Xeon,twitter,65536,6,session,lazy sample,47735,5502929,6178634
+Xeon,twitter,65536,6,session,lazy sample with the row mask,47735,5509310,5745853
+Xeon,twitter,65536,6,session,row mask with a 2-postfix distance candidate,47735,5599344,6483186
+Xeon,twitter,1048576,5,one call,lazy sample,0,21,22
+Xeon,twitter,1048576,5,one call,lazy sample with the row mask,0,21,22
+Xeon,twitter,1048576,5,one call,row mask with a 2-postfix distance candidate,0,21,22
+Xeon,twitter,1048576,5,session,lazy sample,0,20,22
+Xeon,twitter,1048576,5,session,lazy sample with the row mask,0,21,22
+Xeon,twitter,1048576,5,session,row mask with a 2-postfix distance candidate,0,21,22
+Xeon,twitter,1048576,6,one call,lazy sample,0,22,25
+Xeon,twitter,1048576,6,one call,lazy sample with the row mask,0,23,27
+Xeon,twitter,1048576,6,one call,row mask with a 2-postfix distance candidate,0,23,27
+Xeon,twitter,1048576,6,session,lazy sample,0,21,22
+Xeon,twitter,1048576,6,session,lazy sample with the row mask,0,21,22
+Xeon,twitter,1048576,6,session,row mask with a 2-postfix distance candidate,0,21,22
+Xeon,citm_catalog,512,5,one call,lazy sample,217837,20810186,20846462
+Xeon,citm_catalog,512,5,one call,lazy sample with the row mask,217837,20010184,20066344
+Xeon,citm_catalog,512,5,one call,row mask with a 2-postfix distance candidate,217837,20018677,20054740
+Xeon,citm_catalog,512,5,session,lazy sample,217837,20870968,20950780
+Xeon,citm_catalog,512,5,session,lazy sample with the row mask,217837,20050108,20150113
+Xeon,citm_catalog,512,5,session,row mask with a 2-postfix distance candidate,217837,20059435,20159708
+Xeon,citm_catalog,512,6,one call,lazy sample,217837,20068662,20163111
+Xeon,citm_catalog,512,6,one call,lazy sample with the row mask,217837,20203915,20232310
+Xeon,citm_catalog,512,6,one call,row mask with a 2-postfix distance candidate,217837,20053978,20143161
+Xeon,citm_catalog,512,6,session,lazy sample,217837,20044848,20137769
+Xeon,citm_catalog,512,6,session,lazy sample with the row mask,217837,20226234,20268184
+Xeon,citm_catalog,512,6,session,row mask with a 2-postfix distance candidate,217837,20133185,20180680
+Xeon,citm_catalog,4096,5,one call,lazy sample,70661,8483947,8557305
+Xeon,citm_catalog,4096,5,one call,lazy sample with the row mask,70661,8345074,8382333
+Xeon,citm_catalog,4096,5,one call,row mask with a 2-postfix distance candidate,70661,8259153,8312232
+Xeon,citm_catalog,4096,5,session,lazy sample,70661,8493976,8547102
+Xeon,citm_catalog,4096,5,session,lazy sample with the row mask,70661,8389279,8464880
+Xeon,citm_catalog,4096,5,session,row mask with a 2-postfix distance candidate,70661,8284499,8294830
+Xeon,citm_catalog,4096,6,one call,lazy sample,70661,8255997,8357692
+Xeon,citm_catalog,4096,6,one call,lazy sample with the row mask,70661,8431346,8481709
+Xeon,citm_catalog,4096,6,one call,row mask with a 2-postfix distance candidate,70661,8362195,8388421
+Xeon,citm_catalog,4096,6,session,lazy sample,70661,8334058,8362384
+Xeon,citm_catalog,4096,6,session,lazy sample with the row mask,70661,8477210,8524893
+Xeon,citm_catalog,4096,6,session,row mask with a 2-postfix distance candidate,70661,8444564,8483868
+Xeon,citm_catalog,65536,5,one call,lazy sample,16120,3700066,3727120
+Xeon,citm_catalog,65536,5,one call,lazy sample with the row mask,16120,3749348,3780209
+Xeon,citm_catalog,65536,5,one call,row mask with a 2-postfix distance candidate,16120,3718461,3748128
+Xeon,citm_catalog,65536,5,session,lazy sample,16120,3811071,3825316
+Xeon,citm_catalog,65536,5,session,lazy sample with the row mask,16120,3837932,3854828
+Xeon,citm_catalog,65536,5,session,row mask with a 2-postfix distance candidate,16120,3828981,3858724
+Xeon,citm_catalog,65536,6,one call,lazy sample,16120,3688349,3724491
+Xeon,citm_catalog,65536,6,one call,lazy sample with the row mask,16120,3756829,3791180
+Xeon,citm_catalog,65536,6,one call,row mask with a 2-postfix distance candidate,16120,3761539,3794922
+Xeon,citm_catalog,65536,6,session,lazy sample,16120,3841166,3874419
+Xeon,citm_catalog,65536,6,session,lazy sample with the row mask,16120,3845702,3869166
+Xeon,citm_catalog,65536,6,session,row mask with a 2-postfix distance candidate,16120,3901089,3922812
+Xeon,citm_catalog,1048576,5,one call,lazy sample,7907,2882285,2896755
+Xeon,citm_catalog,1048576,5,one call,lazy sample with the row mask,7912,2908238,2927261
+Xeon,citm_catalog,1048576,5,one call,row mask with a 2-postfix distance candidate,7912,3013292,3031608
+Xeon,citm_catalog,1048576,5,session,lazy sample,7907,3019112,3049818
+Xeon,citm_catalog,1048576,5,session,lazy sample with the row mask,7912,3067137,3081281
+Xeon,citm_catalog,1048576,5,session,row mask with a 2-postfix distance candidate,7912,3074277,3094708
+Xeon,citm_catalog,1048576,6,one call,lazy sample,7772,3028125,3052143
+Xeon,citm_catalog,1048576,6,one call,lazy sample with the row mask,7774,3058070,3075217
+Xeon,citm_catalog,1048576,6,one call,row mask with a 2-postfix distance candidate,7774,3065543,3083030
+Xeon,citm_catalog,1048576,6,session,lazy sample,7772,3138396,3165776
+Xeon,citm_catalog,1048576,6,session,lazy sample with the row mask,7774,3227361,3249092
+Xeon,citm_catalog,1048576,6,session,row mask with a 2-postfix distance candidate,7774,3177269,3226261
+Xeon,canada,512,5,one call,lazy sample,368569,40928593,41050632
+Xeon,canada,512,5,one call,lazy sample with the row mask,368569,40137458,40199983
+Xeon,canada,512,5,one call,row mask with a 2-postfix distance candidate,368569,40007318,40100858
+Xeon,canada,512,5,session,lazy sample,368569,41058309,41160294
+Xeon,canada,512,5,session,lazy sample with the row mask,368569,40216321,40330017
+Xeon,canada,512,5,session,row mask with a 2-postfix distance candidate,368569,39952250,40086460
+Xeon,canada,512,6,one call,lazy sample,368569,40937593,41159407
+Xeon,canada,512,6,one call,lazy sample with the row mask,368569,40778252,40892612
+Xeon,canada,512,6,one call,row mask with a 2-postfix distance candidate,368569,40496994,40636010
+Xeon,canada,512,6,session,lazy sample,368569,40992590,41215393
+Xeon,canada,512,6,session,lazy sample with the row mask,368569,41028231,41142355
+Xeon,canada,512,6,session,row mask with a 2-postfix distance candidate,368569,40506449,40740343
+Xeon,canada,4096,5,one call,lazy sample,297871,29558493,29621344
+Xeon,canada,4096,5,one call,lazy sample with the row mask,297871,28597933,28780334
+Xeon,canada,4096,5,one call,row mask with a 2-postfix distance candidate,297871,28615930,28697263
+Xeon,canada,4096,5,session,lazy sample,297871,29346582,29431901
+Xeon,canada,4096,5,session,lazy sample with the row mask,297871,28680805,28882493
+Xeon,canada,4096,5,session,row mask with a 2-postfix distance candidate,297871,28676797,28754523
+Xeon,canada,4096,6,one call,lazy sample,297872,28844550,29103810
+Xeon,canada,4096,6,one call,lazy sample with the row mask,297872,28859748,29159682
+Xeon,canada,4096,6,one call,row mask with a 2-postfix distance candidate,297872,28782258,29144889
+Xeon,canada,4096,6,session,lazy sample,297872,29081377,29249591
+Xeon,canada,4096,6,session,lazy sample with the row mask,297872,29093061,29261277
+Xeon,canada,4096,6,session,row mask with a 2-postfix distance candidate,297872,28884814,29095801
+Xeon,canada,65536,5,one call,lazy sample,272759,22797530,22868457
+Xeon,canada,65536,5,one call,lazy sample with the row mask,272759,22278846,22382025
+Xeon,canada,65536,5,one call,row mask with a 2-postfix distance candidate,272751,22609645,22667418
+Xeon,canada,65536,5,session,lazy sample,272759,22971929,23054740
+Xeon,canada,65536,5,session,lazy sample with the row mask,272759,22395666,22478446
+Xeon,canada,65536,5,session,row mask with a 2-postfix distance candidate,272751,22755658,22839511
+Xeon,canada,65536,6,one call,lazy sample,272721,22581525,22721430
+Xeon,canada,65536,6,one call,lazy sample with the row mask,272721,22560011,22657406
+Xeon,canada,65536,6,one call,row mask with a 2-postfix distance candidate,272713,22835301,22904770
+Xeon,canada,65536,6,session,lazy sample,272721,22816862,22935285
+Xeon,canada,65536,6,session,lazy sample with the row mask,272721,22744170,22838319
+Xeon,canada,65536,6,session,row mask with a 2-postfix distance candidate,272713,23065428,23227786
+Xeon,canada,1048576,5,one call,lazy sample,476645,37891152,38292550
+Xeon,canada,1048576,5,one call,lazy sample with the row mask,476645,38615842,39041011
+Xeon,canada,1048576,5,one call,row mask with a 2-postfix distance candidate,476645,39375426,39909263
+Xeon,canada,1048576,5,session,lazy sample,476645,38479973,38929597
+Xeon,canada,1048576,5,session,lazy sample with the row mask,476645,39350926,39751894
+Xeon,canada,1048576,5,session,row mask with a 2-postfix distance candidate,476645,40408322,40826486
+Xeon,canada,1048576,6,one call,lazy sample,472661,42224780,42663903
+Xeon,canada,1048576,6,one call,lazy sample with the row mask,472661,42482296,43039877
+Xeon,canada,1048576,6,one call,row mask with a 2-postfix distance candidate,472661,43674418,44116844
+Xeon,canada,1048576,6,session,lazy sample,472661,42984789,43471659
+Xeon,canada,1048576,6,session,lazy sample with the row mask,472661,43267916,44101368
+Xeon,canada,1048576,6,session,row mask with a 2-postfix distance candidate,472661,44420508,45153438

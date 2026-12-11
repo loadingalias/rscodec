@@ -1,0 +1,7 @@
+operation,input,chunk_bytes,chunks,quality,rscodec_bytes,rscodec_ns,rival,rival_quality,rival_bytes,rival_ns,other_activity
+session,osdb,1048576,2,4,686898,37815791,mbrotli,7,686898,51918083,Python
+session,sao,1048576,2,4,1490830,56267834,mbrotli,9,1488811,154130459,Python
+session,ooffice,1048576,2,4,1051943,65997417,mbrotli,7,1050425,91414292,
+encode,twitter,4096,154,4,203528,15473750,mbrotli,7,201329,15491833,Python
+encode,dickens,1048576,2,5,691414,52301167,mbrotli,7,685880,57119708,Python
+encode,reymont,1048576,2,4,562567,48213500,burli,5,561690,30831209,

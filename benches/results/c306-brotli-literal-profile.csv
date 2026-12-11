@@ -1,0 +1,39 @@
+host,input,codec,calls,samples,function,leaf_samples,second_lookup_entry_samples
+macos,sao-4096-q2-w22,rscodec,237568,4987,"<rscodec::brotli::State>::portable_commands::<256, 1024, true>",4108,2663
+macos,sao-4096-q2-w22,rscodec,237568,4987,<rscodec::brotli::prefix::Code>::build,573,0
+macos,sao-4096-q2-w22,rscodec,237568,4987,<rscodec::brotli::prefix::CodeReader>::read,203,0
+macos,sao-4096-q2-w22,rscodec,237568,4987,<rscodec::brotli::prefix::Code>::build_with::<<rscodec::brotli::State>::step::{closure#0}>,46,0
+macos,sao-4096-q2-w22,rscodec,237568,4987,<rscodec::brotli::State>::step,35,0
+macos,sao-4096-q2-w22,rscodec,237568,4987,<rscodec::brotli::prefix::Code>::size,5,0
+macos,sao-4096-q2-w22,rscodec,237568,4987,_platform_memmove,5,0
+macos,sao-4096-q2-w22,rscodec,237568,4987,<rscodec::brotli::State>::run,4,0
+macos,sao-4096-q2-w22,rscodec,237568,4987,<rscodec::brotli::State>::next_code,3,0
+macos,sao-4096-q2-w22,rscodec,237568,4987,"<rscodec::brotli::Decoder<alloc::boxed::Box<[u32]>, [u8; 0]>>::decode_at",2,0
+macos,sao-4096-q2-w22,rscodec,237568,4987,_platform_memset,1,0
+macos,sao-4096-q2-w22,rscodec,237568,4987,rscodec::brotli::read_count,1,0
+macos,sao-4096-q2-w22,rscodec,237568,4987,brotli::rivals::main,1,0
+macos,sao-4096-q2-w22,burli,335872,4998,"burli_decode::compressed::decode_meta_block_body::<false, 1024>",3515,71
+macos,sao-4096-q2-w22,burli,335872,4998,<burli_decode::huffman::CodeGroup>::read_code_with,1000,0
+macos,sao-4096-q2-w22,burli,335872,4998,burli_decode::huffman::second_level_size,204,0
+macos,sao-4096-q2-w22,burli,335872,4998,_platform_memmove,61,0
+macos,sao-4096-q2-w22,burli,335872,4998,unresolved libsystem_malloc.dylib,57,0
+macos,sao-4096-q2-w22,burli,335872,4998,_platform_memset,50,0
+macos,sao-4096-q2-w22,burli,335872,4998,mach_absolute_time,34,0
+macos,sao-4096-q2-w22,burli,335872,4998,<alloc::vec::Vec<burli_decode::huffman::Lookup> as alloc::vec::spec_extend_with::SpecExtendWith<burli_decode::huffman::Lookup>>::spec_extend_with,18,0
+macos,sao-4096-q2-w22,burli,335872,4998,burli_decode::compressed::read_header,12,0
+macos,sao-4096-q2-w22,burli,335872,4998,<alloc::vec::Vec<burli_decode::huffman::Lookup>>::resize,8,0
+macos,sao-4096-q2-w22,burli,335872,4998,burli_decode::compressed::decode_meta_block_with_base_and_policy,6,0
+macos,sao-4096-q2-w22,burli,335872,4998,__rustc::__rust_alloc,5,0
+macos,sao-4096-q2-w22,burli,335872,4998,burli_decode::compressed::read_var_len_u8,4,0
+macos,sao-4096-q2-w22,burli,335872,4998,burli_core::bits::refill_tail,4,0
+macos,sao-4096-q2-w22,burli,335872,4998,<alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>,3,0
+macos,sao-4096-q2-w22,burli,335872,4998,"<alloc::vec::Vec<core::option::Option<usize>> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<core::option::Option<usize>, core::iter::adapters::map::Map<core::slice::iter::Iter<[usize; 64]>, burli_decode::compressed::read_header::{closure#0}>>>::from_iter",3,0
+macos,sao-4096-q2-w22,burli,335872,4998,brotli::rivals::main,2,0
+macos,sao-4096-q2-w22,burli,335872,4998,burli_decode::compressed::read_block_category_header,2,0
+macos,sao-4096-q2-w22,burli,335872,4998,<burli_decode::huffman::CodeGroup>::read,2,0
+macos,sao-4096-q2-w22,burli,335872,4998,burli_decode::stored::read_meta_block_header,2,0
+macos,sao-4096-q2-w22,burli,335872,4998,burli_decode::compressed::grow_room,2,0
+macos,sao-4096-q2-w22,burli,335872,4998,<burli_decode::context::Decompressor>::decompress_into_slice,1,0
+macos,sao-4096-q2-w22,burli,335872,4998,burli_decode::stored::read_window_bits,1,0
+macos,sao-4096-q2-w22,burli,335872,4998,__rustc::__rust_realloc,1,0
+macos,sao-4096-q2-w22,burli,335872,4998,unresolved brotli,1,0

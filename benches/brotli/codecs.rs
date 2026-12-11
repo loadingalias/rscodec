@@ -10,7 +10,7 @@ use mbrotli::{
     Quality, Window, WindowLimit,
 };
 
-use super::PIECE_BYTES;
+use super::{Aligned, PIECE_BYTES};
 
 /// Writes the stream of a whole input in one call.
 pub(super) trait Encode: Sized {
@@ -407,5 +407,125 @@ impl Session for GoogleDecode {
             }
         }
         assert_eq!(info, Finished, "the stream ends at its last byte");
+    }
+}
+
+/// rscodec in one call: `decode_at`, whose output is the history, with an arena that the adapter keeps.
+pub(super) struct RscodecDecode(rscodec::brotli::Decoder<Aligned<u32>, [u8; 0]>);
+
+impl Decode for RscodecDecode {
+    const NAME: &'static str = "rscodec";
+
+    fn new() -> Self {
+        let tables = Aligned::zeroed(rscodec::brotli::TABLES_MAX);
+        Self(rscodec::brotli::Decoder::new(tables, []))
+    }
+
+    fn decode(&mut self, stream: &[u8], out: &mut [u8]) -> usize {
+        self.0.reset();
+        let progress = self
+            .0
+            .decode_at(stream, out, 0, usize::MAX)
+            .expect("the stream decodes");
+        assert_eq!(
+            progress.status,
+            rscodec::stream::Status::Done,
+            "the output holds the stream"
+        );
+        progress.written
+    }
+}
+
+/// rscodec in a session: `decode` with a window of the largest size, which the adapter keeps.
+pub(super) struct RscodecSession(rscodec::brotli::Decoder<Aligned<u32>, Aligned>);
+
+impl Session for RscodecSession {
+    const NAME: &'static str = "rscodec";
+
+    fn new(_: u8, _: u8) -> Option<Self> {
+        let tables = Aligned::zeroed(rscodec::brotli::TABLES_MAX);
+        let window = Aligned::zeroed(rscodec::brotli::WINDOW_MAX);
+        Some(Self(rscodec::brotli::Decoder::new(tables, window)))
+    }
+
+    fn run(&mut self, input: &[u8], buffer: &mut [u8], drain: &mut dyn FnMut(&[u8])) {
+        use rscodec::stream::Status;
+        self.0.reset();
+        let mut status = Status::Input;
+        for (mut piece, _) in pieces(input) {
+            while status != Status::Done && !(piece.is_empty() && status == Status::Input) {
+                let progress = self.0.decode(piece, buffer, usize::MAX).expect("the stream decodes");
+                piece = &piece[progress.read..];
+                drain(&buffer[..progress.written]);
+                status = progress.status;
+            }
+        }
+        assert_eq!(status, Status::Done, "the stream ends at its last byte");
+    }
+}
+
+fn rscodec_quality(quality: u8) -> Option<rscodec::brotli::Quality> {
+    match quality {
+        4 => Some(rscodec::brotli::Quality::Q4),
+        5 => Some(rscodec::brotli::Quality::Q5),
+        6 => Some(rscodec::brotli::Quality::Q6),
+        _ => None,
+    }
+}
+
+type RscodecEncoder = rscodec::brotli::Encoder<Aligned<u32>, Aligned>;
+
+/// rscodec's encoder, which keeps its lent buffers between streams, as a server does.
+pub(super) struct RscodecEncode(RscodecEncoder);
+
+impl Encode for RscodecEncode {
+    const NAME: &'static str = "rscodec";
+
+    fn new(quality: u8, window: u8) -> Option<Self> {
+        let quality = rscodec_quality(quality)?;
+        let window = u32::from(window);
+        let words = Aligned::zeroed(RscodecEncoder::words(quality));
+        let bytes = Aligned::zeroed(RscodecEncoder::bytes(quality, window));
+        Some(Self(
+            RscodecEncoder::new(quality, window, words, bytes).expect("buffers of the sizes that the encoder gives"),
+        ))
+    }
+
+    fn encode(&mut self, input: &[u8], out: &mut [u8]) -> usize {
+        self.0.reset();
+        let progress = self.0.encode(input, out, rscodec::brotli::Flush::Finish);
+        assert_eq!(
+            progress.status,
+            rscodec::stream::Status::Done,
+            "the output holds the stream"
+        );
+        progress.written
+    }
+}
+
+impl Session for RscodecEncode {
+    const NAME: &'static str = "rscodec";
+
+    fn new(quality: u8, window: u8) -> Option<Self> {
+        <Self as Encode>::new(quality, window)
+    }
+
+    fn run(&mut self, input: &[u8], buffer: &mut [u8], drain: &mut dyn FnMut(&[u8])) {
+        use rscodec::{brotli::Flush, stream::Status};
+        self.0.reset();
+        for (mut piece, _) in pieces(input) {
+            while !piece.is_empty() {
+                let progress = self.0.encode(piece, buffer, Flush::None);
+                piece = &piece[progress.read..];
+                drain(&buffer[..progress.written]);
+            }
+        }
+        loop {
+            let progress = self.0.encode(&[], buffer, Flush::Finish);
+            drain(&buffer[..progress.written]);
+            if progress.status == Status::Done {
+                return;
+            }
+        }
     }
 }

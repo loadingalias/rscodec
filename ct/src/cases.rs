@@ -186,6 +186,7 @@ impl Case {
     }
 
     /// The bytes of `input` that the call holds secret: all of them, or the string of a JSON read.
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
     pub(crate) fn secret<'i>(&self, input: &'i [u8]) -> &'i [u8] {
         match self.call {
             Call::JsonRead(_) => &input[read::OPEN.len()..input.len() - read::CLOSE.len()],

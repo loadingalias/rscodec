@@ -1,4 +1,7 @@
-use rscodec::deflate::{Decoder, Error, Progress, Status};
+use rscodec::{
+    deflate::{Decoder, Error},
+    stream::{Progress, Status},
+};
 
 /// These slices keep each call in the checked loops of the decoder.
 const INPUT_BYTES: usize = 7;

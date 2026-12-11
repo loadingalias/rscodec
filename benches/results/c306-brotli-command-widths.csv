@@ -1,0 +1,6 @@
+input,streams,encoded_bytes,command_tables,distinct_tables,distinct_length_histograms,entries_built,entries_8bits,entries_10bits,commands,commands_9_to_10_bits,commands_over_10_bits
+citm_catalog-512-q0-w22,2048,395535,2048,1,1,2097152,565248,2097152,52823,2521,0
+citm_catalog-4096-q0-w22,256,113499,256,1,1,262144,70656,262144,25524,3570,0
+sao-4096-q2-w22,256,976826,256,2,2,327424,245056,327424,16590,15344,1104
+dickens-512-q5-w22,2048,614730,2048,2048,411,2097152,524288,2097152,122156,0,0
+sao-512-q0-w22,2048,1056768,0,0,0,0,0,0,0,0,0

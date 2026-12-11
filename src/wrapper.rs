@@ -3,7 +3,10 @@
 
 use core::fmt;
 
-use crate::deflate::{self, Flush, Level, Progress, Status};
+use crate::{
+    deflate::{self, Flush, Level},
+    stream::{Progress, Status},
+};
 
 /// The longest header or trailer: the 10 fixed bytes of a gzip member header.
 const FRAME_MAX: usize = 10;
@@ -181,6 +184,24 @@ impl<C: Check> Encoder<C> {
             check: C::default(),
             frame: C::header(level),
             ended: false,
+        }
+    }
+
+    /// Initializes the raw encoder and wrapper fields at their final addresses.
+    ///
+    /// # Safety
+    /// `dst` must point to aligned, writable storage for one wrapper under exclusive access.
+    #[cfg(feature = "std")]
+    #[expect(unsafe_code, reason = "the caller owns the complete wrapper storage")]
+    pub(crate) unsafe fn write_at(dst: *mut Self, level: Level) {
+        let header = C::header(level);
+        let check = C::default();
+        // SAFETY: Each projection addresses a separate field. The raw encoder initializes all its fields.
+        unsafe {
+            deflate::Encoder::write_at(&raw mut (*dst).deflate, level);
+            (&raw mut (*dst).frame).write(header);
+            (&raw mut (*dst).check).write(check);
+            (&raw mut (*dst).ended).write(false);
         }
     }
 

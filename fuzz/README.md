@@ -1,4 +1,4 @@
-# Fuzz the Decoders
+# Fuzz the Codecs
 
 ## JSON Reader
 
@@ -105,3 +105,80 @@ On the same decoder, ten DEFLATE integration tests passed directly under Miri.
 Seven longer tests passed their original assertions in 363 disjoint batches. Native libdeflate checked all 704 streams before Miri ran the Rust calls.
 For the remaining test, Miri ran the Rust encoder and decoder against 33 streams checked by native libdeflate.
 These results cover the 18 DEFLATE integration tests on Linux x86-64 with the pinned nightly. Miri reported no error.
+
+## Brotli
+
+The Brotli targets need no simdjson. Build them with `--no-default-features`.
+
+The `brotli_decode` target reads each input as a stream of at most 64 KiB. It decodes the stream in three ways:
+
+1. One call.
+2. A session of 7-byte input pieces and 13-byte outputs.
+3. `decode_at` into one buffer, in 5-byte input pieces.
+
+Each way has an output limit of 256 KiB. The three ways must end in the same way: the stream ends at the same byte,
+the decoder needs more input, the output is full, or the same error kind at the same offset. They must give the same bytes.
+A decode with a window gets `1 << WBITS` bytes, the least that the stream header allows. So the ring wraps within
+the output limit for each WBITS up to 17.
+
+Google's decoder, `brotlic` 0.8.4, decodes the stream with the same output limit. When either decoder completes the stream,
+the other must complete it at the same byte with the same bytes. When neither reports an error, the shorter output
+must start the longer one. Google decodes ahead of its output, so either decoder can stop at an error that the other
+has not reached. That is not a difference.
+
+The `brotli_encode` target reads four parameter bytes and a body of at most 160 KiB:
+
+| Byte | Selects                                                                                       |
+| ---- | --------------------------------------------------------------------------------------------- |
+| 0    | Quality 4, 5, or 6: the byte modulo 3                                                         |
+| 1    | Window bits from 10 to 24: 10 plus the byte modulo 15                                         |
+| 2    | Input piece: 1 plus the square of the byte                                                    |
+| 3    | Output size from 1 to 64 bytes: 1 plus the byte modulo 64. Bit 7 adds a sync flush after each piece but the last. |
+
+One call encodes the body, and a session encodes it again after `reset`. Without sync, the session must give the bytes
+of one call. With sync, a session makes at most 64 flushes. The decoder of this crate, with a window of exactly
+`1 << window bits` bytes, and Google's decoder must give the body from each stream.
+
+Fetch Google's vectors as `tests/data/README.md` gives. Then, from the repository root, write the seeds:
+each of the 45 streams for the decoder, and each of the 16 other files of at most 160 KiB for the encoder.
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+
+vectors = Path("tests/data/fetched/brotli")
+decode, encode = Path("fuzz/corpus/brotli_decode"), Path("fuzz/corpus/brotli_encode")
+decode.mkdir(parents=True, exist_ok=True)
+encode.mkdir(parents=True, exist_ok=True)
+for path in vectors.iterdir():
+    if ".compressed" in path.name:
+        (decode / path.name).write_bytes(path.read_bytes())
+originals = sorted(p for p in vectors.iterdir() if ".compressed" not in p.name and p.stat().st_size <= 160 << 10)
+for i, path in enumerate(originals):
+    # Each seed takes another quality and window. Every fourth adds sync flushes.
+    prefix = bytes([i % 3, i, 3 * i + 2, (7 * i + 13) % 64 | (0x80 if i % 4 == 3 else 0)])
+    (encode / path.name).write_bytes(prefix + path.read_bytes())
+PY
+```
+
+From `fuzz/`, build both targets and run each one. Use at most ten minutes on a workstation.
+
+```sh
+target=aarch64-apple-darwin
+cargo fuzz build --no-default-features --debug-assertions --target "$target"
+./target/"$target"/release/brotli_decode corpus/brotli_decode -max_total_time=60 -max_len=65536 -timeout=60
+./target/"$target"/release/brotli_encode corpus/brotli_encode -max_total_time=60 -max_len=163844 -timeout=60
+```
+
+Each target fails on the seeds with a known wrong implementation, in one run each on M1 Pro (C318).
+A copy that ignores the end of the ring made the decoder panic on `zerosukkanooa`, which has a 10-bit window.
+A search that ignores the window gave a stream that the decoder refused with `Distance` at byte 21, on `backward65536` with 14 bits.
+
+On Linux, run the same build for the host triple. At `f6c426e`, cargo-fuzz 0.13.2 built both targets with
+AddressSanitizer on two hosts with 4 vCPUs. The two targets ran at the same time from the seeds, each with `-fork=2`
+for 600 s. No input failed, ran out of memory, or timed out:
+
+| Host                             | `brotli_decode` runs | Corpus | `brotli_encode` runs | Corpus |
+| -------------------------------- | -------------------: | -----: | -------------------: | -----: |
+| Xeon 6975P-C, with the BMI2 loop |               87,670 |  1,068 |               17,722 |  2,374 |
+| Graviton4 (Neoverse-V2)          |              121,858 |    980 |               18,514 |  2,625 |

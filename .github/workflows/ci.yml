@@ -139,6 +139,19 @@ jobs:
           done
           sha256sum -c numbers.sha256
 
+      # The Brotli tests read Google's test vectors, which tests/data/README.md fetches.
+      - name: Fetch the Brotli vectors
+        shell: bash
+        working-directory: tests/data
+        run: |
+          set -euo pipefail
+          mkdir -p fetched/brotli
+          base=https://raw.githubusercontent.com/google/brotli/db24a98aed38a16de78cc05ca15cdd8dc2a0d92d/tests/testdata
+          for name in $(sed 's|.*fetched/brotli/||' brotli.sha256); do
+            curl -fsSL -o "fetched/brotli/$name" "$base/$name"
+          done
+          sha256sum -c brotli.sha256
+
       - name: cargo xtask test
         shell: bash
         run: cargo xtask test
@@ -147,12 +160,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo run --locked --example base64url --features base64
-          cargo run --locked --example jose_header --features json
-          cargo run --locked --example sparse_index --features json
-          cargo run --locked --example ceremony_options --features json,base64
-          cargo run --locked --example deflate_body --features deflate
-          cargo run --locked --example gzip_body --features gzip
+          # Reuse the test suite's compiled Brotli dependencies on the 8 GiB runner.
+          cargo run --locked --profile test --example base64url --features base64
+          cargo run --locked --profile test --example jose_header --features json
+          cargo run --locked --profile test --example sparse_index --features json
+          cargo run --locked --profile test --example ceremony_options --features json,base64
+          cargo run --locked --profile test --example deflate_body --features deflate
+          cargo run --locked --profile test --example gzip_body --features gzip
 
       # The runner of wasm32-wasip1 in .cargo/config.toml. The SHA-256 is the
       # digest that GitHub publishes for the archive.
