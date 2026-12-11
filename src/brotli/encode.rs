@@ -89,6 +89,16 @@ const Q6_SHORT_KEYS: usize = 1 << 14;
 const TAG_SHORT_SLOTS: usize = 32;
 const TAG_LONG_KEYS: usize = 1 << 16;
 
+/// The rows of the long table that a stream with this prefix uses. Text and binary data use half: their entries then
+/// take fewer cache lines, and at 1 MiB Xeon took 4.5% less time and Graviton4 2.5% less. Decimal data uses all rows:
+/// with half, 1 MiB `canada` wrote 0.02% to 0.05% more than Google's encoder.
+const fn long_rows(prefix: Prefix) -> usize {
+    match prefix {
+        Prefix::Numbers => TAG_LONG_KEYS,
+        Prefix::Words | Prefix::Binary => TAG_LONG_KEYS / 2,
+    }
+}
+
 /// Each hash row needs one cursor byte and one word per position.
 const fn table_words(keys: usize, slots: usize) -> usize {
     keys / size_of::<u32>() + keys * slots
@@ -540,8 +550,22 @@ where
                 let (short, long) = hash.split_at_mut(table_words($keys, TAG_SHORT_SLOTS));
                 let (short_tags, long_tags) = tags.split_at_mut($keys * TAG_SHORT_SLOTS);
                 let mut finder = Switch {
-                    short: Tagged::<$keys, TAG_SHORT_SLOTS, 4>::new(short, short_tags, origin, s.lookups[0], prefix),
-                    long: Tagged::<TAG_LONG_KEYS, $slots, 5>::new(long, long_tags, origin, s.lookups[1], prefix),
+                    short: Tagged::<$keys, TAG_SHORT_SLOTS, 4>::new(
+                        short,
+                        short_tags,
+                        origin,
+                        s.lookups[0],
+                        prefix,
+                        $keys,
+                    ),
+                    long: Tagged::<TAG_LONG_KEYS, $slots, 5>::new(
+                        long,
+                        long_tags,
+                        origin,
+                        s.lookups[1],
+                        prefix,
+                        long_rows(prefix),
+                    ),
                     from: switch_at.saturating_sub(base),
                     history: window,
                     indexed: s.long_indexed.saturating_sub(base),

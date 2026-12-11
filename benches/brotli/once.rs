@@ -32,6 +32,11 @@ fn measure(inputs: &[Aligned], mut encode: impl FnMut(&[u8], &mut [u8]) -> usize
         out.fill(0xa5);
         core::hint::black_box(out.as_mut());
     }
+    // A retained encoder has its tables: an untimed encode of the last chunk builds them. Without it, an encoder that
+    // builds its tables at its first call pays for them inside the first of the two chunks at 1 MiB.
+    if let (Some(input), Some((out, _))) = (inputs.last(), outputs.last_mut()) {
+        encode(input, out);
+    }
     let start = Instant::now();
     for (input, (out, len)) in inputs.iter().zip(&mut outputs) {
         *len = encode(input, out);

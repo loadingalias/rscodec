@@ -614,10 +614,24 @@ pub(super) struct Tagged<'a, const KEYS: usize, const SLOTS: usize, const BYTES:
     prefix: Prefix,
     /// The multiplier of the key that the prefix selects.
     multiplier: u64,
+    /// The mask of the rows that the stream uses: a power of two at most `KEYS`, less one.
+    rows: usize,
 }
 
 impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32> Tagged<'a, KEYS, SLOTS, BYTES> {
-    pub(super) fn new(words: &'a mut [u32], tags: &'a mut [u8], origin: u32, lookups: Lookups, prefix: Prefix) -> Self {
+    /// A finder over the first `rows` rows of the table, a power of two at most `KEYS`.
+    pub(super) fn new(
+        words: &'a mut [u32],
+        tags: &'a mut [u8],
+        origin: u32,
+        lookups: Lookups,
+        prefix: Prefix,
+        rows: usize,
+    ) -> Self {
+        assert!(
+            rows.is_power_of_two() && rows <= KEYS,
+            "the rows in use are a power of two in the table"
+        );
         let (cursors, positions) = words.split_at_mut(KEYS / size_of::<u32>());
         Self {
             cursors: super::word_bytes(cursors).try_into().expect("one cursor per hash row"),
@@ -627,6 +641,7 @@ impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32> Tagged<'a, KEY
             lookups,
             prefix,
             multiplier: multiplier(Self::key_bytes(prefix)),
+            rows: rows - 1,
         }
     }
 
@@ -641,14 +656,15 @@ impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32> Tagged<'a, KEY
     }
 
     /// The key of the ring and the tag of the 8 bytes `word`: the top bits of the product, with the tag in the low 8.
+    /// The mask `rows` keeps the key in the rows that the stream uses.
     #[inline]
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the shift leaves the bits of the key and the tag, and the tag is the low 8"
     )]
-    const fn keyed(word: u64, multiplier: u64) -> (usize, u8) {
+    const fn keyed(word: u64, multiplier: u64, rows: usize) -> (usize, u8) {
         let h = (word.wrapping_mul(multiplier) >> (56 - KEYS.trailing_zeros())) as usize;
-        ((h >> 8) & (KEYS - 1), h as u8)
+        ((h >> 8) & rows & (KEYS - 1), h as u8)
     }
 
     /// The key of the ring and the tag of the bytes at `at`. A key of 4 bytes reads only those bytes.
@@ -659,7 +675,7 @@ impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32> Tagged<'a, KEY
         } else {
             load64(data, at)
         };
-        Self::keyed(word, self.multiplier)
+        Self::keyed(word, self.multiplier, self.rows)
     }
 }
 
@@ -723,7 +739,7 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<
         if range.is_empty() {
             return;
         }
-        let multiplier = self.multiplier;
+        let (multiplier, rows) = (self.multiplier, self.rows);
         let (cursors, positions, tags) = (&mut *self.cursors, &mut *self.positions, &mut *self.tags);
         // Each window of 8 contiguous bytes loads with no bounds check.
         let tail = data.tail(range.start);
@@ -734,7 +750,7 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<
                 cursors,
                 positions,
                 tags,
-                Self::keyed(u64::from_le_bytes(*word), multiplier),
+                Self::keyed(u64::from_le_bytes(*word), multiplier, rows),
                 value,
             );
             value = value.wrapping_add(1);

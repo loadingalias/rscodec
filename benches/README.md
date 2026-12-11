@@ -22,6 +22,7 @@ The command prints elapsed nanoseconds, total input and output bytes, and the nu
 Repeat `--vs` to measure several configurations at the same stack position in the same process.
 List a rival once when it qualifies against several rscodec qualities.
 Each encoder gets one pass over the same chunks. The command touches the output pages before each timer starts.
+It also encodes the last chunk once before the timer, so that each encoder starts with its tables, as a retained encoder does. [Retained encoders](#retained-encoders-in-the-single-run-driver)
 
 ```sh
 cargo bench --locked --bench brotli -- --once encode rscodec 4 benches/data/fetched/silesia/ooffice 4096 rotation --vs rscodec 5 --vs burli 5
@@ -2392,6 +2393,7 @@ One stack position, shipped build, qualities 5 and 6 against the plans of `5512e
 | `b200381` | 4 | 3 | 0 | 3 | 10 |
 | `b2b1a4c` | 2 | 1 | 2 | 3 | 8 |
 
+These screens gave each encoder new tables at the start of each rotation, which favored rscodec at 1 MiB by about 4% to 7%. [Retained encoders](#retained-encoders-in-the-single-run-driver)
 One pass does not resolve a case near the limit. At `b200381` on Graviton4, each codec took 1.2 to 2.2 times its earlier time in two processes: 64 KiB `xml` and a 512 B `reymont` session. They give 3 of the 10 cases.
 At `b2b1a4c`, one-call 1 MiB `nci` at quality 5 gives 4 of the 8 cases: 1.25 on Xeon and 1.09 on Graviton4 in the one pass.
 So the run at `b2b1a4c` then timed seven passes of the 16 groups with a case at 0.93 or more at `b200381`. The table gives the median time of rscodec over that of its fastest eligible rival.
@@ -2410,6 +2412,70 @@ Each other case of the 32 is at 1.01 or less. By these medians, the cases over 5
 The `mozilla` sessions face mbrotli quality 6, whose sessions write 142 bytes fewer than rscodec quality 6 and 411 fewer than quality 5. That byte step is 0.009% and 0.026%.
 On the Graviton4 host of this run, the 1 MiB cells of each codec took 3% to 18% more than on the host of the screen before. Compare times only inside one run.
 [Xeon](results/c307-brotli-b2b1a4c-xeon-screen.csv) · [Graviton4](results/c307-brotli-b2b1a4c-graviton4-screen.csv) · [Seven passes, Xeon](results/c307-brotli-b2b1a4c-xeon-near.csv) · [Seven passes, Graviton4](results/c307-brotli-b2b1a4c-graviton4-near.csv) · [Their plan](results/c307-brotli-b2b1a4c-xeon-near-plan.csv) · [`b200381`, Xeon](results/c307-brotli-b200381-xeon-screen.csv) · [`b200381`, Graviton4](results/c307-brotli-b200381-graviton4-screen.csv)
+
+### Retained Encoders in the Single-Run Driver
+
+The single-run driver made a new encoder for each rotation. A 1 MiB rotation has two chunks, so the first chunk paid for the setup of each encoder.
+mbrotli builds its tables at its first call, inside the timer. rscodec clears its lent tables before the timer, and a new rscodec encoder has no entries from an earlier stream.
+A server retains its encoder: its tables exist, and they hold the entries of the previous stream. The driver now encodes the last chunk once before the timer.
+
+| M1 Pro, 1 MiB, minimum of 3 to 6 runs | mbrotli quality 6 | mbrotli quality 7 | rscodec quality 5 | rscodec quality 6 |
+| --- | ---: | ---: | ---: | ---: |
+| `xml`, retained over new | 0.968 | 0.953 | 1.001 | 1.030 |
+| `samba`, retained over new | 0.964 | 0.961 | 1.020 | 1.021 |
+
+A retained rscodec encoder takes more time, because a search rejects the entries of the previous stream. So the screens put rscodec about 4% to 7% ahead of a server at 1 MiB. The bias is smaller than 0.5% at 64 KiB, where a rotation has 16 chunks.
+Seven warm passes at `b2b1a4c` confirmed it on both hosts. One-call 1 MiB `xml` at quality 5 took 1.095 of mbrotli quality 6 on Xeon and 1.092 on Graviton4, against 1.03 and 1.05 in the screens before.
+`samba` at quality 5 took 1.087 and 1.054. [M1 Pro runs](results/c307-brotli-warm-start-m1.csv) · [Warm Xeon screen](results/c307-brotli-b2b1a4c-xeon-warm-screen.csv) · [Warm Graviton4 screen](results/c307-brotli-b2b1a4c-graviton4-warm-screen.csv) · [Seven passes, Xeon](results/c307-brotli-b2b1a4c-xeon-warm-near.csv) · [Seven passes, Graviton4](results/c307-brotli-b2b1a4c-graviton4-warm-near.csv)
+
+### A Lazy Sample for Stored Meta-Blocks
+
+Google's test for a meta-block stored as it is reads one byte in 13 of the block, but only when its literals pass 99% of its bytes and it has few commands.
+The block builder took that sample during the parse, for every block. The close now takes it only when the test reads it. The block keeps its bytes in the history until it closes. All 174 cells keep their bytes.
+
+| Against `b2b1a4c`, median | 512 B | 4 KiB | 64 KiB | 1 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Xeon | 0.995 | 0.992 | 0.991 | 0.996 |
+| Graviton4 | 0.990 | 0.990 | 0.989 | 0.989 |
+
+The M1 Pro retired 1.5% fewer instructions at 1 MiB. [Paired times](results/c307-brotli-half-table-paired.csv)
+
+### Half the Long Rows for Text and Binary Data
+
+A Graviton4 profile of 1 MiB `xml` put the search of rscodec quality 6 at 33.3 cycles for each byte, against 29.5 for mbrotli quality 6 at the same depth.
+The tag compare there runs at 1.9 instructions for each cycle: it waits on memory. The long table had 65,536 rows. Google's encoder, and mbrotli with it, uses 32,768 for an input of 1 MiB.
+A long table of 32,768 rows gained at 1 MiB on both hosts. But 1 MiB `canada` then wrote 0.02% to 0.05% more than Google's encoder.
+So a mask now keeps the keys of text and binary data in the first 32,768 rows, and decimal data uses all of them. The workspace does not change.
+
+| Against the lazy sample, median at 1 MiB | Quality 5 | Quality 6 | Other sizes |
+| --- | ---: | ---: | ---: |
+| Xeon | 0.953 | 0.957 | 0.982 to 1.003 |
+| Graviton4 | 0.969 | 0.966 | 0.998 to 1.005 |
+
+1 MiB `mozilla` took 0.89 to 0.96, `sao` 0.92 to 0.95, and `xml` 0.96 to 0.98. 22 cells grow by 0.003% to 0.6%, each under its Google limit, and four decoders recover the streams of each quality at 1 MiB.
+Nine cells get a faster eligible rival. One-call `mozilla` at quality 5 now writes 1,595,745 bytes, 16 more than mbrotli quality 6. With mbrotli quality 6 as its rival, it projects to 1.08 on Xeon.
+[Paired times](results/c307-brotli-row-mask-paired.csv) · [Table of 32,768 rows](results/c307-brotli-half-table-paired.csv)
+
+Two distance candidates were tested and rejected:
+
+- A second set of 2 postfix bits in place of 1 kept every cell under its limit. It saved 1.1% on `sao` and 0.5% on `osdb`, and `mozilla` came back under mbrotli quality 6.
+  Its larger alphabet took 1.5% more time at 1 MiB and 1% more at 64 KiB on both hosts.
+- One candidate with no postfix bits grew `mr` by 2.2% and `sao` by 1.1%, and passed two Google limits at 64 KiB.
+
+### Depth of Quality 6 for Quality 5 Above 128 KiB
+
+A prototype gave quality 5 a long table of 32,768 rows of 32 positions, with the same workspace as 65,536 rows of 16.
+At 1 MiB quality 5 then writes fewer bytes than mbrotli quality 6, and its rival is mbrotli quality 7, as for quality 6. Each cell stays under its Google limit.
+On text and binary data above 128 KiB, quality 5 then writes the bytes of quality 6 with other hash bits. The prototype is not in the encoder: the user decides it.
+
+| Seven warm passes of the prototype | Xeon | Graviton4 |
+| --- | ---: | ---: |
+| 1 MiB `mozilla` sessions, qualities 5 and 6, against mbrotli quality 6 | 1.41 | 1.09 |
+| 1 MiB `canada`, quality 5, against mbrotli quality 6 | 1.013 | 1.028 |
+| 1 MiB `xml`, quality 5, against mbrotli quality 7 | 1.005 | 0.973 |
+| 4 KiB `sao`, quality 6, one call and session, against mbrotli quality 9 | 1.015 and 1.018 | 0.971 and 0.977 |
+
+Each other case of the 76 is at 1.00 or less. [Xeon screen](results/c307-brotli-q5-depth-xeon-screen.csv) · [Graviton4 screen](results/c307-brotli-q5-depth-graviton4-screen.csv) · [Seven passes, Xeon](results/c307-brotli-q5-depth-xeon-near.csv) · [Seven passes, Graviton4](results/c307-brotli-q5-depth-graviton4-near.csv) · [Plans](results/c307-brotli-q5-depth-xeon-screen-plan.csv)
 
 ### Stop Literal Models That Cannot Win
 

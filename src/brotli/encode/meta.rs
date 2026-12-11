@@ -393,9 +393,9 @@ pub(super) struct Builder {
     at: usize,
     p1: u8,
     p2: u8,
-    /// Google's sample for storing a meta-block as it is: one byte in 13, from the offset `samples`.
-    sample: [u32; 256],
-    samples: usize,
+    /// The bytes that Google's sample for storing a meta-block as it is covers: one in 13 of the bytes that the parse
+    /// passed. Only a meta-block of nearly only literals reads the sample, so the close takes it.
+    sampled: usize,
     /// The stream position from which the parse tests the next window for a signal, or none for literals.
     pub(super) next_check: usize,
     /// The first sample passed the test for slowly changing bytes.
@@ -431,8 +431,7 @@ impl Builder {
         at: 0,
         p1: 0,
         p2: 0,
-        sample: [0; 256],
-        samples: 0,
+        sampled: 0,
         next_check: 0,
         slow: false,
         literal_mode: None,
@@ -606,7 +605,7 @@ impl Builder {
             }
         }
         self.commands = to;
-        self.sample_to(data, base, parsed);
+        self.sampled = self.sampled.max(parsed - self.start);
     }
 
     /// Counts these literals once, including literals whose command will end in a later call.
@@ -793,27 +792,21 @@ impl Builder {
             .expect("the block has a running literal model")
     }
 
-    /// Takes the samples of the bytes of the meta-block before the stream position `parsed`.
-    fn sample_to(&mut self, data: impl InputBytes, base: usize, parsed: usize) {
-        let len = parsed - self.start;
-        let at = |offset: usize| data.byte(self.start + offset - base);
-        while self.samples < len {
-            self.sample[usize::from(at(self.samples))] += 1;
-            self.samples += 13;
-        }
-    }
-
     /// Whether to compress a meta-block of `len` bytes: not one of 2 bytes or less, nor one of nearly only literals
-    /// whose sampled cost is near 8 bits each.
-    fn should_compress(&self, len: usize, commands: usize) -> bool {
+    /// whose sampled cost is near 8 bits each. `data` holds the stream from the position `base`.
+    fn should_compress(&self, data: impl InputBytes, base: usize, len: usize, commands: usize) -> bool {
         if len <= 2 {
             return false;
         }
         if commands < (len >> 8) + 2 && self.literals * 100 > len * 99 {
+            let mut sample = [0_u32; 256];
+            for offset in (0..self.sampled).step_by(13) {
+                sample[usize::from(data.byte(self.start + offset - base))] += 1;
+            }
             // 7.92 bits a byte over a sample of one byte in 13.
             #[expect(clippy::cast_possible_wrap, reason = "a meta-block holds at most 2^24 bytes")]
             let limit = (bits(len as i64) * 792) / 1300;
-            if entropy(&self.sample) > limit {
+            if entropy(&sample) > limit {
                 return false;
             }
         }
@@ -840,7 +833,7 @@ impl Builder {
             return self.close_literal(areas, end, last, w, carried, scratch);
         }
         let len = end - self.start;
-        self.sample_to(data, base, end);
+        self.sampled = self.sampled.max(len);
         let mut closed = Closed {
             start: self.start,
             len,
@@ -856,7 +849,7 @@ impl Builder {
             command: Shape::default(),
             distance: Shape::default(),
         };
-        if !self.should_compress(len, self.commands) {
+        if !self.should_compress(data, base, len, self.commands) {
             return closed;
         }
         let command_count = self.command.finish(&mut areas.command);

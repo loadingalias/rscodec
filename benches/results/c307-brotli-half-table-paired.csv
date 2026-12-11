@@ -1,0 +1,1441 @@
+host,input,chunk_bytes,quality,calling_mode,build,output_bytes,min_ns,median_ns
+Graviton4,dickens,512,5,one call,b2b1a4c,590824,53325986,54083878
+Graviton4,dickens,512,5,one call,lazy sample,590824,52892751,53389273
+Graviton4,dickens,512,5,one call,lazy sample with half the long rows for all data,590824,52830435,53556052
+Graviton4,dickens,512,5,session,b2b1a4c,590824,53895313,62378301
+Graviton4,dickens,512,5,session,lazy sample,590824,52880376,63145790
+Graviton4,dickens,512,5,session,lazy sample with half the long rows for all data,590824,53030236,53734083
+Graviton4,dickens,512,6,one call,b2b1a4c,590824,54532154,54732377
+Graviton4,dickens,512,6,one call,lazy sample,590824,53548248,53709523
+Graviton4,dickens,512,6,one call,lazy sample with half the long rows for all data,590824,53741778,53987901
+Graviton4,dickens,512,6,session,b2b1a4c,590824,55349461,55509126
+Graviton4,dickens,512,6,session,lazy sample,590824,53977218,54471788
+Graviton4,dickens,512,6,session,lazy sample with half the long rows for all data,590824,53684737,54125931
+Graviton4,dickens,4096,5,one call,b2b1a4c,468658,36389681,36607802
+Graviton4,dickens,4096,5,one call,lazy sample,468658,36067778,36161960
+Graviton4,dickens,4096,5,one call,lazy sample with half the long rows for all data,468658,36044164,36163049
+Graviton4,dickens,4096,5,session,b2b1a4c,468658,36234538,36623019
+Graviton4,dickens,4096,5,session,lazy sample,468658,35757621,35917322
+Graviton4,dickens,4096,5,session,lazy sample with half the long rows for all data,468658,36159892,36315321
+Graviton4,dickens,4096,6,one call,b2b1a4c,468657,36802037,37001547
+Graviton4,dickens,4096,6,one call,lazy sample,468657,36143968,36374344
+Graviton4,dickens,4096,6,one call,lazy sample with half the long rows for all data,468657,36274243,36599376
+Graviton4,dickens,4096,6,session,b2b1a4c,468657,37325681,37482388
+Graviton4,dickens,4096,6,session,lazy sample,468657,36742246,36966033
+Graviton4,dickens,4096,6,session,lazy sample with half the long rows for all data,468657,36484403,36646879
+Graviton4,dickens,65536,5,one call,b2b1a4c,390935,30701427,30932099
+Graviton4,dickens,65536,5,one call,lazy sample,390935,30197818,30413984
+Graviton4,dickens,65536,5,one call,lazy sample with half the long rows for all data,390935,30575955,30610168
+Graviton4,dickens,65536,5,session,b2b1a4c,390935,30795065,31105482
+Graviton4,dickens,65536,5,session,lazy sample,390935,30360444,30564458
+Graviton4,dickens,65536,5,session,lazy sample with half the long rows for all data,390935,30717661,30969833
+Graviton4,dickens,65536,6,one call,b2b1a4c,390760,31136610,31630970
+Graviton4,dickens,65536,6,one call,lazy sample,390760,31123906,31466612
+Graviton4,dickens,65536,6,one call,lazy sample with half the long rows for all data,390760,30860088,30995100
+Graviton4,dickens,65536,6,session,b2b1a4c,390760,31161875,31501223
+Graviton4,dickens,65536,6,session,lazy sample,390760,31022942,31417282
+Graviton4,dickens,65536,6,session,lazy sample with half the long rows for all data,390760,30861426,31427530
+Graviton4,dickens,1048576,5,one call,b2b1a4c,691414,46863160,47577977
+Graviton4,dickens,1048576,5,one call,lazy sample,691414,46439105,46962619
+Graviton4,dickens,1048576,5,one call,lazy sample with half the long rows for all data,695737,44986768,45226213
+Graviton4,dickens,1048576,5,session,b2b1a4c,691414,48151510,48386758
+Graviton4,dickens,1048576,5,session,lazy sample,691414,47261920,47856733
+Graviton4,dickens,1048576,5,session,lazy sample with half the long rows for all data,695737,45897728,45988993
+Graviton4,dickens,1048576,6,one call,b2b1a4c,684635,53361090,53652828
+Graviton4,dickens,1048576,6,one call,lazy sample,684635,52173040,52910120
+Graviton4,dickens,1048576,6,one call,lazy sample with half the long rows for all data,686191,50718266,50983551
+Graviton4,dickens,1048576,6,session,b2b1a4c,684635,53218078,54238434
+Graviton4,dickens,1048576,6,session,lazy sample,684635,52802939,53177470
+Graviton4,dickens,1048576,6,session,lazy sample with half the long rows for all data,686191,50801819,51242295
+Graviton4,mozilla,512,5,one call,b2b1a4c,749384,27799879,28009263
+Graviton4,mozilla,512,5,one call,lazy sample,749384,27453626,27671033
+Graviton4,mozilla,512,5,one call,lazy sample with half the long rows for all data,749384,27540439,27680120
+Graviton4,mozilla,512,5,session,b2b1a4c,749384,27794113,27988597
+Graviton4,mozilla,512,5,session,lazy sample,749384,27423290,27708810
+Graviton4,mozilla,512,5,session,lazy sample with half the long rows for all data,749384,27566442,27737203
+Graviton4,mozilla,512,6,one call,b2b1a4c,749384,28850948,29191774
+Graviton4,mozilla,512,6,one call,lazy sample,749384,28571636,29055623
+Graviton4,mozilla,512,6,one call,lazy sample with half the long rows for all data,749384,28298657,28473490
+Graviton4,mozilla,512,6,session,b2b1a4c,749384,28798594,29053273
+Graviton4,mozilla,512,6,session,lazy sample,749384,28340829,28815645
+Graviton4,mozilla,512,6,session,lazy sample with half the long rows for all data,749384,28235496,28825544
+Graviton4,mozilla,4096,5,one call,b2b1a4c,685404,14893625,15044233
+Graviton4,mozilla,4096,5,one call,lazy sample,685404,14956822,15020712
+Graviton4,mozilla,4096,5,one call,lazy sample with half the long rows for all data,685404,14927528,15094852
+Graviton4,mozilla,4096,5,session,b2b1a4c,685404,14968838,15106794
+Graviton4,mozilla,4096,5,session,lazy sample,685404,14918049,15017128
+Graviton4,mozilla,4096,5,session,lazy sample with half the long rows for all data,685404,15017267,15104185
+Graviton4,mozilla,4096,6,one call,b2b1a4c,685404,15181466,15308883
+Graviton4,mozilla,4096,6,one call,lazy sample,685404,15196579,15217300
+Graviton4,mozilla,4096,6,one call,lazy sample with half the long rows for all data,685404,15026369,15048119
+Graviton4,mozilla,4096,6,session,b2b1a4c,685404,15243122,15603257
+Graviton4,mozilla,4096,6,session,lazy sample,685404,15306493,15398088
+Graviton4,mozilla,4096,6,session,lazy sample with half the long rows for all data,685404,15361603,15650136
+Graviton4,mozilla,65536,5,one call,b2b1a4c,658657,10168856,10190429
+Graviton4,mozilla,65536,5,one call,lazy sample,658657,9983322,10020243
+Graviton4,mozilla,65536,5,one call,lazy sample with half the long rows for all data,658657,10155659,10193215
+Graviton4,mozilla,65536,5,session,b2b1a4c,658657,10558507,10621177
+Graviton4,mozilla,65536,5,session,lazy sample,658657,10491954,10581342
+Graviton4,mozilla,65536,5,session,lazy sample with half the long rows for all data,658657,10398810,10435771
+Graviton4,mozilla,65536,6,one call,b2b1a4c,658649,10377948,10413533
+Graviton4,mozilla,65536,6,one call,lazy sample,658649,10270584,10299551
+Graviton4,mozilla,65536,6,one call,lazy sample with half the long rows for all data,658649,10280616,10324795
+Graviton4,mozilla,65536,6,session,b2b1a4c,658649,10702790,10724887
+Graviton4,mozilla,65536,6,session,lazy sample,658649,10602796,10623985
+Graviton4,mozilla,65536,6,session,lazy sample with half the long rows for all data,658649,10658848,10693283
+Graviton4,mozilla,1048576,5,one call,b2b1a4c,1595630,18231543,18509337
+Graviton4,mozilla,1048576,5,one call,lazy sample,1595630,17892580,18206070
+Graviton4,mozilla,1048576,5,one call,lazy sample with half the long rows for all data,1595723,16389557,16506510
+Graviton4,mozilla,1048576,5,session,b2b1a4c,1595630,19262033,19734962
+Graviton4,mozilla,1048576,5,session,lazy sample,1595630,18850282,19164879
+Graviton4,mozilla,1048576,5,session,lazy sample with half the long rows for all data,1595723,17233299,17411083
+Graviton4,mozilla,1048576,6,one call,b2b1a4c,1595361,21955257,22651872
+Graviton4,mozilla,1048576,6,one call,lazy sample,1595361,20726822,22511512
+Graviton4,mozilla,1048576,6,one call,lazy sample with half the long rows for all data,1595367,20236180,20839830
+Graviton4,mozilla,1048576,6,session,b2b1a4c,1595361,22287227,24626458
+Graviton4,mozilla,1048576,6,session,lazy sample,1595361,21681132,23639673
+Graviton4,mozilla,1048576,6,session,lazy sample with half the long rows for all data,1595367,21312799,21821017
+Graviton4,mr,512,5,one call,b2b1a4c,439063,38148352,38621583
+Graviton4,mr,512,5,one call,lazy sample,439063,37893893,38426295
+Graviton4,mr,512,5,one call,lazy sample with half the long rows for all data,439063,37993117,38213242
+Graviton4,mr,512,5,session,b2b1a4c,439063,38145567,38412997
+Graviton4,mr,512,5,session,lazy sample,439063,37774776,38241570
+Graviton4,mr,512,5,session,lazy sample with half the long rows for all data,439063,37718731,37866847
+Graviton4,mr,512,6,one call,b2b1a4c,439063,38274438,38807981
+Graviton4,mr,512,6,one call,lazy sample,439063,37786736,38092568
+Graviton4,mr,512,6,one call,lazy sample with half the long rows for all data,439063,37874130,38419596
+Graviton4,mr,512,6,session,b2b1a4c,439063,38043102,38699912
+Graviton4,mr,512,6,session,lazy sample,439063,37710285,38347034
+Graviton4,mr,512,6,session,lazy sample with half the long rows for all data,439063,37887136,38221042
+Graviton4,mr,4096,5,one call,b2b1a4c,364713,24440666,24548779
+Graviton4,mr,4096,5,one call,lazy sample,364713,24220855,24286433
+Graviton4,mr,4096,5,one call,lazy sample with half the long rows for all data,364713,24247946,24287209
+Graviton4,mr,4096,5,session,b2b1a4c,364713,24580355,24732326
+Graviton4,mr,4096,5,session,lazy sample,364713,24199703,24378048
+Graviton4,mr,4096,5,session,lazy sample with half the long rows for all data,364713,24395105,24497887
+Graviton4,mr,4096,6,one call,b2b1a4c,364713,24923239,25526216
+Graviton4,mr,4096,6,one call,lazy sample,364713,24666114,25042913
+Graviton4,mr,4096,6,one call,lazy sample with half the long rows for all data,364713,24477019,25104424
+Graviton4,mr,4096,6,session,b2b1a4c,364713,24840264,25566431
+Graviton4,mr,4096,6,session,lazy sample,364713,24952160,25140240
+Graviton4,mr,4096,6,session,lazy sample with half the long rows for all data,364713,24986996,25464563
+Graviton4,mr,65536,5,one call,b2b1a4c,303102,19294379,19421610
+Graviton4,mr,65536,5,one call,lazy sample,303102,19219266,19339680
+Graviton4,mr,65536,5,one call,lazy sample with half the long rows for all data,303102,19203680,19317926
+Graviton4,mr,65536,5,session,b2b1a4c,303102,19713966,19836896
+Graviton4,mr,65536,5,session,lazy sample,303102,19495474,19592606
+Graviton4,mr,65536,5,session,lazy sample with half the long rows for all data,303102,19475007,19656653
+Graviton4,mr,65536,6,one call,b2b1a4c,303070,19474379,19729252
+Graviton4,mr,65536,6,one call,lazy sample,303070,19303526,19727121
+Graviton4,mr,65536,6,one call,lazy sample with half the long rows for all data,303070,19457970,19643946
+Graviton4,mr,65536,6,session,b2b1a4c,303070,19902867,19998468
+Graviton4,mr,65536,6,session,lazy sample,303070,19786018,19916525
+Graviton4,mr,65536,6,session,lazy sample with half the long rows for all data,303070,19784131,20078734
+Graviton4,mr,1048576,5,one call,b2b1a4c,604740,31406591,31948598
+Graviton4,mr,1048576,5,one call,lazy sample,604740,31112519,31482656
+Graviton4,mr,1048576,5,one call,lazy sample with half the long rows for all data,605035,30207531,30675443
+Graviton4,mr,1048576,5,session,b2b1a4c,604740,32066028,32160719
+Graviton4,mr,1048576,5,session,lazy sample,604740,31787039,32237413
+Graviton4,mr,1048576,5,session,lazy sample with half the long rows for all data,605035,30871901,31106205
+Graviton4,mr,1048576,6,one call,b2b1a4c,603553,36290664,36413411
+Graviton4,mr,1048576,6,one call,lazy sample,603553,35794546,36254946
+Graviton4,mr,1048576,6,one call,lazy sample with half the long rows for all data,603704,34620621,35042261
+Graviton4,mr,1048576,6,session,b2b1a4c,603553,37159908,37285897
+Graviton4,mr,1048576,6,session,lazy sample,603553,36753590,37221513
+Graviton4,mr,1048576,6,session,lazy sample with half the long rows for all data,603704,35763386,35951281
+Graviton4,nci,512,5,one call,b2b1a4c,236219,25631092,25724448
+Graviton4,nci,512,5,one call,lazy sample,236219,25301523,25407144
+Graviton4,nci,512,5,one call,lazy sample with half the long rows for all data,236219,25322314,25407342
+Graviton4,nci,512,5,session,b2b1a4c,236219,25655681,25761920
+Graviton4,nci,512,5,session,lazy sample,236219,25247486,25355124
+Graviton4,nci,512,5,session,lazy sample with half the long rows for all data,236219,25222707,25434371
+Graviton4,nci,512,6,one call,b2b1a4c,236219,25558258,25652970
+Graviton4,nci,512,6,one call,lazy sample,236219,24990481,25295952
+Graviton4,nci,512,6,one call,lazy sample with half the long rows for all data,236219,24906807,25256725
+Graviton4,nci,512,6,session,b2b1a4c,236219,25588882,25721556
+Graviton4,nci,512,6,session,lazy sample,236219,25228112,25300758
+Graviton4,nci,512,6,session,lazy sample with half the long rows for all data,236219,25111360,25191570
+Graviton4,nci,4096,5,one call,b2b1a4c,156486,17836265,17905672
+Graviton4,nci,4096,5,one call,lazy sample,156486,17595704,17615991
+Graviton4,nci,4096,5,one call,lazy sample with half the long rows for all data,156486,17661607,17720857
+Graviton4,nci,4096,5,session,b2b1a4c,156486,17709763,17843512
+Graviton4,nci,4096,5,session,lazy sample,156486,17432661,17555151
+Graviton4,nci,4096,5,session,lazy sample with half the long rows for all data,156486,17542757,17651013
+Graviton4,nci,4096,6,one call,b2b1a4c,156486,17807266,17889682
+Graviton4,nci,4096,6,one call,lazy sample,156486,17533294,17641383
+Graviton4,nci,4096,6,one call,lazy sample with half the long rows for all data,156486,17471597,17670990
+Graviton4,nci,4096,6,session,b2b1a4c,156486,17900531,17995649
+Graviton4,nci,4096,6,session,lazy sample,156486,17574716,17784183
+Graviton4,nci,4096,6,session,lazy sample with half the long rows for all data,156486,17575331,17736652
+Graviton4,nci,65536,5,one call,b2b1a4c,95307,12915452,12952811
+Graviton4,nci,65536,5,one call,lazy sample,95307,12659257,12747152
+Graviton4,nci,65536,5,one call,lazy sample with half the long rows for all data,95307,12785632,12857927
+Graviton4,nci,65536,5,session,b2b1a4c,95307,13030547,13110338
+Graviton4,nci,65536,5,session,lazy sample,95307,12802283,12890117
+Graviton4,nci,65536,5,session,lazy sample with half the long rows for all data,95307,12957808,12987281
+Graviton4,nci,65536,6,one call,b2b1a4c,95289,13207481,13250196
+Graviton4,nci,65536,6,one call,lazy sample,95289,12941937,13081739
+Graviton4,nci,65536,6,one call,lazy sample with half the long rows for all data,95289,12944385,13089410
+Graviton4,nci,65536,6,session,b2b1a4c,95289,13374268,13451173
+Graviton4,nci,65536,6,session,lazy sample,95289,13234265,13303387
+Graviton4,nci,65536,6,session,lazy sample with half the long rows for all data,95289,13181258,13244661
+Graviton4,nci,1048576,5,one call,b2b1a4c,163633,20949104,21274424
+Graviton4,nci,1048576,5,one call,lazy sample,163633,20532621,21008978
+Graviton4,nci,1048576,5,one call,lazy sample with half the long rows for all data,163737,20912620,21052618
+Graviton4,nci,1048576,5,session,b2b1a4c,163633,21002821,21587666
+Graviton4,nci,1048576,5,session,lazy sample,163633,20938094,21166770
+Graviton4,nci,1048576,5,session,lazy sample with half the long rows for all data,163737,20943954,21300822
+Graviton4,nci,1048576,6,one call,b2b1a4c,161528,23345589,23654021
+Graviton4,nci,1048576,6,one call,lazy sample,161528,22819673,23272210
+Graviton4,nci,1048576,6,one call,lazy sample with half the long rows for all data,161548,22741413,23120453
+Graviton4,nci,1048576,6,session,b2b1a4c,161528,23340601,23649629
+Graviton4,nci,1048576,6,session,lazy sample,161528,23005811,23573231
+Graviton4,nci,1048576,6,session,lazy sample with half the long rows for all data,161548,22814804,23197315
+Graviton4,ooffice,512,5,one call,b2b1a4c,845094,46100769,46147256
+Graviton4,ooffice,512,5,one call,lazy sample,845094,45974082,46103537
+Graviton4,ooffice,512,5,one call,lazy sample with half the long rows for all data,845094,45893081,45922627
+Graviton4,ooffice,512,5,session,b2b1a4c,845094,46057692,46296455
+Graviton4,ooffice,512,5,session,lazy sample,845094,45972028,46170634
+Graviton4,ooffice,512,5,session,lazy sample with half the long rows for all data,845094,45866353,46033493
+Graviton4,ooffice,512,6,one call,b2b1a4c,845094,47103532,47176737
+Graviton4,ooffice,512,6,one call,lazy sample,845094,46802138,46841217
+Graviton4,ooffice,512,6,one call,lazy sample with half the long rows for all data,845094,46668309,46705606
+Graviton4,ooffice,512,6,session,b2b1a4c,845094,46989260,47038641
+Graviton4,ooffice,512,6,session,lazy sample,845094,46695629,46719243
+Graviton4,ooffice,512,6,session,lazy sample with half the long rows for all data,845094,46458409,46487002
+Graviton4,ooffice,4096,5,one call,b2b1a4c,671667,32549984,32579740
+Graviton4,ooffice,4096,5,one call,lazy sample,671667,32304669,32313765
+Graviton4,ooffice,4096,5,one call,lazy sample with half the long rows for all data,671667,32570959,32622305
+Graviton4,ooffice,4096,5,session,b2b1a4c,671667,32744104,32777694
+Graviton4,ooffice,4096,5,session,lazy sample,671667,32477828,32505333
+Graviton4,ooffice,4096,5,session,lazy sample with half the long rows for all data,671667,32580869,32615081
+Graviton4,ooffice,4096,6,one call,b2b1a4c,671693,33544756,33596502
+Graviton4,ooffice,4096,6,one call,lazy sample,671693,33327258,33356410
+Graviton4,ooffice,4096,6,one call,lazy sample with half the long rows for all data,671693,33380997,33420905
+Graviton4,ooffice,4096,6,session,b2b1a4c,671693,33527241,33672026
+Graviton4,ooffice,4096,6,session,lazy sample,671693,33291114,33347374
+Graviton4,ooffice,4096,6,session,lazy sample with half the long rows for all data,671693,33286538,33512908
+Graviton4,ooffice,65536,5,one call,b2b1a4c,583244,29769419,29858449
+Graviton4,ooffice,65536,5,one call,lazy sample,583244,29420362,29477728
+Graviton4,ooffice,65536,5,one call,lazy sample with half the long rows for all data,583244,29433317,29481781
+Graviton4,ooffice,65536,5,session,b2b1a4c,583244,30120938,32540575
+Graviton4,ooffice,65536,5,session,lazy sample,583244,29808069,29964026
+Graviton4,ooffice,65536,5,session,lazy sample with half the long rows for all data,583244,29884109,30163943
+Graviton4,ooffice,65536,6,one call,b2b1a4c,583215,30696138,30929468
+Graviton4,ooffice,65536,6,one call,lazy sample,583215,30422673,30564694
+Graviton4,ooffice,65536,6,one call,lazy sample with half the long rows for all data,583215,30398552,30604584
+Graviton4,ooffice,65536,6,session,b2b1a4c,583215,31218017,31440063
+Graviton4,ooffice,65536,6,session,lazy sample,583215,30838935,31024314
+Graviton4,ooffice,65536,6,session,lazy sample with half the long rows for all data,583215,30808296,31029053
+Graviton4,ooffice,1048576,5,one call,b2b1a4c,1052908,58933763,59547825
+Graviton4,ooffice,1048576,5,one call,lazy sample,1052908,58281653,58441160
+Graviton4,ooffice,1048576,5,one call,lazy sample with half the long rows for all data,1056893,54849256,55173079
+Graviton4,ooffice,1048576,5,session,b2b1a4c,1052908,58652381,59495718
+Graviton4,ooffice,1048576,5,session,lazy sample,1052908,58117921,58691985
+Graviton4,ooffice,1048576,5,session,lazy sample with half the long rows for all data,1056893,55193778,55581807
+Graviton4,ooffice,1048576,6,one call,b2b1a4c,1050013,65905135,67142873
+Graviton4,ooffice,1048576,6,one call,lazy sample,1050013,63208611,66608319
+Graviton4,ooffice,1048576,6,one call,lazy sample with half the long rows for all data,1051193,61635461,62637448
+Graviton4,ooffice,1048576,6,session,b2b1a4c,1050013,67004871,70698345
+Graviton4,ooffice,1048576,6,session,lazy sample,1050013,65971806,69371982
+Graviton4,ooffice,1048576,6,session,lazy sample with half the long rows for all data,1051193,63050559,63589220
+Graviton4,osdb,512,5,one call,b2b1a4c,933760,38796210,39025060
+Graviton4,osdb,512,5,one call,lazy sample,933760,38644863,38810675
+Graviton4,osdb,512,5,one call,lazy sample with half the long rows for all data,933760,38452140,38594409
+Graviton4,osdb,512,5,session,b2b1a4c,933760,38593509,38722598
+Graviton4,osdb,512,5,session,lazy sample,933760,38207917,38285762
+Graviton4,osdb,512,5,session,lazy sample with half the long rows for all data,933760,38157657,38302732
+Graviton4,osdb,512,6,one call,b2b1a4c,933760,38953838,39446701
+Graviton4,osdb,512,6,one call,lazy sample,933760,38602982,39228594
+Graviton4,osdb,512,6,one call,lazy sample with half the long rows for all data,933760,38687565,39351445
+Graviton4,osdb,512,6,session,b2b1a4c,933760,39096760,39499872
+Graviton4,osdb,512,6,session,lazy sample,933760,41503672,41969054
+Graviton4,osdb,512,6,session,lazy sample with half the long rows for all data,933760,41368105,41878681
+Graviton4,osdb,4096,5,one call,b2b1a4c,744204,26816711,27163872
+Graviton4,osdb,4096,5,one call,lazy sample,744204,26786161,27102268
+Graviton4,osdb,4096,5,one call,lazy sample with half the long rows for all data,744204,26818067,26945037
+Graviton4,osdb,4096,5,session,b2b1a4c,744204,26912258,27004980
+Graviton4,osdb,4096,5,session,lazy sample,744204,26536208,26594426
+Graviton4,osdb,4096,5,session,lazy sample with half the long rows for all data,744204,26753177,26825194
+Graviton4,osdb,4096,6,one call,b2b1a4c,744204,27247143,27279058
+Graviton4,osdb,4096,6,one call,lazy sample,744204,26951896,27056088
+Graviton4,osdb,4096,6,one call,lazy sample with half the long rows for all data,744204,27137044,27217244
+Graviton4,osdb,4096,6,session,b2b1a4c,744204,27386236,27518949
+Graviton4,osdb,4096,6,session,lazy sample,744204,27260233,27363271
+Graviton4,osdb,4096,6,session,lazy sample with half the long rows for all data,744204,27083168,27215828
+Graviton4,osdb,65536,5,one call,b2b1a4c,417771,18616557,18656182
+Graviton4,osdb,65536,5,one call,lazy sample,417771,18610454,18649370
+Graviton4,osdb,65536,5,one call,lazy sample with half the long rows for all data,417771,18639440,18752660
+Graviton4,osdb,65536,5,session,b2b1a4c,417771,19069617,19153989
+Graviton4,osdb,65536,5,session,lazy sample,417771,18807405,18866121
+Graviton4,osdb,65536,5,session,lazy sample with half the long rows for all data,417771,18959712,19054398
+Graviton4,osdb,65536,6,one call,b2b1a4c,417739,19164774,19189983
+Graviton4,osdb,65536,6,one call,lazy sample,417739,18962511,18995699
+Graviton4,osdb,65536,6,one call,lazy sample with half the long rows for all data,417739,19067768,19124228
+Graviton4,osdb,65536,6,session,b2b1a4c,417739,19628834,19713091
+Graviton4,osdb,65536,6,session,lazy sample,417739,19452479,19642054
+Graviton4,osdb,65536,6,session,lazy sample with half the long rows for all data,417739,19531841,19627066
+Graviton4,osdb,1048576,5,one call,b2b1a4c,679885,41538339,42473103
+Graviton4,osdb,1048576,5,one call,lazy sample,679885,41271915,42117805
+Graviton4,osdb,1048576,5,one call,lazy sample with half the long rows for all data,681639,39836011,40050904
+Graviton4,osdb,1048576,5,session,b2b1a4c,679885,42002765,43435192
+Graviton4,osdb,1048576,5,session,lazy sample,679885,41288145,42636879
+Graviton4,osdb,1048576,5,session,lazy sample with half the long rows for all data,681639,40448075,40595716
+Graviton4,osdb,1048576,6,one call,b2b1a4c,673265,48230327,48896701
+Graviton4,osdb,1048576,6,one call,lazy sample,673265,46210979,48301711
+Graviton4,osdb,1048576,6,one call,lazy sample with half the long rows for all data,674826,45681696,46611894
+Graviton4,osdb,1048576,6,session,b2b1a4c,673265,47780215,49013614
+Graviton4,osdb,1048576,6,session,lazy sample,673265,46777496,47932353
+Graviton4,osdb,1048576,6,session,lazy sample with half the long rows for all data,674826,46543037,46884020
+Graviton4,reymont,512,5,one call,b2b1a4c,568842,45239375,45307324
+Graviton4,reymont,512,5,one call,lazy sample,568842,44570905,44599425
+Graviton4,reymont,512,5,one call,lazy sample with half the long rows for all data,568842,44575703,44637708
+Graviton4,reymont,512,5,session,b2b1a4c,568842,45281794,45377155
+Graviton4,reymont,512,5,session,lazy sample,568842,44759786,44812502
+Graviton4,reymont,512,5,session,lazy sample with half the long rows for all data,568842,44553774,44618410
+Graviton4,reymont,512,6,one call,b2b1a4c,568842,46059017,46314279
+Graviton4,reymont,512,6,one call,lazy sample,568842,45038449,45698638
+Graviton4,reymont,512,6,one call,lazy sample with half the long rows for all data,568842,45354339,45689710
+Graviton4,reymont,512,6,session,b2b1a4c,568842,46212617,46671704
+Graviton4,reymont,512,6,session,lazy sample,568842,45323963,45903316
+Graviton4,reymont,512,6,session,lazy sample with half the long rows for all data,568842,45591051,46136841
+Graviton4,reymont,4096,5,one call,b2b1a4c,395348,30953648,31117287
+Graviton4,reymont,4096,5,one call,lazy sample,395348,30426613,30502915
+Graviton4,reymont,4096,5,one call,lazy sample with half the long rows for all data,395348,30726499,30870947
+Graviton4,reymont,4096,5,session,b2b1a4c,395348,31069427,31220862
+Graviton4,reymont,4096,5,session,lazy sample,395348,30722621,30849137
+Graviton4,reymont,4096,5,session,lazy sample with half the long rows for all data,395348,30755224,30891228
+Graviton4,reymont,4096,6,one call,b2b1a4c,395341,31206099,31356831
+Graviton4,reymont,4096,6,one call,lazy sample,395341,30720889,31192970
+Graviton4,reymont,4096,6,one call,lazy sample with half the long rows for all data,395341,30707994,31044853
+Graviton4,reymont,4096,6,session,b2b1a4c,395341,30997481,31356124
+Graviton4,reymont,4096,6,session,lazy sample,395341,30730590,30943774
+Graviton4,reymont,4096,6,session,lazy sample with half the long rows for all data,395341,30619418,30938590
+Graviton4,reymont,65536,5,one call,b2b1a4c,298148,27338803,27415320
+Graviton4,reymont,65536,5,one call,lazy sample,298148,26815664,26971511
+Graviton4,reymont,65536,5,one call,lazy sample with half the long rows for all data,298148,27110610,27217243
+Graviton4,reymont,65536,5,session,b2b1a4c,298148,27385515,27467155
+Graviton4,reymont,65536,5,session,lazy sample,298148,26878663,26922714
+Graviton4,reymont,65536,5,session,lazy sample with half the long rows for all data,298148,27209873,27251617
+Graviton4,reymont,65536,6,one call,b2b1a4c,297896,27517766,27699043
+Graviton4,reymont,65536,6,one call,lazy sample,297896,27482232,27561605
+Graviton4,reymont,65536,6,one call,lazy sample with half the long rows for all data,297896,27357966,27522437
+Graviton4,reymont,65536,6,session,b2b1a4c,297896,27667520,27850337
+Graviton4,reymont,65536,6,session,lazy sample,297896,27568990,27759435
+Graviton4,reymont,65536,6,session,lazy sample with half the long rows for all data,297896,27594550,27807454
+Graviton4,reymont,1048576,5,one call,b2b1a4c,527804,40935403,41712017
+Graviton4,reymont,1048576,5,one call,lazy sample,527804,40503099,41169179
+Graviton4,reymont,1048576,5,one call,lazy sample with half the long rows for all data,529598,39766971,39894049
+Graviton4,reymont,1048576,5,session,b2b1a4c,527804,40682860,41667525
+Graviton4,reymont,1048576,5,session,lazy sample,527804,40026159,41286488
+Graviton4,reymont,1048576,5,session,lazy sample with half the long rows for all data,529598,39782931,40494805
+Graviton4,reymont,1048576,6,one call,b2b1a4c,517398,46156990,47394801
+Graviton4,reymont,1048576,6,one call,lazy sample,517398,45614206,46777988
+Graviton4,reymont,1048576,6,one call,lazy sample with half the long rows for all data,518484,45134504,45772005
+Graviton4,reymont,1048576,6,session,b2b1a4c,517398,45832831,46548922
+Graviton4,reymont,1048576,6,session,lazy sample,517398,45611609,46518697
+Graviton4,reymont,1048576,6,session,lazy sample with half the long rows for all data,518484,45118023,45676788
+Graviton4,samba,512,5,one call,b2b1a4c,530005,38277148,38373992
+Graviton4,samba,512,5,one call,lazy sample,530005,38011409,38126160
+Graviton4,samba,512,5,one call,lazy sample with half the long rows for all data,530005,37827603,37975339
+Graviton4,samba,512,5,session,b2b1a4c,530005,38270151,38717981
+Graviton4,samba,512,5,session,lazy sample,530005,38124184,38574112
+Graviton4,samba,512,5,session,lazy sample with half the long rows for all data,530005,37858844,38301987
+Graviton4,samba,512,6,one call,b2b1a4c,530005,38531869,38889296
+Graviton4,samba,512,6,one call,lazy sample,530005,37905166,38048997
+Graviton4,samba,512,6,one call,lazy sample with half the long rows for all data,530005,37905361,38460699
+Graviton4,samba,512,6,session,b2b1a4c,530005,38739610,39027852
+Graviton4,samba,512,6,session,lazy sample,530005,38224545,38508964
+Graviton4,samba,512,6,session,lazy sample with half the long rows for all data,530005,37978381,38198238
+Graviton4,samba,4096,5,one call,b2b1a4c,381040,22250617,22267823
+Graviton4,samba,4096,5,one call,lazy sample,381040,22198331,22212186
+Graviton4,samba,4096,5,one call,lazy sample with half the long rows for all data,381040,22230218,22248997
+Graviton4,samba,4096,5,session,b2b1a4c,381040,22281320,22316202
+Graviton4,samba,4096,5,session,lazy sample,381040,22298320,22330594
+Graviton4,samba,4096,5,session,lazy sample with half the long rows for all data,381040,22228390,22264005
+Graviton4,samba,4096,6,one call,b2b1a4c,381040,22663329,22825691
+Graviton4,samba,4096,6,one call,lazy sample,381040,22443102,22782963
+Graviton4,samba,4096,6,one call,lazy sample with half the long rows for all data,381040,22342302,22520080
+Graviton4,samba,4096,6,session,b2b1a4c,381040,22716880,23117024
+Graviton4,samba,4096,6,session,lazy sample,381040,22530792,22833444
+Graviton4,samba,4096,6,session,lazy sample with half the long rows for all data,381040,22286019,22611577
+Graviton4,samba,65536,5,one call,b2b1a4c,320140,17828766,17892907
+Graviton4,samba,65536,5,one call,lazy sample,320140,17680242,17745005
+Graviton4,samba,65536,5,one call,lazy sample with half the long rows for all data,320140,17629063,17686398
+Graviton4,samba,65536,5,session,b2b1a4c,320140,18028053,18240396
+Graviton4,samba,65536,5,session,lazy sample,320140,17840607,18100812
+Graviton4,samba,65536,5,session,lazy sample with half the long rows for all data,320140,17954095,18089867
+Graviton4,samba,65536,6,one call,b2b1a4c,320100,18029293,18059488
+Graviton4,samba,65536,6,one call,lazy sample,320100,17876972,17922480
+Graviton4,samba,65536,6,one call,lazy sample with half the long rows for all data,320100,17942193,17963337
+Graviton4,samba,65536,6,session,b2b1a4c,320100,18254447,18303852
+Graviton4,samba,65536,6,session,lazy sample,320100,18177944,18230567
+Graviton4,samba,65536,6,session,lazy sample with half the long rows for all data,320100,18165342,18471712
+Graviton4,samba,1048576,5,one call,b2b1a4c,513938,32391768,32530152
+Graviton4,samba,1048576,5,one call,lazy sample,513938,32218107,32371474
+Graviton4,samba,1048576,5,one call,lazy sample with half the long rows for all data,515041,31170390,31221926
+Graviton4,samba,1048576,5,session,b2b1a4c,513938,32702438,33282708
+Graviton4,samba,1048576,5,session,lazy sample,513938,32324390,32542192
+Graviton4,samba,1048576,5,session,lazy sample with half the long rows for all data,515041,31547191,31899643
+Graviton4,samba,1048576,6,one call,b2b1a4c,510676,36013568,37783284
+Graviton4,samba,1048576,6,one call,lazy sample,510676,35879110,37575332
+Graviton4,samba,1048576,6,one call,lazy sample with half the long rows for all data,511126,35127653,36100649
+Graviton4,samba,1048576,6,session,b2b1a4c,510676,35809237,38000145
+Graviton4,samba,1048576,6,session,lazy sample,510676,36588602,37621084
+Graviton4,samba,1048576,6,session,lazy sample with half the long rows for all data,511126,34936076,35833173
+Graviton4,sao,512,5,one call,b2b1a4c,1013076,41701141,41842683
+Graviton4,sao,512,5,one call,lazy sample,1013076,41400740,41558927
+Graviton4,sao,512,5,one call,lazy sample with half the long rows for all data,1013076,41174046,41246688
+Graviton4,sao,512,5,session,b2b1a4c,1013076,41718812,41759869
+Graviton4,sao,512,5,session,lazy sample,1013076,41381975,41434422
+Graviton4,sao,512,5,session,lazy sample with half the long rows for all data,1013076,41174592,41270959
+Graviton4,sao,512,6,one call,b2b1a4c,1013076,43783649,44205000
+Graviton4,sao,512,6,one call,lazy sample,1013076,43459998,44050946
+Graviton4,sao,512,6,one call,lazy sample with half the long rows for all data,1013076,43400541,43753194
+Graviton4,sao,512,6,session,b2b1a4c,1013076,43793272,45481654
+Graviton4,sao,512,6,session,lazy sample,1013076,43252364,43674414
+Graviton4,sao,512,6,session,lazy sample with half the long rows for all data,1013076,43591754,43892143
+Graviton4,sao,4096,5,one call,b2b1a4c,842995,35831592,36033845
+Graviton4,sao,4096,5,one call,lazy sample,842995,35646673,35895643
+Graviton4,sao,4096,5,one call,lazy sample with half the long rows for all data,842995,35878583,36084763
+Graviton4,sao,4096,5,session,b2b1a4c,842995,35997378,36143596
+Graviton4,sao,4096,5,session,lazy sample,842995,35836646,36081331
+Graviton4,sao,4096,5,session,lazy sample with half the long rows for all data,842995,35929050,36059559
+Graviton4,sao,4096,6,one call,b2b1a4c,842997,37228789,37423887
+Graviton4,sao,4096,6,one call,lazy sample,842997,37095084,37240871
+Graviton4,sao,4096,6,one call,lazy sample with half the long rows for all data,842997,37015466,37109646
+Graviton4,sao,4096,6,session,b2b1a4c,842997,37041322,37327645
+Graviton4,sao,4096,6,session,lazy sample,842997,37058184,37259388
+Graviton4,sao,4096,6,session,lazy sample with half the long rows for all data,842997,37079676,37190823
+Graviton4,sao,65536,5,one call,b2b1a4c,761159,31429987,31472174
+Graviton4,sao,65536,5,one call,lazy sample,761159,30788767,30857041
+Graviton4,sao,65536,5,one call,lazy sample with half the long rows for all data,761159,30838917,30904471
+Graviton4,sao,65536,5,session,b2b1a4c,761159,31360409,31471361
+Graviton4,sao,65536,5,session,lazy sample,761159,31067624,31135171
+Graviton4,sao,65536,5,session,lazy sample with half the long rows for all data,761159,31253005,31367827
+Graviton4,sao,65536,6,one call,b2b1a4c,761084,31982623,32051598
+Graviton4,sao,65536,6,one call,lazy sample,761084,31865894,32158861
+Graviton4,sao,65536,6,one call,lazy sample with half the long rows for all data,761084,31795928,31968183
+Graviton4,sao,65536,6,session,b2b1a4c,761084,32401541,32456525
+Graviton4,sao,65536,6,session,lazy sample,761084,32061981,32161321
+Graviton4,sao,65536,6,session,lazy sample with half the long rows for all data,761084,32188959,32254242
+Graviton4,sao,1048576,5,one call,b2b1a4c,1495424,59295913,59989855
+Graviton4,sao,1048576,5,one call,lazy sample,1495424,58943511,59387529
+Graviton4,sao,1048576,5,one call,lazy sample with half the long rows for all data,1498809,55481717,55815442
+Graviton4,sao,1048576,5,session,b2b1a4c,1495424,58815284,58964643
+Graviton4,sao,1048576,5,session,lazy sample,1495424,58873239,59269781
+Graviton4,sao,1048576,5,session,lazy sample with half the long rows for all data,1498809,55838589,56024825
+Graviton4,sao,1048576,6,one call,b2b1a4c,1494384,67016639,68586972
+Graviton4,sao,1048576,6,one call,lazy sample,1494384,66388433,67903985
+Graviton4,sao,1048576,6,one call,lazy sample with half the long rows for all data,1494963,62936608,63627614
+Graviton4,sao,1048576,6,session,b2b1a4c,1494384,67409163,69030949
+Graviton4,sao,1048576,6,session,lazy sample,1494384,67106721,68855725
+Graviton4,sao,1048576,6,session,lazy sample with half the long rows for all data,1494963,63383513,63939005
+Graviton4,webster,512,5,one call,b2b1a4c,578334,48005316,48100822
+Graviton4,webster,512,5,one call,lazy sample,578334,47770258,47882335
+Graviton4,webster,512,5,one call,lazy sample with half the long rows for all data,578334,47097275,47169300
+Graviton4,webster,512,5,session,b2b1a4c,578334,47981390,48072139
+Graviton4,webster,512,5,session,lazy sample,578334,47632494,47771429
+Graviton4,webster,512,5,session,lazy sample with half the long rows for all data,578334,47136655,47216878
+Graviton4,webster,512,6,one call,b2b1a4c,578334,48255231,48328680
+Graviton4,webster,512,6,one call,lazy sample,578334,47715218,47893181
+Graviton4,webster,512,6,one call,lazy sample with half the long rows for all data,578334,47105964,47333912
+Graviton4,webster,512,6,session,b2b1a4c,578334,48114761,48416579
+Graviton4,webster,512,6,session,lazy sample,578334,47393598,47507644
+Graviton4,webster,512,6,session,lazy sample with half the long rows for all data,578334,47461175,47673623
+Graviton4,webster,4096,5,one call,b2b1a4c,387697,30130767,30170882
+Graviton4,webster,4096,5,one call,lazy sample,387697,29781077,29831322
+Graviton4,webster,4096,5,one call,lazy sample with half the long rows for all data,387697,29898169,29941843
+Graviton4,webster,4096,5,session,b2b1a4c,387697,30148839,30170119
+Graviton4,webster,4096,5,session,lazy sample,387697,29804039,29897062
+Graviton4,webster,4096,5,session,lazy sample with half the long rows for all data,387697,29737436,29790278
+Graviton4,webster,4096,6,one call,b2b1a4c,387696,30180620,30238806
+Graviton4,webster,4096,6,one call,lazy sample,387696,29617579,29734310
+Graviton4,webster,4096,6,one call,lazy sample with half the long rows for all data,387696,29733998,29802147
+Graviton4,webster,4096,6,session,b2b1a4c,387696,30456770,30487915
+Graviton4,webster,4096,6,session,lazy sample,387696,30054799,30060860
+Graviton4,webster,4096,6,session,lazy sample with half the long rows for all data,387696,29897350,29924945
+Graviton4,webster,65536,5,one call,b2b1a4c,304661,24724803,24759405
+Graviton4,webster,65536,5,one call,lazy sample,304661,24424430,24454460
+Graviton4,webster,65536,5,one call,lazy sample with half the long rows for all data,304661,24712924,24728940
+Graviton4,webster,65536,5,session,b2b1a4c,304661,24915237,24963228
+Graviton4,webster,65536,5,session,lazy sample,304661,24694485,24712737
+Graviton4,webster,65536,5,session,lazy sample with half the long rows for all data,304661,24724689,24761205
+Graviton4,webster,65536,6,one call,b2b1a4c,304520,25069108,25092515
+Graviton4,webster,65536,6,one call,lazy sample,304520,24793019,24823076
+Graviton4,webster,65536,6,one call,lazy sample with half the long rows for all data,304520,24818206,24838823
+Graviton4,webster,65536,6,session,b2b1a4c,304520,25253124,25278702
+Graviton4,webster,65536,6,session,lazy sample,304520,24927216,24940397
+Graviton4,webster,65536,6,session,lazy sample with half the long rows for all data,304520,24985028,24999525
+Graviton4,webster,1048576,5,one call,b2b1a4c,540802,39742567,39853605
+Graviton4,webster,1048576,5,one call,lazy sample,540802,38889737,39109963
+Graviton4,webster,1048576,5,one call,lazy sample with half the long rows for all data,543205,38716780,38790923
+Graviton4,webster,1048576,5,session,b2b1a4c,540802,40261954,41569703
+Graviton4,webster,1048576,5,session,lazy sample,540802,39378271,40209626
+Graviton4,webster,1048576,5,session,lazy sample with half the long rows for all data,543205,39063367,40023515
+Graviton4,webster,1048576,6,one call,b2b1a4c,534926,43075259,44209954
+Graviton4,webster,1048576,6,one call,lazy sample,534926,42671038,43410930
+Graviton4,webster,1048576,6,one call,lazy sample with half the long rows for all data,536150,42583027,42998657
+Graviton4,webster,1048576,6,session,b2b1a4c,534926,43158917,44087713
+Graviton4,webster,1048576,6,session,lazy sample,534926,42760150,43705865
+Graviton4,webster,1048576,6,session,lazy sample with half the long rows for all data,536150,42447708,42924008
+Graviton4,x-ray,512,5,one call,b2b1a4c,694958,55827953,55887113
+Graviton4,x-ray,512,5,one call,lazy sample,694958,55773413,55866371
+Graviton4,x-ray,512,5,one call,lazy sample with half the long rows for all data,694958,55362294,55457992
+Graviton4,x-ray,512,5,session,b2b1a4c,694958,55722632,55760378
+Graviton4,x-ray,512,5,session,lazy sample,694958,55680322,55703572
+Graviton4,x-ray,512,5,session,lazy sample with half the long rows for all data,694958,55216054,55283260
+Graviton4,x-ray,512,6,one call,b2b1a4c,694958,55865644,56000281
+Graviton4,x-ray,512,6,one call,lazy sample,694958,55798383,55878733
+Graviton4,x-ray,512,6,one call,lazy sample with half the long rows for all data,694958,55490136,55541592
+Graviton4,x-ray,512,6,session,b2b1a4c,694958,55818328,55955238
+Graviton4,x-ray,512,6,session,lazy sample,694958,55763771,55845958
+Graviton4,x-ray,512,6,session,lazy sample with half the long rows for all data,694958,55451840,55537125
+Graviton4,x-ray,4096,5,one call,b2b1a4c,651721,20477968,20498484
+Graviton4,x-ray,4096,5,one call,lazy sample,651721,20638307,20663118
+Graviton4,x-ray,4096,5,one call,lazy sample with half the long rows for all data,651721,20374176,20389376
+Graviton4,x-ray,4096,5,session,b2b1a4c,651721,20578211,20585540
+Graviton4,x-ray,4096,5,session,lazy sample,651721,20713876,20743159
+Graviton4,x-ray,4096,5,session,lazy sample with half the long rows for all data,651721,20419346,20443320
+Graviton4,x-ray,4096,6,one call,b2b1a4c,651721,20474758,20486373
+Graviton4,x-ray,4096,6,one call,lazy sample,651721,20645587,20664370
+Graviton4,x-ray,4096,6,one call,lazy sample with half the long rows for all data,651721,20372162,20403032
+Graviton4,x-ray,4096,6,session,b2b1a4c,651721,20588977,20605695
+Graviton4,x-ray,4096,6,session,lazy sample,651721,20738158,20837617
+Graviton4,x-ray,4096,6,session,lazy sample with half the long rows for all data,651721,20456792,20474559
+Graviton4,x-ray,65536,5,one call,b2b1a4c,616504,4005726,4019125
+Graviton4,x-ray,65536,5,one call,lazy sample,616504,4192306,4214100
+Graviton4,x-ray,65536,5,one call,lazy sample with half the long rows for all data,616504,3986235,3992566
+Graviton4,x-ray,65536,5,session,b2b1a4c,616504,4543607,4554390
+Graviton4,x-ray,65536,5,session,lazy sample,616504,4735873,4773004
+Graviton4,x-ray,65536,5,session,lazy sample with half the long rows for all data,616504,4527100,4545053
+Graviton4,x-ray,65536,6,one call,b2b1a4c,616504,3991313,4017823
+Graviton4,x-ray,65536,6,one call,lazy sample,616504,4191173,4216131
+Graviton4,x-ray,65536,6,one call,lazy sample with half the long rows for all data,616504,3990490,4010263
+Graviton4,x-ray,65536,6,session,b2b1a4c,616504,4548818,4571237
+Graviton4,x-ray,65536,6,session,lazy sample,616504,4742979,4765902
+Graviton4,x-ray,65536,6,session,lazy sample with half the long rows for all data,616504,4538483,4556616
+Graviton4,x-ray,1048576,5,one call,b2b1a4c,1239170,7969445,7986262
+Graviton4,x-ray,1048576,5,one call,lazy sample,1239170,8359320,8389776
+Graviton4,x-ray,1048576,5,one call,lazy sample with half the long rows for all data,1239170,7941510,7966134
+Graviton4,x-ray,1048576,5,session,b2b1a4c,1239170,10125763,10143408
+Graviton4,x-ray,1048576,5,session,lazy sample,1239170,10479065,10545001
+Graviton4,x-ray,1048576,5,session,lazy sample with half the long rows for all data,1239170,9916272,9927384
+Graviton4,x-ray,1048576,6,one call,b2b1a4c,1239170,7965141,7983285
+Graviton4,x-ray,1048576,6,one call,lazy sample,1239170,8349929,8379358
+Graviton4,x-ray,1048576,6,one call,lazy sample with half the long rows for all data,1239170,7942096,7976417
+Graviton4,x-ray,1048576,6,session,b2b1a4c,1239170,10208156,10264877
+Graviton4,x-ray,1048576,6,session,lazy sample,1239170,10568150,10662250
+Graviton4,x-ray,1048576,6,session,lazy sample with half the long rows for all data,1239170,10016362,10039695
+Graviton4,xml,512,5,one call,b2b1a4c,435828,37198351,37269929
+Graviton4,xml,512,5,one call,lazy sample,435828,36858966,36882453
+Graviton4,xml,512,5,one call,lazy sample with half the long rows for all data,435828,36885793,36926077
+Graviton4,xml,512,5,session,b2b1a4c,435828,37420522,37433776
+Graviton4,xml,512,5,session,lazy sample,435828,37039436,37086910
+Graviton4,xml,512,5,session,lazy sample with half the long rows for all data,435828,36764152,36800349
+Graviton4,xml,512,6,one call,b2b1a4c,435828,37463775,37573525
+Graviton4,xml,512,6,one call,lazy sample,435828,36786598,36830551
+Graviton4,xml,512,6,one call,lazy sample with half the long rows for all data,435828,36791395,36835380
+Graviton4,xml,512,6,session,b2b1a4c,435828,37495168,37732392
+Graviton4,xml,512,6,session,lazy sample,435828,36880328,37084335
+Graviton4,xml,512,6,session,lazy sample with half the long rows for all data,435828,36831052,36924653
+Graviton4,xml,4096,5,one call,b2b1a4c,229616,20237410,20340069
+Graviton4,xml,4096,5,one call,lazy sample,229616,19994206,20048179
+Graviton4,xml,4096,5,one call,lazy sample with half the long rows for all data,229616,20016196,20089026
+Graviton4,xml,4096,5,session,b2b1a4c,229616,20340961,20373455
+Graviton4,xml,4096,5,session,lazy sample,229616,20082319,20116995
+Graviton4,xml,4096,5,session,lazy sample with half the long rows for all data,229616,20076852,20147876
+Graviton4,xml,4096,6,one call,b2b1a4c,229616,20480720,20528455
+Graviton4,xml,4096,6,one call,lazy sample,229616,20115146,20203369
+Graviton4,xml,4096,6,one call,lazy sample with half the long rows for all data,229616,20076528,20238531
+Graviton4,xml,4096,6,session,b2b1a4c,229616,20434587,20521450
+Graviton4,xml,4096,6,session,lazy sample,229616,20144994,20228947
+Graviton4,xml,4096,6,session,lazy sample with half the long rows for all data,229616,20094270,20342008
+Graviton4,xml,65536,5,one call,b2b1a4c,151297,14124415,14145394
+Graviton4,xml,65536,5,one call,lazy sample,151297,13948164,13958691
+Graviton4,xml,65536,5,one call,lazy sample with half the long rows for all data,151297,14143265,14192780
+Graviton4,xml,65536,5,session,b2b1a4c,151297,14248589,14261303
+Graviton4,xml,65536,5,session,lazy sample,151297,14177055,14192831
+Graviton4,xml,65536,5,session,lazy sample with half the long rows for all data,151297,14165021,14175176
+Graviton4,xml,65536,6,one call,b2b1a4c,151300,14398091,14413306
+Graviton4,xml,65536,6,one call,lazy sample,151300,14182316,14252855
+Graviton4,xml,65536,6,one call,lazy sample with half the long rows for all data,151300,14124487,14189119
+Graviton4,xml,65536,6,session,b2b1a4c,151300,14558593,14614642
+Graviton4,xml,65536,6,session,lazy sample,151300,14370836,14447612
+Graviton4,xml,65536,6,session,lazy sample with half the long rows for all data,151300,14289026,14371144
+Graviton4,xml,1048576,5,one call,b2b1a4c,256225,23518744,23870978
+Graviton4,xml,1048576,5,one call,lazy sample,256225,23361101,23754008
+Graviton4,xml,1048576,5,one call,lazy sample with half the long rows for all data,256646,22779583,23212089
+Graviton4,xml,1048576,5,session,b2b1a4c,256225,24135088,24456309
+Graviton4,xml,1048576,5,session,lazy sample,256225,23594937,23973303
+Graviton4,xml,1048576,5,session,lazy sample with half the long rows for all data,256646,23259563,23611912
+Graviton4,xml,1048576,6,one call,b2b1a4c,251954,26169210,26783962
+Graviton4,xml,1048576,6,one call,lazy sample,251954,25821147,26131507
+Graviton4,xml,1048576,6,one call,lazy sample with half the long rows for all data,252069,25465283,26026490
+Graviton4,xml,1048576,6,session,b2b1a4c,251954,25988700,26614150
+Graviton4,xml,1048576,6,session,lazy sample,251954,25879873,26558975
+Graviton4,xml,1048576,6,session,lazy sample with half the long rows for all data,252069,25498696,26069448
+Graviton4,twitter,512,5,one call,b2b1a4c,283131,26360481,26488083
+Graviton4,twitter,512,5,one call,lazy sample,283131,26717816,26785816
+Graviton4,twitter,512,5,one call,lazy sample with half the long rows for all data,283131,26559323,26622572
+Graviton4,twitter,512,5,session,b2b1a4c,283131,26295149,26458860
+Graviton4,twitter,512,5,session,lazy sample,283131,26200362,26246322
+Graviton4,twitter,512,5,session,lazy sample with half the long rows for all data,283131,26133654,26232331
+Graviton4,twitter,512,6,one call,b2b1a4c,283131,26568088,26780213
+Graviton4,twitter,512,6,one call,lazy sample,283131,26277336,26382627
+Graviton4,twitter,512,6,one call,lazy sample with half the long rows for all data,283131,26181142,26291570
+Graviton4,twitter,512,6,session,b2b1a4c,283131,26533127,26633640
+Graviton4,twitter,512,6,session,lazy sample,283131,26179795,26229015
+Graviton4,twitter,512,6,session,lazy sample with half the long rows for all data,283131,26098149,26171898
+Graviton4,twitter,4096,5,one call,b2b1a4c,193315,15631506,15664147
+Graviton4,twitter,4096,5,one call,lazy sample,193315,15470252,15485980
+Graviton4,twitter,4096,5,one call,lazy sample with half the long rows for all data,193315,15681400,15711820
+Graviton4,twitter,4096,5,session,b2b1a4c,193315,15597034,15623025
+Graviton4,twitter,4096,5,session,lazy sample,193315,15465527,15498824
+Graviton4,twitter,4096,5,session,lazy sample with half the long rows for all data,193315,15676387,15705260
+Graviton4,twitter,4096,6,one call,b2b1a4c,193315,15748253,15826727
+Graviton4,twitter,4096,6,one call,lazy sample,193315,15680792,15852626
+Graviton4,twitter,4096,6,one call,lazy sample with half the long rows for all data,193315,15579038,15674697
+Graviton4,twitter,4096,6,session,b2b1a4c,193315,15789612,16043477
+Graviton4,twitter,4096,6,session,lazy sample,193315,15601526,15653815
+Graviton4,twitter,4096,6,session,lazy sample with half the long rows for all data,193315,15716438,15914438
+Graviton4,twitter,65536,5,one call,b2b1a4c,47740,6151842,6170832
+Graviton4,twitter,65536,5,one call,lazy sample,47740,5915618,5925013
+Graviton4,twitter,65536,5,one call,lazy sample with half the long rows for all data,47740,6109237,6121695
+Graviton4,twitter,65536,5,session,b2b1a4c,47740,6244216,6255807
+Graviton4,twitter,65536,5,session,lazy sample,47740,6073345,6091886
+Graviton4,twitter,65536,5,session,lazy sample with half the long rows for all data,47740,6183591,6192353
+Graviton4,twitter,65536,6,one call,b2b1a4c,47735,6124275,6146424
+Graviton4,twitter,65536,6,one call,lazy sample,47735,5971348,5988554
+Graviton4,twitter,65536,6,one call,lazy sample with half the long rows for all data,47735,5952307,5958024
+Graviton4,twitter,65536,6,session,b2b1a4c,47735,6347024,6362410
+Graviton4,twitter,65536,6,session,lazy sample,47735,6245018,6266895
+Graviton4,twitter,65536,6,session,lazy sample with half the long rows for all data,47735,6120610,6142200
+Graviton4,twitter,1048576,5,one call,b2b1a4c,0,31,33
+Graviton4,twitter,1048576,5,one call,lazy sample,0,31,32
+Graviton4,twitter,1048576,5,one call,lazy sample with half the long rows for all data,0,31,32
+Graviton4,twitter,1048576,5,session,b2b1a4c,0,32,36
+Graviton4,twitter,1048576,5,session,lazy sample,0,32,36
+Graviton4,twitter,1048576,5,session,lazy sample with half the long rows for all data,0,33,36
+Graviton4,twitter,1048576,6,one call,b2b1a4c,0,31,32
+Graviton4,twitter,1048576,6,one call,lazy sample,0,32,33
+Graviton4,twitter,1048576,6,one call,lazy sample with half the long rows for all data,0,32,33
+Graviton4,twitter,1048576,6,session,b2b1a4c,0,31,32
+Graviton4,twitter,1048576,6,session,lazy sample,0,32,33
+Graviton4,twitter,1048576,6,session,lazy sample with half the long rows for all data,0,31,32
+Graviton4,citm_catalog,512,5,one call,b2b1a4c,217837,20027267,20102721
+Graviton4,citm_catalog,512,5,one call,lazy sample,217837,19713125,19757261
+Graviton4,citm_catalog,512,5,one call,lazy sample with half the long rows for all data,217837,19722752,19782966
+Graviton4,citm_catalog,512,5,session,b2b1a4c,217837,19981132,20146637
+Graviton4,citm_catalog,512,5,session,lazy sample,217837,19691402,19768232
+Graviton4,citm_catalog,512,5,session,lazy sample with half the long rows for all data,217837,19707736,19861144
+Graviton4,citm_catalog,512,6,one call,b2b1a4c,217837,20126144,20226509
+Graviton4,citm_catalog,512,6,one call,lazy sample,217837,19705392,19776260
+Graviton4,citm_catalog,512,6,one call,lazy sample with half the long rows for all data,217837,19602460,19660537
+Graviton4,citm_catalog,512,6,session,b2b1a4c,217837,20062684,20092834
+Graviton4,citm_catalog,512,6,session,lazy sample,217837,19661526,19700002
+Graviton4,citm_catalog,512,6,session,lazy sample with half the long rows for all data,217837,19637879,19691837
+Graviton4,citm_catalog,4096,5,one call,b2b1a4c,70661,8800071,8837269
+Graviton4,citm_catalog,4096,5,one call,lazy sample,70661,8607776,8636638
+Graviton4,citm_catalog,4096,5,one call,lazy sample with half the long rows for all data,70661,8516091,8562805
+Graviton4,citm_catalog,4096,5,session,b2b1a4c,70661,8836741,8884097
+Graviton4,citm_catalog,4096,5,session,lazy sample,70661,8713039,8753504
+Graviton4,citm_catalog,4096,5,session,lazy sample with half the long rows for all data,70661,8602569,8642112
+Graviton4,citm_catalog,4096,6,one call,b2b1a4c,70661,8807350,8820117
+Graviton4,citm_catalog,4096,6,one call,lazy sample,70661,8510801,8577033
+Graviton4,citm_catalog,4096,6,one call,lazy sample with half the long rows for all data,70661,8518704,8547067
+Graviton4,citm_catalog,4096,6,session,b2b1a4c,70661,8766047,8782386
+Graviton4,citm_catalog,4096,6,session,lazy sample,70661,8573284,8591339
+Graviton4,citm_catalog,4096,6,session,lazy sample with half the long rows for all data,70661,8624608,8648130
+Graviton4,citm_catalog,65536,5,one call,b2b1a4c,16120,4622199,4635743
+Graviton4,citm_catalog,65536,5,one call,lazy sample,16120,4357706,4393951
+Graviton4,citm_catalog,65536,5,one call,lazy sample with half the long rows for all data,16120,4545809,4556215
+Graviton4,citm_catalog,65536,5,session,b2b1a4c,16120,4743823,4766818
+Graviton4,citm_catalog,65536,5,session,lazy sample,16120,4626644,4639475
+Graviton4,citm_catalog,65536,5,session,lazy sample with half the long rows for all data,16120,4616922,4622421
+Graviton4,citm_catalog,65536,6,one call,b2b1a4c,16120,4559013,4588407
+Graviton4,citm_catalog,65536,6,one call,lazy sample,16120,4411536,4429331
+Graviton4,citm_catalog,65536,6,one call,lazy sample with half the long rows for all data,16120,4346875,4371449
+Graviton4,citm_catalog,65536,6,session,b2b1a4c,16120,4619496,4638872
+Graviton4,citm_catalog,65536,6,session,lazy sample,16120,4461338,4483973
+Graviton4,citm_catalog,65536,6,session,lazy sample with half the long rows for all data,16120,4576855,4596643
+Graviton4,citm_catalog,1048576,5,one call,b2b1a4c,7907,3808048,3839368
+Graviton4,citm_catalog,1048576,5,one call,lazy sample,7907,3656058,3674307
+Graviton4,citm_catalog,1048576,5,one call,lazy sample with half the long rows for all data,7908,3792413,3807418
+Graviton4,citm_catalog,1048576,5,session,b2b1a4c,7907,3999109,4013495
+Graviton4,citm_catalog,1048576,5,session,lazy sample,7907,3855695,3869544
+Graviton4,citm_catalog,1048576,5,session,lazy sample with half the long rows for all data,7908,3823844,3838346
+Graviton4,citm_catalog,1048576,6,one call,b2b1a4c,7772,3975679,3979452
+Graviton4,citm_catalog,1048576,6,one call,lazy sample,7772,3849552,3855893
+Graviton4,citm_catalog,1048576,6,one call,lazy sample with half the long rows for all data,7773,3882238,3895511
+Graviton4,citm_catalog,1048576,6,session,b2b1a4c,7772,4096356,4105942
+Graviton4,citm_catalog,1048576,6,session,lazy sample,7772,3962062,3975464
+Graviton4,citm_catalog,1048576,6,session,lazy sample with half the long rows for all data,7773,3970054,3977646
+Graviton4,canada,512,5,one call,b2b1a4c,368569,40269848,40301403
+Graviton4,canada,512,5,one call,lazy sample,368569,40036006,40079499
+Graviton4,canada,512,5,one call,lazy sample with half the long rows for all data,368569,39729864,39751355
+Graviton4,canada,512,5,session,b2b1a4c,368569,40191919,40216177
+Graviton4,canada,512,5,session,lazy sample,368569,39946236,39994761
+Graviton4,canada,512,5,session,lazy sample with half the long rows for all data,368569,39965965,39990780
+Graviton4,canada,512,6,one call,b2b1a4c,368569,40327880,40403413
+Graviton4,canada,512,6,one call,lazy sample,368569,40013496,40083254
+Graviton4,canada,512,6,one call,lazy sample with half the long rows for all data,368569,39937386,40008742
+Graviton4,canada,512,6,session,b2b1a4c,368569,40402495,40494993
+Graviton4,canada,512,6,session,lazy sample,368569,40073519,40108833
+Graviton4,canada,512,6,session,lazy sample with half the long rows for all data,368569,40266763,40395940
+Graviton4,canada,4096,5,one call,b2b1a4c,297871,29801000,29829819
+Graviton4,canada,4096,5,one call,lazy sample,297871,29305736,29344013
+Graviton4,canada,4096,5,one call,lazy sample with half the long rows for all data,297871,29636646,29671173
+Graviton4,canada,4096,5,session,b2b1a4c,297871,29857968,29888606
+Graviton4,canada,4096,5,session,lazy sample,297871,29374775,29424733
+Graviton4,canada,4096,5,session,lazy sample with half the long rows for all data,297871,29682076,29757486
+Graviton4,canada,4096,6,one call,b2b1a4c,297872,30001010,30018738
+Graviton4,canada,4096,6,one call,lazy sample,297872,29810310,29831266
+Graviton4,canada,4096,6,one call,lazy sample with half the long rows for all data,297872,29707436,29754188
+Graviton4,canada,4096,6,session,b2b1a4c,297872,29962517,29996224
+Graviton4,canada,4096,6,session,lazy sample,297872,29651995,29712086
+Graviton4,canada,4096,6,session,lazy sample with half the long rows for all data,297872,29663679,29689608
+Graviton4,canada,65536,5,one call,b2b1a4c,272759,23448077,23470707
+Graviton4,canada,65536,5,one call,lazy sample,272759,23018819,23177779
+Graviton4,canada,65536,5,one call,lazy sample with half the long rows for all data,272759,23232865,23335754
+Graviton4,canada,65536,5,session,b2b1a4c,272759,23707105,23718242
+Graviton4,canada,65536,5,session,lazy sample,272759,23181569,23208800
+Graviton4,canada,65536,5,session,lazy sample with half the long rows for all data,272759,23498733,23515137
+Graviton4,canada,65536,6,one call,b2b1a4c,272721,23569546,23576480
+Graviton4,canada,65536,6,one call,lazy sample,272721,23478955,23506858
+Graviton4,canada,65536,6,one call,lazy sample with half the long rows for all data,272721,23288394,23319140
+Graviton4,canada,65536,6,session,b2b1a4c,272721,23846694,23859901
+Graviton4,canada,65536,6,session,lazy sample,272721,23695201,23716394
+Graviton4,canada,65536,6,session,lazy sample with half the long rows for all data,272721,23549830,23563487
+Graviton4,canada,1048576,5,one call,b2b1a4c,476645,38977319,39324278
+Graviton4,canada,1048576,5,one call,lazy sample,476645,38238119,38400316
+Graviton4,canada,1048576,5,one call,lazy sample with half the long rows for all data,479475,37465297,37604785
+Graviton4,canada,1048576,5,session,b2b1a4c,476645,38562509,38793729
+Graviton4,canada,1048576,5,session,lazy sample,476645,37989000,38645885
+Graviton4,canada,1048576,5,session,lazy sample with half the long rows for all data,479475,37748374,37943173
+Graviton4,canada,1048576,6,one call,b2b1a4c,472661,42867830,43589655
+Graviton4,canada,1048576,6,one call,lazy sample,472661,42190200,42798189
+Graviton4,canada,1048576,6,one call,lazy sample with half the long rows for all data,473790,42206688,42470834
+Graviton4,canada,1048576,6,session,b2b1a4c,472661,42381496,43073996
+Graviton4,canada,1048576,6,session,lazy sample,472661,41262947,42582201
+Graviton4,canada,1048576,6,session,lazy sample with half the long rows for all data,473790,40983586,41750896
+Xeon,dickens,512,5,one call,b2b1a4c,590824,53125594,53295354
+Xeon,dickens,512,5,one call,lazy sample,590824,52911998,53030550
+Xeon,dickens,512,5,one call,lazy sample with half the long rows for all data,590824,53392030,53576059
+Xeon,dickens,512,5,session,b2b1a4c,590824,53260278,53426996
+Xeon,dickens,512,5,session,lazy sample,590824,53020091,53140942
+Xeon,dickens,512,5,session,lazy sample with half the long rows for all data,590824,53265983,53386543
+Xeon,dickens,512,6,one call,b2b1a4c,590824,53854069,54026866
+Xeon,dickens,512,6,one call,lazy sample,590824,53542947,53919974
+Xeon,dickens,512,6,one call,lazy sample with half the long rows for all data,590824,53487579,53819526
+Xeon,dickens,512,6,session,b2b1a4c,590824,53837374,53914705
+Xeon,dickens,512,6,session,lazy sample,590824,53553276,53781390
+Xeon,dickens,512,6,session,lazy sample with half the long rows for all data,590824,53439305,53733650
+Xeon,dickens,4096,5,one call,b2b1a4c,468658,34723845,34767914
+Xeon,dickens,4096,5,one call,lazy sample,468658,34345338,34444386
+Xeon,dickens,4096,5,one call,lazy sample with half the long rows for all data,468658,34656271,34728325
+Xeon,dickens,4096,5,session,b2b1a4c,468658,34792207,34868921
+Xeon,dickens,4096,5,session,lazy sample,468658,34441559,34517553
+Xeon,dickens,4096,5,session,lazy sample with half the long rows for all data,468658,34770845,34915327
+Xeon,dickens,4096,6,one call,b2b1a4c,468657,35068234,35161421
+Xeon,dickens,4096,6,one call,lazy sample,468657,35164531,35293452
+Xeon,dickens,4096,6,one call,lazy sample with half the long rows for all data,468657,34913466,35011314
+Xeon,dickens,4096,6,session,b2b1a4c,468657,35066089,35187044
+Xeon,dickens,4096,6,session,lazy sample,468657,35214166,35267029
+Xeon,dickens,4096,6,session,lazy sample with half the long rows for all data,468657,34926862,35025023
+Xeon,dickens,65536,5,one call,b2b1a4c,390935,28009333,28091711
+Xeon,dickens,65536,5,one call,lazy sample,390935,27689697,27729224
+Xeon,dickens,65536,5,one call,lazy sample with half the long rows for all data,390935,27973578,28105832
+Xeon,dickens,65536,5,session,b2b1a4c,390935,28166413,28246921
+Xeon,dickens,65536,5,session,lazy sample,390935,27867608,27896660
+Xeon,dickens,65536,5,session,lazy sample with half the long rows for all data,390935,28143507,28197018
+Xeon,dickens,65536,6,one call,b2b1a4c,390760,28511080,29003353
+Xeon,dickens,65536,6,one call,lazy sample,390760,28724590,28807992
+Xeon,dickens,65536,6,one call,lazy sample with half the long rows for all data,390760,28359749,28485799
+Xeon,dickens,65536,6,session,b2b1a4c,390760,28795511,28893318
+Xeon,dickens,65536,6,session,lazy sample,390760,28934497,29013888
+Xeon,dickens,65536,6,session,lazy sample with half the long rows for all data,390760,28533625,28589511
+Xeon,dickens,1048576,5,one call,b2b1a4c,691414,45284699,46002419
+Xeon,dickens,1048576,5,one call,lazy sample,691414,45030078,45413073
+Xeon,dickens,1048576,5,one call,lazy sample with half the long rows for all data,695737,42692022,42988272
+Xeon,dickens,1048576,5,session,b2b1a4c,691414,45965675,46915019
+Xeon,dickens,1048576,5,session,lazy sample,691414,45770008,46963884
+Xeon,dickens,1048576,5,session,lazy sample with half the long rows for all data,695737,43343663,43883558
+Xeon,dickens,1048576,6,one call,b2b1a4c,684635,49487669,50095441
+Xeon,dickens,1048576,6,one call,lazy sample,684635,49346193,49732160
+Xeon,dickens,1048576,6,one call,lazy sample with half the long rows for all data,686191,46915700,47592148
+Xeon,dickens,1048576,6,session,b2b1a4c,684635,50219383,50772532
+Xeon,dickens,1048576,6,session,lazy sample,684635,50080463,51017666
+Xeon,dickens,1048576,6,session,lazy sample with half the long rows for all data,686191,48032125,48347463
+Xeon,mozilla,512,5,one call,b2b1a4c,749384,25866849,25925159
+Xeon,mozilla,512,5,one call,lazy sample,749384,25826668,25864950
+Xeon,mozilla,512,5,one call,lazy sample with half the long rows for all data,749384,25825599,25902627
+Xeon,mozilla,512,5,session,b2b1a4c,749384,25876628,25884948
+Xeon,mozilla,512,5,session,lazy sample,749384,25750506,25800608
+Xeon,mozilla,512,5,session,lazy sample with half the long rows for all data,749384,25732220,25790864
+Xeon,mozilla,512,6,one call,b2b1a4c,749384,26872383,27023281
+Xeon,mozilla,512,6,one call,lazy sample,749384,27837035,27927942
+Xeon,mozilla,512,6,one call,lazy sample with half the long rows for all data,749384,26757465,26911857
+Xeon,mozilla,512,6,session,b2b1a4c,749384,26898617,26989349
+Xeon,mozilla,512,6,session,lazy sample,749384,26843160,26944063
+Xeon,mozilla,512,6,session,lazy sample with half the long rows for all data,749384,26783226,26863420
+Xeon,mozilla,4096,5,one call,b2b1a4c,685404,13834038,13852136
+Xeon,mozilla,4096,5,one call,lazy sample,685404,13746607,13775952
+Xeon,mozilla,4096,5,one call,lazy sample with half the long rows for all data,685404,13764316,13812669
+Xeon,mozilla,4096,5,session,b2b1a4c,685404,13971781,14016979
+Xeon,mozilla,4096,5,session,lazy sample,685404,13800382,13850299
+Xeon,mozilla,4096,5,session,lazy sample with half the long rows for all data,685404,13885688,13925252
+Xeon,mozilla,4096,6,one call,b2b1a4c,685404,14279733,14316815
+Xeon,mozilla,4096,6,one call,lazy sample,685404,14352792,14431186
+Xeon,mozilla,4096,6,one call,lazy sample with half the long rows for all data,685404,14146069,14175956
+Xeon,mozilla,4096,6,session,b2b1a4c,685404,14359356,14381697
+Xeon,mozilla,4096,6,session,lazy sample,685404,14320867,14368513
+Xeon,mozilla,4096,6,session,lazy sample with half the long rows for all data,685404,14256319,14332153
+Xeon,mozilla,65536,5,one call,b2b1a4c,658657,9120287,9153245
+Xeon,mozilla,65536,5,one call,lazy sample,658657,8955413,8994541
+Xeon,mozilla,65536,5,one call,lazy sample with half the long rows for all data,658657,9056987,9098502
+Xeon,mozilla,65536,5,session,b2b1a4c,658657,9477073,9513699
+Xeon,mozilla,65536,5,session,lazy sample,658657,9327843,9363331
+Xeon,mozilla,65536,5,session,lazy sample with half the long rows for all data,658657,9436512,9478508
+Xeon,mozilla,65536,6,one call,b2b1a4c,658649,9543887,9575099
+Xeon,mozilla,65536,6,one call,lazy sample,658649,9471637,9503017
+Xeon,mozilla,65536,6,one call,lazy sample with half the long rows for all data,658649,9456565,9474044
+Xeon,mozilla,65536,6,session,b2b1a4c,658649,9947315,9966917
+Xeon,mozilla,65536,6,session,lazy sample,658649,9885966,9945346
+Xeon,mozilla,65536,6,session,lazy sample with half the long rows for all data,658649,9829444,9857028
+Xeon,mozilla,1048576,5,one call,b2b1a4c,1595630,17298646,17431274
+Xeon,mozilla,1048576,5,one call,lazy sample,1595630,17039180,17279953
+Xeon,mozilla,1048576,5,one call,lazy sample with half the long rows for all data,1595723,15118796,15248557
+Xeon,mozilla,1048576,5,session,b2b1a4c,1595630,18409403,18545150
+Xeon,mozilla,1048576,5,session,lazy sample,1595630,18214118,18432477
+Xeon,mozilla,1048576,5,session,lazy sample with half the long rows for all data,1595723,16133421,16206222
+Xeon,mozilla,1048576,6,one call,b2b1a4c,1595361,19235303,19440507
+Xeon,mozilla,1048576,6,one call,lazy sample,1595361,18846680,19216567
+Xeon,mozilla,1048576,6,one call,lazy sample with half the long rows for all data,1595367,17836018,18276204
+Xeon,mozilla,1048576,6,session,b2b1a4c,1595361,20217780,20597996
+Xeon,mozilla,1048576,6,session,lazy sample,1595361,19931368,20285136
+Xeon,mozilla,1048576,6,session,lazy sample with half the long rows for all data,1595367,18938876,19269947
+Xeon,mr,512,5,one call,b2b1a4c,439063,37813647,37899643
+Xeon,mr,512,5,one call,lazy sample,439063,37568001,37607348
+Xeon,mr,512,5,one call,lazy sample with half the long rows for all data,439063,37614331,37682845
+Xeon,mr,512,5,session,b2b1a4c,439063,37740956,37844332
+Xeon,mr,512,5,session,lazy sample,439063,37473470,37690266
+Xeon,mr,512,5,session,lazy sample with half the long rows for all data,439063,37538557,37767781
+Xeon,mr,512,6,one call,b2b1a4c,439063,37851837,37912383
+Xeon,mr,512,6,one call,lazy sample,439063,37806548,37872452
+Xeon,mr,512,6,one call,lazy sample with half the long rows for all data,439063,37727901,37870706
+Xeon,mr,512,6,session,b2b1a4c,439063,37748435,38094716
+Xeon,mr,512,6,session,lazy sample,439063,37686619,38061130
+Xeon,mr,512,6,session,lazy sample with half the long rows for all data,439063,37658910,37840052
+Xeon,mr,4096,5,one call,b2b1a4c,364713,23287486,23409090
+Xeon,mr,4096,5,one call,lazy sample,364713,22966299,23068892
+Xeon,mr,4096,5,one call,lazy sample with half the long rows for all data,364713,23267944,23328440
+Xeon,mr,4096,5,session,b2b1a4c,364713,23391373,23473324
+Xeon,mr,4096,5,session,lazy sample,364713,23055808,23151148
+Xeon,mr,4096,5,session,lazy sample with half the long rows for all data,364713,23280146,23337184
+Xeon,mr,4096,6,one call,b2b1a4c,364713,23449235,23495788
+Xeon,mr,4096,6,one call,lazy sample,364713,23503223,23561356
+Xeon,mr,4096,6,one call,lazy sample with half the long rows for all data,364713,23250758,23316248
+Xeon,mr,4096,6,session,b2b1a4c,364713,23510155,23518754
+Xeon,mr,4096,6,session,lazy sample,364713,23641431,23705918
+Xeon,mr,4096,6,session,lazy sample with half the long rows for all data,364713,23343135,23376949
+Xeon,mr,65536,5,one call,b2b1a4c,303102,17495992,17561864
+Xeon,mr,65536,5,one call,lazy sample,303102,17205067,17279939
+Xeon,mr,65536,5,one call,lazy sample with half the long rows for all data,303102,17426287,17440200
+Xeon,mr,65536,5,session,b2b1a4c,303102,17836516,17880523
+Xeon,mr,65536,5,session,lazy sample,303102,17524515,17564908
+Xeon,mr,65536,5,session,lazy sample with half the long rows for all data,303102,17747503,17800235
+Xeon,mr,65536,6,one call,b2b1a4c,303070,17456811,17522411
+Xeon,mr,65536,6,one call,lazy sample,303070,17586459,17652276
+Xeon,mr,65536,6,one call,lazy sample with half the long rows for all data,303070,17369671,17408399
+Xeon,mr,65536,6,session,b2b1a4c,303070,17858685,17928396
+Xeon,mr,65536,6,session,lazy sample,303070,17972237,18042561
+Xeon,mr,65536,6,session,lazy sample with half the long rows for all data,303070,17692181,17755329
+Xeon,mr,1048576,5,one call,b2b1a4c,604740,28019754,30002534
+Xeon,mr,1048576,5,one call,lazy sample,604740,27890273,28679591
+Xeon,mr,1048576,5,one call,lazy sample with half the long rows for all data,605035,27383530,27627586
+Xeon,mr,1048576,5,session,b2b1a4c,604740,29276001,29574395
+Xeon,mr,1048576,5,session,lazy sample,604740,29245839,29683123
+Xeon,mr,1048576,5,session,lazy sample with half the long rows for all data,605035,28336341,28624667
+Xeon,mr,1048576,6,one call,b2b1a4c,603553,32622693,32958799
+Xeon,mr,1048576,6,one call,lazy sample,603553,32066187,32503684
+Xeon,mr,1048576,6,one call,lazy sample with half the long rows for all data,603704,31009408,31360571
+Xeon,mr,1048576,6,session,b2b1a4c,603553,32725715,34122119
+Xeon,mr,1048576,6,session,lazy sample,603553,33245575,34290851
+Xeon,mr,1048576,6,session,lazy sample with half the long rows for all data,603704,31653250,32184779
+Xeon,nci,512,5,one call,b2b1a4c,236219,25701139,25786269
+Xeon,nci,512,5,one call,lazy sample,236219,25430587,25489091
+Xeon,nci,512,5,one call,lazy sample with half the long rows for all data,236219,25468765,25605208
+Xeon,nci,512,5,session,b2b1a4c,236219,25675959,25781411
+Xeon,nci,512,5,session,lazy sample,236219,25442516,25463170
+Xeon,nci,512,5,session,lazy sample with half the long rows for all data,236219,25529873,25552616
+Xeon,nci,512,6,one call,b2b1a4c,236219,25738452,25894439
+Xeon,nci,512,6,one call,lazy sample,236219,25689162,25789007
+Xeon,nci,512,6,one call,lazy sample with half the long rows for all data,236219,25454506,25535941
+Xeon,nci,512,6,session,b2b1a4c,236219,25728412,25808044
+Xeon,nci,512,6,session,lazy sample,236219,25614818,25750514
+Xeon,nci,512,6,session,lazy sample with half the long rows for all data,236219,25497888,25641477
+Xeon,nci,4096,5,one call,b2b1a4c,156486,17219564,17265008
+Xeon,nci,4096,5,one call,lazy sample,156486,16975510,17058140
+Xeon,nci,4096,5,one call,lazy sample with half the long rows for all data,156486,17056218,17104027
+Xeon,nci,4096,5,session,b2b1a4c,156486,17242220,17287294
+Xeon,nci,4096,5,session,lazy sample,156486,16998699,17103893
+Xeon,nci,4096,5,session,lazy sample with half the long rows for all data,156486,17131797,17252782
+Xeon,nci,4096,6,one call,b2b1a4c,156486,17247813,17408796
+Xeon,nci,4096,6,one call,lazy sample,156486,17311697,17513734
+Xeon,nci,4096,6,one call,lazy sample with half the long rows for all data,156486,17223462,17309248
+Xeon,nci,4096,6,session,b2b1a4c,156486,17276416,17407005
+Xeon,nci,4096,6,session,lazy sample,156486,17505608,17686785
+Xeon,nci,4096,6,session,lazy sample with half the long rows for all data,156486,17265339,17348586
+Xeon,nci,65536,5,one call,b2b1a4c,95307,12079946,12156039
+Xeon,nci,65536,5,one call,lazy sample,95307,11899773,11931403
+Xeon,nci,65536,5,one call,lazy sample with half the long rows for all data,95307,11965952,12020823
+Xeon,nci,65536,5,session,b2b1a4c,95307,12127157,12223811
+Xeon,nci,65536,5,session,lazy sample,95307,12002063,12053453
+Xeon,nci,65536,5,session,lazy sample with half the long rows for all data,95307,12049901,12111996
+Xeon,nci,65536,6,one call,b2b1a4c,95289,12073877,12144426
+Xeon,nci,65536,6,one call,lazy sample,95289,12045125,12103362
+Xeon,nci,65536,6,one call,lazy sample with half the long rows for all data,95289,11936261,11978064
+Xeon,nci,65536,6,session,b2b1a4c,95289,12147765,12198838
+Xeon,nci,65536,6,session,lazy sample,95289,12284493,12308331
+Xeon,nci,65536,6,session,lazy sample with half the long rows for all data,95289,12084058,12131402
+Xeon,nci,1048576,5,one call,b2b1a4c,163633,19084621,19189789
+Xeon,nci,1048576,5,one call,lazy sample,163633,18845339,19026954
+Xeon,nci,1048576,5,one call,lazy sample with half the long rows for all data,163737,18534710,18573862
+Xeon,nci,1048576,5,session,b2b1a4c,163633,19277396,19385444
+Xeon,nci,1048576,5,session,lazy sample,163633,19151930,19190949
+Xeon,nci,1048576,5,session,lazy sample with half the long rows for all data,163737,18787368,18814406
+Xeon,nci,1048576,6,one call,b2b1a4c,161528,21201439,21355406
+Xeon,nci,1048576,6,one call,lazy sample,161528,21235751,21362826
+Xeon,nci,1048576,6,one call,lazy sample with half the long rows for all data,161548,20735935,20836450
+Xeon,nci,1048576,6,session,b2b1a4c,161528,21740432,22210303
+Xeon,nci,1048576,6,session,lazy sample,161528,21719282,22024904
+Xeon,nci,1048576,6,session,lazy sample with half the long rows for all data,161548,21080921,21347457
+Xeon,ooffice,512,5,one call,b2b1a4c,845094,45519523,45682802
+Xeon,ooffice,512,5,one call,lazy sample,845094,45383359,45511495
+Xeon,ooffice,512,5,one call,lazy sample with half the long rows for all data,845094,45244933,45384795
+Xeon,ooffice,512,5,session,b2b1a4c,845094,45371916,45510831
+Xeon,ooffice,512,5,session,lazy sample,845094,45065279,45146579
+Xeon,ooffice,512,5,session,lazy sample with half the long rows for all data,845094,44882022,44910422
+Xeon,ooffice,512,6,one call,b2b1a4c,845094,46632205,46695955
+Xeon,ooffice,512,6,one call,lazy sample,845094,46332511,46437819
+Xeon,ooffice,512,6,one call,lazy sample with half the long rows for all data,845094,46230907,46350804
+Xeon,ooffice,512,6,session,b2b1a4c,845094,46574353,46645809
+Xeon,ooffice,512,6,session,lazy sample,845094,46320581,46408044
+Xeon,ooffice,512,6,session,lazy sample with half the long rows for all data,845094,46206079,46291493
+Xeon,ooffice,4096,5,one call,b2b1a4c,671667,31334154,31434621
+Xeon,ooffice,4096,5,one call,lazy sample,671667,30908784,30987321
+Xeon,ooffice,4096,5,one call,lazy sample with half the long rows for all data,671667,31112007,31175569
+Xeon,ooffice,4096,5,session,b2b1a4c,671667,31483118,31515520
+Xeon,ooffice,4096,5,session,lazy sample,671667,31009063,31082753
+Xeon,ooffice,4096,5,session,lazy sample with half the long rows for all data,671667,31170120,31222576
+Xeon,ooffice,4096,6,one call,b2b1a4c,671693,32251081,32275572
+Xeon,ooffice,4096,6,one call,lazy sample,671693,32130571,32202424
+Xeon,ooffice,4096,6,one call,lazy sample with half the long rows for all data,671693,31919537,32003447
+Xeon,ooffice,4096,6,session,b2b1a4c,671693,32385059,32593821
+Xeon,ooffice,4096,6,session,lazy sample,671693,32332219,32433040
+Xeon,ooffice,4096,6,session,lazy sample with half the long rows for all data,671693,32128943,32190440
+Xeon,ooffice,65536,5,one call,b2b1a4c,583244,28170790,28256467
+Xeon,ooffice,65536,5,one call,lazy sample,583244,27835905,27910388
+Xeon,ooffice,65536,5,one call,lazy sample with half the long rows for all data,583244,28113114,28189405
+Xeon,ooffice,65536,5,session,b2b1a4c,583244,28407845,28468151
+Xeon,ooffice,65536,5,session,lazy sample,583244,28050578,28104825
+Xeon,ooffice,65536,5,session,lazy sample with half the long rows for all data,583244,28223043,28293890
+Xeon,ooffice,65536,6,one call,b2b1a4c,583215,29007699,29059933
+Xeon,ooffice,65536,6,one call,lazy sample,583215,29251764,29329263
+Xeon,ooffice,65536,6,one call,lazy sample with half the long rows for all data,583215,28863929,28938136
+Xeon,ooffice,65536,6,session,b2b1a4c,583215,29338970,29400215
+Xeon,ooffice,65536,6,session,lazy sample,583215,29588432,29652510
+Xeon,ooffice,65536,6,session,lazy sample with half the long rows for all data,583215,29210265,29273903
+Xeon,ooffice,1048576,5,one call,b2b1a4c,1052908,59738354,60113931
+Xeon,ooffice,1048576,5,one call,lazy sample,1052908,59131716,59719326
+Xeon,ooffice,1048576,5,one call,lazy sample with half the long rows for all data,1056893,54304242,54596420
+Xeon,ooffice,1048576,5,session,b2b1a4c,1052908,60353176,60797049
+Xeon,ooffice,1048576,5,session,lazy sample,1052908,60097839,60938279
+Xeon,ooffice,1048576,5,session,lazy sample with half the long rows for all data,1056893,55196144,55616886
+Xeon,ooffice,1048576,6,one call,b2b1a4c,1050013,66510326,68099501
+Xeon,ooffice,1048576,6,one call,lazy sample,1050013,66283824,68068747
+Xeon,ooffice,1048576,6,one call,lazy sample with half the long rows for all data,1051193,61281633,62843879
+Xeon,ooffice,1048576,6,session,b2b1a4c,1050013,64596633,66614027
+Xeon,ooffice,1048576,6,session,lazy sample,1050013,64268807,66352258
+Xeon,ooffice,1048576,6,session,lazy sample with half the long rows for all data,1051193,61979676,63446917
+Xeon,osdb,512,5,one call,b2b1a4c,933760,37859771,37956214
+Xeon,osdb,512,5,one call,lazy sample,933760,37677205,37743774
+Xeon,osdb,512,5,one call,lazy sample with half the long rows for all data,933760,37390259,37443463
+Xeon,osdb,512,5,session,b2b1a4c,933760,37293594,37482259
+Xeon,osdb,512,5,session,lazy sample,933760,37293110,37443566
+Xeon,osdb,512,5,session,lazy sample with half the long rows for all data,933760,37117373,37308083
+Xeon,osdb,512,6,one call,b2b1a4c,933760,38401428,38598170
+Xeon,osdb,512,6,one call,lazy sample,933760,38573953,38665763
+Xeon,osdb,512,6,one call,lazy sample with half the long rows for all data,933760,37996955,38130528
+Xeon,osdb,512,6,session,b2b1a4c,933760,38121782,38318908
+Xeon,osdb,512,6,session,lazy sample,933760,37844561,37934011
+Xeon,osdb,512,6,session,lazy sample with half the long rows for all data,933760,37682801,37759070
+Xeon,osdb,4096,5,one call,b2b1a4c,744204,25234215,25337740
+Xeon,osdb,4096,5,one call,lazy sample,744204,24962650,25051739
+Xeon,osdb,4096,5,one call,lazy sample with half the long rows for all data,744204,24957591,24977246
+Xeon,osdb,4096,5,session,b2b1a4c,744204,25261153,25353356
+Xeon,osdb,4096,5,session,lazy sample,744204,25029806,25111820
+Xeon,osdb,4096,5,session,lazy sample with half the long rows for all data,744204,25127523,25218052
+Xeon,osdb,4096,6,one call,b2b1a4c,744204,25728598,25803742
+Xeon,osdb,4096,6,one call,lazy sample,744204,25742342,25817150
+Xeon,osdb,4096,6,one call,lazy sample with half the long rows for all data,744204,25550796,25702702
+Xeon,osdb,4096,6,session,b2b1a4c,744204,25952946,26032249
+Xeon,osdb,4096,6,session,lazy sample,744204,25847196,25884690
+Xeon,osdb,4096,6,session,lazy sample with half the long rows for all data,744204,25602985,25661373
+Xeon,osdb,65536,5,one call,b2b1a4c,417771,17559810,17700169
+Xeon,osdb,65536,5,one call,lazy sample,417771,17286542,17344574
+Xeon,osdb,65536,5,one call,lazy sample with half the long rows for all data,417771,17431077,17476183
+Xeon,osdb,65536,5,session,b2b1a4c,417771,17829726,17860907
+Xeon,osdb,65536,5,session,lazy sample,417771,17440563,17467386
+Xeon,osdb,65536,5,session,lazy sample with half the long rows for all data,417771,17704531,17755755
+Xeon,osdb,65536,6,one call,b2b1a4c,417739,18228397,18310988
+Xeon,osdb,65536,6,one call,lazy sample,417739,18387997,18476015
+Xeon,osdb,65536,6,one call,lazy sample with half the long rows for all data,417739,18116694,18203341
+Xeon,osdb,65536,6,session,b2b1a4c,417739,18540553,18621416
+Xeon,osdb,65536,6,session,lazy sample,417739,18603529,18667883
+Xeon,osdb,65536,6,session,lazy sample with half the long rows for all data,417739,18520606,18614346
+Xeon,osdb,1048576,5,one call,b2b1a4c,679885,40731927,41125000
+Xeon,osdb,1048576,5,one call,lazy sample,679885,40411699,40702816
+Xeon,osdb,1048576,5,one call,lazy sample with half the long rows for all data,681639,38593646,38777545
+Xeon,osdb,1048576,5,session,b2b1a4c,679885,41612181,42459245
+Xeon,osdb,1048576,5,session,lazy sample,679885,41398433,42036810
+Xeon,osdb,1048576,5,session,lazy sample with half the long rows for all data,681639,39186423,39434676
+Xeon,osdb,1048576,6,one call,b2b1a4c,673265,45624850,46080454
+Xeon,osdb,1048576,6,one call,lazy sample,673265,45299973,45604219
+Xeon,osdb,1048576,6,one call,lazy sample with half the long rows for all data,674826,43983111,44317163
+Xeon,osdb,1048576,6,session,b2b1a4c,673265,46337069,46795196
+Xeon,osdb,1048576,6,session,lazy sample,673265,46285760,46492619
+Xeon,osdb,1048576,6,session,lazy sample with half the long rows for all data,674826,44797202,45064743
+Xeon,reymont,512,5,one call,b2b1a4c,568842,45062774,45115196
+Xeon,reymont,512,5,one call,lazy sample,568842,44737986,44875626
+Xeon,reymont,512,5,one call,lazy sample with half the long rows for all data,568842,44922075,45008561
+Xeon,reymont,512,5,session,b2b1a4c,568842,45283479,45344454
+Xeon,reymont,512,5,session,lazy sample,568842,44933909,44966276
+Xeon,reymont,512,5,session,lazy sample with half the long rows for all data,568842,45005515,45076839
+Xeon,reymont,512,6,one call,b2b1a4c,568842,44811901,44977936
+Xeon,reymont,512,6,one call,lazy sample,568842,45060852,45227084
+Xeon,reymont,512,6,one call,lazy sample with half the long rows for all data,568842,44726117,44898343
+Xeon,reymont,512,6,session,b2b1a4c,568842,45028766,45147839
+Xeon,reymont,512,6,session,lazy sample,568842,45281144,45573924
+Xeon,reymont,512,6,session,lazy sample with half the long rows for all data,568842,44895452,45034033
+Xeon,reymont,4096,5,one call,b2b1a4c,395348,29138784,29218147
+Xeon,reymont,4096,5,one call,lazy sample,395348,28679611,28788633
+Xeon,reymont,4096,5,one call,lazy sample with half the long rows for all data,395348,28977813,29025877
+Xeon,reymont,4096,5,session,b2b1a4c,395348,29150886,29197770
+Xeon,reymont,4096,5,session,lazy sample,395348,28679907,28775725
+Xeon,reymont,4096,5,session,lazy sample with half the long rows for all data,395348,29246124,29327406
+Xeon,reymont,4096,6,one call,b2b1a4c,395341,28923896,28988731
+Xeon,reymont,4096,6,one call,lazy sample,395341,29233782,29336092
+Xeon,reymont,4096,6,one call,lazy sample with half the long rows for all data,395341,28837165,28966689
+Xeon,reymont,4096,6,session,b2b1a4c,395341,29021179,29107962
+Xeon,reymont,4096,6,session,lazy sample,395341,29344020,29409495
+Xeon,reymont,4096,6,session,lazy sample with half the long rows for all data,395341,28992270,29041330
+Xeon,reymont,65536,5,one call,b2b1a4c,298148,24944475,24988550
+Xeon,reymont,65536,5,one call,lazy sample,298148,24427071,24472894
+Xeon,reymont,65536,5,one call,lazy sample with half the long rows for all data,298148,24820210,24865412
+Xeon,reymont,65536,5,session,b2b1a4c,298148,25062617,25111491
+Xeon,reymont,65536,5,session,lazy sample,298148,24642296,24735020
+Xeon,reymont,65536,5,session,lazy sample with half the long rows for all data,298148,24971842,25082891
+Xeon,reymont,65536,6,one call,b2b1a4c,297896,24888888,24980531
+Xeon,reymont,65536,6,one call,lazy sample,297896,25141138,25232831
+Xeon,reymont,65536,6,one call,lazy sample with half the long rows for all data,297896,24736993,24774989
+Xeon,reymont,65536,6,session,b2b1a4c,297896,25127464,25186376
+Xeon,reymont,65536,6,session,lazy sample,297896,25384887,25436611
+Xeon,reymont,65536,6,session,lazy sample with half the long rows for all data,297896,24902583,25040269
+Xeon,reymont,1048576,5,one call,b2b1a4c,527804,38606499,39749182
+Xeon,reymont,1048576,5,one call,lazy sample,527804,38464523,39146432
+Xeon,reymont,1048576,5,one call,lazy sample with half the long rows for all data,529598,37249759,39092410
+Xeon,reymont,1048576,5,session,b2b1a4c,527804,38979456,39216010
+Xeon,reymont,1048576,5,session,lazy sample,527804,39002136,39185633
+Xeon,reymont,1048576,5,session,lazy sample with half the long rows for all data,529598,37611251,37781694
+Xeon,reymont,1048576,6,one call,b2b1a4c,517398,43458068,43854355
+Xeon,reymont,1048576,6,one call,lazy sample,517398,43352130,43873192
+Xeon,reymont,1048576,6,one call,lazy sample with half the long rows for all data,518484,41606359,42226311
+Xeon,reymont,1048576,6,session,b2b1a4c,517398,43571754,43947421
+Xeon,reymont,1048576,6,session,lazy sample,517398,43436067,43654688
+Xeon,reymont,1048576,6,session,lazy sample with half the long rows for all data,518484,42036427,42412800
+Xeon,samba,512,5,one call,b2b1a4c,530005,38193730,38318408
+Xeon,samba,512,5,one call,lazy sample,530005,37700333,37812121
+Xeon,samba,512,5,one call,lazy sample with half the long rows for all data,530005,37836895,37893744
+Xeon,samba,512,5,session,b2b1a4c,530005,37968556,38059894
+Xeon,samba,512,5,session,lazy sample,530005,37835516,37981779
+Xeon,samba,512,5,session,lazy sample with half the long rows for all data,530005,37926742,37964628
+Xeon,samba,512,6,one call,b2b1a4c,530005,38185812,38403039
+Xeon,samba,512,6,one call,lazy sample,530005,38045764,38173889
+Xeon,samba,512,6,one call,lazy sample with half the long rows for all data,530005,38035388,38102202
+Xeon,samba,512,6,session,b2b1a4c,530005,38176564,38294979
+Xeon,samba,512,6,session,lazy sample,530005,38079656,38330145
+Xeon,samba,512,6,session,lazy sample with half the long rows for all data,530005,38017990,38157956
+Xeon,samba,4096,5,one call,b2b1a4c,381040,21397943,21588635
+Xeon,samba,4096,5,one call,lazy sample,381040,21221776,21287480
+Xeon,samba,4096,5,one call,lazy sample with half the long rows for all data,381040,21347848,21437032
+Xeon,samba,4096,5,session,b2b1a4c,381040,21595633,21652341
+Xeon,samba,4096,5,session,lazy sample,381040,21278515,21376555
+Xeon,samba,4096,5,session,lazy sample with half the long rows for all data,381040,21448458,21546942
+Xeon,samba,4096,6,one call,b2b1a4c,381040,21626669,21683688
+Xeon,samba,4096,6,one call,lazy sample,381040,21627379,21695734
+Xeon,samba,4096,6,one call,lazy sample with half the long rows for all data,381040,21546672,21581627
+Xeon,samba,4096,6,session,b2b1a4c,381040,21921953,22002867
+Xeon,samba,4096,6,session,lazy sample,381040,21708751,21763912
+Xeon,samba,4096,6,session,lazy sample with half the long rows for all data,381040,21591476,21616978
+Xeon,samba,65536,5,one call,b2b1a4c,320140,16742997,16828468
+Xeon,samba,65536,5,one call,lazy sample,320140,16458419,16523511
+Xeon,samba,65536,5,one call,lazy sample with half the long rows for all data,320140,16670164,16686081
+Xeon,samba,65536,5,session,b2b1a4c,320140,16985812,16999956
+Xeon,samba,65536,5,session,lazy sample,320140,16754603,16787329
+Xeon,samba,65536,5,session,lazy sample with half the long rows for all data,320140,16930759,16954437
+Xeon,samba,65536,6,one call,b2b1a4c,320100,17027032,17098899
+Xeon,samba,65536,6,one call,lazy sample,320100,17123602,17157212
+Xeon,samba,65536,6,one call,lazy sample with half the long rows for all data,320100,16894948,16927165
+Xeon,samba,65536,6,session,b2b1a4c,320100,17319240,17368654
+Xeon,samba,65536,6,session,lazy sample,320100,17343754,17382595
+Xeon,samba,65536,6,session,lazy sample with half the long rows for all data,320100,17167735,17221705
+Xeon,samba,1048576,5,one call,b2b1a4c,513938,32378126,32531737
+Xeon,samba,1048576,5,one call,lazy sample,513938,32170532,32499932
+Xeon,samba,1048576,5,one call,lazy sample with half the long rows for all data,515041,30564793,30840168
+Xeon,samba,1048576,5,session,b2b1a4c,513938,32540673,32831544
+Xeon,samba,1048576,5,session,lazy sample,513938,32440178,33174869
+Xeon,samba,1048576,5,session,lazy sample with half the long rows for all data,515041,30870181,31078748
+Xeon,samba,1048576,6,one call,b2b1a4c,510676,34748634,35107201
+Xeon,samba,1048576,6,one call,lazy sample,510676,34531667,34831237
+Xeon,samba,1048576,6,one call,lazy sample with half the long rows for all data,511126,33320380,33623997
+Xeon,samba,1048576,6,session,b2b1a4c,510676,35365063,35900135
+Xeon,samba,1048576,6,session,lazy sample,510676,35153160,35595596
+Xeon,samba,1048576,6,session,lazy sample with half the long rows for all data,511126,34000925,34407048
+Xeon,sao,512,5,one call,b2b1a4c,1013076,39838931,39914624
+Xeon,sao,512,5,one call,lazy sample,1013076,39827378,39925109
+Xeon,sao,512,5,one call,lazy sample with half the long rows for all data,1013076,39828615,39922811
+Xeon,sao,512,5,session,b2b1a4c,1013076,39987332,40055349
+Xeon,sao,512,5,session,lazy sample,1013076,39683147,39773341
+Xeon,sao,512,5,session,lazy sample with half the long rows for all data,1013076,39773320,39831693
+Xeon,sao,512,6,one call,b2b1a4c,1013076,42251858,42456403
+Xeon,sao,512,6,one call,lazy sample,1013076,41938324,42309802
+Xeon,sao,512,6,one call,lazy sample with half the long rows for all data,1013076,42132436,42216985
+Xeon,sao,512,6,session,b2b1a4c,1013076,41981597,42226594
+Xeon,sao,512,6,session,lazy sample,1013076,41793456,41961432
+Xeon,sao,512,6,session,lazy sample with half the long rows for all data,1013076,41680699,41916247
+Xeon,sao,4096,5,one call,b2b1a4c,842995,34782420,34851305
+Xeon,sao,4096,5,one call,lazy sample,842995,34451897,34481607
+Xeon,sao,4096,5,one call,lazy sample with half the long rows for all data,842995,34556121,34669179
+Xeon,sao,4096,5,session,b2b1a4c,842995,34869649,34931650
+Xeon,sao,4096,5,session,lazy sample,842995,34356623,34454928
+Xeon,sao,4096,5,session,lazy sample with half the long rows for all data,842995,34624382,34719736
+Xeon,sao,4096,6,one call,b2b1a4c,842997,35896289,35978438
+Xeon,sao,4096,6,one call,lazy sample,842997,35870840,35917887
+Xeon,sao,4096,6,one call,lazy sample with half the long rows for all data,842997,35793106,35854488
+Xeon,sao,4096,6,session,b2b1a4c,842997,35890002,35963888
+Xeon,sao,4096,6,session,lazy sample,842997,35850201,35926693
+Xeon,sao,4096,6,session,lazy sample with half the long rows for all data,842997,35794999,35893616
+Xeon,sao,65536,5,one call,b2b1a4c,761159,28533742,28612642
+Xeon,sao,65536,5,one call,lazy sample,761159,28249438,28293084
+Xeon,sao,65536,5,one call,lazy sample with half the long rows for all data,761159,28370978,28471735
+Xeon,sao,65536,5,session,b2b1a4c,761159,28869036,28906711
+Xeon,sao,65536,5,session,lazy sample,761159,28573446,28631607
+Xeon,sao,65536,5,session,lazy sample with half the long rows for all data,761159,28846818,28922098
+Xeon,sao,65536,6,one call,b2b1a4c,761084,29495744,29646111
+Xeon,sao,65536,6,one call,lazy sample,761084,29697239,29791653
+Xeon,sao,65536,6,one call,lazy sample with half the long rows for all data,761084,29340523,29380307
+Xeon,sao,65536,6,session,b2b1a4c,761084,29990444,30295479
+Xeon,sao,65536,6,session,lazy sample,761084,30095879,30522569
+Xeon,sao,65536,6,session,lazy sample with half the long rows for all data,761084,29914003,30530693
+Xeon,sao,1048576,5,one call,b2b1a4c,1495424,58311990,58639992
+Xeon,sao,1048576,5,one call,lazy sample,1495424,58277701,58399683
+Xeon,sao,1048576,5,one call,lazy sample with half the long rows for all data,1498809,53558524,53886462
+Xeon,sao,1048576,5,session,b2b1a4c,1495424,59272476,60034436
+Xeon,sao,1048576,5,session,lazy sample,1495424,59150651,60071709
+Xeon,sao,1048576,5,session,lazy sample with half the long rows for all data,1498809,54945356,55256489
+Xeon,sao,1048576,6,one call,b2b1a4c,1494384,65726322,68292746
+Xeon,sao,1048576,6,one call,lazy sample,1494384,64980998,67737307
+Xeon,sao,1048576,6,one call,lazy sample with half the long rows for all data,1494963,60881232,62132715
+Xeon,sao,1048576,6,session,b2b1a4c,1494384,66967789,70787748
+Xeon,sao,1048576,6,session,lazy sample,1494384,66270408,68332976
+Xeon,sao,1048576,6,session,lazy sample with half the long rows for all data,1494963,62421186,63278360
+Xeon,webster,512,5,one call,b2b1a4c,578334,48249158,48342540
+Xeon,webster,512,5,one call,lazy sample,578334,47826141,47895460
+Xeon,webster,512,5,one call,lazy sample with half the long rows for all data,578334,48069041,48252260
+Xeon,webster,512,5,session,b2b1a4c,578334,48043205,48075131
+Xeon,webster,512,5,session,lazy sample,578334,47805488,47922744
+Xeon,webster,512,5,session,lazy sample with half the long rows for all data,578334,47960041,48130718
+Xeon,webster,512,6,one call,b2b1a4c,578334,48425264,48560913
+Xeon,webster,512,6,one call,lazy sample,578334,48277304,48558627
+Xeon,webster,512,6,one call,lazy sample with half the long rows for all data,578334,48266831,48589983
+Xeon,webster,512,6,session,b2b1a4c,578334,48538120,48675153
+Xeon,webster,512,6,session,lazy sample,578334,48150331,48677570
+Xeon,webster,512,6,session,lazy sample with half the long rows for all data,578334,48296265,48488816
+Xeon,webster,4096,5,one call,b2b1a4c,387697,29129516,29208324
+Xeon,webster,4096,5,one call,lazy sample,387697,28747694,28842808
+Xeon,webster,4096,5,one call,lazy sample with half the long rows for all data,387697,28961802,29043351
+Xeon,webster,4096,5,session,b2b1a4c,387697,28919995,29021149
+Xeon,webster,4096,5,session,lazy sample,387697,28694701,28791095
+Xeon,webster,4096,5,session,lazy sample with half the long rows for all data,387697,28746714,28845180
+Xeon,webster,4096,6,one call,b2b1a4c,387696,29065232,29242614
+Xeon,webster,4096,6,one call,lazy sample,387696,29177512,29258674
+Xeon,webster,4096,6,one call,lazy sample with half the long rows for all data,387696,29086947,29122558
+Xeon,webster,4096,6,session,b2b1a4c,387696,29302133,29437639
+Xeon,webster,4096,6,session,lazy sample,387696,29355351,29524015
+Xeon,webster,4096,6,session,lazy sample with half the long rows for all data,387696,29127430,29210722
+Xeon,webster,65536,5,one call,b2b1a4c,304661,23293857,23399485
+Xeon,webster,65536,5,one call,lazy sample,304661,22976182,23051692
+Xeon,webster,65536,5,one call,lazy sample with half the long rows for all data,304661,23200447,23266191
+Xeon,webster,65536,5,session,b2b1a4c,304661,23515515,23578809
+Xeon,webster,65536,5,session,lazy sample,304661,23261703,23287274
+Xeon,webster,65536,5,session,lazy sample with half the long rows for all data,304661,23380716,23420852
+Xeon,webster,65536,6,one call,b2b1a4c,304520,23675726,23694479
+Xeon,webster,65536,6,one call,lazy sample,304520,23765177,23788677
+Xeon,webster,65536,6,one call,lazy sample with half the long rows for all data,304520,23527337,23590999
+Xeon,webster,65536,6,session,b2b1a4c,304520,23899623,23958666
+Xeon,webster,65536,6,session,lazy sample,304520,23982984,24022887
+Xeon,webster,65536,6,session,lazy sample with half the long rows for all data,304520,23759346,23811658
+Xeon,webster,1048576,5,one call,b2b1a4c,540802,39204673,39391395
+Xeon,webster,1048576,5,one call,lazy sample,540802,39002984,39174722
+Xeon,webster,1048576,5,one call,lazy sample with half the long rows for all data,543205,37336605,37677871
+Xeon,webster,1048576,5,session,b2b1a4c,540802,39799778,39837895
+Xeon,webster,1048576,5,session,lazy sample,540802,39666736,39826766
+Xeon,webster,1048576,5,session,lazy sample with half the long rows for all data,543205,38118144,38188974
+Xeon,webster,1048576,6,one call,b2b1a4c,534926,42526075,43216205
+Xeon,webster,1048576,6,one call,lazy sample,534926,42404823,42734129
+Xeon,webster,1048576,6,one call,lazy sample with half the long rows for all data,536150,40859539,41143080
+Xeon,webster,1048576,6,session,b2b1a4c,534926,42999661,43804559
+Xeon,webster,1048576,6,session,lazy sample,534926,43000112,43347916
+Xeon,webster,1048576,6,session,lazy sample with half the long rows for all data,536150,41602921,41879958
+Xeon,x-ray,512,5,one call,b2b1a4c,694958,55726971,55814275
+Xeon,x-ray,512,5,one call,lazy sample,694958,55727491,55872561
+Xeon,x-ray,512,5,one call,lazy sample with half the long rows for all data,694958,55991962,56102942
+Xeon,x-ray,512,5,session,b2b1a4c,694958,55721367,55948941
+Xeon,x-ray,512,5,session,lazy sample,694958,56057751,56231479
+Xeon,x-ray,512,5,session,lazy sample with half the long rows for all data,694958,55924220,56119880
+Xeon,x-ray,512,6,one call,b2b1a4c,694958,56270253,56367704
+Xeon,x-ray,512,6,one call,lazy sample,694958,56148372,56370860
+Xeon,x-ray,512,6,one call,lazy sample with half the long rows for all data,694958,56426531,56628796
+Xeon,x-ray,512,6,session,b2b1a4c,694958,56045383,56498919
+Xeon,x-ray,512,6,session,lazy sample,694958,55871467,56205230
+Xeon,x-ray,512,6,session,lazy sample with half the long rows for all data,694958,56141199,56423542
+Xeon,x-ray,4096,5,one call,b2b1a4c,651721,21323320,21365496
+Xeon,x-ray,4096,5,one call,lazy sample,651721,21182437,21226225
+Xeon,x-ray,4096,5,one call,lazy sample with half the long rows for all data,651721,21405623,21427493
+Xeon,x-ray,4096,5,session,b2b1a4c,651721,21460432,21492263
+Xeon,x-ray,4096,5,session,lazy sample,651721,21283618,21334986
+Xeon,x-ray,4096,5,session,lazy sample with half the long rows for all data,651721,21562692,21595068
+Xeon,x-ray,4096,6,one call,b2b1a4c,651721,21326103,21348581
+Xeon,x-ray,4096,6,one call,lazy sample,651721,21184252,21242752
+Xeon,x-ray,4096,6,one call,lazy sample with half the long rows for all data,651721,21424079,21449878
+Xeon,x-ray,4096,6,session,b2b1a4c,651721,21530850,21563045
+Xeon,x-ray,4096,6,session,lazy sample,651721,21345286,21400559
+Xeon,x-ray,4096,6,session,lazy sample with half the long rows for all data,651721,21544812,21617224
+Xeon,x-ray,65536,5,one call,b2b1a4c,616504,4606489,4616742
+Xeon,x-ray,65536,5,one call,lazy sample,616504,4609231,4623177
+Xeon,x-ray,65536,5,one call,lazy sample with half the long rows for all data,616504,4605001,4616637
+Xeon,x-ray,65536,5,session,b2b1a4c,616504,5149746,5158491
+Xeon,x-ray,65536,5,session,lazy sample,616504,5143466,5164457
+Xeon,x-ray,65536,5,session,lazy sample with half the long rows for all data,616504,5248551,5258956
+Xeon,x-ray,65536,6,one call,b2b1a4c,616504,4620806,4634691
+Xeon,x-ray,65536,6,one call,lazy sample,616504,4611719,4622199
+Xeon,x-ray,65536,6,one call,lazy sample with half the long rows for all data,616504,4598751,4615155
+Xeon,x-ray,65536,6,session,b2b1a4c,616504,5152932,5179566
+Xeon,x-ray,65536,6,session,lazy sample,616504,5143275,5165497
+Xeon,x-ray,65536,6,session,lazy sample with half the long rows for all data,616504,5193285,5212118
+Xeon,x-ray,1048576,5,one call,b2b1a4c,1239170,9198933,9208090
+Xeon,x-ray,1048576,5,one call,lazy sample,1239170,9188298,9231892
+Xeon,x-ray,1048576,5,one call,lazy sample with half the long rows for all data,1239170,9193813,9206817
+Xeon,x-ray,1048576,5,session,b2b1a4c,1239170,12435947,12492548
+Xeon,x-ray,1048576,5,session,lazy sample,1239170,12425007,12506883
+Xeon,x-ray,1048576,5,session,lazy sample with half the long rows for all data,1239170,11820161,11887756
+Xeon,x-ray,1048576,6,one call,b2b1a4c,1239170,9226743,9231400
+Xeon,x-ray,1048576,6,one call,lazy sample,1239170,9193528,9227663
+Xeon,x-ray,1048576,6,one call,lazy sample with half the long rows for all data,1239170,9190297,9213080
+Xeon,x-ray,1048576,6,session,b2b1a4c,1239170,12565622,12660588
+Xeon,x-ray,1048576,6,session,lazy sample,1239170,12579853,12628882
+Xeon,x-ray,1048576,6,session,lazy sample with half the long rows for all data,1239170,12187909,12290943
+Xeon,xml,512,5,one call,b2b1a4c,435828,37694022,37782444
+Xeon,xml,512,5,one call,lazy sample,435828,37474734,37512713
+Xeon,xml,512,5,one call,lazy sample with half the long rows for all data,435828,37567452,37627777
+Xeon,xml,512,5,session,b2b1a4c,435828,37683195,37782262
+Xeon,xml,512,5,session,lazy sample,435828,37290040,37401361
+Xeon,xml,512,5,session,lazy sample with half the long rows for all data,435828,37452516,37503368
+Xeon,xml,512,6,one call,b2b1a4c,435828,37616543,37750185
+Xeon,xml,512,6,one call,lazy sample,435828,37551788,37660249
+Xeon,xml,512,6,one call,lazy sample with half the long rows for all data,435828,37372166,37465741
+Xeon,xml,512,6,session,b2b1a4c,435828,37715764,37840892
+Xeon,xml,512,6,session,lazy sample,435828,37547020,37609585
+Xeon,xml,512,6,session,lazy sample with half the long rows for all data,435828,37519101,37558521
+Xeon,xml,4096,5,one call,b2b1a4c,229616,19173005,19255628
+Xeon,xml,4096,5,one call,lazy sample,229616,19040670,19080285
+Xeon,xml,4096,5,one call,lazy sample with half the long rows for all data,229616,19134284,19168519
+Xeon,xml,4096,5,session,b2b1a4c,229616,19271039,19333451
+Xeon,xml,4096,5,session,lazy sample,229616,19075945,19124386
+Xeon,xml,4096,5,session,lazy sample with half the long rows for all data,229616,19178114,19227402
+Xeon,xml,4096,6,one call,b2b1a4c,229616,19224493,19305121
+Xeon,xml,4096,6,one call,lazy sample,229616,19345886,19405300
+Xeon,xml,4096,6,one call,lazy sample with half the long rows for all data,229616,19196994,19239938
+Xeon,xml,4096,6,session,b2b1a4c,229616,19351524,19470889
+Xeon,xml,4096,6,session,lazy sample,229616,19429558,19520318
+Xeon,xml,4096,6,session,lazy sample with half the long rows for all data,229616,19325448,19350789
+Xeon,xml,65536,5,one call,b2b1a4c,151297,13195656,13231136
+Xeon,xml,65536,5,one call,lazy sample,151297,12984446,13031372
+Xeon,xml,65536,5,one call,lazy sample with half the long rows for all data,151297,13065977,13127485
+Xeon,xml,65536,5,session,b2b1a4c,151297,13322590,13358352
+Xeon,xml,65536,5,session,lazy sample,151297,13102475,13156211
+Xeon,xml,65536,5,session,lazy sample with half the long rows for all data,151297,13239416,13293223
+Xeon,xml,65536,6,one call,b2b1a4c,151300,13291002,13333450
+Xeon,xml,65536,6,one call,lazy sample,151300,13306179,13379124
+Xeon,xml,65536,6,one call,lazy sample with half the long rows for all data,151300,13218360,13267593
+Xeon,xml,65536,6,session,b2b1a4c,151300,13499802,13589940
+Xeon,xml,65536,6,session,lazy sample,151300,13547221,13588253
+Xeon,xml,65536,6,session,lazy sample with half the long rows for all data,151300,13409153,13427265
+Xeon,xml,1048576,5,one call,b2b1a4c,256225,22744875,23024469
+Xeon,xml,1048576,5,one call,lazy sample,256225,22538206,22861766
+Xeon,xml,1048576,5,one call,lazy sample with half the long rows for all data,256646,21890367,21976853
+Xeon,xml,1048576,5,session,b2b1a4c,256225,23246385,23487794
+Xeon,xml,1048576,5,session,lazy sample,256225,23039163,23209783
+Xeon,xml,1048576,5,session,lazy sample with half the long rows for all data,256646,22277429,22423377
+Xeon,xml,1048576,6,one call,b2b1a4c,251954,25055046,25503837
+Xeon,xml,1048576,6,one call,lazy sample,251954,25155707,25808032
+Xeon,xml,1048576,6,one call,lazy sample with half the long rows for all data,252069,24034715,24409691
+Xeon,xml,1048576,6,session,b2b1a4c,251954,25177091,25447162
+Xeon,xml,1048576,6,session,lazy sample,251954,25206651,25484275
+Xeon,xml,1048576,6,session,lazy sample with half the long rows for all data,252069,24513978,24785747
+Xeon,twitter,512,5,one call,b2b1a4c,283131,25819809,25873949
+Xeon,twitter,512,5,one call,lazy sample,283131,25567840,25650298
+Xeon,twitter,512,5,one call,lazy sample with half the long rows for all data,283131,25671262,25710475
+Xeon,twitter,512,5,session,b2b1a4c,283131,26001861,26167123
+Xeon,twitter,512,5,session,lazy sample,283131,25729988,25741622
+Xeon,twitter,512,5,session,lazy sample with half the long rows for all data,283131,25723477,25838858
+Xeon,twitter,512,6,one call,b2b1a4c,283131,25911464,26021379
+Xeon,twitter,512,6,one call,lazy sample,283131,25831144,25978834
+Xeon,twitter,512,6,one call,lazy sample with half the long rows for all data,283131,25881725,26053915
+Xeon,twitter,512,6,session,b2b1a4c,283131,25921857,26007249
+Xeon,twitter,512,6,session,lazy sample,283131,25812906,25938732
+Xeon,twitter,512,6,session,lazy sample with half the long rows for all data,283131,25773454,25978525
+Xeon,twitter,4096,5,one call,b2b1a4c,193315,15160424,15222657
+Xeon,twitter,4096,5,one call,lazy sample,193315,14878614,14986396
+Xeon,twitter,4096,5,one call,lazy sample with half the long rows for all data,193315,14914290,15061302
+Xeon,twitter,4096,5,session,b2b1a4c,193315,15141203,15224701
+Xeon,twitter,4096,5,session,lazy sample,193315,14943004,15022672
+Xeon,twitter,4096,5,session,lazy sample with half the long rows for all data,193315,14939134,15062357
+Xeon,twitter,4096,6,one call,b2b1a4c,193315,14991991,15107245
+Xeon,twitter,4096,6,one call,lazy sample,193315,15055774,15247644
+Xeon,twitter,4096,6,one call,lazy sample with half the long rows for all data,193315,14912375,15044579
+Xeon,twitter,4096,6,session,b2b1a4c,193315,14978442,15142750
+Xeon,twitter,4096,6,session,lazy sample,193315,15030040,15130278
+Xeon,twitter,4096,6,session,lazy sample with half the long rows for all data,193315,14921132,15014379
+Xeon,twitter,65536,5,one call,b2b1a4c,47740,5276352,5291940
+Xeon,twitter,65536,5,one call,lazy sample,47740,5192464,5207699
+Xeon,twitter,65536,5,one call,lazy sample with half the long rows for all data,47740,5242062,5260400
+Xeon,twitter,65536,5,session,b2b1a4c,47740,5379027,5424091
+Xeon,twitter,65536,5,session,lazy sample,47740,5294325,5320257
+Xeon,twitter,65536,5,session,lazy sample with half the long rows for all data,47740,5328534,5337761
+Xeon,twitter,65536,6,one call,b2b1a4c,47735,5369987,5413206
+Xeon,twitter,65536,6,one call,lazy sample,47735,5337895,5371803
+Xeon,twitter,65536,6,one call,lazy sample with half the long rows for all data,47735,5337378,5366203
+Xeon,twitter,65536,6,session,b2b1a4c,47735,5462405,5512062
+Xeon,twitter,65536,6,session,lazy sample,47735,5429815,5462497
+Xeon,twitter,65536,6,session,lazy sample with half the long rows for all data,47735,5410611,5438113
+Xeon,twitter,1048576,5,one call,b2b1a4c,0,21,22
+Xeon,twitter,1048576,5,one call,lazy sample,0,21,22
+Xeon,twitter,1048576,5,one call,lazy sample with half the long rows for all data,0,21,22
+Xeon,twitter,1048576,5,session,b2b1a4c,0,21,22
+Xeon,twitter,1048576,5,session,lazy sample,0,20,22
+Xeon,twitter,1048576,5,session,lazy sample with half the long rows for all data,0,21,22
+Xeon,twitter,1048576,6,one call,b2b1a4c,0,21,22
+Xeon,twitter,1048576,6,one call,lazy sample,0,21,22
+Xeon,twitter,1048576,6,one call,lazy sample with half the long rows for all data,0,21,22
+Xeon,twitter,1048576,6,session,b2b1a4c,0,21,22
+Xeon,twitter,1048576,6,session,lazy sample,0,21,22
+Xeon,twitter,1048576,6,session,lazy sample with half the long rows for all data,0,21,22
+Xeon,citm_catalog,512,5,one call,b2b1a4c,217837,20278932,20354216
+Xeon,citm_catalog,512,5,one call,lazy sample,217837,20027872,20105243
+Xeon,citm_catalog,512,5,one call,lazy sample with half the long rows for all data,217837,19972254,20063038
+Xeon,citm_catalog,512,5,session,b2b1a4c,217837,20223887,20326593
+Xeon,citm_catalog,512,5,session,lazy sample,217837,20032367,20063667
+Xeon,citm_catalog,512,5,session,lazy sample with half the long rows for all data,217837,20000187,20055689
+Xeon,citm_catalog,512,6,one call,b2b1a4c,217837,20311061,20354649
+Xeon,citm_catalog,512,6,one call,lazy sample,217837,20087155,20139477
+Xeon,citm_catalog,512,6,one call,lazy sample with half the long rows for all data,217837,20021112,20133580
+Xeon,citm_catalog,512,6,session,b2b1a4c,217837,20321865,20347885
+Xeon,citm_catalog,512,6,session,lazy sample,217837,20113378,20206671
+Xeon,citm_catalog,512,6,session,lazy sample with half the long rows for all data,217837,20014408,20152660
+Xeon,citm_catalog,4096,5,one call,b2b1a4c,70661,8437758,8461231
+Xeon,citm_catalog,4096,5,one call,lazy sample,70661,8204232,8261194
+Xeon,citm_catalog,4096,5,one call,lazy sample with half the long rows for all data,70661,8240874,8273689
+Xeon,citm_catalog,4096,5,session,b2b1a4c,70661,8401831,8481986
+Xeon,citm_catalog,4096,5,session,lazy sample,70661,8278806,8323672
+Xeon,citm_catalog,4096,5,session,lazy sample with half the long rows for all data,70661,8305149,8360875
+Xeon,citm_catalog,4096,6,one call,b2b1a4c,70661,8372022,8413866
+Xeon,citm_catalog,4096,6,one call,lazy sample,70661,8256526,8312957
+Xeon,citm_catalog,4096,6,one call,lazy sample with half the long rows for all data,70661,8256524,8296440
+Xeon,citm_catalog,4096,6,session,b2b1a4c,70661,8465143,8536885
+Xeon,citm_catalog,4096,6,session,lazy sample,70661,8318632,8390354
+Xeon,citm_catalog,4096,6,session,lazy sample with half the long rows for all data,70661,8289542,8357278
+Xeon,citm_catalog,65536,5,one call,b2b1a4c,16120,3745693,3781259
+Xeon,citm_catalog,65536,5,one call,lazy sample,16120,3649512,3660697
+Xeon,citm_catalog,65536,5,one call,lazy sample with half the long rows for all data,16120,3649171,3672726
+Xeon,citm_catalog,65536,5,session,b2b1a4c,16120,3827951,3866937
+Xeon,citm_catalog,65536,5,session,lazy sample,16120,3777494,3787704
+Xeon,citm_catalog,65536,5,session,lazy sample with half the long rows for all data,16120,3747441,3774794
+Xeon,citm_catalog,65536,6,one call,b2b1a4c,16120,3783579,3816501
+Xeon,citm_catalog,65536,6,one call,lazy sample,16120,3669827,3712873
+Xeon,citm_catalog,65536,6,one call,lazy sample with half the long rows for all data,16120,3673125,3694254
+Xeon,citm_catalog,65536,6,session,b2b1a4c,16120,3888861,3895356
+Xeon,citm_catalog,65536,6,session,lazy sample,16120,3753796,3778437
+Xeon,citm_catalog,65536,6,session,lazy sample with half the long rows for all data,16120,3769836,3785482
+Xeon,citm_catalog,1048576,5,one call,b2b1a4c,7907,3032786,3049462
+Xeon,citm_catalog,1048576,5,one call,lazy sample,7907,2836197,2861913
+Xeon,citm_catalog,1048576,5,one call,lazy sample with half the long rows for all data,7908,2903131,2917413
+Xeon,citm_catalog,1048576,5,session,b2b1a4c,7907,3075954,3097219
+Xeon,citm_catalog,1048576,5,session,lazy sample,7907,3009554,3029936
+Xeon,citm_catalog,1048576,5,session,lazy sample with half the long rows for all data,7908,2930870,2954819
+Xeon,citm_catalog,1048576,6,one call,b2b1a4c,7772,3086157,3115758
+Xeon,citm_catalog,1048576,6,one call,lazy sample,7772,2969317,2999480
+Xeon,citm_catalog,1048576,6,one call,lazy sample with half the long rows for all data,7773,2942663,2951397
+Xeon,citm_catalog,1048576,6,session,b2b1a4c,7772,3213177,3240614
+Xeon,citm_catalog,1048576,6,session,lazy sample,7772,3112864,3130552
+Xeon,citm_catalog,1048576,6,session,lazy sample with half the long rows for all data,7773,3091681,3116785
+Xeon,canada,512,5,one call,b2b1a4c,368569,40431112,40561504
+Xeon,canada,512,5,one call,lazy sample,368569,40067158,40148848
+Xeon,canada,512,5,one call,lazy sample with half the long rows for all data,368569,40187553,40293652
+Xeon,canada,512,5,session,b2b1a4c,368569,40418681,40482803
+Xeon,canada,512,5,session,lazy sample,368569,40126011,40163890
+Xeon,canada,512,5,session,lazy sample with half the long rows for all data,368569,40151536,40203933
+Xeon,canada,512,6,one call,b2b1a4c,368569,40549063,40688206
+Xeon,canada,512,6,one call,lazy sample,368569,40409838,40574020
+Xeon,canada,512,6,one call,lazy sample with half the long rows for all data,368569,40252077,40708588
+Xeon,canada,512,6,session,b2b1a4c,368569,40536389,40612851
+Xeon,canada,512,6,session,lazy sample,368569,40345807,40569477
+Xeon,canada,512,6,session,lazy sample with half the long rows for all data,368569,40107278,40242087
+Xeon,canada,4096,5,one call,b2b1a4c,297871,28573533,28646622
+Xeon,canada,4096,5,one call,lazy sample,297871,28357842,28379311
+Xeon,canada,4096,5,one call,lazy sample with half the long rows for all data,297871,28537617,28607722
+Xeon,canada,4096,5,session,b2b1a4c,297871,28656172,28709351
+Xeon,canada,4096,5,session,lazy sample,297871,28422587,28459643
+Xeon,canada,4096,5,session,lazy sample with half the long rows for all data,297871,28532433,28569905
+Xeon,canada,4096,6,one call,b2b1a4c,297872,28767135,28813690
+Xeon,canada,4096,6,one call,lazy sample,297872,28813553,28865930
+Xeon,canada,4096,6,one call,lazy sample with half the long rows for all data,297872,28582426,28640439
+Xeon,canada,4096,6,session,b2b1a4c,297872,28759144,28808928
+Xeon,canada,4096,6,session,lazy sample,297872,28745625,28859808
+Xeon,canada,4096,6,session,lazy sample with half the long rows for all data,297872,28643961,28741604
+Xeon,canada,65536,5,one call,b2b1a4c,272759,22214364,22334834
+Xeon,canada,65536,5,one call,lazy sample,272759,21898253,22002224
+Xeon,canada,65536,5,one call,lazy sample with half the long rows for all data,272759,22061971,22130653
+Xeon,canada,65536,5,session,b2b1a4c,272759,22432927,22462398
+Xeon,canada,65536,5,session,lazy sample,272759,22115757,22140495
+Xeon,canada,65536,5,session,lazy sample with half the long rows for all data,272759,22293132,22328331
+Xeon,canada,65536,6,one call,b2b1a4c,272721,22336341,22434467
+Xeon,canada,65536,6,one call,lazy sample,272721,22480884,22534261
+Xeon,canada,65536,6,one call,lazy sample with half the long rows for all data,272721,22241071,22275219
+Xeon,canada,65536,6,session,b2b1a4c,272721,22620752,22668712
+Xeon,canada,65536,6,session,lazy sample,272721,22674756,22721034
+Xeon,canada,65536,6,session,lazy sample with half the long rows for all data,272721,22406419,22489058
+Xeon,canada,1048576,5,one call,b2b1a4c,476645,37249064,37375552
+Xeon,canada,1048576,5,one call,lazy sample,476645,37144755,37349087
+Xeon,canada,1048576,5,one call,lazy sample with half the long rows for all data,479475,35663416,35879158
+Xeon,canada,1048576,5,session,b2b1a4c,476645,37433925,37688934
+Xeon,canada,1048576,5,session,lazy sample,476645,37289073,37374016
+Xeon,canada,1048576,5,session,lazy sample with half the long rows for all data,479475,36217270,36314981
+Xeon,canada,1048576,6,one call,b2b1a4c,472661,40321812,40434509
+Xeon,canada,1048576,6,one call,lazy sample,472661,40183688,40594255
+Xeon,canada,1048576,6,one call,lazy sample with half the long rows for all data,473790,39030578,39310306
+Xeon,canada,1048576,6,session,b2b1a4c,472661,40475262,41331474
+Xeon,canada,1048576,6,session,lazy sample,472661,40631477,41356282
+Xeon,canada,1048576,6,session,lazy sample with half the long rows for all data,473790,39452665,39957080
