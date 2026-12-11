@@ -388,6 +388,10 @@ pub(super) struct Builder {
     literal: [Splitter; 3],
     distance: [Splitter; CANDIDATES.len()],
     distance_extra: [u64; CANDIDATES.len()],
+    /// The distance candidates whose splitters run, a bit for each.
+    distance_running: u8,
+    /// The offset of the last window where both distance candidates ran, and their estimated bits there.
+    distance_raced: Option<(usize, [i64; 2])>,
     distances: usize,
     /// The stream position after the last counted literal or copy, and the two bytes before it.
     at: usize,
@@ -427,6 +431,8 @@ impl Builder {
         literal: [Splitter::EMPTY; 3],
         distance: [Splitter::EMPTY; CANDIDATES.len()],
         distance_extra: [0; CANDIDATES.len()],
+        distance_running: 0b11,
+        distance_raced: None,
         distances: 0,
         at: 0,
         p1: 0,
@@ -557,13 +563,18 @@ impl Builder {
                     self.start_complex(areas, data, base, i);
                 }
             }
-            if self.waiting {
-                self.watch(areas, data, base, i, end - self.at);
+            if end > self.at {
+                if self.waiting {
+                    self.watch(areas, data, base, i, end - self.at);
+                }
+                // A command with no literals makes no call: each call stores and reloads the state of the builder.
+                let [first, second] = data.parts(self.at - base, end - self.at);
+                self.add_literals(areas, first);
+                if !second.is_empty() {
+                    self.add_literals(areas, second);
+                }
+                self.at = end;
             }
-            for bytes in data.parts(self.at - base, end - self.at) {
-                self.add_literals(areas, bytes);
-            }
-            self.at = end;
             let Some(cmd) = command else {
                 self.pending = insert;
                 break;
@@ -581,6 +592,9 @@ impl Builder {
                     }
                     self.distances += 1;
                     for (k, params) in CANDIDATES.iter().enumerate() {
+                        if self.distance_running & (1 << k) == 0 {
+                            continue;
+                        }
                         let (symbol, bits, _) = params.symbol(cmd.code);
                         self.distance[k].add(&mut areas.distance[k], usize::from(symbol));
                         self.distance_extra[k] += u64::from(bits);
@@ -707,6 +721,7 @@ impl Builder {
 
     /// Chooses the maps after the first window or starts counting the deferred model.
     pub(super) fn decide(&mut self, areas: &mut Areas<'_>, later: usize) {
+        self.race_distances(areas, later);
         if self.model_state == ModelState::Deferred {
             self.literal[2] = Splitter::new(&mut areas.literal[2], CONTEXTS[2], 256, 512, bits(400));
             self.model_state = ModelState::Replaying(LiteralCursor::new(self.before));
@@ -760,6 +775,33 @@ impl Builder {
             }
         }
         self.raced = Some((at, now));
+    }
+
+    /// Stops the distance candidate that is behind when it cannot win the meta-block at its rate since the last
+    /// window, as the race of the literal maps does. A meta-block of fewer than 512 distances walks the parameters
+    /// at its close, so the race waits for more.
+    fn race_distances(&mut self, areas: &Areas<'_>, later: usize) {
+        if self.distance_running != 0b11 || self.distances < DISTANCE_BLOCK_MIN {
+            return;
+        }
+        let now: [i64; 2] = core::array::from_fn(|k| {
+            let (symbols, codes) = self.distance[k].estimate(&areas.distance[k], false);
+            symbols + codes + bits(self.distance_extra[k].cast_signed())
+        });
+        let at = self.at - self.start;
+        if let Some((before_at, before)) = self.distance_raced
+            && at > before_at
+        {
+            #[expect(clippy::cast_possible_wrap, reason = "a meta-block holds at most 2^24 bytes")]
+            let (span, later) = ((at - before_at) as i64, later as i64);
+            let end = |k: usize| now[k] + (now[k] - before[k]) / span * later;
+            if now[1] > now[0] && end(1) >= end(0) {
+                self.distance_running = 0b01;
+            } else if now[1] <= now[0] && end(0) >= end(1) {
+                self.distance_running = 0b10;
+            }
+        }
+        self.distance_raced = Some((at, now));
     }
 
     /// The running map with the lowest estimated cost for its symbols and codes.
@@ -1056,6 +1098,9 @@ impl Builder {
         }
         let mut best = (u64::MAX, 0);
         for (k, params) in CANDIDATES.iter().enumerate() {
+            if self.distance_running & (1 << k) == 0 {
+                continue;
+            }
             let area = &mut areas.distance[k];
             let count = self.distance[k].finish(area);
             let split = self.distance[k].split(area);

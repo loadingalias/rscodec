@@ -2505,6 +2505,27 @@ On text and binary data above 128 KiB, quality 5 then writes the bytes of qualit
 
 Each other case of the 76 is at 1.00 or less. [Xeon screen](results/c307-brotli-q5-depth-xeon-screen.csv) · [Graviton4 screen](results/c307-brotli-q5-depth-graviton4-screen.csv) · [Seven passes, Xeon](results/c307-brotli-q5-depth-xeon-near.csv) · [Seven passes, Graviton4](results/c307-brotli-q5-depth-graviton4-near.csv) · [Plans](results/c307-brotli-q5-depth-xeon-screen-plan.csv)
 
+### Race the Two Distance Candidates
+
+The meta-block builder counts each distance for two parameter sets, and its close keeps the set of fewer estimated bits.
+At each 64 KiB window, the set that is behind now stops when it cannot win the meta-block at its rate since the last window. The literal race uses the same rule.
+The race waits for 512 distances, because the close of a shorter meta-block walks the parameters.
+A command with no literals also no longer calls the literal steps of the builder and the output. Each call stored and loaded the state of the builder.
+All 174 cells keep their bytes in one call and in sessions, on the M1 Pro and on both hosts.
+
+| Against `6afcfc3`, median | All cells | 64 KiB | 1 MiB, quality 5 | 1 MiB, quality 6 |
+| --- | ---: | ---: | ---: | ---: |
+| Xeon, no call for empty literals | 0.997 | 0.990 | 0.988 | 1.039 |
+| Xeon, with the race | 0.992 | 0.990 | 0.978 | 0.979 |
+| Graviton4, no call for empty literals | 0.998 | 1.000 | 0.996 | 0.997 |
+| Graviton4, with the race | 0.998 | 1.000 | 0.983 | 0.987 |
+
+With the race, 1 MiB `samba` at quality 5 took 0.966 to 0.968 on both hosts. One-call 1 MiB `xml` at quality 5 took 0.976 on Xeon and 0.981 on Graviton4.
+One-call 1 MiB `mozilla` at quality 5 took 0.983 on Xeon and 0.998 on Graviton4. The M1 Pro retired 3.2% fewer instructions on 1 MiB `xml`, 4.6% on `samba`, and 1% on `mozilla`.
+On Graviton4, 64 KiB and 1 MiB `x-ray` took 1.033 to 1.044 with the race. On Xeon they took 0.958 to 0.980.
+On the M1 Pro both builds retire the same instructions on `x-ray` within 0.5%: its meta-blocks hold literals. Code placement is a possible cause, not a proved one.
+That loss does not change a result: `x-ray` writes 6% to 7% fewer bytes than mbrotli qualities 5 and 6, and its rival is mbrotli quality 10. [Paired times](results/c307-brotli-distance-race-paired.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.

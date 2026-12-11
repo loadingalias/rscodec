@@ -70,7 +70,9 @@ impl Data {
             let whole = STEP * (cmd.insert as usize + 2);
             if self.part == Part::Symbol && w.room() >= whole {
                 self.symbol(view, cmd, w);
-                self.literals(view, data, base, cmd.insert, w);
+                if cmd.insert > 0 {
+                    self.literals(view, data, base, cmd.insert, w);
+                }
                 self.copy(view, data, base, closed, cmd, w);
                 self.command += 1;
                 continue;
