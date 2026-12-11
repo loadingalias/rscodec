@@ -2526,6 +2526,31 @@ On Graviton4, 64 KiB and 1 MiB `x-ray` took 1.033 to 1.044 with the race. On Xeo
 On the M1 Pro both builds retire the same instructions on `x-ray` within 0.5%: its meta-blocks hold literals. Code placement is a possible cause, not a proved one.
 That loss does not change a result: `x-ray` writes 6% to 7% fewer bytes than mbrotli qualities 5 and 6, and its rival is mbrotli quality 10. [Paired times](results/c307-brotli-distance-race-paired.csv)
 
+### Host Screen at `8c78a71`
+
+One stack position, shipped build, retained encoders, qualities 5 and 6. The plans take the bytes of `8c78a71`, which are those of `e6ba586`.
+One-call 1 MiB `mozilla` at quality 5 writes 16 bytes more than mbrotli quality 6, so mbrotli quality 6 is its rival.
+
+| Cases more than 5% behind, one pass | One call | Sessions |
+| --- | ---: | ---: |
+| Xeon | 0 | 2 |
+| Graviton4 | 0 | 1 |
+
+Then seven passes timed the 38 groups near the limit. The table gives the median time of rscodec over that of its fastest eligible rival.
+
+| Seven passes at `8c78a71` | Xeon | Graviton4 |
+| --- | ---: | ---: |
+| 1 MiB `mozilla` session, quality 6 | 1.394 | 1.075 |
+| 1 MiB `mozilla` session, quality 5 | 1.218 | 0.968 |
+| 1 MiB `xml`, quality 5 | 1.053 | 1.000 |
+| 4 KiB `sao` session, quality 6 | 1.022 | 0.981 |
+| 4 KiB `sao`, quality 6 | 1.013 | 0.983 |
+| 1 MiB `samba`, quality 5 | 1.006 | 0.959 |
+
+Each other group is at 1.00 or less. The `mozilla` sessions are accepted losses. So one case is over 5%: one-call 1 MiB `xml` at quality 5 on Xeon, with a minimum of 1.051 in the seven passes.
+The near plan did not hold one-call 1 MiB `mozilla`, because its rival was slower in the plans before. Its one pass gave 1.044 on Xeon and 0.914 on Graviton4.
+[Xeon](results/c307-brotli-8c78a71-xeon-screen.csv) · [Graviton4](results/c307-brotli-8c78a71-graviton4-screen.csv) · [Seven passes, Xeon](results/c307-brotli-8c78a71-xeon-near.csv) · [Seven passes, Graviton4](results/c307-brotli-8c78a71-graviton4-near.csv) · [Plans, Xeon](results/c307-brotli-8c78a71-xeon-screen-plan.csv) · [Plans, Graviton4](results/c307-brotli-8c78a71-graviton4-screen-plan.csv) · [Near plan, Xeon](results/c307-brotli-8c78a71-xeon-near-plan.csv) · [Near plan, Graviton4](results/c307-brotli-8c78a71-graviton4-near-plan.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.
