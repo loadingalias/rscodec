@@ -7,6 +7,9 @@ pub(super) trait InputBytes: Copy {
     /// The contiguous bytes from `at` up to the end or the wrap.
     fn tail(&self, at: usize) -> &[u8];
 
+    /// The contiguous bytes that end at `end`, back to the start or to the wrap.
+    fn before(&self, end: usize) -> &[u8];
+
     #[inline]
     fn byte(&self, at: usize) -> u8 {
         self.tail(at)[0]
@@ -84,6 +87,11 @@ impl InputBytes for &[u8] {
     }
 
     #[inline]
+    fn before(&self, end: usize) -> &[u8] {
+        &self[..end]
+    }
+
+    #[inline]
     fn parts(&self, at: usize, len: usize) -> [&[u8]; 2] {
         [&self[at..at + len], &[]]
     }
@@ -119,6 +127,15 @@ impl InputBytes for Wrapped<'_> {
             &self.0[at..]
         } else {
             &self.1[at - self.0.len()..]
+        }
+    }
+
+    #[inline]
+    fn before(&self, end: usize) -> &[u8] {
+        if end <= self.0.len() {
+            &self.0[..end]
+        } else {
+            &self.1[..end - self.0.len()]
         }
     }
 }

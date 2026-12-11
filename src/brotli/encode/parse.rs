@@ -217,27 +217,49 @@ const fn score_last(len: usize) -> usize {
     135 * len + SCORE_BASE + 15
 }
 
-/// The best copy found at a position.
+/// The best copy found at a position, as two words. A pair of words stays in registers and returns in them. On
+/// Xeon, a result of four words went through memory, and the load of two of its words after their separate stores
+/// held 4% of the cycles of 1 MiB text.
 #[derive(Clone, Copy)]
 pub(super) struct Found {
-    len: usize,
-    /// The length of the dictionary word, or `len`.
-    code_len: usize,
-    distance: usize,
-    score: usize,
+    /// The length, and in the high half the length of the dictionary word, or the same length.
+    lengths: u64,
+    /// The distance, and in the high half the score.
+    scored: u64,
 }
 
 impl Found {
-    const fn long(self) -> bool {
-        self.distance != 0 && self.len >= LONG_FROM
+    const NONE: Self = Self::new(0, 0, 0, MIN_SCORE);
+
+    /// A length is at most `SEARCH_BYTES`, a distance at most `DISTANCE_MAX`, and a score below 2^16.
+    const fn new(len: usize, code_len: usize, distance: usize, score: usize) -> Self {
+        Self {
+            lengths: len as u64 | (code_len as u64) << 32,
+            scored: distance as u64 | (score as u64) << 32,
+        }
     }
 
-    const NONE: Self = Self {
-        len: 0,
-        code_len: 0,
-        distance: 0,
-        score: MIN_SCORE,
-    };
+    #[expect(clippy::cast_possible_truncation, reason = "the low half")]
+    const fn len(self) -> usize {
+        self.lengths as u32 as usize
+    }
+
+    const fn code_len(self) -> usize {
+        (self.lengths >> 32) as usize
+    }
+
+    #[expect(clippy::cast_possible_truncation, reason = "the low half")]
+    const fn distance(self) -> usize {
+        self.scored as u32 as usize
+    }
+
+    const fn score(self) -> usize {
+        (self.scored >> 32) as usize
+    }
+
+    const fn long(self) -> bool {
+        self.distance() != 0 && self.len() >= LONG_FROM
+    }
 }
 
 /// The 8 bytes at `i`.
@@ -325,8 +347,8 @@ pub(super) struct Lookups {
 impl Lookups {
     pub(super) const EMPTY: Self = Self { lookups: 0, matches: 0 };
 
-    /// Checks both dictionary slots for a word at `at` that can beat `out`. Inlined, qualities 5 and 6 took a median
-    /// 1.3% less time on Graviton4 and the same time on Xeon.
+    /// Checks both dictionary slots for a word at `at` that can beat `best`, and gives the better of them. Inlined,
+    /// qualities 5 and 6 took a median 1.3% less time on Graviton4 and the same time on Xeon.
     #[inline(always)]
     fn search(
         &mut self,
@@ -335,10 +357,10 @@ impl Lookups {
         at: usize,
         max_length: usize,
         max_backward: usize,
-        out: &mut Found,
-    ) {
+        mut best: Found,
+    ) -> Found {
         if self.matches < self.lookups >> 7 {
-            return;
+            return best;
         }
         // The 24 bytes that the longest word compares, as three words. The zeros after the end of the data stand
         // past `max_length`, so no match counts them.
@@ -357,7 +379,7 @@ impl Lookups {
         // The key is even, so the bits of both slots are in one word.
         let used = (USED[key >> 6] >> (key & 63)) & 3;
         if used == 0 {
-            return;
+            return best;
         }
         for (slot, &[shortest, longest]) in WORDS[key..key + 2].iter().enumerate() {
             if used & (1 << slot) == 0 {
@@ -368,20 +390,22 @@ impl Lookups {
             for entry in [longest, shortest].into_iter().take(words) {
                 // A word with other hash bits differs in its first 4 bytes, and matches nothing.
                 if entry >> 16 == more
-                    && word(
+                    && let Some(found) = word(
                         prefix,
                         head,
                         (entry & 0x1F) as usize,
                         ((entry >> 5) & 0x7FF) as usize,
                         max_length,
                         max_backward,
-                        out,
+                        best.score(),
                     )
                 {
+                    best = found;
                     self.matches += 1;
                 }
             }
         }
+        best
     }
 }
 
@@ -399,7 +423,8 @@ fn words3(bytes: &[u8; WORD_MAX]) -> [u64; 3] {
     ]
 }
 
-/// Tests the dictionary word `index` of `len` bytes, and its cuts of up to 9 bytes, against the data `head`.
+/// Tests the dictionary word `index` of `len` bytes, and its cuts of up to 9 bytes, against the data `head`. Gives
+/// the copy when its score is at least `floor`.
 #[inline]
 fn word(
     prefix: Prefix,
@@ -408,10 +433,10 @@ fn word(
     index: usize,
     max_length: usize,
     max_backward: usize,
-    out: &mut Found,
-) -> bool {
+    floor: usize,
+) -> Option<Found> {
     if len > max_length {
-        return false;
+        return None;
     }
     let start = DOFFSET[len] as usize + len * index;
     // The last word of the dictionary has 24 bytes, so each word has 24 bytes from its start.
@@ -425,7 +450,7 @@ fn word(
     // 2^12, and the score of 3 bytes needs a distance below 2^11.
     #[expect(clippy::cast_possible_truncation, reason = "the first 4 bytes")]
     if diff[0] as u32 != 0 {
-        return false;
+        return None;
     }
     let same = |d: u64| (d.trailing_zeros() / 8) as usize;
     let matched = if diff[0] != 0 {
@@ -437,30 +462,24 @@ fn word(
     };
     let matched = matched.min(len);
     if matched + 10 <= len {
-        return false;
+        return None;
     }
     // In a run of decimal digits, four literals can cost fewer bits than a short dictionary reference.
     if len < 8 && matched == 4 && prefix != Prefix::Binary && head[0].to_le_bytes()[..4].iter().all(u8::is_ascii_digit)
     {
-        return false;
+        return None;
     }
     let cut = len - matched;
     let transform = (cut << 2) + ((CUT_TRANSFORMS >> (cut * 6)) & 0x3F) as usize;
     let distance = max_backward + 1 + index + (transform << NDBITS[len]);
     if distance > DISTANCE_MAX {
-        return false;
+        return None;
     }
     let score = score(matched, distance);
-    if score < out.score {
-        return false;
+    if score < floor {
+        return None;
     }
-    *out = Found {
-        len: matched,
-        code_len: len,
-        distance,
-        score,
-    };
-    true
+    Some(Found::new(matched, len, distance, score))
 }
 
 /// A match finder: a hash of the positions seen, which gives the longest copy at a position.
@@ -478,15 +497,20 @@ pub(super) trait Finder {
 
     fn store(&mut self, data: impl InputBytes, at: usize);
 
+    /// Stores each position of `range` in order.
+    fn store_each(&mut self, data: impl InputBytes, range: Range<usize>) {
+        for at in range {
+            self.store(data, at);
+        }
+    }
+
     /// Indexes the positions of a copy that have enough bytes for their hash.
     fn store_range(&mut self, data: impl InputBytes, mut range: Range<usize>, end: usize) {
         // The hash width can only increase. Each position before the last complete hash also fits.
         while !range.is_empty() && range.end - 1 + self.reach(range.end - 1) > end {
             range.end -= 1;
         }
-        for at in range {
-            self.store(data, at);
-        }
+        self.store_each(data, range);
     }
 
     /// Visits the distances in the hash row. The long search checks each distance against the window.
@@ -536,15 +560,13 @@ fn prefetch<T>(target: &T) {
 const MUL32: u32 = 0x1E35_A7BD;
 const MUL64: u64 = 0x1FE3_5A7B_D357_9BD3;
 
-/// The top `bits` bits, at most 32, of a hash of the first `bytes` bytes at `at`.
-#[inline]
-fn hash_bytes(data: impl InputBytes, at: usize, bytes: u32, bits: u32) -> u32 {
+/// The multiplier that hashes the first `bytes` bytes of a word of 8: the top bits of the product are the hash. Its
+/// shift drops the bytes after the key. For 4 bytes the product holds the 32-bit product with `MUL32` in its top half.
+const fn multiplier(bytes: u32) -> u64 {
     if bytes == 4 {
-        load32(data, at).wrapping_mul(MUL32) >> (32 - bits)
+        (MUL32 as u64) << 32
     } else {
-        #[expect(clippy::cast_possible_truncation, reason = "the hash keeps at most 32 bits")]
-        let hash = ((load64(data, at) << (64 - 8 * bytes)).wrapping_mul(MUL64) >> (64 - bits)) as u32;
-        hash
+        MUL64 << (64 - 8 * bytes)
     }
 }
 
@@ -590,6 +612,8 @@ pub(super) struct Tagged<'a, const KEYS: usize, const SLOTS: usize, const BYTES:
     origin: u32,
     pub(super) lookups: Lookups,
     prefix: Prefix,
+    /// The multiplier of the key that the prefix selects.
+    multiplier: u64,
 }
 
 impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32> Tagged<'a, KEYS, SLOTS, BYTES> {
@@ -602,32 +626,64 @@ impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32> Tagged<'a, KEY
             origin,
             lookups,
             prefix,
+            multiplier: multiplier(Self::key_bytes(prefix)),
         }
     }
 
     #[inline]
-    fn key_bytes(&self) -> u32 {
+    const fn key_bytes(prefix: Prefix) -> u32 {
         // Decimal data fills the rows of four-byte keys with short copies of digits.
-        match (BYTES, self.prefix) {
+        match (BYTES, prefix) {
             (5, Prefix::Words) => 6,
             (4, Prefix::Numbers) => 5,
             _ => BYTES,
         }
     }
 
-    /// The key of the ring and the tag of the bytes at `at`.
+    /// The key of the ring and the tag of the 8 bytes `word`: the top bits of the product, with the tag in the low 8.
+    #[inline]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the shift leaves the bits of the key and the tag, and the tag is the low 8"
+    )]
+    const fn keyed(word: u64, multiplier: u64) -> (usize, u8) {
+        let h = (word.wrapping_mul(multiplier) >> (56 - KEYS.trailing_zeros())) as usize;
+        ((h >> 8) & (KEYS - 1), h as u8)
+    }
+
+    /// The key of the ring and the tag of the bytes at `at`. A key of 4 bytes reads only those bytes.
     #[inline]
     fn hash(&self, data: impl InputBytes, at: usize) -> (usize, u8) {
-        let h = hash_bytes(data, at, self.key_bytes(), KEYS.trailing_zeros() + 8);
-        #[expect(clippy::cast_possible_truncation, reason = "the tag is the low 8 bits")]
-        let tag = h as u8;
-        ((h >> 8) as usize & (KEYS - 1), tag)
+        let word = if self.reach(at) == 4 {
+            u64::from(load32(data, at))
+        } else {
+            load64(data, at)
+        };
+        Self::keyed(word, self.multiplier)
     }
+}
+
+/// Writes `value` and `tag` to the next slot of the row `key`. One index serves both tables.
+#[inline]
+fn put<const KEYS: usize, const SLOTS: usize>(
+    cursors: &mut [u8; KEYS],
+    positions: &mut [[u32; SLOTS]; KEYS],
+    tags: &mut [[u8; SLOTS]; KEYS],
+    (key, tag): (usize, u8),
+    value: u32,
+) {
+    const { assert!((KEYS * SLOTS).is_power_of_two()) }
+    let cursor = cursors[key];
+    cursors[key] = cursor.wrapping_add(1);
+    // The mask is the size of both tables, so it bounds the index.
+    let slot = (key * SLOTS + (usize::from(!cursor) & (SLOTS - 1))) & (KEYS * SLOTS - 1);
+    positions.as_flattened_mut()[slot] = value;
+    tags.as_flattened_mut()[slot] = tag;
 }
 
 impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<'_, KEYS, SLOTS, BYTES> {
     fn reach(&self, _: usize) -> usize {
-        if self.key_bytes() == 4 { 4 } else { 8 }
+        if Self::key_bytes(self.prefix) == 4 { 4 } else { 8 }
     }
 
     fn distances(&self, data: impl InputBytes, at: usize, mut visit: impl FnMut(usize)) {
@@ -653,13 +709,37 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<
     // The arithmetic of a store and a search wraps: positions, lengths, and slots stay far below the limits of their
     // types, and an index past a table fails its bounds check.
     fn store(&mut self, data: impl InputBytes, at: usize) {
-        let (key, tag) = self.hash(data, at);
-        let cursor = self.cursors[key];
-        let slot = usize::from(!cursor) & (SLOTS - 1);
-        self.cursors[key] = cursor.wrapping_add(1);
+        let hash = self.hash(data, at);
         let value = self.origin.wrapping_add(clock(at));
-        self.positions[key][slot] = value;
-        self.tags[key][slot] = tag;
+        put(self.cursors, self.positions, self.tags, hash, value);
+    }
+
+    // Out of line, so that the loop keeps its tables and the hash constant in registers.
+    #[inline(never)]
+    fn store_each(&mut self, data: impl InputBytes, range: Range<usize>) {
+        if range.is_empty() {
+            return;
+        }
+        let multiplier = self.multiplier;
+        let (cursors, positions, tags) = (&mut *self.cursors, &mut *self.positions, &mut *self.tags);
+        // Each window of 8 contiguous bytes loads with no bounds check.
+        let tail = data.tail(range.start);
+        let whole = range.len().min(tail.len().saturating_sub(7));
+        let mut value = self.origin.wrapping_add(clock(range.start));
+        for word in tail.get(..whole + 7).unwrap_or(&[]).array_windows() {
+            put(
+                cursors,
+                positions,
+                tags,
+                Self::keyed(u64::from_le_bytes(*word), multiplier),
+                value,
+            );
+            value = value.wrapping_add(1);
+        }
+        // The last positions of a key of 4 bytes, and the positions at a wrap of the history.
+        for at in range.start + whole..range.end {
+            self.store(data, at);
+        }
     }
 
     fn find(
@@ -684,68 +764,52 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<
         // The last distances first: a copy of one of them takes a short code.
         // The finder has at least four bytes at both positions, including during a lazy search.
         let prefix = load32(data, at);
-        for (i, &backward) in ring.iter().enumerate() {
-            if backward == 0 || backward > max_backward {
-                continue;
-            }
-            let prev = at.wrapping_sub(backward);
-            let diff = prefix ^ load32(data, prev);
-            if diff & 0xFFFF != 0 || best.len >= max_length {
-                continue;
-            }
-            let len = if diff == 0 {
-                4 + data.matching(prev + 4, at + 4, max_length - 4)
-            } else {
-                (diff.trailing_zeros() / 8) as usize
-            };
-            if len >= 3 || (len == 2 && i < 2) {
-                let mut score = score_last(len);
-                if best.score < score {
-                    if i != 0 {
-                        score = score.wrapping_sub(39 + ((0x1CA10 >> (i & 0xE)) & 0xE));
-                    }
-                    if best.score < score {
-                        best = Found {
-                            len,
-                            code_len: len,
-                            distance: backward,
-                            score,
-                        };
-                    }
-                }
-            }
-        }
+        let [d0, d1, d2, d3] = *ring;
+        // One probe for each distance, written out, so each probe holds its rank as a constant. As a loop, the
+        // probes took 6% more instructions on the M1 Pro.
+        best = recent(data, at, prefix, (0, d0), max_length, max_backward, best);
+        best = recent(data, at, prefix, (1, d1), max_length, max_backward, best);
+        best = recent(data, at, prefix, (2, d2), max_length, max_backward, best);
+        best = recent(data, at, prefix, (3, d3), max_length, max_backward, best);
         // Copies of at least 4 bytes, so each candidate compares the 4 bytes that end one past the best length. Those
         // bytes at `at` change only with the best copy, so each candidate loads only its own.
         let here = self.origin.wrapping_add(clock(at));
-        let mut last = best.len.max(3).wrapping_sub(3);
+        let mut last = best.len().max(3).wrapping_sub(3);
         if matches != 0 && last + 3 < max_length {
+            let row = &self.positions[key];
+            // The window ends with the word at `at`. The word of a candidate ends `backward` bytes before that end,
+            // so one comparison with the length of the window bounds its load.
+            let mut window = data.before(at + last + 4);
             let mut word = load32(data, at.wrapping_add(last));
             while matches != 0 {
                 let slot = (head.wrapping_add(matches.trailing_zeros()) & mask) as usize;
                 matches &= matches.wrapping_sub(1);
-                let backward = here.wrapping_sub(self.positions[key][slot]) as usize;
+                let backward = here.wrapping_sub(row[slot]) as usize;
                 if backward > max_backward {
                     break;
                 }
-                let prev = at.wrapping_sub(backward);
-                if word != load32(data, prev.wrapping_add(last)) {
+                let other = match window
+                    .len()
+                    .checked_sub(backward + 4)
+                    .and_then(|start| window[start..].first_chunk())
+                {
+                    Some(bytes) => u32::from_le_bytes(*bytes),
+                    // A wrapped history holds this word in its other part.
+                    None => load32(data, at.wrapping_add(last).wrapping_sub(backward)),
+                };
+                if word != other {
                     continue;
                 }
-                let len = data.matching(prev, at, max_length);
+                let len = data.matching(at.wrapping_sub(backward), at, max_length);
                 if len >= 4 {
                     let score = score(len, backward);
-                    if best.score < score {
-                        best = Found {
-                            len,
-                            code_len: len,
-                            distance: backward,
-                            score,
-                        };
+                    if best.score() < score {
+                        best = Found::new(len, len, backward, score);
                         if len >= max_length {
                             break;
                         }
                         last = len - 3;
+                        window = data.before(at + last + 4);
                         word = load32(data, at + last);
                     }
                 }
@@ -758,12 +822,51 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<
         self.positions[key][slot] = here;
         self.tags[key][slot] = tag;
         self.cursors[key] = cursor.wrapping_add(1);
-        if best.distance == 0 {
-            self.lookups
-                .search(self.prefix, data, at, max_length, max_backward, &mut best);
+        if best.distance() == 0 {
+            best = self
+                .lookups
+                .search(self.prefix, data, at, max_length, max_backward, best);
         }
         best
     }
+}
+
+/// The better of `best` and the copy at the last distance `backward`, which has the rank `i` in the ring.
+#[inline(always)]
+fn recent(
+    data: impl InputBytes,
+    at: usize,
+    prefix: u32,
+    (i, backward): (usize, usize),
+    max_length: usize,
+    max_backward: usize,
+    best: Found,
+) -> Found {
+    if backward == 0 || backward > max_backward {
+        return best;
+    }
+    let prev = at.wrapping_sub(backward);
+    let diff = prefix ^ load32(data, prev);
+    if diff & 0xFFFF != 0 || best.len() >= max_length {
+        return best;
+    }
+    let len = if diff == 0 {
+        4 + data.matching(prev + 4, at + 4, max_length - 4)
+    } else {
+        (diff.trailing_zeros() / 8) as usize
+    };
+    if len >= 3 || (len == 2 && i < 2) {
+        let mut score = score_last(len);
+        if best.score() < score {
+            if i != 0 {
+                score = score.wrapping_sub(39 + ((0x1CA10 >> (i & 0xE)) & 0xE));
+            }
+            if best.score() < score {
+                return Found::new(len, len, backward, score);
+            }
+        }
+    }
+    best
 }
 
 /// Each bit names a slot whose tag equals `tag`. Each group contains sixteen slots.
@@ -798,9 +901,8 @@ impl<S: Finder, L: Finder> Switch<S, L> {
     /// Stores each position of the first window once, in the same order for every input split.
     pub(super) fn index_to(&mut self, data: impl InputBytes, to: usize) {
         let end = to.min(self.from);
-        for at in self.indexed.max(self.from.saturating_sub(self.history))..end {
-            self.long.store(data, at);
-        }
+        self.long
+            .store_each(data, self.indexed.max(self.from.saturating_sub(self.history))..end);
         self.indexed = self.indexed.max(end);
     }
 }
@@ -830,6 +932,18 @@ impl<S: Finder, L: Finder> Finder for Switch<S, L> {
         } else {
             self.index_to(data, self.from);
             self.long.store(data, at);
+        }
+    }
+
+    fn store_each(&mut self, data: impl InputBytes, range: Range<usize>) {
+        if range.is_empty() {
+            return;
+        }
+        let switch = self.from.clamp(range.start, range.end);
+        self.short.store_each(data, range.start..switch);
+        if switch < range.end {
+            self.index_to(data, self.from);
+            self.long.store_each(data, switch..range.end);
         }
     }
 
@@ -1125,14 +1239,14 @@ fn parse_with(
         // The next search is at the next byte, unless this one finds a copy.
         finder.prefetch(data, pos + 1);
         let mut found = finder.find(data, &state.ring, pos, max_length, reach);
-        if found.score > MIN_SCORE {
+        if found.score() > MIN_SCORE {
             let mut delayed = 0;
             max_length -= 1;
             while !found.long() {
                 let reach = (base + pos + 1).min(window);
                 finder.prefetch(data, pos + 2);
                 let later = finder.find(data, &state.ring, pos + 1, max_length, reach);
-                if later.long() || later.score >= found.score + 175 {
+                if later.long() || later.score() >= found.score() + 175 {
                     pos += 1;
                     state.insert += 1;
                     found = later;
@@ -1153,24 +1267,25 @@ fn parse_with(
                     pos,
                     reach,
                     &state.ring,
-                    found.distance,
+                    found.distance(),
                 ));
                 finder.store(data, pos);
                 pos += LONG_FROM;
                 break Stop::Frontier;
             }
-            random_from = pos + 2 * found.len + SPREE;
-            finder.prefetch(data, pos + found.len);
-            let code = distance_code(found.distance, reach, &state.ring);
-            state.command(out, found.len, found.code_len, found.distance, reach, code);
+            let (len, distance) = (found.len(), found.distance());
+            random_from = pos + 2 * len + SPREE;
+            finder.prefetch(data, pos + len);
+            let code = distance_code(distance, reach, &state.ring);
+            state.command(out, len, found.code_len(), distance, reach, code);
             // A run copied from close by stores only its last positions, which keeps the hash useful.
-            let range_end = pos + found.len;
+            let range_end = pos + len;
             let mut range_start = pos + 2;
-            if found.distance < found.len >> 2 {
-                range_start = range_end.min(range_start.max(pos + found.len - (found.distance << 2)));
+            if distance < len >> 2 {
+                range_start = range_end.min(range_start.max(pos + len - (distance << 2)));
             }
             finder.store_range(data, range_start..range_end, end);
-            pos += found.len;
+            pos += len;
         } else {
             state.insert += 1;
             pos += 1;
@@ -1179,11 +1294,12 @@ fn parse_with(
                 let (step, span) = if pos > random_from + 4 * SPREE { (4, 16) } else { (2, 8) };
                 let margin = (finder.reach(pos) - 1).max(step);
                 let jump = (pos + span).min(end - margin);
+                let run = pos;
                 while pos < jump {
                     finder.store(data, pos);
-                    state.insert += step;
                     pos += step;
                 }
+                state.insert += pos - run;
             }
         }
     };

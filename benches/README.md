@@ -2295,6 +2295,68 @@ The parse hashes each search position for the prefetch of its row, then again fo
 Paired medians against `3362625`: Graviton4 1.004 against a control of 0.998, and Xeon 1.008 at 1 MiB against 0.994. The state that the cache carries costs more than the hash it saves.
 The encoder keeps both hashes. [Paired times](results/c307-brotli-hash-cache-paired.csv)
 
+### One Loop for the Stores of a Copy
+
+On 1 MiB text the parse stores about 0.9 positions for each input byte. Each store took 33 instructions on x86-64 and 25 on AArch64.
+Its 8-byte load had two bounds checks, its hash shifted by the key width, and its position and its tag each computed a row address.
+`Tagged::store_each` now stores a range in one loop out of line. It loads from windows of 8 contiguous bytes, which need no bounds check.
+One multiplier holds the hash constant and the shift of the key width, for keys of 4, 5, and 6 bytes. One index serves the position table and the tag table.
+The loop takes 19 instructions on x86-64 and 16 on AArch64. The switch to the long table stores its first 128 KiB through the same loop. All 174 cells keep their bytes in both calling modes.
+
+| Against `5dcc164`, median | 512 B | 4 KiB | 64 KiB | 1 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Xeon | 0.997 | 0.988 | 0.975 | 0.982 |
+| Graviton4 | 1.000 | 0.994 | 0.992 | 0.978 |
+
+Each median covers the 232 rows of cells with two or more chunks. On Xeon, 64 KiB `citm_catalog` took 0.77 to 0.80 and 64 KiB `twitter` 0.87 to 0.93. 1 MiB `xml` took 0.95 to 0.96 on both hosts.
+On the M1 Pro, 1 MiB `xml` retired 11% to 12% fewer instructions. Xeon gained 5%: its profile puts 45% of the cycles of the loop on the two table stores, which wait on memory.
+On Graviton4, 64 KiB `twitter` took 1.00 to 1.08 in two paired runs. It was 7% to 11% ahead of its rival. [Paired times](results/c307-brotli-store-loop-paired.csv)
+
+### One Bounds Check for Each Candidate
+
+A row search compares 4 bytes of each candidate before it measures the copy. That load gave zeros past the end of the data, which costs two comparisons and a select.
+On Xeon the loop took 28 instructions for each candidate. On 1 MiB `xml` at quality 5 it held 45% of the instructions of the long search.
+The search now cuts a window that ends with the compared word at the current position. The word of a candidate ends its distance before the end of that window.
+One comparison with the length of the window bounds the load. The loop takes 20 instructions on x86-64 and 17 on AArch64. All 174 cells keep their bytes.
+
+| Against `5dcc164`, median | 512 B | 4 KiB | 64 KiB | 1 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Xeon, store loop | 0.997 | 0.988 | 0.975 | 0.982 |
+| Xeon, with the window | 1.000 | 0.986 | 0.954 | 0.965 |
+| Graviton4, store loop | 1.000 | 0.994 | 0.992 | 0.978 |
+| Graviton4, with the window | 1.004 | 0.995 | 0.983 | 0.969 |
+
+Two other forms lost on the M1 Pro and did not go to the hosts. A window cut on both sides tests the distance and the bounds in one comparison.
+With it, the 512 B and 4 KiB cells retired 3% to 4% more instructions, from the work before the loop.
+The same window for the four last distances retired 0.2% to 0.7% more instructions at each size. [Paired times](results/c307-brotli-store-loop-paired.csv)
+
+### A Search Result in Two Words
+
+After both changes, a Xeon profile of 1 MiB `xml` at quality 5 put 15.8% of the cycles of the long search on one instruction. That is 4.5% of all cycles.
+The instruction loads 16 bytes of the result at the end of the search, after two 8-byte stores of its fields. The processor cannot forward two stores to one wider load, so the load waits for them.
+The result had four words and returned through memory. The dictionary search took it by reference, which kept it in memory for the whole search.
+It now has two words: both lengths in one, and the distance and the score in the other. It stays in registers and returns in them, and the dictionary search takes and returns it by value.
+The four probes of the last distances are written out. As a loop they took 6% more instructions on the M1 Pro after this change. All 174 cells keep their bytes.
+
+| Against `5dcc164`, median | 512 B | 4 KiB | 64 KiB | 1 MiB | All |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Xeon, before | 1.000 | 0.983 | 0.955 | 0.967 | 0.975 |
+| Xeon, with the two-word result | 0.983 | 0.955 | 0.924 | 0.929 | 0.946 |
+| Graviton4, before | 1.007 | 1.001 | 0.989 | 0.970 | 0.996 |
+| Graviton4, with the two-word result | 0.997 | 0.992 | 0.983 | 0.967 | 0.988 |
+
+The M1 Pro retired the same instructions within 1%, so the gain is the stall and not work.
+With all three changes on Xeon, 1 MiB `xml` took 0.91 to 0.92, 1 MiB `samba` 0.92 to 0.94, and 4 KiB `sao` at quality 6 took 0.97.
+On Graviton4, 1 MiB `xml` took 0.94 and 1 MiB `samba` 0.94 to 0.97. [Paired times](results/c307-brotli-search-result-paired.csv)
+
+### Inlined Output Steps
+
+A trial inlined the three steps that write a command: its symbol, its literals, and its distance. It kept every byte.
+Two identical builds gave a control of 1.001 on Xeon and 1.000 on Graviton4. The inlined steps gave a median of 0.989 on Xeon and 0.995 on Graviton4.
+But `x-ray` at 64 KiB and 1 MiB took 1.24 to 1.28 on Graviton4 and 1.06 to 1.18 on Xeon. Its literal loop compiled worse inside the larger function.
+Without the literal step, the M1 Pro retired 0.5% fewer instructions, which is too little for a host run.
+The encoder keeps the three calls. [Paired times](results/c307-brotli-output-steps-paired.csv)
+
 ### Stop Literal Models That Cannot Win
 
 The encoder ran two literal models over the same literals and kept one at the close. Counters on the Mac gave the size of the lost work.
