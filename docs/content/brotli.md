@@ -1,7 +1,7 @@
 # Brotli Streams
 
-The `brotli` feature decodes RFC 7932 streams with window bits from 10 to 24. The decoder uses caller-owned storage and allocates nothing.
-Use the source checkout for this feature. The shipped and native builds passed the Linux speed comparison on Xeon and Graviton4. [Release comparison](../../benches/README.md#brotli-release-comparison-at-d311e85)
+The `brotli` feature decodes and encodes RFC 7932 streams with window bits from 10 to 24. The decoder and the encoder use caller-owned storage and allocate nothing.
+Use the source checkout for this feature. The shipped and native decoder builds passed the Linux speed comparison on Xeon and Graviton4. [Decoder comparison](../../benches/README.md#brotli-release-comparison-at-d311e85)
 
 Use Rust 1.101 or later in the sibling Cargo project. Add the local checkout as a path dependency.
 
@@ -81,8 +81,11 @@ The decoder uses the RFC static dictionary. Brotli streams carry no checksum. [P
 
 ## Encode a Stream
 
-The source checkout includes an experimental encoder at qualities 4, 5, and 6.
-Its speed and maximum work per call are still under qualification.
+The source checkout includes an encoder at qualities 4, 5, and 6.
+At `8c78a71`, its shipped and native builds won 1,318 of 1,392 Linux speed cases on Xeon and Graviton4.
+Each case faces the fastest configuration of `mbrotli` or `burli` that writes no more bytes.
+17 cases took more than 5% longer: 15 on Xeon, most of them on 1 MiB `mozilla`, and two `mozilla` sessions on Graviton4. [Encoder comparison](../../benches/README.md#brotli-encoder-release-comparison-at-8c78a71)
+No measurement qualifies the maximum work of one call.
 A session can pass 4 GiB using the same workspace. Its history buffer reuses slots as old bytes leave the window.
 Quality 4 writes the same stream as quality 5 and needs the same workspace. Quality 6 needs more.
 Choose the quality and window bits before sizing both buffers. Window bits range from 10 to 24.
@@ -128,4 +131,4 @@ Advance the input by `read` bytes and keep the first `written` output bytes.
 If you cancel a body, discard its incomplete output. Call `reset` before you start the next body.
 Use `Flush::Sync` when a decoder needs all bytes supplied so far. It ends the current meta-block on a byte boundary.
 At a fixed encoder version, quality, and window, input and output splits preserve the encoded bytes when the flush positions stay the same.
-An experimental encoder update can change those bytes. Recompute any strong ETag from the encoded body when you update the encoder.
+An encoder update can change those bytes. Recompute any strong ETag from the encoded body when you update the encoder.

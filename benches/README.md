@@ -865,6 +865,9 @@ That cell writes 16 bytes more than mbrotli quality 6, which makes the faster ri
 Its +13.82% holds one native median of 215.0 µs, against 138 µs at the seven other positions. Its +2.00% holds one mbrotli median of 176.1 µs, against 131 to 133 µs.
 The single-run screen gave smaller Xeon ratios for two of these cases: 1.044 for one-call `mozilla` and 1.022 for the `sao` session. [Screen](#host-screen-at-8c78a71)
 
+The encoder of rscodec 0.1 publishes the 17 cases over 5% in this table as losses: 15 on Xeon and two `mozilla` sessions on Graviton4.
+Each other case took at most 5% longer than its rival.
+
 ## Brotli Encoder Comparison at `8bb7278`
 
 The development comparison covered nine of the 58 file and cut pairs on each host.

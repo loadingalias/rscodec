@@ -41,3 +41,16 @@ Without `std`, the build target selects that loop. [Decoder guide](brotli.md)
 
 At `d311e85`, the shipped and native Xeon builds won 566 and 567 of the 580 rotating cases. Both Graviton4 builds won 579.
 Every rotating mean stayed within the 5% limit. On repeated inputs, six shipped and four native Xeon cases exceeded 5%. Both Graviton4 builds won all 295 repeated cases. [Full comparison and raw measurements](../../benches/README.md#brotli-release-comparison-at-d311e85)
+
+## Brotli Encoder
+
+The encoder uses portable Rust. On x86-64 and AArch64, it prefetches the table rows of its next match search. [Encoder guide](brotli.md#encode-a-stream)
+
+| Target | Encoder evidence |
+| --- | --- |
+| macOS AArch64 | At `8c78a71`, M1 Pro passed the encoder tests with and without `std`, and two sessions past 4 GiB. |
+| WebAssembly | At `8c78a71`, Wasmtime passed the 16 encoder tests on `wasm32-wasip1`. |
+| Linux x86-64 | At `8c78a71`, Xeon 6975P-C gave each stream of the release comparison its planned size, in the shipped and native builds. The tests have not run there. |
+| Linux AArch64 | At `8c78a71`, Graviton4 gave each stream of the release comparison its planned size, in the shipped and native builds. The tests have not run there. |
+
+At `8c78a71`, the shipped and native builds won 1,318 of 1,392 cases on both hosts. 17 cases took more than 5% longer than their rival. [Encoder comparison](../../benches/README.md#brotli-encoder-release-comparison-at-8c78a71)
