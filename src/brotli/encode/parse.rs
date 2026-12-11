@@ -538,9 +538,10 @@ fn prefetch<T>(target: &T) {
     #[cfg(target_arch = "x86_64")]
     #[expect(
         unsafe_code,
-        reason = "PREFETCHT0 is in the x86_64 baseline, reads no value, and faults on no address"
+        reason = "`_mm_prefetch` needs SSE, and the x86-64 architecture puts SSE in each CPU"
     )]
-    // SAFETY: the pointer comes from a reference, and the instruction only hints at a load.
+    // SAFETY: the only condition of the call is SSE at run time, and each x86-64 CPU has it. The intrinsic is safe
+    // for each pointer: PREFETCHT0 only hints at a load and faults on no address.
     unsafe {
         core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(line.cast());
     }
@@ -549,7 +550,8 @@ fn prefetch<T>(target: &T) {
         unsafe_code,
         reason = "PRFM reads no value, faults on no address, and changes no register or flag"
     )]
-    // SAFETY: the pointer comes from a reference, and the instruction only hints at a load.
+    // SAFETY: PRFM is in the A64 base instruction set. It only hints at a load, faults on no address, and writes no
+    // memory, register, or flag, as the options state.
     unsafe {
         core::arch::asm!("prfm pldl1keep, [{line}]", line = in(reg) line, options(nostack, preserves_flags, readonly));
     }

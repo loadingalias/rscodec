@@ -104,10 +104,12 @@ const fn table_words(keys: usize, slots: usize) -> usize {
     keys / size_of::<u32>() + keys * slots
 }
 
+/// Gives each byte of `words`. `align_to_mut` does not promise all bytes in its middle slice, so it does not serve.
 #[expect(unsafe_code, reason = "all bytes of a caller-owned word can store tags or cursors")]
 fn word_bytes(words: &mut [u32]) -> &mut [u8] {
-    // SAFETY: Every bit pattern is valid for both types. Alignment one covers the full exclusive borrow.
-    unsafe { words.align_to_mut::<u8>().1 }
+    // SAFETY: the span is the initialized memory of `words`, and `u8` has alignment one. Each byte value keeps each
+    // word valid. The result borrows `words` exclusively for its lifetime.
+    unsafe { core::slice::from_raw_parts_mut(words.as_mut_ptr().cast::<u8>(), size_of_val(words)) }
 }
 
 impl Quality {
