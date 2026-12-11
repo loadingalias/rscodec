@@ -51,6 +51,6 @@ The encoder uses portable Rust. On x86-64 and AArch64, it prefetches the table r
 | macOS AArch64 | At `8c78a71`, M1 Pro passed the encoder tests with and without `std`, and two sessions past 4 GiB. |
 | WebAssembly | At `8c78a71`, Wasmtime passed the 16 encoder tests on `wasm32-wasip1`. |
 | Linux x86-64 | At `8c78a71`, Xeon 6975P-C gave each stream of the release comparison its planned size, in the shipped and native builds. The tests have not run there. |
-| Linux AArch64 | At `8c78a71`, Graviton4 gave each stream of the release comparison its planned size, in the shipped and native builds. The tests have not run there. |
+| Linux AArch64 | At `8c78a71`, Graviton4 gave each stream of the release comparison its planned size, in the shipped and native builds. At `1ce9557`, it passed the 17 encoder tests with and without `std`. |
 
 At `8c78a71`, the shipped and native builds won 1,318 of 1,392 cases on both hosts. 17 cases took more than 5% longer than their rival. [Encoder comparison](../../benches/README.md#brotli-encoder-release-comparison-at-8c78a71)
