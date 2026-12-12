@@ -138,6 +138,89 @@ fn each_malformed_stream_gives_its_kind_at_the_offset_of_its_unit() {
     );
 }
 
+/// A stream written bit by bit, first bit lowest, as RFC 1951 §3.1.1 packs it.
+struct Bits {
+    bytes: Vec<u8>,
+    at: usize,
+}
+
+impl Bits {
+    /// Writes the `len` low bits of `value`, lowest first, as a header field or extra bits.
+    fn put(&mut self, value: u32, len: u32) {
+        for i in 0..len {
+            if self.at.is_multiple_of(8) {
+                self.bytes.push(0);
+            }
+            let byte = self.bytes.last_mut().expect("a byte holds the bit");
+            *byte |= u8::from((value >> i) & 1 == 1) << (self.at % 8);
+            self.at += 1;
+        }
+    }
+
+    /// Writes a codeword of `len` bits, its highest bit first.
+    fn code(&mut self, code: u32, len: u32) {
+        for i in (0..len).rev() {
+            self.put(code >> i, 1);
+        }
+    }
+}
+
+#[test]
+fn a_distance_that_no_stream_holds_is_refused_in_the_main_loop() {
+    // Each stream has three literals and then a match of length 3 whose distance codeword means no distance. The
+    // output and the 64 bytes after the match give the main loop room for the match. zlib refuses both streams.
+    let refusal = |bits: Bits| {
+        let mut stream = bits.bytes;
+        stream.extend([0; 64]);
+        let error = Decoder::new()
+            .decode(&stream, &mut [0; 4096])
+            .expect_err("the stream holds a distance codeword that means no distance");
+        (error.kind(), error.offset())
+    };
+    // A dynamic block, RFC 1951 §3.2.7: 258 literal and length codes and 1 distance code. Literals 0 to 253 have
+    // 8-bit codewords, and symbols 254 to 257 have 9-bit codewords from 508. Distance symbol 0 has the one 1-bit
+    // codeword 0 that RFC 1951 allows, so codeword 1 means no distance. The code-length codewords are 00, 01, 10,
+    // and 11 for lengths 0, 1, 8, and 9.
+    let mut bits = Bits {
+        bytes: Vec::new(),
+        at: 0,
+    };
+    bits.put(1, 1);
+    bits.put(2, 2);
+    bits.put(258 - 257, 5);
+    bits.put(1 - 1, 5);
+    bits.put(18 - 4, 4);
+    for symbol in [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1] {
+        bits.put(if matches!(symbol, 0 | 1 | 8 | 9) { 2 } else { 0 }, 3);
+    }
+    for symbol in 0..258 {
+        bits.code(if symbol < 254 { 2 } else { 3 }, 2);
+    }
+    bits.code(1, 2);
+    for _ in 0..3 {
+        bits.code(u32::from(b'a'), 8);
+    }
+    let unit = bits.at / 8;
+    bits.code(508 + (257 - 254), 9);
+    bits.code(1, 1);
+    assert_eq!(refusal(bits), (ErrorKind::Code, unit as u64));
+    // A fixed block, RFC 1951 §3.2.6: literal `a` is codeword 0x30 + 0x61, length symbol 257 is codeword 1 of 7
+    // bits, and distance symbol 30 is its own 5-bit codeword.
+    let mut bits = Bits {
+        bytes: Vec::new(),
+        at: 0,
+    };
+    bits.put(1, 1);
+    bits.put(1, 2);
+    for _ in 0..3 {
+        bits.code(0x30 + u32::from(b'a'), 8);
+    }
+    let unit = bits.at / 8;
+    bits.code(1, 7);
+    bits.code(30, 5);
+    assert_eq!(refusal(bits), (ErrorKind::Code, unit as u64));
+}
+
 #[test]
 fn a_buffer_that_does_not_continue_the_stream_is_refused_without_a_change() {
     // zlib's raw stream of "a". Its first byte holds the block header and part of the literal.
