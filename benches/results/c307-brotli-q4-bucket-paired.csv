@@ -1,0 +1,721 @@
+host,input,chunk_bytes,calling_mode,build,output_bytes,min_ns,median_ns
+Graviton4,dickens,512,one call,quality 4 at a4a3724,588834,49735563,49896811
+Graviton4,dickens,512,one call,buckets 2^16 x 4,590371,49213672,49486169
+Graviton4,dickens,512,one call,buckets 2^15 x 4,590348,48368019,48435632
+Graviton4,dickens,512,session,quality 4 at a4a3724,588834,49866521,50199644
+Graviton4,dickens,512,session,buckets 2^16 x 4,590371,49425993,49731690
+Graviton4,dickens,512,session,buckets 2^15 x 4,590348,48505975,48682122
+Graviton4,dickens,4096,one call,quality 4 at a4a3724,467486,34863050,35047707
+Graviton4,dickens,4096,one call,buckets 2^16 x 4,469791,33650206,33864467
+Graviton4,dickens,4096,one call,buckets 2^15 x 4,469790,33121533,33277909
+Graviton4,dickens,4096,session,quality 4 at a4a3724,467486,35030154,37963936
+Graviton4,dickens,4096,session,buckets 2^16 x 4,469791,33825635,50823577
+Graviton4,dickens,4096,session,buckets 2^15 x 4,469790,33679476,41640270
+Graviton4,dickens,65536,one call,quality 4 at a4a3724,397077,29397257,29780415
+Graviton4,dickens,65536,one call,buckets 2^16 x 4,409053,25692830,25963285
+Graviton4,dickens,65536,one call,buckets 2^15 x 4,409637,25648559,25821085
+Graviton4,dickens,65536,session,quality 4 at a4a3724,397077,29005394,29136156
+Graviton4,dickens,65536,session,buckets 2^16 x 4,409053,25638736,25751310
+Graviton4,dickens,65536,session,buckets 2^15 x 4,409637,25543967,25655770
+Graviton4,dickens,1048576,one call,quality 4 at a4a3724,715267,50238760,50740337
+Graviton4,dickens,1048576,one call,buckets 2^16 x 4,738974,48816591,49174715
+Graviton4,dickens,1048576,one call,buckets 2^15 x 4,749865,47982422,48143204
+Graviton4,dickens,1048576,session,quality 4 at a4a3724,715267,50872989,51078524
+Graviton4,dickens,1048576,session,buckets 2^16 x 4,738974,49929528,50064058
+Graviton4,dickens,1048576,session,buckets 2^15 x 4,749865,48460775,48647776
+Graviton4,mozilla,512,one call,quality 4 at a4a3724,749840,24630554,24804496
+Graviton4,mozilla,512,one call,buckets 2^16 x 4,750570,25196939,25397019
+Graviton4,mozilla,512,one call,buckets 2^15 x 4,750553,24728407,24809072
+Graviton4,mozilla,512,session,quality 4 at a4a3724,749840,24500113,24890760
+Graviton4,mozilla,512,session,buckets 2^16 x 4,750570,25056982,25439971
+Graviton4,mozilla,512,session,buckets 2^15 x 4,750553,24572239,24775695
+Graviton4,mozilla,4096,one call,quality 4 at a4a3724,686423,12623438,12807827
+Graviton4,mozilla,4096,one call,buckets 2^16 x 4,686905,13288900,13337790
+Graviton4,mozilla,4096,one call,buckets 2^15 x 4,686918,12787870,12878435
+Graviton4,mozilla,4096,session,quality 4 at a4a3724,686423,12630902,12779140
+Graviton4,mozilla,4096,session,buckets 2^16 x 4,686905,13322735,13397904
+Graviton4,mozilla,4096,session,buckets 2^15 x 4,686918,13099981,13210583
+Graviton4,mozilla,65536,one call,quality 4 at a4a3724,659840,9030751,9193901
+Graviton4,mozilla,65536,one call,buckets 2^16 x 4,660740,9853720,10009469
+Graviton4,mozilla,65536,one call,buckets 2^15 x 4,660779,9808737,9876760
+Graviton4,mozilla,65536,session,quality 4 at a4a3724,659840,9224810,9270951
+Graviton4,mozilla,65536,session,buckets 2^16 x 4,660740,10010768,10059046
+Graviton4,mozilla,65536,session,buckets 2^15 x 4,660779,9980178,10002604
+Graviton4,mozilla,1048576,one call,quality 4 at a4a3724,1597331,17801805,17878092
+Graviton4,mozilla,1048576,one call,buckets 2^16 x 4,1600555,20339656,20478905
+Graviton4,mozilla,1048576,one call,buckets 2^15 x 4,1604085,19444809,19970702
+Graviton4,mozilla,1048576,session,quality 4 at a4a3724,1597331,18602060,18736383
+Graviton4,mozilla,1048576,session,buckets 2^16 x 4,1600555,21247696,21770189
+Graviton4,mozilla,1048576,session,buckets 2^15 x 4,1604085,20434187,20901168
+Graviton4,mr,512,one call,quality 4 at a4a3724,435788,36708854,36952166
+Graviton4,mr,512,one call,buckets 2^16 x 4,436401,35944142,36194927
+Graviton4,mr,512,one call,buckets 2^15 x 4,436388,35523121,35823913
+Graviton4,mr,512,session,quality 4 at a4a3724,435788,36716295,36934365
+Graviton4,mr,512,session,buckets 2^16 x 4,436401,35922420,36225934
+Graviton4,mr,512,session,buckets 2^15 x 4,436388,35520348,35650253
+Graviton4,mr,4096,one call,quality 4 at a4a3724,363267,24784161,25308789
+Graviton4,mr,4096,one call,buckets 2^16 x 4,363810,23733636,23992491
+Graviton4,mr,4096,one call,buckets 2^15 x 4,363809,23397485,23672220
+Graviton4,mr,4096,session,quality 4 at a4a3724,363267,24681101,25319532
+Graviton4,mr,4096,session,buckets 2^16 x 4,363810,23659721,24005967
+Graviton4,mr,4096,session,buckets 2^15 x 4,363809,23404297,23608022
+Graviton4,mr,65536,one call,quality 4 at a4a3724,304022,17158454,17392949
+Graviton4,mr,65536,one call,buckets 2^16 x 4,309032,15067789,15184519
+Graviton4,mr,65536,one call,buckets 2^15 x 4,309061,15017826,15112442
+Graviton4,mr,65536,session,quality 4 at a4a3724,304022,17698057,17815538
+Graviton4,mr,65536,session,buckets 2^16 x 4,309032,15425604,15584027
+Graviton4,mr,65536,session,buckets 2^15 x 4,309061,15349273,15489873
+Graviton4,mr,1048576,one call,quality 4 at a4a3724,607019,35260541,35523850
+Graviton4,mr,1048576,one call,buckets 2^16 x 4,616778,30601197,31088388
+Graviton4,mr,1048576,one call,buckets 2^15 x 4,617216,30444394,30642107
+Graviton4,mr,1048576,session,quality 4 at a4a3724,607019,35842183,36154359
+Graviton4,mr,1048576,session,buckets 2^16 x 4,616778,31196618,31761718
+Graviton4,mr,1048576,session,buckets 2^15 x 4,617216,31214203,31520396
+Graviton4,nci,512,one call,quality 4 at a4a3724,234378,21875444,21938352
+Graviton4,nci,512,one call,buckets 2^16 x 4,235998,22647223,22817320
+Graviton4,nci,512,one call,buckets 2^15 x 4,235992,22304788,22458008
+Graviton4,nci,512,session,quality 4 at a4a3724,234378,22737807,22823180
+Graviton4,nci,512,session,buckets 2^16 x 4,235998,22783906,22953350
+Graviton4,nci,512,session,buckets 2^15 x 4,235992,22309602,22392323
+Graviton4,nci,4096,one call,quality 4 at a4a3724,158689,17172260,17261711
+Graviton4,nci,4096,one call,buckets 2^16 x 4,160216,17489746,17601570
+Graviton4,nci,4096,one call,buckets 2^15 x 4,160236,17197621,17251699
+Graviton4,nci,4096,session,quality 4 at a4a3724,158689,17081205,17157232
+Graviton4,nci,4096,session,buckets 2^16 x 4,160216,17439284,17677143
+Graviton4,nci,4096,session,buckets 2^15 x 4,160236,17185033,17357680
+Graviton4,nci,65536,one call,quality 4 at a4a3724,99248,10569139,10641650
+Graviton4,nci,65536,one call,buckets 2^16 x 4,103133,10756044,10840160
+Graviton4,nci,65536,one call,buckets 2^15 x 4,103142,10509883,10542875
+Graviton4,nci,65536,session,quality 4 at a4a3724,99248,10687776,10793260
+Graviton4,nci,65536,session,buckets 2^16 x 4,103133,10869815,10959254
+Graviton4,nci,65536,session,buckets 2^15 x 4,103142,10668390,10706670
+Graviton4,nci,1048576,one call,quality 4 at a4a3724,170826,19074761,19334675
+Graviton4,nci,1048576,one call,buckets 2^16 x 4,178918,19741368,19959130
+Graviton4,nci,1048576,one call,buckets 2^15 x 4,179062,19279628,19310773
+Graviton4,nci,1048576,session,quality 4 at a4a3724,170826,19205429,19251604
+Graviton4,nci,1048576,session,buckets 2^16 x 4,178918,20118491,20186303
+Graviton4,nci,1048576,session,buckets 2^15 x 4,179062,19550279,19646648
+Graviton4,ooffice,512,one call,quality 4 at a4a3724,846384,42668718,43149523
+Graviton4,ooffice,512,one call,buckets 2^16 x 4,847576,40878605,41411933
+Graviton4,ooffice,512,one call,buckets 2^15 x 4,847590,40407233,40496434
+Graviton4,ooffice,512,session,quality 4 at a4a3724,846384,41924881,42845238
+Graviton4,ooffice,512,session,buckets 2^16 x 4,847576,41071578,41192062
+Graviton4,ooffice,512,session,buckets 2^15 x 4,847590,40251651,40420651
+Graviton4,ooffice,4096,one call,quality 4 at a4a3724,672827,31778419,32145390
+Graviton4,ooffice,4096,one call,buckets 2^16 x 4,673977,29980058,30176389
+Graviton4,ooffice,4096,one call,buckets 2^15 x 4,674027,29667632,29769633
+Graviton4,ooffice,4096,session,quality 4 at a4a3724,672827,31683914,32115850
+Graviton4,ooffice,4096,session,buckets 2^16 x 4,673977,29877265,30299892
+Graviton4,ooffice,4096,session,buckets 2^15 x 4,674027,29844028,30009117
+Graviton4,ooffice,65536,one call,quality 4 at a4a3724,584079,29356806,29724642
+Graviton4,ooffice,65536,one call,buckets 2^16 x 4,587553,27923402,28145379
+Graviton4,ooffice,65536,one call,buckets 2^15 x 4,587865,28347068,28405560
+Graviton4,ooffice,65536,session,quality 4 at a4a3724,584079,29585443,29789365
+Graviton4,ooffice,65536,session,buckets 2^16 x 4,587553,28081063,28210595
+Graviton4,ooffice,65536,session,buckets 2^15 x 4,587865,28539418,28585175
+Graviton4,ooffice,1048576,one call,quality 4 at a4a3724,1051943,65666205,65894608
+Graviton4,ooffice,1048576,one call,buckets 2^16 x 4,1071456,62769732,63119303
+Graviton4,ooffice,1048576,one call,buckets 2^15 x 4,1081024,60450936,60524668
+Graviton4,ooffice,1048576,session,quality 4 at a4a3724,1051943,66317095,66466221
+Graviton4,ooffice,1048576,session,buckets 2^16 x 4,1071456,63310149,63730215
+Graviton4,ooffice,1048576,session,buckets 2^15 x 4,1081024,61020206,61131117
+Graviton4,osdb,512,one call,quality 4 at a4a3724,934862,35162382,35838924
+Graviton4,osdb,512,one call,buckets 2^16 x 4,935288,34869260,35498382
+Graviton4,osdb,512,one call,buckets 2^15 x 4,935304,34446108,34679737
+Graviton4,osdb,512,session,quality 4 at a4a3724,934862,35246666,36141839
+Graviton4,osdb,512,session,buckets 2^16 x 4,935288,35028991,35440839
+Graviton4,osdb,512,session,buckets 2^15 x 4,935304,34189668,34344353
+Graviton4,osdb,4096,one call,quality 4 at a4a3724,748558,25861858,26333516
+Graviton4,osdb,4096,one call,buckets 2^16 x 4,749612,25732021,25923707
+Graviton4,osdb,4096,one call,buckets 2^15 x 4,749709,25623364,25717165
+Graviton4,osdb,4096,session,quality 4 at a4a3724,748558,28143737,28600461
+Graviton4,osdb,4096,session,buckets 2^16 x 4,749612,25594267,25811937
+Graviton4,osdb,4096,session,buckets 2^15 x 4,749709,25525761,25637844
+Graviton4,osdb,65536,one call,quality 4 at a4a3724,418223,18027014,18356589
+Graviton4,osdb,65536,one call,buckets 2^16 x 4,421171,18382211,18536270
+Graviton4,osdb,65536,one call,buckets 2^15 x 4,421984,18839708,18916265
+Graviton4,osdb,65536,session,quality 4 at a4a3724,418223,18406969,18537252
+Graviton4,osdb,65536,session,buckets 2^16 x 4,421171,18702642,18811687
+Graviton4,osdb,65536,session,buckets 2^15 x 4,421984,19026115,19067025
+Graviton4,osdb,1048576,one call,quality 4 at a4a3724,686898,43595820,43951585
+Graviton4,osdb,1048576,one call,buckets 2^16 x 4,699838,41857468,42081337
+Graviton4,osdb,1048576,one call,buckets 2^15 x 4,700106,40695976,40775671
+Graviton4,osdb,1048576,session,quality 4 at a4a3724,686898,44338838,44816368
+Graviton4,osdb,1048576,session,buckets 2^16 x 4,699838,42547707,42873776
+Graviton4,osdb,1048576,session,buckets 2^15 x 4,700106,40462336,40615328
+Graviton4,reymont,512,one call,quality 4 at a4a3724,568683,40615789,40802760
+Graviton4,reymont,512,one call,buckets 2^16 x 4,572479,38949016,39197778
+Graviton4,reymont,512,one call,buckets 2^15 x 4,572486,38589559,38733093
+Graviton4,reymont,512,session,quality 4 at a4a3724,568683,40955288,41022738
+Graviton4,reymont,512,session,buckets 2^16 x 4,572479,39108618,39258570
+Graviton4,reymont,512,session,buckets 2^15 x 4,572486,38652747,38733544
+Graviton4,reymont,4096,one call,quality 4 at a4a3724,395124,31995941,32089385
+Graviton4,reymont,4096,one call,buckets 2^16 x 4,400496,29157530,29314661
+Graviton4,reymont,4096,one call,buckets 2^15 x 4,400548,29010052,29063264
+Graviton4,reymont,4096,session,quality 4 at a4a3724,395124,32584605,32660027
+Graviton4,reymont,4096,session,buckets 2^16 x 4,400496,29309321,29482717
+Graviton4,reymont,4096,session,buckets 2^15 x 4,400548,29113107,29207679
+Graviton4,reymont,65536,one call,quality 4 at a4a3724,308535,24788265,25023471
+Graviton4,reymont,65536,one call,buckets 2^16 x 4,323494,21018084,21106260
+Graviton4,reymont,65536,one call,buckets 2^15 x 4,323829,20911793,20940989
+Graviton4,reymont,65536,session,quality 4 at a4a3724,308535,25004205,25102043
+Graviton4,reymont,65536,session,buckets 2^16 x 4,323494,21159292,21236847
+Graviton4,reymont,65536,session,buckets 2^15 x 4,323829,20967353,21051560
+Graviton4,reymont,1048576,one call,quality 4 at a4a3724,536789,42468066,42859283
+Graviton4,reymont,1048576,one call,buckets 2^16 x 4,567430,38660184,39207316
+Graviton4,reymont,1048576,one call,buckets 2^15 x 4,571134,38617756,38683211
+Graviton4,reymont,1048576,session,quality 4 at a4a3724,536789,42757647,43071373
+Graviton4,reymont,1048576,session,buckets 2^16 x 4,567430,39210435,39402115
+Graviton4,reymont,1048576,session,buckets 2^15 x 4,571134,38785321,38841676
+Graviton4,samba,512,one call,quality 4 at a4a3724,529749,34843678,35291687
+Graviton4,samba,512,one call,buckets 2^16 x 4,531539,35123894,35435461
+Graviton4,samba,512,one call,buckets 2^15 x 4,531558,34995383,35170961
+Graviton4,samba,512,session,quality 4 at a4a3724,529749,35368389,35587603
+Graviton4,samba,512,session,buckets 2^16 x 4,531539,35756452,36003888
+Graviton4,samba,512,session,buckets 2^15 x 4,531558,35033621,35140976
+Graviton4,samba,4096,one call,quality 4 at a4a3724,381459,22631733,22789554
+Graviton4,samba,4096,one call,buckets 2^16 x 4,383831,22622124,22975957
+Graviton4,samba,4096,one call,buckets 2^15 x 4,383857,22439419,22531495
+Graviton4,samba,4096,session,quality 4 at a4a3724,381459,22644109,22956093
+Graviton4,samba,4096,session,buckets 2^16 x 4,383831,22881289,23051187
+Graviton4,samba,4096,session,buckets 2^15 x 4,383857,22714892,22791918
+Graviton4,samba,65536,one call,quality 4 at a4a3724,323296,16395249,16597882
+Graviton4,samba,65536,one call,buckets 2^16 x 4,328234,16086407,16159677
+Graviton4,samba,65536,one call,buckets 2^15 x 4,328310,15875853,15960053
+Graviton4,samba,65536,session,quality 4 at a4a3724,323296,16517724,16674554
+Graviton4,samba,65536,session,buckets 2^16 x 4,328234,16173656,16276838
+Graviton4,samba,65536,session,buckets 2^15 x 4,328310,15763261,15827179
+Graviton4,samba,1048576,one call,quality 4 at a4a3724,520792,34596879,35060199
+Graviton4,samba,1048576,one call,buckets 2^16 x 4,536016,34554149,34911831
+Graviton4,samba,1048576,one call,buckets 2^15 x 4,539720,34032465,34249646
+Graviton4,samba,1048576,session,quality 4 at a4a3724,520792,35078685,35492843
+Graviton4,samba,1048576,session,buckets 2^16 x 4,536016,35113218,35361645
+Graviton4,samba,1048576,session,buckets 2^15 x 4,539720,34539068,34650523
+Graviton4,sao,512,one call,quality 4 at a4a3724,1017698,38712338,39171978
+Graviton4,sao,512,one call,buckets 2^16 x 4,1018191,36796453,37127546
+Graviton4,sao,512,one call,buckets 2^15 x 4,1018200,36279459,36412215
+Graviton4,sao,512,session,quality 4 at a4a3724,1017698,38324997,38628991
+Graviton4,sao,512,session,buckets 2^16 x 4,1018191,36457624,36692384
+Graviton4,sao,512,session,buckets 2^15 x 4,1018200,35982441,36289307
+Graviton4,sao,4096,one call,quality 4 at a4a3724,849515,33879097,34350102
+Graviton4,sao,4096,one call,buckets 2^16 x 4,851162,31906076,32287495
+Graviton4,sao,4096,one call,buckets 2^15 x 4,851240,31816897,31947028
+Graviton4,sao,4096,session,quality 4 at a4a3724,849515,34078558,34149862
+Graviton4,sao,4096,session,buckets 2^16 x 4,851162,32397838,32777636
+Graviton4,sao,4096,session,buckets 2^15 x 4,851240,32093626,32161827
+Graviton4,sao,65536,one call,quality 4 at a4a3724,763057,28648640,29073012
+Graviton4,sao,65536,one call,buckets 2^16 x 4,767229,28457163,28699865
+Graviton4,sao,65536,one call,buckets 2^15 x 4,767429,28964861,29027757
+Graviton4,sao,65536,session,quality 4 at a4a3724,763057,28978591,29221133
+Graviton4,sao,65536,session,buckets 2^16 x 4,767229,28658760,28848074
+Graviton4,sao,65536,session,buckets 2^15 x 4,767429,29508936,29639517
+Graviton4,sao,1048576,one call,quality 4 at a4a3724,1490830,61411117,61458822
+Graviton4,sao,1048576,one call,buckets 2^16 x 4,1502625,61078332,61486280
+Graviton4,sao,1048576,one call,buckets 2^15 x 4,1504287,58602164,58808748
+Graviton4,sao,1048576,session,quality 4 at a4a3724,1490830,62598274,62698137
+Graviton4,sao,1048576,session,buckets 2^16 x 4,1502625,61763167,62120002
+Graviton4,sao,1048576,session,buckets 2^15 x 4,1504287,59112674,59488996
+Graviton4,webster,512,one call,quality 4 at a4a3724,577173,43879683,44458688
+Graviton4,webster,512,one call,buckets 2^16 x 4,578625,44178789,44517700
+Graviton4,webster,512,one call,buckets 2^15 x 4,578603,43807305,44199617
+Graviton4,webster,512,session,quality 4 at a4a3724,577173,43962570,44299019
+Graviton4,webster,512,session,buckets 2^16 x 4,578625,43718544,44243605
+Graviton4,webster,512,session,buckets 2^15 x 4,578603,43345978,43464586
+Graviton4,webster,4096,one call,quality 4 at a4a3724,387252,31101862,31459087
+Graviton4,webster,4096,one call,buckets 2^16 x 4,390997,30402260,30601613
+Graviton4,webster,4096,one call,buckets 2^15 x 4,391068,30450898,30583442
+Graviton4,webster,4096,session,quality 4 at a4a3724,387252,31013860,31275477
+Graviton4,webster,4096,session,buckets 2^16 x 4,390997,30407255,30477949
+Graviton4,webster,4096,session,buckets 2^15 x 4,391068,30544561,30587971
+Graviton4,webster,65536,one call,quality 4 at a4a3724,309450,23149932,23396417
+Graviton4,webster,65536,one call,buckets 2^16 x 4,319368,21778474,21925798
+Graviton4,webster,65536,one call,buckets 2^15 x 4,319704,21802995,21841234
+Graviton4,webster,65536,session,quality 4 at a4a3724,309450,23368752,23579230
+Graviton4,webster,65536,session,buckets 2^16 x 4,319368,22041713,22122448
+Graviton4,webster,65536,session,buckets 2^15 x 4,319704,21892723,22018874
+Graviton4,webster,1048576,one call,quality 4 at a4a3724,552619,41423987,41798566
+Graviton4,webster,1048576,one call,buckets 2^16 x 4,573122,41207551,41483273
+Graviton4,webster,1048576,one call,buckets 2^15 x 4,580406,40590673,40804182
+Graviton4,webster,1048576,session,quality 4 at a4a3724,552619,42047064,42292748
+Graviton4,webster,1048576,session,buckets 2^16 x 4,573122,42111230,42420833
+Graviton4,webster,1048576,session,buckets 2^15 x 4,580406,41397566,41659960
+Graviton4,x-ray,512,one call,quality 4 at a4a3724,694831,56065856,56100251
+Graviton4,x-ray,512,one call,buckets 2^16 x 4,694831,55970139,56076714
+Graviton4,x-ray,512,one call,buckets 2^15 x 4,694831,55756156,55889074
+Graviton4,x-ray,512,session,quality 4 at a4a3724,694831,55981361,56028884
+Graviton4,x-ray,512,session,buckets 2^16 x 4,694831,55893448,55967944
+Graviton4,x-ray,512,session,buckets 2^15 x 4,694831,55699178,55783447
+Graviton4,x-ray,4096,one call,quality 4 at a4a3724,651731,20433723,20459904
+Graviton4,x-ray,4096,one call,buckets 2^16 x 4,651733,20388352,20409431
+Graviton4,x-ray,4096,one call,buckets 2^15 x 4,651733,20529208,20558216
+Graviton4,x-ray,4096,session,quality 4 at a4a3724,651731,20514056,20570687
+Graviton4,x-ray,4096,session,buckets 2^16 x 4,651733,20489271,20513931
+Graviton4,x-ray,4096,session,buckets 2^15 x 4,651733,20627509,20647636
+Graviton4,x-ray,65536,one call,quality 4 at a4a3724,616504,4008541,4027216
+Graviton4,x-ray,65536,one call,buckets 2^16 x 4,616504,3985725,3992775
+Graviton4,x-ray,65536,one call,buckets 2^15 x 4,616504,4164571,4181523
+Graviton4,x-ray,65536,session,quality 4 at a4a3724,616504,4586191,4601441
+Graviton4,x-ray,65536,session,buckets 2^16 x 4,616504,4548926,4560578
+Graviton4,x-ray,65536,session,buckets 2^15 x 4,616504,4707621,4736311
+Graviton4,x-ray,1048576,one call,quality 4 at a4a3724,1239170,8000150,8018412
+Graviton4,x-ray,1048576,one call,buckets 2^16 x 4,1239170,7964702,7982519
+Graviton4,x-ray,1048576,one call,buckets 2^15 x 4,1239170,8306903,8322535
+Graviton4,x-ray,1048576,session,quality 4 at a4a3724,1239170,9139313,9151864
+Graviton4,x-ray,1048576,session,buckets 2^16 x 4,1239170,9111386,9126246
+Graviton4,x-ray,1048576,session,buckets 2^15 x 4,1239170,9450920,9481074
+Graviton4,xml,512,one call,quality 4 at a4a3724,435689,34582508,34627513
+Graviton4,xml,512,one call,buckets 2^16 x 4,438610,35182438,35324753
+Graviton4,xml,512,one call,buckets 2^15 x 4,438606,34912032,34982104
+Graviton4,xml,512,session,quality 4 at a4a3724,435689,34609872,34777362
+Graviton4,xml,512,session,buckets 2^16 x 4,438610,34819819,35226844
+Graviton4,xml,512,session,buckets 2^15 x 4,438606,34657960,34910286
+Graviton4,xml,4096,one call,quality 4 at a4a3724,230698,21100868,21318965
+Graviton4,xml,4096,one call,buckets 2^16 x 4,236676,21101599,21336545
+Graviton4,xml,4096,one call,buckets 2^15 x 4,236667,21190337,21296039
+Graviton4,xml,4096,session,quality 4 at a4a3724,230698,21136368,21299389
+Graviton4,xml,4096,session,buckets 2^16 x 4,236676,21321126,21669297
+Graviton4,xml,4096,session,buckets 2^15 x 4,236667,21345664,21427069
+Graviton4,xml,65536,one call,quality 4 at a4a3724,155868,13219940,13383624
+Graviton4,xml,65536,one call,buckets 2^16 x 4,165746,12953908,13173623
+Graviton4,xml,65536,one call,buckets 2^15 x 4,165836,13032591,13097325
+Graviton4,xml,65536,session,quality 4 at a4a3724,155868,13304024,13480037
+Graviton4,xml,65536,session,buckets 2^16 x 4,165746,13198971,13282437
+Graviton4,xml,65536,session,buckets 2^15 x 4,165836,13296687,13359397
+Graviton4,xml,1048576,one call,quality 4 at a4a3724,259803,23105513,23433204
+Graviton4,xml,1048576,one call,buckets 2^16 x 4,273950,24425095,24609691
+Graviton4,xml,1048576,one call,buckets 2^15 x 4,275367,23762378,23946559
+Graviton4,xml,1048576,session,quality 4 at a4a3724,259803,23347323,23660656
+Graviton4,xml,1048576,session,buckets 2^16 x 4,273950,24763841,25169121
+Graviton4,xml,1048576,session,buckets 2^15 x 4,275367,23947409,24031136
+Graviton4,twitter,512,one call,quality 4 at a4a3724,289068,21421200,21557401
+Graviton4,twitter,512,one call,buckets 2^16 x 4,290207,22369064,22509577
+Graviton4,twitter,512,one call,buckets 2^15 x 4,290207,22429432,22496814
+Graviton4,twitter,512,session,quality 4 at a4a3724,289068,21506547,21667530
+Graviton4,twitter,512,session,buckets 2^16 x 4,290207,22334578,22498908
+Graviton4,twitter,512,session,buckets 2^15 x 4,290207,22337335,22426555
+Graviton4,twitter,4096,one call,quality 4 at a4a3724,203528,15071261,15169385
+Graviton4,twitter,4096,one call,buckets 2^16 x 4,205681,15990863,16109503
+Graviton4,twitter,4096,one call,buckets 2^15 x 4,205699,16137128,16208454
+Graviton4,twitter,4096,session,quality 4 at a4a3724,203528,15022212,15170001
+Graviton4,twitter,4096,session,buckets 2^16 x 4,205681,16062474,16172752
+Graviton4,twitter,4096,session,buckets 2^15 x 4,205699,16158561,16211982
+Graviton4,twitter,65536,one call,quality 4 at a4a3724,53108,5060575,5131176
+Graviton4,twitter,65536,one call,buckets 2^16 x 4,55447,6184956,6276797
+Graviton4,twitter,65536,one call,buckets 2^15 x 4,55524,6289679,6346900
+Graviton4,twitter,65536,session,quality 4 at a4a3724,53108,4963285,5141823
+Graviton4,twitter,65536,session,buckets 2^16 x 4,55447,6118232,6164338
+Graviton4,twitter,65536,session,buckets 2^15 x 4,55524,6152029,6194294
+Graviton4,twitter,1048576,one call,quality 4 at a4a3724,0,31,33
+Graviton4,twitter,1048576,one call,buckets 2^16 x 4,0,31,32
+Graviton4,twitter,1048576,one call,buckets 2^15 x 4,0,32,33
+Graviton4,twitter,1048576,session,quality 4 at a4a3724,0,32,32
+Graviton4,twitter,1048576,session,buckets 2^16 x 4,0,31,32
+Graviton4,twitter,1048576,session,buckets 2^15 x 4,0,32,32
+Graviton4,citm_catalog,512,one call,quality 4 at a4a3724,218096,17692787,17730102
+Graviton4,citm_catalog,512,one call,buckets 2^16 x 4,219737,21127941,21199565
+Graviton4,citm_catalog,512,one call,buckets 2^15 x 4,219735,21200574,21248114
+Graviton4,citm_catalog,512,session,quality 4 at a4a3724,218096,17687036,17749078
+Graviton4,citm_catalog,512,session,buckets 2^16 x 4,219737,21152003,21241555
+Graviton4,citm_catalog,512,session,buckets 2^15 x 4,219735,21086265,21166642
+Graviton4,citm_catalog,4096,one call,quality 4 at a4a3724,71308,8533230,8577548
+Graviton4,citm_catalog,4096,one call,buckets 2^16 x 4,72936,12630399,12673436
+Graviton4,citm_catalog,4096,one call,buckets 2^15 x 4,72928,12913512,12958402
+Graviton4,citm_catalog,4096,session,quality 4 at a4a3724,71308,8553939,8590636
+Graviton4,citm_catalog,4096,session,buckets 2^16 x 4,72936,12586679,12621331
+Graviton4,citm_catalog,4096,session,buckets 2^15 x 4,72928,12774170,12822525
+Graviton4,citm_catalog,65536,one call,quality 4 at a4a3724,16794,3914706,3937303
+Graviton4,citm_catalog,65536,one call,buckets 2^16 x 4,17764,7846053,7869665
+Graviton4,citm_catalog,65536,one call,buckets 2^15 x 4,17769,8144830,8171034
+Graviton4,citm_catalog,65536,session,quality 4 at a4a3724,16794,4056741,4084027
+Graviton4,citm_catalog,65536,session,buckets 2^16 x 4,17764,7872491,7911893
+Graviton4,citm_catalog,65536,session,buckets 2^15 x 4,17769,8071997,8119246
+Graviton4,citm_catalog,1048576,one call,quality 4 at a4a3724,8269,3292596,3313575
+Graviton4,citm_catalog,1048576,one call,buckets 2^16 x 4,8998,6925971,6957712
+Graviton4,citm_catalog,1048576,one call,buckets 2^15 x 4,8996,7132443,7143346
+Graviton4,citm_catalog,1048576,session,quality 4 at a4a3724,8269,3409088,3472866
+Graviton4,citm_catalog,1048576,session,buckets 2^16 x 4,8998,7133977,7163092
+Graviton4,citm_catalog,1048576,session,buckets 2^15 x 4,8996,6954722,6981315
+Graviton4,canada,512,one call,quality 4 at a4a3724,369810,36348683,36456974
+Graviton4,canada,512,one call,buckets 2^16 x 4,373514,34842093,35050635
+Graviton4,canada,512,one call,buckets 2^15 x 4,373514,34672844,34760012
+Graviton4,canada,512,session,quality 4 at a4a3724,369810,36242994,36451691
+Graviton4,canada,512,session,buckets 2^16 x 4,373514,34811459,34975396
+Graviton4,canada,512,session,buckets 2^15 x 4,373514,34730813,34819085
+Graviton4,canada,4096,one call,quality 4 at a4a3724,304271,30012662,30205307
+Graviton4,canada,4096,one call,buckets 2^16 x 4,306245,28651877,28988162
+Graviton4,canada,4096,one call,buckets 2^15 x 4,306233,28615131,28682131
+Graviton4,canada,4096,session,quality 4 at a4a3724,304271,29903099,30193549
+Graviton4,canada,4096,session,buckets 2^16 x 4,306245,28437009,28736821
+Graviton4,canada,4096,session,buckets 2^15 x 4,306233,28370141,28474002
+Graviton4,canada,65536,one call,quality 4 at a4a3724,278597,21493196,21657189
+Graviton4,canada,65536,one call,buckets 2^16 x 4,282352,21093736,21235753
+Graviton4,canada,65536,one call,buckets 2^15 x 4,282578,21282400,21354396
+Graviton4,canada,65536,session,quality 4 at a4a3724,278597,21559191,21782854
+Graviton4,canada,65536,session,buckets 2^16 x 4,282352,21262270,21411085
+Graviton4,canada,65536,session,buckets 2^15 x 4,282578,21526954,21587314
+Graviton4,canada,1048576,one call,quality 4 at a4a3724,492002,37676445,38530622
+Graviton4,canada,1048576,one call,buckets 2^16 x 4,513929,38433645,39690131
+Graviton4,canada,1048576,one call,buckets 2^15 x 4,521607,37872338,37978545
+Graviton4,canada,1048576,session,quality 4 at a4a3724,492002,38110286,38260679
+Graviton4,canada,1048576,session,buckets 2^16 x 4,513929,38380805,38856371
+Graviton4,canada,1048576,session,buckets 2^15 x 4,521607,38694454,38756827
+Xeon,dickens,512,one call,quality 4 at a4a3724,588834,49969038,50019741
+Xeon,dickens,512,one call,buckets 2^16 x 4,590371,50888056,50944985
+Xeon,dickens,512,one call,buckets 2^15 x 4,590348,50636940,50687998
+Xeon,dickens,512,session,quality 4 at a4a3724,588834,49784202,49820668
+Xeon,dickens,512,session,buckets 2^16 x 4,590371,50817183,50881501
+Xeon,dickens,512,session,buckets 2^15 x 4,590348,50511609,50553656
+Xeon,dickens,4096,one call,quality 4 at a4a3724,467486,33616892,33640741
+Xeon,dickens,4096,one call,buckets 2^16 x 4,469791,34406934,34458881
+Xeon,dickens,4096,one call,buckets 2^15 x 4,469790,33832415,33884538
+Xeon,dickens,4096,session,quality 4 at a4a3724,467486,33699470,33741774
+Xeon,dickens,4096,session,buckets 2^16 x 4,469791,34490296,34551896
+Xeon,dickens,4096,session,buckets 2^15 x 4,469790,34210598,34248495
+Xeon,dickens,65536,one call,quality 4 at a4a3724,397077,27766448,27819657
+Xeon,dickens,65536,one call,buckets 2^16 x 4,409053,26057298,26113657
+Xeon,dickens,65536,one call,buckets 2^15 x 4,409637,25570108,25665422
+Xeon,dickens,65536,session,quality 4 at a4a3724,397077,27921592,27946251
+Xeon,dickens,65536,session,buckets 2^16 x 4,409053,26228019,26275624
+Xeon,dickens,65536,session,buckets 2^15 x 4,409637,25646811,25727425
+Xeon,dickens,1048576,one call,quality 4 at a4a3724,715267,49635248,49702731
+Xeon,dickens,1048576,one call,buckets 2^16 x 4,738974,51101861,51322914
+Xeon,dickens,1048576,one call,buckets 2^15 x 4,749865,49377969,49450380
+Xeon,dickens,1048576,session,quality 4 at a4a3724,715267,49846846,49956034
+Xeon,dickens,1048576,session,buckets 2^16 x 4,738974,51653450,51926524
+Xeon,dickens,1048576,session,buckets 2^15 x 4,749865,49548139,49683804
+Xeon,mozilla,512,one call,quality 4 at a4a3724,749840,23423573,23449925
+Xeon,mozilla,512,one call,buckets 2^16 x 4,750570,25053605,25112449
+Xeon,mozilla,512,one call,buckets 2^15 x 4,750553,23853440,23889966
+Xeon,mozilla,512,session,quality 4 at a4a3724,749840,23363745,23393530
+Xeon,mozilla,512,session,buckets 2^16 x 4,750570,24989646,25023791
+Xeon,mozilla,512,session,buckets 2^15 x 4,750553,23807921,23842538
+Xeon,mozilla,4096,one call,quality 4 at a4a3724,686423,12334578,12351588
+Xeon,mozilla,4096,one call,buckets 2^16 x 4,686905,13771839,13799844
+Xeon,mozilla,4096,one call,buckets 2^15 x 4,686918,12889032,12926102
+Xeon,mozilla,4096,session,quality 4 at a4a3724,686423,12446061,12459855
+Xeon,mozilla,4096,session,buckets 2^16 x 4,686905,13872364,13901829
+Xeon,mozilla,4096,session,buckets 2^15 x 4,686918,13163857,13205852
+Xeon,mozilla,65536,one call,quality 4 at a4a3724,659840,8728438,8758965
+Xeon,mozilla,65536,one call,buckets 2^16 x 4,660740,10304146,10336734
+Xeon,mozilla,65536,one call,buckets 2^15 x 4,660779,9655887,9683911
+Xeon,mozilla,65536,session,quality 4 at a4a3724,659840,9081757,9112100
+Xeon,mozilla,65536,session,buckets 2^16 x 4,660740,10624348,10669361
+Xeon,mozilla,65536,session,buckets 2^15 x 4,660779,10081363,10117007
+Xeon,mozilla,1048576,one call,quality 4 at a4a3724,1597331,16847893,16858566
+Xeon,mozilla,1048576,one call,buckets 2^16 x 4,1600555,21026550,21049537
+Xeon,mozilla,1048576,one call,buckets 2^15 x 4,1604085,18440944,18889050
+Xeon,mozilla,1048576,session,quality 4 at a4a3724,1597331,17838250,17864591
+Xeon,mozilla,1048576,session,buckets 2^16 x 4,1600555,21868021,21933702
+Xeon,mozilla,1048576,session,buckets 2^15 x 4,1604085,19573078,20094260
+Xeon,mr,512,one call,quality 4 at a4a3724,435788,35717335,35754017
+Xeon,mr,512,one call,buckets 2^16 x 4,436401,36334137,36384414
+Xeon,mr,512,one call,buckets 2^15 x 4,436388,36149456,36245319
+Xeon,mr,512,session,quality 4 at a4a3724,435788,35699885,35720840
+Xeon,mr,512,session,buckets 2^16 x 4,436401,36327497,36346774
+Xeon,mr,512,session,buckets 2^15 x 4,436388,36123188,36175601
+Xeon,mr,4096,one call,quality 4 at a4a3724,363267,23759503,23766301
+Xeon,mr,4096,one call,buckets 2^16 x 4,363810,24145043,24267817
+Xeon,mr,4096,one call,buckets 2^15 x 4,363809,23664449,23727248
+Xeon,mr,4096,session,quality 4 at a4a3724,363267,23744836,23753504
+Xeon,mr,4096,session,buckets 2^16 x 4,363810,24165486,24275876
+Xeon,mr,4096,session,buckets 2^15 x 4,363809,23726324,23795048
+Xeon,mr,65536,one call,quality 4 at a4a3724,304022,16573483,16608826
+Xeon,mr,65536,one call,buckets 2^16 x 4,309032,14927011,14980590
+Xeon,mr,65536,one call,buckets 2^15 x 4,309061,14784958,14835219
+Xeon,mr,65536,session,quality 4 at a4a3724,304022,16810894,16841824
+Xeon,mr,65536,session,buckets 2^16 x 4,309032,15285667,15352635
+Xeon,mr,65536,session,buckets 2^15 x 4,309061,15169847,15187191
+Xeon,mr,1048576,one call,quality 4 at a4a3724,607019,33891618,33922906
+Xeon,mr,1048576,one call,buckets 2^16 x 4,616778,30231583,30514694
+Xeon,mr,1048576,one call,buckets 2^15 x 4,617216,30399148,30564113
+Xeon,mr,1048576,session,quality 4 at a4a3724,607019,34475977,34508143
+Xeon,mr,1048576,session,buckets 2^16 x 4,616778,30734929,31035379
+Xeon,mr,1048576,session,buckets 2^15 x 4,617216,30777855,30943910
+Xeon,nci,512,one call,quality 4 at a4a3724,234378,21631403,21672385
+Xeon,nci,512,one call,buckets 2^16 x 4,235998,23638443,23685238
+Xeon,nci,512,one call,buckets 2^15 x 4,235992,23480563,23547755
+Xeon,nci,512,session,quality 4 at a4a3724,234378,21638960,21699441
+Xeon,nci,512,session,buckets 2^16 x 4,235998,23626074,23711048
+Xeon,nci,512,session,buckets 2^15 x 4,235992,23536238,23640617
+Xeon,nci,4096,one call,quality 4 at a4a3724,158689,17270212,17323047
+Xeon,nci,4096,one call,buckets 2^16 x 4,160216,18544426,18597054
+Xeon,nci,4096,one call,buckets 2^15 x 4,160236,18400682,18452679
+Xeon,nci,4096,session,quality 4 at a4a3724,158689,17229004,17254435
+Xeon,nci,4096,session,buckets 2^16 x 4,160216,18596581,18624986
+Xeon,nci,4096,session,buckets 2^15 x 4,160236,18342192,18367789
+Xeon,nci,65536,one call,quality 4 at a4a3724,99248,10735564,10751572
+Xeon,nci,65536,one call,buckets 2^16 x 4,103133,11632881,11658110
+Xeon,nci,65536,one call,buckets 2^15 x 4,103142,11511595,11549715
+Xeon,nci,65536,session,quality 4 at a4a3724,99248,10859472,10885520
+Xeon,nci,65536,session,buckets 2^16 x 4,103133,11904239,11918849
+Xeon,nci,65536,session,buckets 2^15 x 4,103142,12436052,12461492
+Xeon,nci,1048576,one call,quality 4 at a4a3724,170826,20175774,20206336
+Xeon,nci,1048576,one call,buckets 2^16 x 4,178918,21558128,21730211
+Xeon,nci,1048576,one call,buckets 2^15 x 4,179062,21302682,21401915
+Xeon,nci,1048576,session,quality 4 at a4a3724,170826,19581428,19654287
+Xeon,nci,1048576,session,buckets 2^16 x 4,178918,21910879,22012123
+Xeon,nci,1048576,session,buckets 2^15 x 4,179062,21582437,21664718
+Xeon,ooffice,512,one call,quality 4 at a4a3724,846384,41600594,41635894
+Xeon,ooffice,512,one call,buckets 2^16 x 4,847576,42504381,42529598
+Xeon,ooffice,512,one call,buckets 2^15 x 4,847590,40936326,41017575
+Xeon,ooffice,512,session,quality 4 at a4a3724,846384,41585800,41643469
+Xeon,ooffice,512,session,buckets 2^16 x 4,847576,42447738,42524991
+Xeon,ooffice,512,session,buckets 2^15 x 4,847590,40980124,41065613
+Xeon,ooffice,4096,one call,quality 4 at a4a3724,672827,31141107,33050009
+Xeon,ooffice,4096,one call,buckets 2^16 x 4,673977,31875267,31989061
+Xeon,ooffice,4096,one call,buckets 2^15 x 4,674027,30443542,30720998
+Xeon,ooffice,4096,session,quality 4 at a4a3724,672827,31194195,31226539
+Xeon,ooffice,4096,session,buckets 2^16 x 4,673977,31749832,31861253
+Xeon,ooffice,4096,session,buckets 2^15 x 4,674027,30518681,30587721
+Xeon,ooffice,65536,one call,quality 4 at a4a3724,584079,28631284,28663481
+Xeon,ooffice,65536,one call,buckets 2^16 x 4,587553,29478268,29582975
+Xeon,ooffice,65536,one call,buckets 2^15 x 4,587865,29523112,29644895
+Xeon,ooffice,65536,session,quality 4 at a4a3724,584079,28927800,28941411
+Xeon,ooffice,65536,session,buckets 2^16 x 4,587553,29898974,29953391
+Xeon,ooffice,65536,session,buckets 2^15 x 4,587865,29784498,29828715
+Xeon,ooffice,1048576,one call,quality 4 at a4a3724,1051943,65498000,65561013
+Xeon,ooffice,1048576,one call,buckets 2^16 x 4,1071456,65488291,65892928
+Xeon,ooffice,1048576,one call,buckets 2^15 x 4,1081024,61213695,61471485
+Xeon,ooffice,1048576,session,quality 4 at a4a3724,1051943,66086833,66178916
+Xeon,ooffice,1048576,session,buckets 2^16 x 4,1071456,66315965,66515104
+Xeon,ooffice,1048576,session,buckets 2^15 x 4,1081024,61500712,61728868
+Xeon,osdb,512,one call,quality 4 at a4a3724,934862,34193761,34260904
+Xeon,osdb,512,one call,buckets 2^16 x 4,935288,35848114,35873203
+Xeon,osdb,512,one call,buckets 2^15 x 4,935304,35032831,35052798
+Xeon,osdb,512,session,quality 4 at a4a3724,934862,33868996,33886336
+Xeon,osdb,512,session,buckets 2^16 x 4,935288,35405998,35457391
+Xeon,osdb,512,session,buckets 2^15 x 4,935304,34511621,34563634
+Xeon,osdb,4096,one call,quality 4 at a4a3724,748558,24992035,25021110
+Xeon,osdb,4096,one call,buckets 2^16 x 4,749612,26567783,26617823
+Xeon,osdb,4096,one call,buckets 2^15 x 4,749709,25886689,25926170
+Xeon,osdb,4096,session,quality 4 at a4a3724,748558,25123091,25166711
+Xeon,osdb,4096,session,buckets 2^16 x 4,749612,26726429,26747858
+Xeon,osdb,4096,session,buckets 2^15 x 4,749709,25914667,25983262
+Xeon,osdb,65536,one call,quality 4 at a4a3724,418223,17697721,17737826
+Xeon,osdb,65536,one call,buckets 2^16 x 4,421171,19426956,19483803
+Xeon,osdb,65536,one call,buckets 2^15 x 4,421984,19251060,19320612
+Xeon,osdb,65536,session,quality 4 at a4a3724,418223,18003850,18030650
+Xeon,osdb,65536,session,buckets 2^16 x 4,421171,19621554,19758869
+Xeon,osdb,65536,session,buckets 2^15 x 4,421984,19593678,19635863
+Xeon,osdb,1048576,one call,quality 4 at a4a3724,686898,42270838,42373257
+Xeon,osdb,1048576,one call,buckets 2^16 x 4,699838,43071913,43266163
+Xeon,osdb,1048576,one call,buckets 2^15 x 4,700106,40101620,40383236
+Xeon,osdb,1048576,session,quality 4 at a4a3724,686898,42671161,42764809
+Xeon,osdb,1048576,session,buckets 2^16 x 4,699838,43768967,44042129
+Xeon,osdb,1048576,session,buckets 2^15 x 4,700106,40628750,40783688
+Xeon,reymont,512,one call,quality 4 at a4a3724,568683,40332115,40351554
+Xeon,reymont,512,one call,buckets 2^16 x 4,572479,40436882,40505396
+Xeon,reymont,512,one call,buckets 2^15 x 4,572486,40010174,40028603
+Xeon,reymont,512,session,quality 4 at a4a3724,568683,40171752,40202174
+Xeon,reymont,512,session,buckets 2^16 x 4,572479,40423755,40438858
+Xeon,reymont,512,session,buckets 2^15 x 4,572486,39963682,40006645
+Xeon,reymont,4096,one call,quality 4 at a4a3724,395124,30957676,30994829
+Xeon,reymont,4096,one call,buckets 2^16 x 4,400496,29833882,29866980
+Xeon,reymont,4096,one call,buckets 2^15 x 4,400548,29410965,29484885
+Xeon,reymont,4096,session,quality 4 at a4a3724,395124,30982013,31006703
+Xeon,reymont,4096,session,buckets 2^16 x 4,400496,29928759,29985957
+Xeon,reymont,4096,session,buckets 2^15 x 4,400548,29466341,29522623
+Xeon,reymont,65536,one call,quality 4 at a4a3724,308535,24145011,24172264
+Xeon,reymont,65536,one call,buckets 2^16 x 4,323494,21804168,21850788
+Xeon,reymont,65536,one call,buckets 2^15 x 4,323829,21401679,21494425
+Xeon,reymont,65536,session,quality 4 at a4a3724,308535,24256688,24284250
+Xeon,reymont,65536,session,buckets 2^16 x 4,323494,21608194,21654633
+Xeon,reymont,65536,session,buckets 2^15 x 4,323829,21289240,21365054
+Xeon,reymont,1048576,one call,quality 4 at a4a3724,536789,41993864,42051411
+Xeon,reymont,1048576,one call,buckets 2^16 x 4,567430,41590002,41665764
+Xeon,reymont,1048576,one call,buckets 2^15 x 4,571134,40131130,40206614
+Xeon,reymont,1048576,session,quality 4 at a4a3724,536789,42139145,42238584
+Xeon,reymont,1048576,session,buckets 2^16 x 4,567430,41881107,41952662
+Xeon,reymont,1048576,session,buckets 2^15 x 4,571134,40297308,40390171
+Xeon,samba,512,one call,quality 4 at a4a3724,529749,34467496,34528274
+Xeon,samba,512,one call,buckets 2^16 x 4,531539,36435789,36484003
+Xeon,samba,512,one call,buckets 2^15 x 4,531558,36004007,36042244
+Xeon,samba,512,session,quality 4 at a4a3724,529749,34493581,34524463
+Xeon,samba,512,session,buckets 2^16 x 4,531539,36485242,36506011
+Xeon,samba,512,session,buckets 2^15 x 4,531558,35946540,36030160
+Xeon,samba,4096,one call,quality 4 at a4a3724,381459,22451039,22486331
+Xeon,samba,4096,one call,buckets 2^16 x 4,383831,23666503,23717919
+Xeon,samba,4096,one call,buckets 2^15 x 4,383857,23131755,23212880
+Xeon,samba,4096,session,quality 4 at a4a3724,381459,22470143,22502775
+Xeon,samba,4096,session,buckets 2^16 x 4,383831,23757279,23848045
+Xeon,samba,4096,session,buckets 2^15 x 4,383857,23232643,23304755
+Xeon,samba,65536,one call,quality 4 at a4a3724,323296,15997909,16020601
+Xeon,samba,65536,one call,buckets 2^16 x 4,328234,16664538,16739038
+Xeon,samba,65536,one call,buckets 2^15 x 4,328310,16176756,16242528
+Xeon,samba,65536,session,quality 4 at a4a3724,323296,16296604,16309978
+Xeon,samba,65536,session,buckets 2^16 x 4,328234,16906428,16936041
+Xeon,samba,65536,session,buckets 2^15 x 4,328310,16501969,16546408
+Xeon,samba,1048576,one call,quality 4 at a4a3724,520792,33972851,34010438
+Xeon,samba,1048576,one call,buckets 2^16 x 4,536016,36063741,36163071
+Xeon,samba,1048576,one call,buckets 2^15 x 4,539720,34890553,34982469
+Xeon,samba,1048576,session,quality 4 at a4a3724,520792,34430149,34506136
+Xeon,samba,1048576,session,buckets 2^16 x 4,536016,36421175,36529395
+Xeon,samba,1048576,session,buckets 2^15 x 4,539720,35173500,35254869
+Xeon,sao,512,one call,quality 4 at a4a3724,1017698,36701892,36761277
+Xeon,sao,512,one call,buckets 2^16 x 4,1018191,37200811,37237822
+Xeon,sao,512,one call,buckets 2^15 x 4,1018200,35785854,35805141
+Xeon,sao,512,session,quality 4 at a4a3724,1017698,36579514,36635178
+Xeon,sao,512,session,buckets 2^16 x 4,1018191,36938275,37072231
+Xeon,sao,512,session,buckets 2^15 x 4,1018200,35591027,35694961
+Xeon,sao,4096,one call,quality 4 at a4a3724,849515,33210997,33253167
+Xeon,sao,4096,one call,buckets 2^16 x 4,851162,33809255,33830040
+Xeon,sao,4096,one call,buckets 2^15 x 4,851240,32420972,32494232
+Xeon,sao,4096,session,quality 4 at a4a3724,849515,33325852,33359770
+Xeon,sao,4096,session,buckets 2^16 x 4,851162,33834113,33916986
+Xeon,sao,4096,session,buckets 2^15 x 4,851240,33028361,33140686
+Xeon,sao,65536,one call,quality 4 at a4a3724,763057,27430303,27471331
+Xeon,sao,65536,one call,buckets 2^16 x 4,767229,28915419,28956394
+Xeon,sao,65536,one call,buckets 2^15 x 4,767429,29638357,29815896
+Xeon,sao,65536,session,quality 4 at a4a3724,763057,27883081,27945573
+Xeon,sao,65536,session,buckets 2^16 x 4,767229,29388518,29520553
+Xeon,sao,65536,session,buckets 2^15 x 4,767429,29951883,30075988
+Xeon,sao,1048576,one call,quality 4 at a4a3724,1490830,61021318,61108482
+Xeon,sao,1048576,one call,buckets 2^16 x 4,1502625,61665209,62043789
+Xeon,sao,1048576,one call,buckets 2^15 x 4,1504287,56217461,56504819
+Xeon,sao,1048576,session,quality 4 at a4a3724,1490830,61700928,61857774
+Xeon,sao,1048576,session,buckets 2^16 x 4,1502625,62398706,62891945
+Xeon,sao,1048576,session,buckets 2^15 x 4,1504287,57045083,57234715
+Xeon,webster,512,one call,quality 4 at a4a3724,577173,43653556,43683276
+Xeon,webster,512,one call,buckets 2^16 x 4,578625,45327044,45381166
+Xeon,webster,512,one call,buckets 2^15 x 4,578603,45093937,45156803
+Xeon,webster,512,session,quality 4 at a4a3724,577173,43671811,43716345
+Xeon,webster,512,session,buckets 2^16 x 4,578625,45353543,45390172
+Xeon,webster,512,session,buckets 2^15 x 4,578603,45126859,45174933
+Xeon,webster,4096,one call,quality 4 at a4a3724,387252,30637898,30698822
+Xeon,webster,4096,one call,buckets 2^16 x 4,390997,31822841,31852531
+Xeon,webster,4096,one call,buckets 2^15 x 4,391068,31234364,31310659
+Xeon,webster,4096,session,quality 4 at a4a3724,387252,30738837,30792100
+Xeon,webster,4096,session,buckets 2^16 x 4,390997,31972021,32036993
+Xeon,webster,4096,session,buckets 2^15 x 4,391068,31228830,31302831
+Xeon,webster,65536,one call,quality 4 at a4a3724,309450,22744002,22824789
+Xeon,webster,65536,one call,buckets 2^16 x 4,319368,22728315,22757551
+Xeon,webster,65536,one call,buckets 2^15 x 4,319704,22243860,22292485
+Xeon,webster,65536,session,quality 4 at a4a3724,309450,22942203,22991314
+Xeon,webster,65536,session,buckets 2^16 x 4,319368,23013342,23057831
+Xeon,webster,65536,session,buckets 2^15 x 4,319704,22440993,22498972
+Xeon,webster,1048576,one call,quality 4 at a4a3724,552619,41282186,41404447
+Xeon,webster,1048576,one call,buckets 2^16 x 4,573122,43988041,44195707
+Xeon,webster,1048576,one call,buckets 2^15 x 4,580406,42420696,42523241
+Xeon,webster,1048576,session,quality 4 at a4a3724,552619,41548291,41639181
+Xeon,webster,1048576,session,buckets 2^16 x 4,573122,44443104,44565157
+Xeon,webster,1048576,session,buckets 2^15 x 4,580406,42617048,42744861
+Xeon,x-ray,512,one call,quality 4 at a4a3724,694831,55580410,55650563
+Xeon,x-ray,512,one call,buckets 2^16 x 4,694831,55279320,55395517
+Xeon,x-ray,512,one call,buckets 2^15 x 4,694831,55387125,55439590
+Xeon,x-ray,512,session,quality 4 at a4a3724,694831,55532733,55693123
+Xeon,x-ray,512,session,buckets 2^16 x 4,694831,55007099,55069722
+Xeon,x-ray,512,session,buckets 2^15 x 4,694831,55045221,55114694
+Xeon,x-ray,4096,one call,quality 4 at a4a3724,651731,21278404,21289293
+Xeon,x-ray,4096,one call,buckets 2^16 x 4,651733,21272429,21282414
+Xeon,x-ray,4096,one call,buckets 2^15 x 4,651733,21384826,21396894
+Xeon,x-ray,4096,session,quality 4 at a4a3724,651731,21396076,21445811
+Xeon,x-ray,4096,session,buckets 2^16 x 4,651733,21364083,21381585
+Xeon,x-ray,4096,session,buckets 2^15 x 4,651733,21418111,21454862
+Xeon,x-ray,65536,one call,quality 4 at a4a3724,616504,4635335,4650943
+Xeon,x-ray,65536,one call,buckets 2^16 x 4,616504,4613053,4625115
+Xeon,x-ray,65536,one call,buckets 2^15 x 4,616504,4649789,4659244
+Xeon,x-ray,65536,session,quality 4 at a4a3724,616504,5200385,5214072
+Xeon,x-ray,65536,session,buckets 2^16 x 4,616504,5223749,5234818
+Xeon,x-ray,65536,session,buckets 2^15 x 4,616504,5193161,5208396
+Xeon,x-ray,1048576,one call,quality 4 at a4a3724,1239170,9235385,9254610
+Xeon,x-ray,1048576,one call,buckets 2^16 x 4,1239170,9212894,9223139
+Xeon,x-ray,1048576,one call,buckets 2^15 x 4,1239170,9248129,9253254
+Xeon,x-ray,1048576,session,quality 4 at a4a3724,1239170,10402061,10428043
+Xeon,x-ray,1048576,session,buckets 2^16 x 4,1239170,10430850,10444186
+Xeon,x-ray,1048576,session,buckets 2^15 x 4,1239170,10394435,10407616
+Xeon,xml,512,one call,quality 4 at a4a3724,435689,34477012,34511733
+Xeon,xml,512,one call,buckets 2^16 x 4,438610,36315844,36375195
+Xeon,xml,512,one call,buckets 2^15 x 4,438606,36130249,36184903
+Xeon,xml,512,session,quality 4 at a4a3724,435689,34404363,34508268
+Xeon,xml,512,session,buckets 2^16 x 4,438610,36336127,36403858
+Xeon,xml,512,session,buckets 2^15 x 4,438606,36202515,36293723
+Xeon,xml,4096,one call,quality 4 at a4a3724,230698,20993278,20995436
+Xeon,xml,4096,one call,buckets 2^16 x 4,236676,22332178,22390286
+Xeon,xml,4096,one call,buckets 2^15 x 4,236667,22083464,22134103
+Xeon,xml,4096,session,quality 4 at a4a3724,230698,20986772,20996428
+Xeon,xml,4096,session,buckets 2^16 x 4,236676,22386497,22451097
+Xeon,xml,4096,session,buckets 2^15 x 4,236667,22256193,22295284
+Xeon,xml,65536,one call,quality 4 at a4a3724,155868,13038132,13075538
+Xeon,xml,65536,one call,buckets 2^16 x 4,165746,13990700,14009135
+Xeon,xml,65536,one call,buckets 2^15 x 4,165836,13648194,13697043
+Xeon,xml,65536,session,quality 4 at a4a3724,155868,13176745,13216056
+Xeon,xml,65536,session,buckets 2^16 x 4,165746,14095814,14125299
+Xeon,xml,65536,session,buckets 2^15 x 4,165836,13812103,13865215
+Xeon,xml,1048576,one call,quality 4 at a4a3724,259803,22873860,22923997
+Xeon,xml,1048576,one call,buckets 2^16 x 4,273950,26338273,26486860
+Xeon,xml,1048576,one call,buckets 2^15 x 4,275367,25769069,25875050
+Xeon,xml,1048576,session,quality 4 at a4a3724,259803,23177915,23197656
+Xeon,xml,1048576,session,buckets 2^16 x 4,273950,26915197,27036082
+Xeon,xml,1048576,session,buckets 2^15 x 4,275367,26276002,26327559
+Xeon,twitter,512,one call,quality 4 at a4a3724,289068,21349847,21403857
+Xeon,twitter,512,one call,buckets 2^16 x 4,290207,22957916,22994304
+Xeon,twitter,512,one call,buckets 2^15 x 4,290207,22844127,22875508
+Xeon,twitter,512,session,quality 4 at a4a3724,289068,21403499,21421756
+Xeon,twitter,512,session,buckets 2^16 x 4,290207,22909409,22967780
+Xeon,twitter,512,session,buckets 2^15 x 4,290207,22845440,22881103
+Xeon,twitter,4096,one call,quality 4 at a4a3724,203528,14882015,14918348
+Xeon,twitter,4096,one call,buckets 2^16 x 4,205681,16426899,16459948
+Xeon,twitter,4096,one call,buckets 2^15 x 4,205699,16292257,16345466
+Xeon,twitter,4096,session,quality 4 at a4a3724,203528,14925409,14955860
+Xeon,twitter,4096,session,buckets 2^16 x 4,205681,16447655,16479679
+Xeon,twitter,4096,session,buckets 2^15 x 4,205699,16354675,16379127
+Xeon,twitter,65536,one call,quality 4 at a4a3724,53108,4847640,7379794
+Xeon,twitter,65536,one call,buckets 2^16 x 4,55447,6963820,8890303
+Xeon,twitter,65536,one call,buckets 2^15 x 4,55524,7340793,9094346
+Xeon,twitter,65536,session,quality 4 at a4a3724,53108,4895630,7132101
+Xeon,twitter,65536,session,buckets 2^16 x 4,55447,6446837,8211486
+Xeon,twitter,65536,session,buckets 2^15 x 4,55524,6446528,8384266
+Xeon,twitter,1048576,one call,quality 4 at a4a3724,0,21,22
+Xeon,twitter,1048576,one call,buckets 2^16 x 4,0,21,22
+Xeon,twitter,1048576,one call,buckets 2^15 x 4,0,22,23
+Xeon,twitter,1048576,session,quality 4 at a4a3724,0,21,22
+Xeon,twitter,1048576,session,buckets 2^16 x 4,0,20,22
+Xeon,twitter,1048576,session,buckets 2^15 x 4,0,21,22
+Xeon,citm_catalog,512,one call,quality 4 at a4a3724,218096,17792126,17846948
+Xeon,citm_catalog,512,one call,buckets 2^16 x 4,219737,20995132,21009829
+Xeon,citm_catalog,512,one call,buckets 2^15 x 4,219735,21045595,21104114
+Xeon,citm_catalog,512,session,quality 4 at a4a3724,218096,17725501,17761688
+Xeon,citm_catalog,512,session,buckets 2^16 x 4,219737,21056128,21098019
+Xeon,citm_catalog,512,session,buckets 2^15 x 4,219735,21116755,21184690
+Xeon,citm_catalog,4096,one call,quality 4 at a4a3724,71308,8772009,8809537
+Xeon,citm_catalog,4096,one call,buckets 2^16 x 4,72936,12805279,12832489
+Xeon,citm_catalog,4096,one call,buckets 2^15 x 4,72928,12759818,12779282
+Xeon,citm_catalog,4096,session,quality 4 at a4a3724,71308,8766559,8803193
+Xeon,citm_catalog,4096,session,buckets 2^16 x 4,72936,12868515,12905195
+Xeon,citm_catalog,4096,session,buckets 2^15 x 4,72928,12903890,12927997
+Xeon,citm_catalog,65536,one call,quality 4 at a4a3724,16794,4032854,4042265
+Xeon,citm_catalog,65536,one call,buckets 2^16 x 4,17764,8167638,8183032
+Xeon,citm_catalog,65536,one call,buckets 2^15 x 4,17769,8050314,8066203
+Xeon,citm_catalog,65536,session,quality 4 at a4a3724,16794,4357194,4373646
+Xeon,citm_catalog,65536,session,buckets 2^16 x 4,17764,8275056,8297948
+Xeon,citm_catalog,65536,session,buckets 2^15 x 4,17769,8172838,8191088
+Xeon,citm_catalog,1048576,one call,quality 4 at a4a3724,8269,3268002,3296163
+Xeon,citm_catalog,1048576,one call,buckets 2^16 x 4,8998,7415402,7457478
+Xeon,citm_catalog,1048576,one call,buckets 2^15 x 4,8996,7417021,7443302
+Xeon,citm_catalog,1048576,session,quality 4 at a4a3724,8269,3368050,3401065
+Xeon,citm_catalog,1048576,session,buckets 2^16 x 4,8998,7480195,7517324
+Xeon,citm_catalog,1048576,session,buckets 2^15 x 4,8996,7477077,7484055
+Xeon,canada,512,one call,quality 4 at a4a3724,369810,36099506,36131409
+Xeon,canada,512,one call,buckets 2^16 x 4,373514,35836510,35890387
+Xeon,canada,512,one call,buckets 2^15 x 4,373514,35266846,35330426
+Xeon,canada,512,session,quality 4 at a4a3724,369810,36198197,36236009
+Xeon,canada,512,session,buckets 2^16 x 4,373514,35774482,35829773
+Xeon,canada,512,session,buckets 2^15 x 4,373514,35298433,35391072
+Xeon,canada,4096,one call,quality 4 at a4a3724,304271,29940448,29996608
+Xeon,canada,4096,one call,buckets 2^16 x 4,306245,30383769,30432745
+Xeon,canada,4096,one call,buckets 2^15 x 4,306233,29108046,29163338
+Xeon,canada,4096,session,quality 4 at a4a3724,304271,29991575,30060025
+Xeon,canada,4096,session,buckets 2^16 x 4,306245,30429869,30510946
+Xeon,canada,4096,session,buckets 2^15 x 4,306233,29108369,29224107
+Xeon,canada,65536,one call,quality 4 at a4a3724,278597,21033043,21052970
+Xeon,canada,65536,one call,buckets 2^16 x 4,282352,22318888,22369363
+Xeon,canada,65536,one call,buckets 2^15 x 4,282578,21884628,21952487
+Xeon,canada,65536,session,quality 4 at a4a3724,278597,21250006,21262166
+Xeon,canada,65536,session,buckets 2^16 x 4,282352,22571852,22644498
+Xeon,canada,65536,session,buckets 2^15 x 4,282578,22106086,22179097
+Xeon,canada,1048576,one call,quality 4 at a4a3724,492002,37892611,37956496
+Xeon,canada,1048576,one call,buckets 2^16 x 4,513929,40419268,40483824
+Xeon,canada,1048576,one call,buckets 2^15 x 4,521607,39438269,39559179
+Xeon,canada,1048576,session,quality 4 at a4a3724,492002,38190547,38230590
+Xeon,canada,1048576,session,buckets 2^16 x 4,513929,40752259,40878155
+Xeon,canada,1048576,session,buckets 2^15 x 4,521607,39845799,39921983

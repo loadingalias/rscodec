@@ -1,0 +1,97 @@
+host,input,chunk_bytes,quality,calling_mode,build,output_bytes,min_ns,median_ns
+Graviton4,canada,512,5,one call,192a92c,366279,42149504,42237412
+Graviton4,canada,512,5,one call,192a92c control,366279,41843079,41889693
+Graviton4,canada,512,5,one call,five-byte short key for decimal input,368569,42365871,42424923
+Graviton4,canada,512,5,session,192a92c,366279,42183172,42359623
+Graviton4,canada,512,5,session,192a92c control,366279,41958682,42033847
+Graviton4,canada,512,5,session,five-byte short key for decimal input,368569,42524749,42678053
+Graviton4,canada,512,6,one call,192a92c,366279,42803058,42871934
+Graviton4,canada,512,6,one call,192a92c control,366279,42862309,42947672
+Graviton4,canada,512,6,one call,five-byte short key for decimal input,368569,44037239,44246940
+Graviton4,canada,512,6,session,192a92c,366279,42408518,42462773
+Graviton4,canada,512,6,session,192a92c control,366279,42649909,42738960
+Graviton4,canada,512,6,session,five-byte short key for decimal input,368569,43960519,44152859
+Graviton4,canada,4096,5,one call,192a92c,301322,32715482,32777787
+Graviton4,canada,4096,5,one call,192a92c control,301322,32616724,32696966
+Graviton4,canada,4096,5,one call,five-byte short key for decimal input,297871,31683899,31719245
+Graviton4,canada,4096,5,session,192a92c,301322,32684988,32777888
+Graviton4,canada,4096,5,session,192a92c control,301322,32458926,32497728
+Graviton4,canada,4096,5,session,five-byte short key for decimal input,297871,32103052,32177249
+Graviton4,canada,4096,6,one call,192a92c,301323,32781143,32863297
+Graviton4,canada,4096,6,one call,192a92c control,301323,33760768,33784134
+Graviton4,canada,4096,6,one call,five-byte short key for decimal input,297872,33083619,33201897
+Graviton4,canada,4096,6,session,192a92c,301323,32995802,33046236
+Graviton4,canada,4096,6,session,192a92c control,301323,32974520,33143508
+Graviton4,canada,4096,6,session,five-byte short key for decimal input,297872,33046592,33265524
+Graviton4,canada,65536,5,one call,192a92c,276484,27103745,27186996
+Graviton4,canada,65536,5,one call,192a92c control,276484,26934954,26973116
+Graviton4,canada,65536,5,one call,five-byte short key for decimal input,272759,25336320,25406202
+Graviton4,canada,65536,5,session,192a92c,276484,27267734,27293593
+Graviton4,canada,65536,5,session,192a92c control,276484,27108898,27130578
+Graviton4,canada,65536,5,session,five-byte short key for decimal input,272759,25616754,25742674
+Graviton4,canada,65536,6,one call,192a92c,276386,27688894,27722092
+Graviton4,canada,65536,6,one call,192a92c control,276386,27668603,27803281
+Graviton4,canada,65536,6,one call,five-byte short key for decimal input,272721,27262335,27568231
+Graviton4,canada,65536,6,session,192a92c,276386,27894355,28002329
+Graviton4,canada,65536,6,session,192a92c control,276386,27944899,28060619
+Graviton4,canada,65536,6,session,five-byte short key for decimal input,272721,27571328,27963075
+Graviton4,canada,1048576,5,one call,192a92c,477039,45934207,46275744
+Graviton4,canada,1048576,5,one call,192a92c control,477039,46362108,46612605
+Graviton4,canada,1048576,5,one call,five-byte short key for decimal input,476645,46365482,46536496
+Graviton4,canada,1048576,5,session,192a92c,477039,46718174,46988998
+Graviton4,canada,1048576,5,session,192a92c control,477039,46783324,46914697
+Graviton4,canada,1048576,5,session,five-byte short key for decimal input,476645,47098321,47561041
+Graviton4,canada,1048576,6,one call,192a92c,473057,61025138,61843222
+Graviton4,canada,1048576,6,one call,192a92c control,473057,60711573,61558043
+Graviton4,canada,1048576,6,one call,five-byte short key for decimal input,472661,59365395,61122930
+Graviton4,canada,1048576,6,session,192a92c,473057,61388083,61814328
+Graviton4,canada,1048576,6,session,192a92c control,473057,60759346,61720184
+Graviton4,canada,1048576,6,session,five-byte short key for decimal input,472661,61248815,62482515
+Xeon,canada,512,5,one call,192a92c,366279,41138685,41321337
+Xeon,canada,512,5,one call,192a92c control,366279,41008770,41334816
+Xeon,canada,512,5,one call,five-byte short key for decimal input,368569,41536107,41889538
+Xeon,canada,512,5,session,192a92c,366279,41204016,41332952
+Xeon,canada,512,5,session,192a92c control,366279,40979382,41072792
+Xeon,canada,512,5,session,five-byte short key for decimal input,368569,41371693,41422927
+Xeon,canada,512,6,one call,192a92c,366279,41373343,41472230
+Xeon,canada,512,6,one call,192a92c control,366279,41381132,41508401
+Xeon,canada,512,6,one call,five-byte short key for decimal input,368569,41982121,42390758
+Xeon,canada,512,6,session,192a92c,366279,41657954,41765516
+Xeon,canada,512,6,session,192a92c control,366279,41751423,41786414
+Xeon,canada,512,6,session,five-byte short key for decimal input,368569,42324203,42414745
+Xeon,canada,4096,5,one call,192a92c,301322,30923729,31045479
+Xeon,canada,4096,5,one call,192a92c control,301322,30828102,30961090
+Xeon,canada,4096,5,one call,five-byte short key for decimal input,297871,30599595,30787080
+Xeon,canada,4096,5,session,192a92c,301322,31096621,31173132
+Xeon,canada,4096,5,session,192a92c control,301322,31001287,31085741
+Xeon,canada,4096,5,session,five-byte short key for decimal input,297871,30419701,30618119
+Xeon,canada,4096,6,one call,192a92c,301323,31427197,31521954
+Xeon,canada,4096,6,one call,192a92c control,301323,31479265,31569843
+Xeon,canada,4096,6,one call,five-byte short key for decimal input,297872,31270653,31371099
+Xeon,canada,4096,6,session,192a92c,301323,31346019,31420333
+Xeon,canada,4096,6,session,192a92c control,301323,31252411,31508588
+Xeon,canada,4096,6,session,five-byte short key for decimal input,297872,31127825,31414806
+Xeon,canada,65536,5,one call,192a92c,276484,25284855,25465732
+Xeon,canada,65536,5,one call,192a92c control,276484,25441558,25544040
+Xeon,canada,65536,5,one call,five-byte short key for decimal input,272759,24041318,24200393
+Xeon,canada,65536,5,session,192a92c,276484,25573015,25704445
+Xeon,canada,65536,5,session,192a92c control,276484,25591601,25642565
+Xeon,canada,65536,5,session,five-byte short key for decimal input,272759,24384867,24474234
+Xeon,canada,65536,6,one call,192a92c,276386,25601975,25702006
+Xeon,canada,65536,6,one call,192a92c control,276386,25925143,26054949
+Xeon,canada,65536,6,one call,five-byte short key for decimal input,272721,24764031,24905681
+Xeon,canada,65536,6,session,192a92c,276386,25777276,25923358
+Xeon,canada,65536,6,session,192a92c control,276386,26208825,26329346
+Xeon,canada,65536,6,session,five-byte short key for decimal input,272721,25056435,25111309
+Xeon,canada,1048576,5,one call,192a92c,477039,41644216,41716671
+Xeon,canada,1048576,5,one call,192a92c control,477039,41523117,41630807
+Xeon,canada,1048576,5,one call,five-byte short key for decimal input,476645,41061361,41201590
+Xeon,canada,1048576,5,session,192a92c,477039,42175276,42241960
+Xeon,canada,1048576,5,session,192a92c control,477039,41836115,42094206
+Xeon,canada,1048576,5,session,five-byte short key for decimal input,476645,41435648,41532487
+Xeon,canada,1048576,6,one call,192a92c,473057,47916906,47991033
+Xeon,canada,1048576,6,one call,192a92c control,473057,47981593,48126996
+Xeon,canada,1048576,6,one call,five-byte short key for decimal input,472661,47610765,47743190
+Xeon,canada,1048576,6,session,192a92c,473057,48327378,48500426
+Xeon,canada,1048576,6,session,192a92c control,473057,48653892,48746857
+Xeon,canada,1048576,6,session,five-byte short key for decimal input,472661,48004073,48178927
