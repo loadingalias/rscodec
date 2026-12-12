@@ -91,7 +91,7 @@ impl Cell {
     /// The next state from a sequence stream.
     #[inline(always)]
     pub(super) fn state(self, stream: &mut Reverse<'_>) -> usize {
-        usize::from(self.next) + stream.read(self.bits)
+        usize::from(self.next) + stream.read(self.bits) as usize
     }
 
     fn weight(self) -> u8 {
@@ -140,19 +140,33 @@ impl<'a> Reverse<'a> {
         })
     }
 
+    /// Read `n <= 31` bits.
     #[inline(always)]
-    pub(super) fn read(&mut self, n: u8) -> usize {
+    #[expect(clippy::cast_possible_truncation, reason = "a field of at most 31 bits fits a u32")]
+    pub(super) fn read(&mut self, n: u8) -> u32 {
         // For n <= 63, !n & 63 is 63 - n. Splitting the shift also reads zero bits.
         let value = (self.word.wrapping_shl(self.used) >> 1) >> (!u32::from(n) & 63);
         // A sequence reads at most 57 bits between overflow checks.
         self.used = self.used.wrapping_add(u32::from(n));
-        usize::try_from(value).unwrap_or(usize::MAX)
+        value as u32
     }
 
-    /// Move back by the whole bytes read. At the first byte, the word stays and `used` keeps counting.
+    /// Move back by the whole bytes read. Between reloads a sequence reads at most 57 bits, so with eight bytes
+    /// below the word, `used <= 64` and the step back stays inside the stream.
     #[inline(always)]
     pub(super) fn reload(&mut self) {
-        let back = usize::try_from(self.used >> 3).unwrap_or(usize::MAX).min(self.at);
+        if self.at >= 8 {
+            self.at -= (self.used >> 3) as usize;
+            self.used &= 7;
+            self.word = self.load();
+        } else {
+            self.reload_near();
+        }
+    }
+
+    /// Near the first byte, move back at most to it. There the word stays and `used` keeps counting.
+    fn reload_near(&mut self) {
+        let back = ((self.used >> 3) as usize).min(self.at);
         if back != 0 {
             self.at -= back;
             self.used -= u32::try_from(back).expect("at most eight bytes") * 8;
@@ -160,13 +174,14 @@ impl<'a> Reverse<'a> {
         }
     }
 
-    /// The eight bytes at `at`. A stream of more than eight bytes moves `at` down from `len - 8`; a shorter one
-    /// never moves it, so `reload` never loads.
+    /// The eight bytes at `at`. A stream of more than eight bytes moves `at` down from `len - 8`. A shorter one
+    /// keeps `at` at zero, and `reload` loads only after it moves `at`.
     #[inline(always)]
     #[expect(unsafe_code, reason = "`at + 8 <= src.len()` holds whenever `reload` loads")]
     fn load(&self) -> u64 {
-        assert!(self.src.len() >= 8);
-        // SAFETY: `new` sets `at = src.len() - 8` for a stream of eight bytes or more, and `reload` only lowers it.
+        assert!(self.at + 8 <= self.src.len());
+        // SAFETY: `new` sets `at = src.len() - 8` for a stream of eight bytes or more, and zero otherwise. `reload`
+        // only lowers `at`, and loads only after it moved `at` down from a position of at least one.
         u64::from_le(unsafe { self.src.as_ptr().add(self.at).cast::<u64>().read_unaligned() })
     }
 

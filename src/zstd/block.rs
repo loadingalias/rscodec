@@ -115,51 +115,58 @@ impl Tables {
         work: &mut Work,
     ) -> Result<()> {
         let mut bits = Reverse::new(input)?;
-        let mut ls = bits.read(self.ll.log);
-        let mut os = bits.read(self.of.log);
-        let mut ms = bits.read(self.ml.log);
+        let mut ls = bits.read(self.ll.log) as usize;
+        let mut os = bits.read(self.of.log) as usize;
+        let mut ms = bits.read(self.ml.log) as usize;
         bits.reload();
         let window = usize::try_from(out.window).unwrap_or(usize::MAX);
         let mut repeats = self.repeats;
-        // A run has no bytes for the fixed-width path.
-        let (src, mut at, last) = match *literals {
-            Literals::Bytes { src, at, end } => (src, at, end),
-            Literals::Run { .. } => (&[][..], 0, 0),
+        // The fixed-width path reads 16 bytes past its literals, and a run has no bytes for it.
+        let (lits, mut at) = match *literals {
+            Literals::Bytes { src, at, end } => (&src[..(end + 16).min(src.len())], at),
+            Literals::Run { .. } => (&[][..], 0),
         };
         let mut fast = Fast::new(out, work);
-        for i in 1..=count {
-            let ll = self.ll.cell(ls);
-            let of = self.of.cell(os);
-            let ml = self.ml.cell(ms);
-            let value = of.base as usize + bits.read(of.extra);
-            let length = ml.base as usize + bits.read(ml.extra);
-            // After a reload, the fields and three states of a sequence fit 57 bits unless the extra bits exceed 31.
-            if u32::from(of.extra) + u32::from(ml.extra) + u32::from(ll.extra) > 31 {
-                bits.reload();
+        let mut left = count;
+        while left != 0 {
+            let mut pending = None;
+            let buf = &mut *out.buf;
+            let mut op = out.pos;
+            while left != 0 {
+                left -= 1;
+                let ll = self.ll.cell(ls);
+                let of = self.of.cell(os);
+                let ml = self.ml.cell(ms);
+                // Each base leaves room for its extra bits below 2^32.
+                let value = of.base.wrapping_add(bits.read(of.extra));
+                let length = ml.base.wrapping_add(bits.read(ml.extra));
+                // After a reload, the fields and three states of a sequence fit 57 bits unless the extra bits
+                // exceed 31.
+                if u32::from(of.extra) + u32::from(ml.extra) + u32::from(ll.extra) > 31 {
+                    bits.reload();
+                }
+                let n = ll.base.wrapping_add(bits.read(ll.extra));
+                if left != 0 {
+                    ls = ll.state(&mut bits);
+                    ms = ml.state(&mut bits);
+                    os = of.state(&mut bits);
+                    bits.reload();
+                }
+                if bits.overflow() {
+                    return Err(ErrorKind::Data);
+                }
+                let distance = repeat(&mut repeats, value as usize, n as usize)?;
+                if distance <= window && wild::sequence(buf, fast.end, op, lits, at, n, distance, length) {
+                    at += n as usize;
+                    op += n as usize + length as usize;
+                } else {
+                    pending = Some([n as usize, length as usize, distance]);
+                    break;
+                }
             }
-            let n = ll.base as usize + bits.read(ll.extra);
-            if i != count {
-                ls = ll.state(&mut bits);
-                ms = ml.state(&mut bits);
-                os = of.state(&mut bits);
-                bits.reload();
-            }
-            if bits.overflow() {
-                return Err(ErrorKind::Data);
-            }
-            let distance = repeat(&mut repeats, value, n)?;
-            // Codes bound `n` and `length` below 2^17, and `out.pos` is an index of the buffer.
-            let op = out.pos.wrapping_add(n);
-            let end = op.wrapping_add(length);
-            if end <= fast.end
-                && distance <= window
-                && at.wrapping_add(n) <= last
-                && wild::sequence(out.buf, out.pos, src, at, n, distance, length)
-            {
-                at += n;
-                out.pos = end;
-            } else {
-                (at, fast) = exact(literals, out, work, fast, at, [n, length, distance])?;
+            out.pos = op;
+            if let Some(sequence) = pending {
+                (at, fast) = exact(literals, out, work, fast, at, sequence)?;
             }
         }
         self.repeats = repeats;
@@ -308,31 +315,33 @@ mod wild {
     use core::ptr;
 
     /// Copy `n` literals from `lits[at..]` to `buf[op..]`, then a match of `length` bytes from `distance` back.
-    /// Returns false and copies nothing unless the match starts in `buf`, `lits` has 16 bytes after the literals,
-    /// and `buf` has `WILD` bytes after the sequence. The copies can change those `WILD` bytes.
+    /// Returns false and copies nothing unless the sequence ends by `limit`, the match starts in `buf`, `lits` has
+    /// 16 bytes after the literals, and `buf` has `WILD` bytes after `limit`. The copies can change those bytes.
     #[inline(always)]
+    #[expect(clippy::too_many_arguments, reason = "the loop keeps each value in a register")]
     pub(super) fn sequence(
         buf: &mut [u8],
+        limit: usize,
         op: usize,
         lits: &[u8],
         at: usize,
-        n: usize,
+        n: u32,
         distance: usize,
-        length: usize,
+        length: u32,
     ) -> bool {
-        let Some(start) = op.checked_add(n) else {
-            return false;
-        };
-        let fits = start
-            .checked_add(length)
-            .and_then(|end| end.checked_add(WILD))
-            .is_some_and(|room| room <= buf.len())
-            && at.checked_add(n + 16).is_some_and(|room| room <= lits.len())
+        // The first two checks bound `op` and `at` by slice lengths, below 2^63, so the sums do not wrap.
+        let start = (op as u64).wrapping_add(u64::from(n));
+        let fits = buf.len().checked_sub(limit).is_some_and(|room| room >= WILD)
+            && op <= limit
+            && at <= lits.len()
+            && start.wrapping_add(u64::from(length)) <= limit as u64
+            && (at as u64).wrapping_add(u64::from(n) + 16) <= lits.len() as u64
             && distance != 0
-            && distance <= start;
+            && distance as u64 <= start;
         if !fits {
             return false;
         }
+        let (n, length, start) = (n as usize, length as usize, op + n as usize);
         let base = buf.as_mut_ptr();
         // SAFETY: `at + n + 16 <= lits.len()` and `op + n + length + WILD <= buf.len()`. The literal steps read
         // `lits[at..at + n + 15]` and write `buf[op..op + n + 15]`, and the two slices do not overlap.
