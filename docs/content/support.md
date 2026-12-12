@@ -23,7 +23,8 @@ At `8b31609`, M1 Pro passed the `deflate` and wrapper tests with the AArch64 ker
 At `80ef37c`, Graviton4 passed all tests with and without `std`. The DEFLATE fuzz target compared the kernel with the checked loops on 3,239,923 inputs, with no failure.
 AddressSanitizer does not check the memory accesses inside the kernel, and Miri cannot run it. [Fuzz run](../../fuzz/README.md#raw-deflate)
 Before `126784a`, Xeon 6975P-C passed the `deflate` and wrapper tests with the x86_64 kernel, and decoded the chunks of 23 benchmark rotations with it.
-That run had a kernel for fixed codes too. `126784a` keeps the same instructions for dynamic codes. The full x86_64 tests and a fuzz run of this kernel are not done.
+That run had a kernel for fixed codes too. `126784a` keeps the same instructions for dynamic codes.
+At `7dea0c4`, Xeon 6975P-C passed all tests with and without `std`. The DEFLATE fuzz target compared the x86_64 kernel with the checked loops on 2,620,854 inputs, with no failure.
 At `38bc624`, M1 Pro ran the `deflate` tests. Xeon 6975P-C, on the BMI2 copy, and Graviton4 decoded each input of the DEFLATE benchmarks to its bytes, in one call and with `decode_at`.
 The Linux hosts last ran the `deflate` tests at `a9c187f`, before the main loop without bounds checks.
 At `f90bdad`, Xeon 6975P-C, on the BMI2 copies, and Graviton4 encoded the rotating chunks of the DEFLATE benchmarks at levels 1, 6, and 9, in one call and in 4 KiB pieces, and libdeflate decoded each stream to its input. M1 Pro ran the `deflate` tests at `f90bdad`.

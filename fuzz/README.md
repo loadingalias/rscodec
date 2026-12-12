@@ -110,6 +110,9 @@ On Graviton4 at `80ef37c`, one call ran the AArch64 kernel of the main loop. The
 on a host with 4 vCPUs. The target completed 3,239,923 runs with a final corpus of 621 entries, and no input failed, ran out of memory,
 or timed out. AddressSanitizer does not instrument the instructions of the kernel, so this run checks the kernel by its results.
 
+On Xeon 6975P-C at `7dea0c4`, one call ran the x86-64 kernel, with BMI2 and SSSE3, under the same conditions. The target completed
+2,620,854 runs with a final corpus of 516 entries, and no input failed, ran out of memory, or timed out.
+
 ## Brotli
 
 The Brotli targets need no simdjson. Build them with `--no-default-features`.
