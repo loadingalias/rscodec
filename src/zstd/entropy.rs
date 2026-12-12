@@ -2,76 +2,6 @@ use super::{ErrorKind, Work, byte, padded, take};
 
 type Result<T> = core::result::Result<T, ErrorKind>;
 
-/// The last set bit terminates a reverse stream. The next bits occupy the top of the word.
-pub(super) struct Bits<'a> {
-    unread: &'a [u8],
-    word: u64,
-    available: u32,
-}
-
-impl<'a> Bits<'a> {
-    pub(super) fn new(input: &'a [u8]) -> Result<Self> {
-        let (&last, unread) = input.split_last().ok_or(ErrorKind::Data)?;
-        let available = last.checked_ilog2().ok_or(ErrorKind::Data)?;
-        let payload = u64::from(last) ^ (1 << available);
-        Ok(Self {
-            unread,
-            word: payload.wrapping_shl(64 - available),
-            available,
-        })
-    }
-
-    /// Continue a stream from its first `top` bytes, of which the last has `used` bits read.
-    fn resume(stream: &'a [u8], (top, used): (usize, u32)) -> Self {
-        let (&last, unread) = stream[..top]
-            .split_last()
-            .expect("the fast loop leaves a byte with unread bits");
-        Self {
-            unread,
-            word: (u64::from(last) << 56) << used,
-            available: 8 - used,
-        }
-    }
-
-    #[inline]
-    pub(super) fn left(&self) -> usize {
-        self.unread.len() * 8 + self.available as usize
-    }
-
-    /// Append at most 32 bits when the requested field exceeds the buffered bits.
-    #[inline]
-    fn refill(&mut self) {
-        if let Some((rest, word)) = self.unread.split_last_chunk::<4>() {
-            self.word |= u64::from(u32::from_le_bytes(*word)) << (32 - self.available);
-            self.available += 32;
-            self.unread = rest;
-        } else if !self.unread.is_empty() {
-            let count = u32::try_from(self.unread.len()).expect("the tail has fewer than four bytes") * 8;
-            self.available += count;
-            self.word |= u64::from(u32::from_le_bytes(padded(self.unread))) << (64 - self.available);
-            self.unread = &[];
-        }
-    }
-
-    #[inline]
-    fn consume(&mut self, n: u8) -> Result<()> {
-        self.available = self.available.checked_sub(u32::from(n)).ok_or(ErrorKind::Data)?;
-        self.word <<= n;
-        Ok(())
-    }
-
-    #[inline(always)]
-    pub(super) fn read(&mut self, n: u8) -> Result<usize> {
-        if self.available < u32::from(n) {
-            self.refill();
-        }
-        // Splitting the shift also handles a zero-bit code.
-        let value = ((self.word >> 1) >> (63 - n)) as usize;
-        self.consume(n)?;
-        Ok(value)
-    }
-}
-
 /// One state of a decoding table: the base value and extra bits of its code, then the next state.
 /// A Huffman weight table stores the weight in `base`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -83,11 +13,6 @@ pub(super) struct Cell {
 }
 
 impl Cell {
-    #[inline]
-    fn next(self, stream: &mut Bits<'_>) -> Result<usize> {
-        Ok(usize::from(self.next) + stream.read(self.bits)?)
-    }
-
     /// The next state from a sequence stream.
     #[inline(always)]
     pub(super) fn state(self, stream: &mut Reverse<'_>) -> usize {
@@ -140,6 +65,15 @@ impl<'a> Reverse<'a> {
         })
     }
 
+    /// Continue a stream whose word was loaded at `at` and has `used` bits read.
+    fn resume(src: &'a [u8], at: usize, used: u32) -> Self {
+        let reader = Self { src, at, word: 0, used };
+        Self {
+            word: reader.load(),
+            ..reader
+        }
+    }
+
     /// Read `n <= 31` bits.
     #[inline(always)]
     #[expect(clippy::cast_possible_truncation, reason = "a field of at most 31 bits fits a u32")]
@@ -183,6 +117,15 @@ impl<'a> Reverse<'a> {
         // SAFETY: `new` sets `at = src.len() - 8` for a stream of eight bytes or more, and zero otherwise. `reload`
         // only lowers `at`, and loads only after it moved `at` down from a position of at least one.
         u64::from_le(unsafe { self.src.as_ptr().add(self.at).cast::<u64>().read_unaligned() })
+    }
+
+    /// The bits not yet read. Before an overflow, `used <= 64`.
+    fn left(&self) -> u32 {
+        u32::try_from(self.at)
+            .unwrap_or(u32::MAX)
+            .saturating_mul(8)
+            .saturating_add(64)
+            .saturating_sub(self.used)
     }
 
     /// The fields read since the stream start exceed its bits.
@@ -388,16 +331,60 @@ impl<const N: usize> Fse<N> {
 
 const HUFF_BITS: u8 = 11;
 
+/// Each byte value in order: the symbols of a Huffman tree description.
+const BYTES: [u8; 256] = {
+    let mut bytes = [0; 256];
+    let mut b = 0u8;
+    while b < u8::MAX {
+        b += 1;
+        bytes[b as usize] = b;
+    }
+    bytes
+};
+
+/// Give each symbol `R` cells of its code.
+#[inline(always)]
+fn spread<const R: usize>(cells: &mut [u16], symbols: &[u8], bits: u8) {
+    for (cells, &symbol) in cells.as_chunks_mut::<R>().0.iter_mut().zip(symbols) {
+        *cells = [u16::from_be_bytes([symbol, bits]); R];
+    }
+}
+
+/// Decode the Huffman weights of a tree description with two interleaved FSE states (RFC 8878, section 4.2.1.2).
+/// Returns the count of weights. The last weight is implied.
+fn fse_weights(table: &Fse<64>, stream: &[u8], weights: &mut [u8; 256]) -> Result<usize> {
+    let mut bits = Reverse::new(stream)?;
+    let mut this = bits.read(table.log) as usize;
+    let mut other = bits.read(table.log) as usize;
+    bits.reload();
+    if bits.overflow() {
+        return Err(ErrorKind::Data);
+    }
+    // The states take turns. When the bits of the next state run out, the other state gives the last weight.
+    for count in 0..254 {
+        let cell = table.cell(this);
+        weights[count] = cell.weight();
+        if u32::from(cell.bits) > bits.left() {
+            weights[count + 1] = table.cell(other).weight();
+            return Ok(count + 2);
+        }
+        (this, other) = (other, cell.state(&mut bits));
+        bits.reload();
+    }
+    Err(ErrorKind::Data)
+}
+
 #[derive(Debug)]
 pub(super) struct Huffman {
     log: u8,
-    entries: [(u8, u8); 1 << HUFF_BITS],
+    /// The symbol in the high byte and the code length in the low byte, so that runs of cells take wide stores.
+    entries: [u16; 1 << HUFF_BITS],
 }
 
 impl Huffman {
     pub(super) const EMPTY: Self = Self {
         log: 0,
-        entries: [(0, 0); 1 << HUFF_BITS],
+        entries: [0; 1 << HUFF_BITS],
     };
 
     pub(super) fn reset(&mut self) {
@@ -418,32 +405,17 @@ impl Huffman {
             let mut desc = take(input, usize::from(header))?;
             let mut table = Fse::<64>::EMPTY;
             table.load(&mut desc, &WEIGHTS, work)?;
-            let mut bits = Bits::new(desc)?;
-            let mut states = [bits.read(table.log)?, bits.read(table.log)?];
-            let mut count = 0;
-            loop {
-                let cell = table.cells[states[count & 1]];
-                *weights[..255].get_mut(count).ok_or(ErrorKind::Data)? = cell.weight();
-                count += 1;
-                if usize::from(cell.bits) > bits.left() {
-                    *weights[..255].get_mut(count).ok_or(ErrorKind::Data)? = table.cells[states[count & 1]].weight();
-                    break count + 1;
-                }
-                states[(count - 1) & 1] = cell.next(&mut bits)?;
-            }
+            fse_weights(&table, desc, &mut weights)?
         };
-        let mut limits = [0usize; HUFF_BITS as usize + 1];
+        // Symbols of each weight, and the cells that all weights take. A direct weight can reach 15.
+        let mut counts = [0usize; 16];
         let mut total = 0usize;
+        // At most 255 weights of at most 15, so the sums do not wrap.
         for &w in &weights[..count] {
-            if w != 0 {
-                if w > HUFF_BITS {
-                    return Err(ErrorKind::Data);
-                }
-                limits[usize::from(w)] += 1;
-                total += 1 << (w - 1);
-            }
+            counts[usize::from(w & 15)] = counts[usize::from(w & 15)].wrapping_add(1);
+            total = total.wrapping_add((1 << (w & 15)) >> 1);
         }
-        if total == 0 {
+        if total == 0 || counts[usize::from(HUFF_BITS) + 1..].iter().any(|&n| n != 0) {
             return Err(ErrorKind::Data);
         }
         let log = log2(total) + 1;
@@ -456,24 +428,45 @@ impl Huffman {
         }
         let last = log2(missing) + 1;
         weights[count] = last;
-        limits[usize::from(last)] += 1;
-        if limits[1] < 2 || !limits[1].is_multiple_of(2) {
+        counts[usize::from(last)] += 1;
+        if counts[1] < 2 || !counts[1].is_multiple_of(2) {
             return Err(ErrorKind::Data);
         }
         work.charge(1 << log)?;
-        let mut start = 0;
-        for (shift, n) in limits[1..].iter_mut().enumerate() {
-            let size = *n << shift;
-            *n = start;
-            start += size;
+        // Sort the symbols by weight, in symbol order within each weight. Weight zero goes last and takes no cells.
+        let mut starts = [0usize; 16];
+        let mut next = 0;
+        for w in (1..16).chain([0]) {
+            starts[w] = next;
+            next += counts[w];
         }
-        for (&w, symbol) in weights[..=count].iter().zip(0..=u8::MAX) {
-            if w != 0 {
-                let pos = &mut limits[usize::from(w)];
-                let end = *pos + (1 << (w - 1));
-                self.entries[*pos..end].fill((symbol, log + 1 - w));
-                *pos = end;
+        let mut sorted = [0u8; 256];
+        for (&w, &symbol) in weights[..=count].iter().zip(&BYTES) {
+            let at = &mut starts[usize::from(w & 15)];
+            sorted[*at] = symbol;
+            *at += 1;
+        }
+        // Each weight fills its cells in runs of one length.
+        let (mut cell, mut first) = (0, 0);
+        for w in 1..=log {
+            let n = counts[usize::from(w)];
+            let run = 1 << (w - 1);
+            let cells = &mut self.entries[cell..cell + n * run];
+            let symbols = &sorted[first..first + n];
+            let bits = log + 1 - w;
+            match run {
+                1 => spread::<1>(cells, symbols, bits),
+                2 => spread::<2>(cells, symbols, bits),
+                4 => spread::<4>(cells, symbols, bits),
+                8 => spread::<8>(cells, symbols, bits),
+                _ => {
+                    for (cells, &symbol) in cells.chunks_exact_mut(run).zip(symbols) {
+                        cells.fill(u16::from_be_bytes([symbol, bits]));
+                    }
+                }
             }
+            cell += n * run;
+            first += n;
         }
         self.log = log;
         Ok(())
@@ -484,7 +477,7 @@ impl Huffman {
         if self.log == 0 {
             return Err(ErrorKind::Data);
         }
-        self.finish(Bits::new(stream)?, out)
+        self.finish(Reverse::new(stream)?, out)
     }
 
     /// Decode four streams into their outputs. When every stream has eight bytes, they start in the fast loop.
@@ -499,8 +492,8 @@ impl Huffman {
         };
         for (k, out) in outs.into_iter().enumerate() {
             let bits = match ends {
-                Some(ends) => Bits::resume(streams[k], ends[k]),
-                None => Bits::new(streams[k])?,
+                Some((at, used)) => Reverse::resume(streams[k], at[k], used[k]),
+                None => Reverse::new(streams[k])?,
             };
             self.finish(bits, out)?;
         }
@@ -509,9 +502,8 @@ impl Huffman {
 
     /// libzstd's four-stream loop. Each stream reloads eight bytes, then decodes five symbols of at most 11 bits.
     /// A set bit below the loaded bytes counts the bits read. The loop runs only while every stream can move back
-    /// seven bytes and write five. Returns the bytes of each stream that hold unread bits, and the bits read from
-    /// the last of them.
-    fn fast(&self, streams: [&[u8]; 4], outs: &mut [&mut [u8]; 4]) -> Result<[(usize, u32); 4]> {
+    /// seven bytes and write five. Returns the position of each stream's word and the bits read from it.
+    fn fast(&self, streams: [&[u8]; 4], outs: &mut [&mut [u8]; 4]) -> Result<([usize; 4], [u32; 4])> {
         let load = |stream: &[u8], at: usize| u64::from_le_bytes(padded(&stream[at..at + 8]));
         let shift = 64 - u32::from(self.log);
         let mut ip = [0; 4];
@@ -542,7 +534,7 @@ impl Huffman {
                 for j in 0..5 {
                     for k in 0..4 {
                         let index = usize::try_from(bits[k] >> shift).unwrap_or(0) & ((1 << HUFF_BITS) - 1);
-                        let (symbol, n) = self.entries[index];
+                        let [symbol, n] = self.entries[index].to_be_bytes();
                         bits[k] = bits[k].wrapping_shl(u32::from(n));
                         chunks[k][j] = symbol;
                     }
@@ -554,37 +546,22 @@ impl Huffman {
                 }
             }
         }
-        Ok(core::array::from_fn(|k| {
-            let read = bits[k].trailing_zeros();
-            (ip[k] + 8 - (read >> 3) as usize, read & 7)
-        }))
+        Ok((ip, bits.map(u64::trailing_zeros)))
     }
 
-    /// Decode each symbol with a check of its bits. The stream must end at its last literal.
-    fn finish(&self, mut bits: Bits<'_>, out: &mut [u8]) -> Result<()> {
-        let log = u32::from(self.log);
-        let (pairs, last) = out.as_chunks_mut::<2>();
-        for pair in pairs {
-            // Two codes use at most 22 bits. A refill supplies 32 bits or the rest of the stream.
-            if bits.available < 2 * log {
-                bits.refill();
+    /// Decode the rest of a stream, five symbols after each reload. The stream must end at its last literal.
+    /// A stream that ends early reads past its first bit, which `finished` refuses.
+    fn finish(&self, mut bits: Reverse<'_>, out: &mut [u8]) -> Result<()> {
+        let shift = 64 - u32::from(self.log);
+        for symbols in out.chunks_mut(5) {
+            bits.reload();
+            for symbol in symbols {
+                let index = usize::try_from(bits.word.wrapping_shl(bits.used) >> shift).unwrap_or(0);
+                let [value, n] = self.entries[index & ((1 << HUFF_BITS) - 1)].to_be_bytes();
+                bits.used = bits.used.wrapping_add(u32::from(n));
+                *symbol = value;
             }
-            pair[0] = self.symbol(&mut bits)?;
-            pair[1] = self.symbol(&mut bits)?;
         }
-        for byte in last {
-            if bits.available < log {
-                bits.refill();
-            }
-            *byte = self.symbol(&mut bits)?;
-        }
-        if bits.left() == 0 { Ok(()) } else { Err(ErrorKind::Data) }
-    }
-
-    #[inline(always)]
-    fn symbol(&self, bits: &mut Bits<'_>) -> Result<u8> {
-        let (value, n) = self.entries[usize::from(((bits.word >> 48) as u16) >> (16 - self.log))];
-        bits.consume(n)?;
-        Ok(value)
+        if bits.finished() { Ok(()) } else { Err(ErrorKind::Data) }
     }
 }
