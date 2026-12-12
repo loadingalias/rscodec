@@ -796,6 +796,13 @@ One call at 1 MiB against sirocco: `dickens` level 9 at 0.994, `reymont` level 6
 The losses were `sao` at level 1, at 1.007 and 1.015, and the `sao` session at 512 B, level 9, at 1.009.
 One of the eight `x-ray` level-9 runs at 1 MiB took 5.2 ms against about 3.7 ms for the others, so its mean ratio of 1.035 is a tie. [All 552 runs](results/c311-deflate-screen8-kernel.csv)
 
+## Xeon Level 1 without the Four-Literal Group
+
+Xeon then counted the level-1 cells of `3a13ebc` without the four-literal group in the x86-64 main loop, with the method of the counters above.
+The rscodec mispredictions per byte fell to those of the rivals: 0.0092 against 0.0345 on 1 MiB `mozilla`. rscodec then retired fewer instructions than sirocco.
+It still used 2.1% to 4.1% more cycles than the fastest rival at a lower IPC: 1.84 against 2.17 on `mozilla`. That is the pattern that the AArch64 kernel removed on Graviton4.
+On level-9 `x-ray` at 1 MiB, rscodec used 4.1% more cycles than libdeflate and retired 8.4% more instructions. [All 21 rows](results/c311-deflate-loop-counters-nogroup-xeon.csv)
+
 ## DEFLATE Buffer Alignment
 
 The DEFLATE benchmarks align caller inputs, outputs, and retained history to 64 bytes.
