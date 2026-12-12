@@ -35,6 +35,13 @@ cargo bench --locked --bench base_n -- 'base64-decode/.*/url-32$'
 cargo bench --locked --bench json -- 'json-typed/.*/a2-jose-header$'
 cargo bench --locked --bench deflate -- 'deflate-decode/.*/dickens-65536-6$'
 cargo bench --locked --bench brotli -- 'brotli-decode-rotation/.*/dickens-65536-q5-w22$'
+cargo bench --locked --bench zstd -- 'zstd-decode/.*/dickens-65536-l3$'
+```
+
+For Zstd decoder development, time one decoder on one rotation. Select `rscodec`, `session`, `zefiro`, `structured`, `rust-zstd`, or `libzstd`, then the file, cut, level, and rounds.
+
+```sh
+cargo bench --locked --bench zstd -- --once rscodec dickens 65536 3 20
 ```
 
 Base64 and hex benchmarks require a host that can run `with_dit`. Fetch the three large corpora before running the JSON benchmarks. [Benchmark inputs and checksums](data/README.md)
@@ -2727,3 +2734,30 @@ Ruzstd used fewer cycles on both `dickens` runs. Rscodec used 2.97% more in one 
 Both rscodec operations recovered 20,847,000 bytes from 80 independent frames. These included raw and trained dictionary fixtures.
 The other 75 frames used the first 275,000 bytes of each corpus file at `--fast=3` and levels 1, 3, 9, and 13.
 Sessions used 73-byte input and 89-byte output buffers. All 341,716 calls preserved the expected bytes and final frame boundaries.
+
+### Zstandard Rival Screen at `9b84cff`
+
+The C304 decoder lost all 236 one-call cells to the fastest one-thread rival on the M1 Pro. The gap was the same at each level.
+A scratch harness decoded the rotations of the 15 corpus files at 512 B, 4 KiB, 64 KiB, and 1 MiB, with up to 256 frames and 4 MiB per cell.
+libzstd 1.6.0 wrote each frame at levels 1, 3, 9, and 19 with a checksum. Each decoder reused its state and recovered each frame before the timing.
+Each value is the minimum of seven rounds. The decoders took turns in each round. The load average of the Mac was about 8, so the ratios give direction only.
+
+| Time against rscodec, geometric mean | 512 B | 4 KiB | 64 KiB | 1 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| zefiro 1.1.0 | 0.451 | 0.362 | 0.313 | 0.301 |
+| structured-zstd 0.4.4 | 0.502 | 0.391 | 0.340 | 0.328 |
+| zrip 0.8.35 | 0.529 | 0.421 | 0.374 | 0.359 |
+| rust-zstd 0.4.2, one thread | 0.480 | 0.414 | 0.373 | 0.365 |
+| mzstd 0.2.17 | 0.692 | 0.465 | 0.362 | 0.350 |
+| yolowzstd 0.3.1 | 0.681 | 0.556 | 0.464 | 0.451 |
+| ruzstd 0.9.1 | 1.515 | 1.412 | 1.266 | 1.171 |
+| libzstd 1.6.0 | 0.569 | 0.421 | 0.362 | 0.350 |
+| zefiro 1.1.0, four threads | 0.452 | 0.367 | 0.314 | 0.206 |
+
+Zefiro was the fastest one-thread rival in 232 cells, and structured-zstd in four. Rscodec took 1.45 to 6.59 times as long as zefiro.
+At 1 MiB, the median speed was 358 MiB/s for rscodec, 1,200 MiB/s for libzstd, and 1,431 MiB/s for zefiro. [All 2,596 rows](results/c304-zstd-rival-screen-9b84cff-m1.csv)
+
+Three frame forms of the same level-3 parse separate the costs: with a checksum, without one, and without one and with raw literals.
+The raw-literal frames leave the sequences, copies, and headers. They took 3.48 ns per byte on 1 MiB `dickens` against 0.75 for zefiro, and 2.72 against 0.60 on 1 MiB `canada`.
+Huffman literals took 1.56 ns per byte on 64 KiB `x-ray` against 0.74, and 1.02 against 0.47 on 4 KiB `dickens`. The checksum took 0.05 to 0.16 ns per byte, near zefiro.
+[Cost of each part](results/c304-zstd-cost-split-9b84cff-m1.csv)

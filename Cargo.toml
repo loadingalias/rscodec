@@ -84,6 +84,12 @@ zune-inflate = "=0.2.54"
 brotlic = "=0.8.4"
 burli = "=0.3.8"
 mbrotli = "=0.5.23"
+# The Zstd rivals of C304 (the user, 2026-12-12): rivals in `benches/zstd.rs`. Each decodes on one thread.
+# libzstd 1.6.0 writes the frames and is a reference row that sets no gate. Its C code stays in the benches and tests.
+rust-zstd = { version = "=0.4.2", default-features = false }
+structured-zstd = { version = "=0.4.4", default-features = false, features = ["hash", "std", "kernel-scalar", "kernel-sse", "kernel-bmi2", "kernel-avx2", "kernel-neon", "kernel-sve", "kernel-simd128"] }
+zefiro = "=1.1.0"
+zstd = { version = "=0.14.5", default-features = false }
 
 [[example]]
 name = "base64url"
@@ -123,6 +129,10 @@ harness = false
 
 [[bench]]
 name = "brotli"
+harness = false
+
+[[bench]]
+name = "zstd"
 harness = false
 
 [workspace]
@@ -251,4 +261,8 @@ opt-level = 3
 opt-level = 3
 
 [profile.test.package.mbrotli]
+opt-level = 3
+
+# The Zstd oracle of tests/zstd.rs writes frames at level 19.
+[profile.test.package.zstd-sys]
 opt-level = 3

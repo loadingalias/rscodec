@@ -305,3 +305,69 @@ fn a_refused_or_truncated_archive_session_cannot_publish_success() {
     assert_eq!((error.kind, error.offset), (ErrorKind::Checksum, 12));
     assert_eq!(corrupt.finish(), Err(error));
 }
+
+/// libzstd writes each Brotli test file, and all of them as one multi-block input, at each level.
+/// One call into an exact destination and a session of short pieces both recover each input.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn reference_encoder_frames_decode_at_each_level_in_one_call_and_in_sessions() {
+    let data = std::path::Path::new("tests/data/fetched/brotli");
+    let read = |name: &str| std::fs::read(data.join(name)).expect("fetch the Brotli vectors of tests/data/README.md");
+    let mut inputs: Vec<Vec<u8>> = [
+        "alice29.txt",
+        "compressed_repeated",
+        "mapsdatazrh",
+        "monkey",
+        "random_org_10k.bin",
+        "zeros",
+    ]
+    .into_iter()
+    .map(read)
+    .collect();
+    inputs.push(inputs.concat());
+    let mut decoder = Decoder::new();
+    for input in &inputs {
+        for level in [-5, 1, 3, 9, 19] {
+            let mut compressor = zstd::bulk::Compressor::new(level).expect("level");
+            compressor
+                .set_parameter(zstd::zstd_safe::CParameter::ChecksumFlag(true))
+                .expect("checksum");
+            let frame = compressor.compress(input).expect("reference frame");
+            let header = FrameHeader::read(&frame, LIMITS.window_bytes_max).expect("header");
+            let limits = Limits {
+                work_max: u64::MAX,
+                ..LIMITS
+            };
+            let mut output = vec![0; input.len()];
+            let mut literals = vec![0; header.literal_bytes_max()];
+            let done = decoder
+                .decode(&frame, &mut output, &mut literals, Dictionary::None, limits)
+                .expect("one call");
+            assert_eq!((done.read, done.written), (frame.len(), input.len()));
+            assert!(output == *input, "one call at level {level}");
+
+            let limit = input.len() as u64;
+            let mut workspace = vec![0; header.session_bytes(limit).expect("workspace")];
+            let mut session = decoder.session(&mut workspace, Dictionary::None, limit, limits);
+            let (mut at, mut written) = (0, 0);
+            loop {
+                let end = (written + 89).min(output.len());
+                let p = session
+                    .decode(
+                        &frame[at..(at + 73).min(frame.len())],
+                        &mut output[written..end],
+                        u64::MAX,
+                    )
+                    .expect("session");
+                at += p.read;
+                written += p.written;
+                if p.status == Status::Done {
+                    break;
+                }
+            }
+            session.finish().expect("verified frame");
+            assert_eq!((at, written), (frame.len(), input.len()));
+            assert!(output == *input, "session at level {level}");
+        }
+    }
+}
