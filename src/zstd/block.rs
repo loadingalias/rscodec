@@ -1,4 +1,4 @@
-use super::entropy::{Bits, Fse, Huffman, Reverse};
+use super::entropy::{Fse, Huffman, Reverse};
 use super::{ErrorKind, Work, byte, padded, take};
 
 type Result<T> = core::result::Result<T, ErrorKind>;
@@ -67,23 +67,6 @@ impl Tables {
         Ok(input)
     }
 
-    fn distance(&mut self, value: usize, literals: usize) -> Result<usize> {
-        let [a, b, c] = self.repeats;
-        let (distance, older) = if value > 3 {
-            (value - 3, b)
-        } else {
-            match value - 1 + usize::from(literals == 0) {
-                0 => return Ok(a),
-                1 => (b, c),
-                2 => (c, b),
-                _ if a > 1 => (a - 1, b),
-                _ => return Err(ErrorKind::Data),
-            }
-        };
-        self.repeats = [distance, a, older];
-        Ok(distance)
-    }
-
     pub(super) fn decode<'a>(
         &mut self,
         mut input: &'a [u8],
@@ -137,6 +120,12 @@ impl Tables {
         let mut ms = bits.read(self.ml.log);
         bits.reload();
         let window = usize::try_from(out.window).unwrap_or(usize::MAX);
+        let mut repeats = self.repeats;
+        // A run has no bytes for the fixed-width path.
+        let (src, mut at, last) = match *literals {
+            Literals::Bytes { src, at, end } => (src, at, end),
+            Literals::Run { .. } => (&[][..], 0, 0),
+        };
         let mut fast = Fast::new(out, work);
         for i in 1..=count {
             let ll = self.ll.cell(ls);
@@ -149,42 +138,32 @@ impl Tables {
                 bits.reload();
             }
             let n = ll.base as usize + bits.read(ll.extra);
-            if bits.overflow() {
-                return Err(ErrorKind::Data);
-            }
-            let distance = self.distance(value, n)?;
-            let op = out.pos + n;
-            let end = op + length;
-            if end <= fast.end
-                && distance <= window.min(op)
-                && let Literals::Bytes { src, at, end: last } = literals
-                && n <= *last - *at
-                && *at + n + 16 <= src.len()
-            {
-                wild_literals(&src[*at..], &mut out.buf[out.pos..], n);
-                *at += n;
-                if distance >= 16 {
-                    wild_match(out.buf, op, distance, length);
-                } else {
-                    overlap_match(out.buf, op, distance, length);
-                }
-                out.pos = end;
-            } else {
-                fast.charge(out.pos, work)?;
-                let end = out.end(n + length, work)?;
-                let after_literals = end - length;
-                literals.copy(&mut out.buf[out.pos..after_literals])?;
-                out.pos = after_literals;
-                out.copy(distance, end)?;
-                fast = Fast::new(out, work);
-            }
             if i != count {
                 ls = ll.state(&mut bits);
                 ms = ml.state(&mut bits);
                 os = of.state(&mut bits);
                 bits.reload();
             }
+            if bits.overflow() {
+                return Err(ErrorKind::Data);
+            }
+            let distance = repeat(&mut repeats, value, n)?;
+            // Codes bound `n` and `length` below 2^17, and `out.pos` is an index of the buffer.
+            let op = out.pos.wrapping_add(n);
+            let end = op.wrapping_add(length);
+            if end <= fast.end
+                && distance <= window
+                && at.wrapping_add(n) <= last
+                && wild::sequence(out.buf, out.pos, src, at, n, distance, length)
+            {
+                at += n;
+                out.pos = end;
+            } else {
+                (at, fast) = exact(literals, out, work, fast, at, [n, length, distance])?;
+            }
         }
+        self.repeats = repeats;
+        literals.seek(at);
         fast.charge(out.pos, work)?;
         if bits.finished() { Ok(()) } else { Err(ErrorKind::Data) }
     }
@@ -235,27 +214,63 @@ impl Tables {
             self.huff.load(&mut streams, work)?;
         }
         if format == 0 {
-            self.huff.decode([(Bits::new(streams)?, &mut *dst)])?;
+            self.huff.decode1(streams, dst)?;
         } else {
             let jumps = take(&mut streams, 6)?.as_chunks::<2>().0;
+            let mut lane = |field: [u8; 2]| take(&mut streams, usize::from(u16::from_le_bytes(field)));
+            let lanes = [lane(jumps[0])?, lane(jumps[1])?, lane(jumps[2])?];
             let width = n.div_ceil(4);
             let mut tail = &mut *dst;
-            let mut lane = |field: [u8; 2]| -> Result<_> {
-                let bits = Bits::new(take(&mut streams, usize::from(u16::from_le_bytes(field)))?)?;
-                let output = tail.split_off_mut(..width).ok_or(ErrorKind::Data)?;
-                Ok((bits, output))
-            };
-            self.huff.decode([
-                lane(jumps[0])?,
-                lane(jumps[1])?,
-                lane(jumps[2])?,
-                (Bits::new(streams)?, tail),
-            ])?;
+            let mut part = || tail.split_off_mut(..width).ok_or(ErrorKind::Data);
+            let [a, b, c] = [part()?, part()?, part()?];
+            self.huff
+                .decode4([lanes[0], lanes[1], lanes[2], streams], [a, b, c, tail])?;
         }
         // The bytes after the literals give the fixed-width copies room to read.
         let src: &'a [u8] = scratch;
         Ok(Literals::Bytes { src, at: 0, end: n })
     }
+}
+
+/// Run one sequence with a check of each limit, outside the loop so that the loop keeps its values in registers.
+/// Returns the next literal position and the new fixed-width bounds.
+#[cold]
+#[inline(never)]
+fn exact(
+    literals: &mut Literals<'_>,
+    out: &mut Output<'_>,
+    work: &mut Work,
+    mut fast: Fast,
+    at: usize,
+    [n, length, distance]: [usize; 3],
+) -> Result<(usize, Fast)> {
+    literals.seek(at);
+    fast.charge(out.pos, work)?;
+    let end = out.end(n + length, work)?;
+    let after_literals = end - length;
+    literals.copy(&mut out.buf[out.pos..after_literals])?;
+    out.pos = after_literals;
+    out.copy(distance, end)?;
+    Ok((literals.position().unwrap_or(at), Fast::new(out, work)))
+}
+
+/// The match distance of an offset value, with the repeat offsets of RFC 8878, section 3.1.1.5.
+#[inline(always)]
+fn repeat(repeats: &mut [usize; 3], value: usize, literals: usize) -> Result<usize> {
+    let [a, b, c] = *repeats;
+    let (distance, older) = if value > 3 {
+        (value - 3, b)
+    } else {
+        match value - 1 + usize::from(literals == 0) {
+            0 => return Ok(a),
+            1 => (b, c),
+            2 => (c, b),
+            _ if a > 1 => (a - 1, b),
+            _ => return Err(ErrorKind::Data),
+        }
+    };
+    *repeats = [distance, a, older];
+    Ok(distance)
 }
 
 /// The end that a sequence on the fixed-width path cannot pass, and the output that its work has not charged.
@@ -283,56 +298,121 @@ impl Fast {
     }
 }
 
-/// Copy `n` literals in 16-byte steps. `src` has `n + 16` bytes, and `dst` has room for `n + 15`.
-#[inline(always)]
-fn wild_literals(src: &[u8], dst: &mut [u8], n: usize) {
-    let mut k = 0;
-    loop {
-        dst[k..k + 16].copy_from_slice(&src[k..k + 16]);
-        k += 16;
-        if k >= n {
-            break;
-        }
-    }
-}
+/// Fixed-width copies of the sequence loop. A sequence checks its bounds once, then copies in steps without checks.
+#[expect(
+    unsafe_code,
+    reason = "each copy checks that its last step stays inside its slices before the first step"
+)]
+mod wild {
+    use super::WILD;
+    use core::ptr;
 
-/// Copy a match with a distance of at least 16 in 16-byte steps. Each step reads output that is already written.
-#[inline(always)]
-fn wild_match(buf: &mut [u8], op: usize, distance: usize, length: usize) {
-    let from = op - distance;
-    let mut k = 0;
-    loop {
-        buf.copy_within(from + k..from + k + 16, op + k);
-        k += 16;
-        if k >= length {
-            break;
+    /// Copy `n` literals from `lits[at..]` to `buf[op..]`, then a match of `length` bytes from `distance` back.
+    /// Returns false and copies nothing unless the match starts in `buf`, `lits` has 16 bytes after the literals,
+    /// and `buf` has `WILD` bytes after the sequence. The copies can change those `WILD` bytes.
+    #[inline(always)]
+    pub(super) fn sequence(
+        buf: &mut [u8],
+        op: usize,
+        lits: &[u8],
+        at: usize,
+        n: usize,
+        distance: usize,
+        length: usize,
+    ) -> bool {
+        let Some(start) = op.checked_add(n) else {
+            return false;
+        };
+        let fits = start
+            .checked_add(length)
+            .and_then(|end| end.checked_add(WILD))
+            .is_some_and(|room| room <= buf.len())
+            && at.checked_add(n + 16).is_some_and(|room| room <= lits.len())
+            && distance != 0
+            && distance <= start;
+        if !fits {
+            return false;
         }
+        let base = buf.as_mut_ptr();
+        // SAFETY: `at + n + 16 <= lits.len()` and `op + n + length + WILD <= buf.len()`. The literal steps read
+        // `lits[at..at + n + 15]` and write `buf[op..op + n + 15]`, and the two slices do not overlap.
+        // `1 <= distance <= op + n`, so the match reads only `buf[op + n - distance..]`. Its steps write at most
+        // `length + 15` bytes from `op + n`, inside the `WILD` room, and each step reads bytes before its write.
+        unsafe {
+            let mut from = lits.as_ptr().add(at);
+            let mut to = base.add(op);
+            let stop = to.add(n);
+            loop {
+                ptr::copy_nonoverlapping(from, to, 16);
+                from = from.add(16);
+                to = to.add(16);
+                if to >= stop {
+                    break;
+                }
+            }
+            let to = base.add(start);
+            if distance >= 16 {
+                far(to.sub(distance), to, length);
+            } else {
+                near(to.sub(distance), to, distance, length);
+            }
+        }
+        true
     }
-}
 
-/// Copy a match with a distance below 16 in 8-byte steps. A distance below 8 first spreads its pattern
-/// to a distance of at least 8 that is a multiple of it (the method of libzstd's `ZSTD_overlapCopy8`).
-#[inline(always)]
-fn overlap_match(buf: &mut [u8], op: usize, distance: usize, length: usize) {
-    const ADD: [usize; 8] = [0, 1, 2, 1, 4, 4, 4, 4];
-    const SUB: [usize; 8] = [8, 8, 8, 7, 8, 9, 10, 11];
-    let mut from = op - distance;
-    if distance < 8 {
-        for k in 0..4 {
-            buf[op + k] = buf[from + k];
+    /// A distance of at least 16: each 16-byte step reads output that is already written.
+    ///
+    /// # Safety
+    ///
+    /// `to - from >= 16`, and both ranges of `length + 15` bytes are inside one allocation.
+    #[inline(always)]
+    unsafe fn far(mut from: *const u8, mut to: *mut u8, length: usize) {
+        // SAFETY: the caller's bounds. A step of 16 bytes does not overlap a source 16 bytes back.
+        unsafe {
+            let stop = to.add(length);
+            loop {
+                ptr::copy_nonoverlapping(from, to, 16);
+                from = from.add(16);
+                to = to.add(16);
+                if to >= stop {
+                    break;
+                }
+            }
         }
-        from += ADD[distance];
-        buf.copy_within(from..from + 4, op + 4);
-        from = from + 8 - SUB[distance];
-    } else {
-        buf.copy_within(from..from + 8, op);
-        from += 8;
     }
-    let mut to = op + 8;
-    while to < op + length {
-        buf.copy_within(from..from + 8, to);
-        from += 8;
-        to += 8;
+
+    /// A distance below 16 in 8-byte steps. A distance below 8 first spreads its pattern to a distance of at least 8
+    /// that is a multiple of it, as libzstd's `ZSTD_overlapCopy8` does.
+    ///
+    /// # Safety
+    ///
+    /// `to - from == distance` with `1 <= distance < 16`, and `length + 15` bytes from `to` are inside the allocation.
+    #[inline(always)]
+    unsafe fn near(mut from: *const u8, mut to: *mut u8, distance: usize, length: usize) {
+        const ADD: [usize; 8] = [0, 1, 2, 1, 4, 4, 4, 4];
+        const SUB: [usize; 8] = [8, 8, 8, 7, 8, 9, 10, 11];
+        // SAFETY: the caller's bounds. Each byte copy reads a byte before it. After the spread, the source is at
+        // least 8 bytes back and at most `distance` bytes back plus 8, so each 8-byte step reads written bytes.
+        unsafe {
+            let stop = to.add(length);
+            if distance < 8 {
+                for k in 0..4 {
+                    *to.add(k) = *from.add(k);
+                }
+                from = from.add(ADD[distance]);
+                ptr::copy_nonoverlapping(from, to.add(4), 4);
+                from = from.add(8).sub(SUB[distance]);
+            } else {
+                ptr::copy_nonoverlapping(from, to, 8);
+                from = from.add(8);
+            }
+            to = to.add(8);
+            while to < stop {
+                ptr::copy_nonoverlapping(from, to, 8);
+                from = from.add(8);
+                to = to.add(8);
+            }
+        }
     }
 }
 
@@ -350,6 +430,20 @@ enum Literals<'a> {
 }
 
 impl Literals<'_> {
+    /// The position of the next literal in `src`.
+    fn position(&self) -> Option<usize> {
+        match self {
+            Self::Bytes { at, .. } => Some(*at),
+            Self::Run { .. } => None,
+        }
+    }
+
+    fn seek(&mut self, position: usize) {
+        if let Self::Bytes { at, .. } = self {
+            *at = position;
+        }
+    }
+
     fn len(&self) -> usize {
         match self {
             Self::Bytes { at, end, .. } => end - at,

@@ -21,6 +21,18 @@ impl<'a> Bits<'a> {
         })
     }
 
+    /// Continue a stream from its first `top` bytes, of which the last has `used` bits read.
+    fn resume(stream: &'a [u8], (top, used): (usize, u32)) -> Self {
+        let (&last, unread) = stream[..top]
+            .split_last()
+            .expect("the fast loop leaves a byte with unread bits");
+        Self {
+            unread,
+            word: (u64::from(last) << 56) << used,
+            available: 8 - used,
+        }
+    }
+
     #[inline]
     pub(super) fn left(&self) -> usize {
         self.unread.len() * 8 + self.available as usize
@@ -144,8 +156,18 @@ impl<'a> Reverse<'a> {
         if back != 0 {
             self.at -= back;
             self.used -= u32::try_from(back).expect("at most eight bytes") * 8;
-            self.word = u64::from_le_bytes(padded(&self.src[self.at..self.at + 8]));
+            self.word = self.load();
         }
+    }
+
+    /// The eight bytes at `at`. A stream of more than eight bytes moves `at` down from `len - 8`; a shorter one
+    /// never moves it, so `reload` never loads.
+    #[inline(always)]
+    #[expect(unsafe_code, reason = "`at + 8 <= src.len()` holds whenever `reload` loads")]
+    fn load(&self) -> u64 {
+        assert!(self.src.len() >= 8);
+        // SAFETY: `new` sets `at = src.len() - 8` for a stream of eight bytes or more, and `reload` only lowers it.
+        u64::from_le(unsafe { self.src.as_ptr().add(self.at).cast::<u64>().read_unaligned() })
     }
 
     /// The fields read since the stream start exceed its bits.
@@ -442,39 +464,112 @@ impl Huffman {
         Ok(())
     }
 
-    pub(super) fn decode<const N: usize>(&self, mut lanes: [(Bits<'_>, &mut [u8]); N]) -> Result<()> {
-        const { assert!(N == 1 || N == 4) }
+    /// Decode a section of one stream.
+    pub(super) fn decode1(&self, stream: &[u8], out: &mut [u8]) -> Result<()> {
         if self.log == 0 {
             return Err(ErrorKind::Data);
         }
-        let symbol = |bits: &mut Bits<'_>| -> Result<u8> {
-            let (value, n) = self.entries[usize::from(((bits.word >> 48) as u16) >> (16 - self.log))];
-            bits.consume(n)?;
-            Ok(value)
-        };
-        // The last stream has at most as many literals as each preceding stream.
-        let paired = lanes[N - 1].1.len() & !1;
-        for pos in (0..paired).step_by(2) {
-            for (bits, out) in &mut lanes {
-                // Two codes use at most 22 bits. A refill supplies 32 bits or the rest of the stream.
-                if bits.available < 2 * u32::from(self.log) {
-                    bits.refill();
-                }
-                out[pos] = symbol(bits)?;
-                out[pos + 1] = symbol(bits)?;
-            }
+        self.finish(Bits::new(stream)?, out)
+    }
+
+    /// Decode four streams into their outputs. When every stream has eight bytes, they start in the fast loop.
+    pub(super) fn decode4(&self, streams: [&[u8]; 4], mut outs: [&mut [u8]; 4]) -> Result<()> {
+        if self.log == 0 {
+            return Err(ErrorKind::Data);
         }
-        for (mut bits, out) in lanes {
-            for byte in &mut out[paired..] {
-                if bits.available < u32::from(self.log) {
-                    bits.refill();
-                }
-                *byte = symbol(&mut bits)?;
-            }
-            if bits.left() != 0 {
-                return Err(ErrorKind::Data);
-            }
+        let ends = if streams.iter().all(|stream| stream.len() >= 8) {
+            Some(self.fast(streams, &mut outs)?)
+        } else {
+            None
+        };
+        for (k, out) in outs.into_iter().enumerate() {
+            let bits = match ends {
+                Some(ends) => Bits::resume(streams[k], ends[k]),
+                None => Bits::new(streams[k])?,
+            };
+            self.finish(bits, out)?;
         }
         Ok(())
+    }
+
+    /// libzstd's four-stream loop. Each stream reloads eight bytes, then decodes five symbols of at most 11 bits.
+    /// A set bit below the loaded bytes counts the bits read. The loop runs only while every stream can move back
+    /// seven bytes and write five. Returns the bytes of each stream that hold unread bits, and the bits read from
+    /// the last of them.
+    fn fast(&self, streams: [&[u8]; 4], outs: &mut [&mut [u8]; 4]) -> Result<[(usize, u32); 4]> {
+        let load = |stream: &[u8], at: usize| u64::from_le_bytes(padded(&stream[at..at + 8]));
+        let shift = 64 - u32::from(self.log);
+        let mut ip = [0; 4];
+        let mut bits = [0; 4];
+        for k in 0..4 {
+            let stream = streams[k];
+            let mark = stream[stream.len() - 1].checked_ilog2().ok_or(ErrorKind::Data)?;
+            ip[k] = stream.len() - 8;
+            bits[k] = (load(stream, ip[k]) | 1) << (8 - mark);
+        }
+        loop {
+            let rounds = (0..4).map(|k| (ip[k] / 7).min(outs[k].len() / 5)).min().unwrap_or(0);
+            if rounds == 0 {
+                break;
+            }
+            for _ in 0..rounds {
+                let chunks: [&mut [u8; 5]; 4] = core::array::from_fn(|k| {
+                    let (chunk, rest) = core::mem::take(&mut outs[k])
+                        .split_first_chunk_mut()
+                        .expect("the round count leaves five bytes");
+                    outs[k] = rest;
+                    chunk
+                });
+                #[expect(
+                    clippy::needless_range_loop,
+                    reason = "the outer loop over symbols interleaves the four independent streams"
+                )]
+                for j in 0..5 {
+                    for k in 0..4 {
+                        let index = usize::try_from(bits[k] >> shift).unwrap_or(0) & ((1 << HUFF_BITS) - 1);
+                        let (symbol, n) = self.entries[index];
+                        bits[k] = bits[k].wrapping_shl(u32::from(n));
+                        chunks[k][j] = symbol;
+                    }
+                }
+                for k in 0..4 {
+                    let read = bits[k].trailing_zeros();
+                    ip[k] -= (read >> 3) as usize;
+                    bits[k] = (load(streams[k], ip[k]) | 1) << (read & 7);
+                }
+            }
+        }
+        Ok(core::array::from_fn(|k| {
+            let read = bits[k].trailing_zeros();
+            (ip[k] + 8 - (read >> 3) as usize, read & 7)
+        }))
+    }
+
+    /// Decode each symbol with a check of its bits. The stream must end at its last literal.
+    fn finish(&self, mut bits: Bits<'_>, out: &mut [u8]) -> Result<()> {
+        let log = u32::from(self.log);
+        let (pairs, last) = out.as_chunks_mut::<2>();
+        for pair in pairs {
+            // Two codes use at most 22 bits. A refill supplies 32 bits or the rest of the stream.
+            if bits.available < 2 * log {
+                bits.refill();
+            }
+            pair[0] = self.symbol(&mut bits)?;
+            pair[1] = self.symbol(&mut bits)?;
+        }
+        for byte in last {
+            if bits.available < log {
+                bits.refill();
+            }
+            *byte = self.symbol(&mut bits)?;
+        }
+        if bits.left() == 0 { Ok(()) } else { Err(ErrorKind::Data) }
+    }
+
+    #[inline(always)]
+    fn symbol(&self, bits: &mut Bits<'_>) -> Result<u8> {
+        let (value, n) = self.entries[usize::from(((bits.word >> 48) as u16) >> (16 - self.log))];
+        bits.consume(n)?;
+        Ok(value)
     }
 }
