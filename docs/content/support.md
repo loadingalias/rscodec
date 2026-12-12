@@ -15,12 +15,15 @@ With default features disabled, the library uses only `core`. All codecs use cal
 | Windows ARM64 | Cobalt 100 ran the tests with and without `std` at `ea85a8e`, with the DIT probe. A Windows CPU without DIT has no run evidence.                                               |
 | WebAssembly   | Wasmtime ran the WASI tests with SIMD128 enabled and disabled in [CI at `51b7280`](https://github.com/loadingalias/rscodec/actions/runs/46100650431).                          |
 
-The table lists the targets with run evidence. The `deflate` encoder is portable code. The decoder is portable code apart from one kernel.
-On little-endian AArch64, an assembly kernel decodes the main loop of each block with a dynamic code. Fixed-code blocks use the portable loop.
-On x86_64, a CPU with BMI2 runs a copy of the encoder and decoder loops compiled for BMI2. Without `std`, only a build that enables BMI2 uses that copy.
+The table lists the targets with run evidence. The `deflate` encoder is portable code. The decoder is portable code apart from two kernels.
+An assembly kernel decodes the main loop of each block with a dynamic code on little-endian AArch64, and on x86_64 with BMI2 and SSSE3.
+Fixed-code blocks use the portable loop. On x86_64, a CPU with BMI2 runs a copy of the encoder loops compiled for BMI2.
+A CPU with BMI2 and SSSE3 also runs the decoder loops in such a copy. Without `std`, the decoder copy and the x86_64 kernel need a build that enables BMI2 and SSSE3.
 At `8b31609`, M1 Pro passed the `deflate` and wrapper tests with the AArch64 kernel. Graviton4 decoded the chunks of 13 benchmark rotations with it.
 At `80ef37c`, Graviton4 passed all tests with and without `std`. The DEFLATE fuzz target compared the kernel with the checked loops on 3,239,923 inputs, with no failure.
 AddressSanitizer does not check the memory accesses inside the kernel, and Miri cannot run it. [Fuzz run](../../fuzz/README.md#raw-deflate)
+Before `126784a`, Xeon 6975P-C passed the `deflate` and wrapper tests with the x86_64 kernel, and decoded the chunks of 23 benchmark rotations with it.
+That run had a kernel for fixed codes too. `126784a` keeps the same instructions for dynamic codes. The full x86_64 tests and a fuzz run of this kernel are not done.
 At `38bc624`, M1 Pro ran the `deflate` tests. Xeon 6975P-C, on the BMI2 copy, and Graviton4 decoded each input of the DEFLATE benchmarks to its bytes, in one call and with `decode_at`.
 The Linux hosts last ran the `deflate` tests at `a9c187f`, before the main loop without bounds checks.
 At `f90bdad`, Xeon 6975P-C, on the BMI2 copies, and Graviton4 encoded the rotating chunks of the DEFLATE benchmarks at levels 1, 6, and 9, in one call and in 4 KiB pieces, and libdeflate decoded each stream to its input. M1 Pro ran the `deflate` tests at `f90bdad`.
