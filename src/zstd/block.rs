@@ -174,8 +174,9 @@ impl Tables {
                 }
                 let distance = repeat(&mut repeats, value as usize, n as usize)?;
                 if distance <= window && wild::sequence(buf, fast.end, op, lits, at, n, distance, length) {
-                    at += n as usize;
-                    op += n as usize + length as usize;
+                    // The copy checked `at + n <= lits.len()` and `op + n + length <= fast.end`.
+                    at = at.wrapping_add(n as usize);
+                    op = op.wrapping_add(n as usize + length as usize);
                 } else {
                     pending = Some([n as usize, length as usize, distance]);
                     break;
@@ -403,7 +404,8 @@ mod wild {
         if !fits {
             return false;
         }
-        let (n, length, start) = (n as usize, length as usize, op + n as usize);
+        // The checks above bound each sum by a slice length.
+        let (n, length, start) = (n as usize, length as usize, op.wrapping_add(n as usize));
         let base = buf.as_mut_ptr();
         // SAFETY: `at + n + 16 <= lits.len()` and `op + n + length + WILD <= buf.len()`. The literal steps read
         // `lits[at..at + n + 15]` and write `buf[op..op + n + 15]`, and the two slices do not overlap.

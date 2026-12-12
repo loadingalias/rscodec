@@ -90,7 +90,7 @@ impl<'a> Reverse<'a> {
     #[inline(always)]
     pub(super) fn reload(&mut self) {
         if self.at >= 8 {
-            self.at -= (self.used >> 3) as usize;
+            self.at = self.at.wrapping_sub((self.used >> 3) as usize);
             self.used &= 7;
             self.word = self.load();
         } else {
