@@ -362,12 +362,25 @@ fn fse_weights(table: &Fse<64>, stream: &[u8], weights: &mut [u8; 256]) -> Resul
     if bits.overflow() {
         return Err(ErrorKind::Data);
     }
-    // The states take turns. When the bits of the next state run out, the other state gives the last weight.
-    // With eight bytes below the word, at least 64 bits remain.
-    for count in 0..254 {
+    // The states take turns. With eight bytes below the word, eight steps of at most six bits cannot run out.
+    let mut start = 0;
+    while bits.at >= 8 && start + 8 <= 254 {
+        for pair in weights[start..start + 8].as_chunks_mut::<2>().0 {
+            let cell = table.cell(this);
+            pair[0] = cell.weight();
+            this = cell.state(&mut bits);
+            let cell = table.cell(other);
+            pair[1] = cell.weight();
+            other = cell.state(&mut bits);
+        }
+        bits.reload();
+        start += 8;
+    }
+    // When the bits of the next state run out, the other state gives the last weight.
+    for count in start..254 {
         let cell = table.cell(this);
         weights[count] = cell.weight();
-        if bits.at < 8 && u32::from(cell.bits) > bits.left() {
+        if u32::from(cell.bits) > bits.left() {
             weights[count + 1] = table.cell(other).weight();
             return Ok(count + 2);
         }
