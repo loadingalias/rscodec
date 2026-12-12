@@ -3,6 +3,7 @@
 The experimental `xz` feature decodes one XZ stream with an LZMA2 filter in each block.
 The default profile requires CRC-32, CRC-64/XZ, or SHA-256. The decoder verifies each block check, the index, and the footer.
 The caller supplies the dictionary and output buffers. The decoder allocates no memory. [XZ format](https://tukaani.org/xz/xz-file-format.txt)
+On AArch64 and x86-64, an assembly loop decodes the LZMA symbols with the output and errors of the portable loop. [Support and speed](support.md#xz-decoder)
 
 ## Admit the Workspace
 

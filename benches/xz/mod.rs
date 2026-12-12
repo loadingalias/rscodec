@@ -296,7 +296,11 @@ fn once(args: &[OsString]) -> Result<(), Box<dyn Error>> {
 }
 
 pub(super) fn main() -> Result<(), Box<dyn Error>> {
-    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let mut args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    // `cargo bench` appends `--bench`.
+    if args.last().is_some_and(|arg| arg == "--bench") {
+        args.pop();
+    }
     if let [flag, rest @ ..] = args.as_slice()
         && flag == "--once"
     {

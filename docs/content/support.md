@@ -22,8 +22,6 @@ The Linux hosts last ran the `deflate` tests at `a9c187f`, before the main loop 
 At `f90bdad`, Xeon 6975P-C, on the BMI2 copies, and Graviton4 encoded the rotating chunks of the DEFLATE benchmarks at levels 1, 6, and 9, in one call and in 4 KiB pieces, and libdeflate decoded each stream to its input. M1 Pro ran the `deflate` tests at `f90bdad`.
 Only M1 Pro ran the `gzip` and `zlib` tests. Their checksums come from rscrypto 0.13.0. With `std`, rscrypto selects the kernel for the CPU at run time. Without `std`, it uses only the target features of the build.
 
-The restricted XZ decoder ran on M1 Pro and on 32-bit WebAssembly under Wasmtime. Its CRC-32, CRC-64/XZ, and SHA-256 checks use rscrypto. [XZ guide](xz.md)
-
 The JSON reader selects SWAR (word-at-a-time scalar code), AVX2, AVX-512, Neon, Neon w/ polynomial multiply, or SIMD128.
 The base64 and hex guide lists the kernels and hardware limits for secret data. [Base64 and hex](base64-and-hex.md#timing-evidence)
 
@@ -56,3 +54,20 @@ The encoder uses portable Rust. On x86-64 and AArch64, it prefetches the table r
 | Linux AArch64 | At `8c78a71`, Graviton4 gave each stream of the release comparison its planned size, in the shipped and native builds. At `1ce9557`, it passed the 17 encoder tests with and without `std`. |
 
 At `8c78a71`, the shipped and native builds won 1,318 of 1,392 cases on both hosts. 17 cases took more than 5% longer than their rival. [Encoder comparison](../../benches/README.md#brotli-encoder-release-comparison-at-8c78a71)
+
+## XZ Decoder
+
+The `xz` feature decodes with or without `std`. Its CRC-32, CRC-64/XZ, and SHA-256 checks use rscrypto. [XZ guide](xz.md)
+On little-endian AArch64 and on x86-64, an assembly loop decodes the LZMA symbols. The x86-64 loop uses only instructions of the x86-64 baseline.
+The portable Rust loop decodes on the other targets, and decodes the last symbols before the end of an input piece. Both loops give the same output, error, and error offset.
+
+| Target | Decoder evidence |
+| --- | --- |
+| macOS AArch64 | At `008656c`, M1 Pro passed the 14 XZ tests and the test suites with and without `std`. |
+| macOS x86-64 under Rosetta | At `008656c`, the x86-64 loop passed the 14 XZ tests in the test and release builds. |
+| Linux x86-64 | At `008656c`, Xeon 6975P-C passed the tests with and without `std`. A differential fuzz run of 600 s compared one call with 1-byte outputs on 3,388,350 inputs. |
+| Linux AArch64 | At `008656c`, Graviton4 passed the tests with and without `std`. A differential fuzz run of 600 s compared one call with 1-byte outputs on 3,052,791 inputs. |
+| WebAssembly | At `5ea8dee`, before the assembly loops, Wasmtime passed the 13 XZ tests on 32-bit WebAssembly. |
+
+At `008656c`, the release comparison ran 936 cases on Xeon 6975P-C and Graviton4, in the shipped and native builds. rscodec won 631, tied 89, and lost 216.
+One case took more than 5% longer than lzma-turbo, a tie at +5.29% with one slow position. No rscodec row allocated memory after setup. [Full comparison and raw measurements](../../benches/README.md#xz-decoder-release-comparison-at-008656c)

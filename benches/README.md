@@ -28,6 +28,14 @@ It also encodes the last chunk once before the timer, so that each encoder start
 cargo bench --locked --bench brotli -- --once encode rscodec 4 benches/data/fetched/silesia/ooffice 4096 rotation --vs rscodec 5 --vs burli 5
 ```
 
+For XZ decoder development, decode the rotation of one corpus file at one chunk length a number of times.
+Select `rscodec`, `session` for 4 KiB pieces, `turbo` for lzma-turbo, or `rust2` for lzma-rust2.
+The command checks one rotation against its chunks, then prints the elapsed nanoseconds of the rounds.
+
+```sh
+cargo bench --locked --bench xz -- --once rscodec dickens 65536 4
+```
+
 For statistical qualification, select the operation, library, and input with a Criterion filter.
 
 ```sh
@@ -35,6 +43,7 @@ cargo bench --locked --bench base_n -- 'base64-decode/.*/url-32$'
 cargo bench --locked --bench json -- 'json-typed/.*/a2-jose-header$'
 cargo bench --locked --bench deflate -- 'deflate-decode/.*/dickens-65536-6$'
 cargo bench --locked --bench brotli -- 'brotli-decode-rotation/.*/dickens-65536-q5-w22$'
+cargo bench --locked --bench xz -- 'xz-decode/.*/dickens-65536$'
 ```
 
 Base64 and hex benchmarks require a host that can run `with_dit`. Fetch the three large corpora before running the JSON benchmarks. [Benchmark inputs and checksums](data/README.md)
@@ -2659,6 +2668,34 @@ Both builds gave the same bytes for all 174 cells.
 The host-CPU build is not faster on either host. The Xeon build had AVX-512, AVX2, BMI1, BMI2, LZCNT, and POPCNT.
 So a second copy of the present code for a newer x86-64 level gives no gain. The gap to mbrotli on Xeon is in its explicit vector kernels, not in compiler flags.
 The two builds ran in separate processes at one stack position. [Times of both builds](results/c307-brotli-shipped-native.csv)
+
+## XZ Decoder Release Comparison at `008656c`
+
+The decoder ran the release method on Xeon 6975P-C and Graviton4, in the shipped build and with `-C target-cpu=native`.
+An assembly loop decoded the LZMA symbols: the x86-64 loop on Xeon and the AArch64 loop on Graviton4. [Bench](xz.rs)
+A rotating cell decodes the chunks of one file of the compression profile in turn. A repeated cell decodes the stream of the first chunk again.
+lzma-turbo 0.12.2 wrote each stream at preset 6, with CRC-64/XZ, one block, and a dictionary of the cut, at least 4 KiB.
+rscodec decoded each stream in one call and in a session of 4 KiB input and output pieces.
+The rivals were lzma-turbo 0.12.2 with 7-Zip's assembly loop and lzma-rust2 0.26.0. A rival reader decoded one stream.
+
+Each destination had one byte more than its chunk. With an exact destination, lzma-rust2 0.26.0 reports a block check error on 6 of the 16 `dickens` chunks of 64 KiB. XZ Utils accepts those streams.
+Each build ran at eight stack positions on CPU 0, with 10 samples, 0.1 s of warm-up, and 0.3 s of measurement.
+A win requires all eight rscodec medians to beat all eight medians of the fastest rival. The gap compares the means of the eight medians.
+
+| Host | Build and raw timings | Rotating, one call | Rotating, sessions | Repeated, one call | Repeated, sessions |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C | [shipped](results/c303-xz-release-008656c-xeon-shipped.csv) | 32 / 8 / 18 | 31 / 8 / 19 | 37 / 5 / 17 | 38 / 3 / 18 |
+| Xeon 6975P-C | [native](results/c303-xz-release-008656c-xeon-native.csv) | 33 / 5 / 20 | 34 / 4 / 20 | 36 / 5 / 18 | 38 / 3 / 18 |
+| Graviton4 | [shipped](results/c303-xz-release-008656c-graviton4-shipped.csv) | 45 / 5 / 8 | 43 / 7 / 8 | 42 / 10 / 7 | 48 / 4 / 7 |
+| Graviton4 | [native](results/c303-xz-release-008656c-graviton4-native.csv) | 46 / 3 / 9 | 42 / 6 / 10 | 45 / 3 / 11 | 41 / 10 / 8 |
+
+Each column gives wins / ties / losses. Across the 936 cases, rscodec won 631 (67.4%), tied 89, and lost 216.
+All 7,488 rscodec rows recorded zero heap allocations after setup. [All 936 case scores](results/c303-xz-release-008656c-scores.csv)
+
+One case took more than 5% longer than its rival: shipped on Graviton4, the repeated 64 KiB `twitter` stream in one call, at +5.29% and a tie.
+At seven positions rscodec took 243.6 to 245.1 µs, against 245.6 to 246.9 µs for lzma-turbo. At the stack offset of 1,024 bytes it took 363.4 µs.
+The largest other gap was +4.75%: native on Xeon, the repeated 1 MiB `ooffice` stream in one call.
+On Xeon, each rotating loss of more than 2% was at 64 KiB or 1 MiB, of up to 4.2%. The largest were `canada`, `reymont`, `webster`, and `dickens`.
 
 ## Restricted XZ Decoder on M1 Pro
 
