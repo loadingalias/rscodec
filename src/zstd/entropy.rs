@@ -232,7 +232,12 @@ impl<const N: usize> Fse<N> {
         }
         *input = &data[pos.div_ceil(8)..];
         work.charge(size)?;
-        self.build(log, &counts[..symbol], codes);
+        let counts = &counts[..symbol];
+        if counts.iter().all(|&count| count >= 0) {
+            self.fill(log, &spread_states::<N>(log, counts), counts, codes);
+        } else {
+            self.build(log, counts, codes);
+        }
         Ok(())
     }
 
@@ -250,15 +255,14 @@ impl<const N: usize> Fse<N> {
         table
     }
 
+    /// Spread the symbols with the step of RFC 8878, section 4.1.1, low-probability symbols at the end.
     const fn build(&mut self, log: u8, counts: &[i16], codes: &Codes) {
         let size = 1usize << log;
         let mut symbols = [0u8; N];
-        let mut next = [0u16; SYMBOLS];
         let mut high = size;
         let mut symbol = 0u8;
         while (symbol as usize) < counts.len() {
             let count = counts[symbol as usize];
-            next[symbol as usize] = count.unsigned_abs();
             if count < 0 {
                 high -= 1;
                 symbols[high] = symbol;
@@ -282,8 +286,19 @@ impl<const N: usize> Fse<N> {
             }
             symbol += 1;
         }
+        self.fill(log, &symbols, counts, codes);
+    }
+
+    /// Give each state its code and its next state, from the symbol of each state.
+    const fn fill(&mut self, log: u8, symbols: &[u8; N], counts: &[i16], codes: &Codes) {
+        let mut next = [0u16; SYMBOLS];
+        let mut symbol = 0;
+        while symbol < counts.len() {
+            next[symbol] = counts[symbol].unsigned_abs();
+            symbol += 1;
+        }
         let mut i = 0;
-        while i < size {
+        while i < 1 << log {
             let symbol = symbols[i] as usize;
             let n = &mut next[symbol];
             let bits = log - log2(*n as usize);
@@ -342,6 +357,35 @@ const BYTES: [u8; 256] = {
     }
     bytes
 };
+
+/// The symbol of each state for counts without a low-probability symbol, as libzstd spreads them: first each
+/// symbol in order, eight bytes per store, then each position in turn with the step, without a branch per symbol.
+fn spread_states<const N: usize>(log: u8, counts: &[i16]) -> [u8; N] {
+    let size = 1usize << log;
+    // Room for the last eight-byte store of the ordered pass.
+    let mut ordered = [0u8; 520];
+    let mut pos = 0;
+    for (symbol, &count) in (0u8..).zip(counts) {
+        let count = count.unsigned_abs() as usize;
+        let mut at = 0;
+        loop {
+            ordered[pos + at..pos + at + 8].fill(symbol);
+            at += 8;
+            if at >= count {
+                break;
+            }
+        }
+        pos += count;
+    }
+    let step = size / 2 + size / 8 + 3;
+    let mut symbols = [0u8; N];
+    let mut position = 0;
+    for &symbol in &ordered[..size] {
+        symbols[position] = symbol;
+        position = (position + step) & (size - 1);
+    }
+    symbols
+}
 
 /// Give each symbol `R` cells of its code.
 #[inline(always)]
