@@ -30,7 +30,8 @@ const LIMITS: Limits = Limits {
     work_max: u64::MAX,
 };
 
-const USAGE: &str = "use --once <rscodec|session|zefiro|structured|rust-zstd|libzstd> <file> <cut> <level> <rounds>, \
+const USAGE: &str = "use --once <rscodec|session|zefiro|structured|rust-zstd|libzstd>[-session] <file> <cut> <level> \
+                     <rounds>, \
                      or give a Criterion filter for qualification";
 
 fn frame(chunk: &[u8], level: i32) -> Aligned {
@@ -166,11 +167,17 @@ impl Decode for Session {
 /// zefiro's decoder on the calling thread.
 struct Zefiro(zefiro::Decoder);
 
-impl Decode for Zefiro {
-    fn new(_: &Cell) -> Self {
+impl Zefiro {
+    fn new_decoder() -> zefiro::Decoder {
         let mut decoder = zefiro::Decoder::new();
         decoder.set_threads(1);
-        Self(decoder)
+        decoder
+    }
+}
+
+impl Decode for Zefiro {
+    fn new(_: &Cell) -> Self {
+        Self(Self::new_decoder())
     }
 
     fn decode(&mut self, frame: &[u8], out: &mut [u8]) -> usize {
@@ -223,6 +230,125 @@ impl Decode for Libzstd {
     }
 }
 
+/// zefiro's stream decoder with 4 KiB input and output pieces.
+struct ZefiroSession(zefiro::Decoder);
+
+impl Decode for ZefiroSession {
+    fn new(_: &Cell) -> Self {
+        Self(Zefiro::new_decoder())
+    }
+
+    fn decode(&mut self, frame: &[u8], out: &mut [u8]) -> usize {
+        let (mut read, mut written) = (0, 0);
+        loop {
+            let input = &frame[read..frame.len().min(read + PIECE_BYTES)];
+            let end = out.len().min(written + PIECE_BYTES);
+            let progress = self
+                .0
+                .decompress_stream(input, &mut out[written..end])
+                .expect("zefiro decodes the frame");
+            read += progress.consumed();
+            written += progress.written();
+            if progress.frame_done() {
+                return written;
+            }
+        }
+    }
+}
+
+/// structured-zstd's streaming reader over a source of 4 KiB pieces, into 4 KiB outputs.
+struct StructuredSession(structured_zstd::decoding::FrameDecoder);
+
+/// A source that gives at most 4 KiB for each read.
+struct Pieces<'a>(&'a [u8]);
+
+impl std::io::Read for Pieces<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = buf.len().min(self.0.len()).min(PIECE_BYTES);
+        let (piece, rest) = self.0.split_at(n);
+        buf[..n].copy_from_slice(piece);
+        self.0 = rest;
+        Ok(n)
+    }
+}
+
+impl Decode for StructuredSession {
+    fn new(_: &Cell) -> Self {
+        Self(structured_zstd::decoding::FrameDecoder::new())
+    }
+
+    fn decode(&mut self, frame: &[u8], out: &mut [u8]) -> usize {
+        use std::io::Read as _;
+        let mut reader = structured_zstd::decoding::StreamingDecoder::new_with_decoder(Pieces(frame), &mut self.0);
+        let mut written = 0;
+        loop {
+            let end = out.len().min(written + PIECE_BYTES);
+            match reader
+                .read(&mut out[written..end])
+                .expect("structured-zstd decodes the frame")
+            {
+                0 => return written,
+                n => written += n,
+            }
+        }
+    }
+}
+
+/// rust-zstd's stream decoder with 4 KiB input and output pieces.
+struct RustZstdSession(rust_zstd::Decompressor);
+
+impl Decode for RustZstdSession {
+    fn new(_: &Cell) -> Self {
+        Self(rust_zstd::Decompressor::new())
+    }
+
+    fn decode(&mut self, frame: &[u8], out: &mut [u8]) -> usize {
+        self.0.reset();
+        let (mut read, mut written) = (0, 0);
+        loop {
+            let end = out.len().min(written + PIECE_BYTES);
+            let left = self
+                .0
+                .decompress_stream(
+                    &frame[..frame.len().min(read + PIECE_BYTES)],
+                    &mut read,
+                    &mut out[..end],
+                    &mut written,
+                )
+                .expect("rust-zstd decodes the frame");
+            if left == 0 {
+                return written;
+            }
+        }
+    }
+}
+
+/// libzstd's `ZSTD_decompressStream` with 4 KiB input and output pieces.
+struct LibzstdSession(zstd::stream::raw::Decoder<'static>);
+
+impl Decode for LibzstdSession {
+    fn new(_: &Cell) -> Self {
+        Self(zstd::stream::raw::Decoder::new().expect("libzstd makes a context"))
+    }
+
+    fn decode(&mut self, frame: &[u8], out: &mut [u8]) -> usize {
+        use zstd::stream::raw::{InBuffer, Operation as _, OutBuffer};
+        self.0.reinit().expect("libzstd starts a frame");
+        let (mut read, mut written) = (0, 0);
+        loop {
+            let mut input = InBuffer::around(&frame[read..frame.len().min(read + PIECE_BYTES)]);
+            let end = out.len().min(written + PIECE_BYTES);
+            let mut output = OutBuffer::around(&mut out[written..end]);
+            let left = self.0.run(&mut input, &mut output).expect("libzstd decodes the frame");
+            read += input.pos();
+            written += output.pos();
+            if left == 0 {
+                return written;
+            }
+        }
+    }
+}
+
 /// Decodes each frame of a cell in turn and returns the output bytes.
 fn rotate<D: Decode>(decoder: &mut D, cell: &Cell, outputs: &mut [Aligned]) -> usize {
     cell.frames
@@ -264,6 +390,10 @@ fn rows(criterion: &mut Criterion, name: &str, cells: &'static [Cell]) {
         row::<Structured>(&mut group, "structured-zstd", cell);
         row::<RustZstd>(&mut group, "rust-zstd", cell);
         row::<Libzstd>(&mut group, "libzstd", cell);
+        row::<ZefiroSession>(&mut group, "zefiro-session", cell);
+        row::<StructuredSession>(&mut group, "structured-zstd-session", cell);
+        row::<RustZstdSession>(&mut group, "rust-zstd-session", cell);
+        row::<LibzstdSession>(&mut group, "libzstd-session", cell);
     }
 }
 
@@ -288,6 +418,10 @@ fn cross_check() {
     each::<Structured>("structured-zstd");
     each::<RustZstd>("rust-zstd");
     each::<Libzstd>("libzstd");
+    each::<ZefiroSession>("zefiro-session");
+    each::<StructuredSession>("structured-zstd-session");
+    each::<RustZstdSession>("rust-zstd-session");
+    each::<LibzstdSession>("libzstd-session");
 }
 
 /// One timed measurement of one decoder on one rotation, for a development screen or a profile.
@@ -327,6 +461,10 @@ fn once(args: &[OsString]) -> Result<(), Box<dyn Error>> {
         "structured" => measure::<Structured>(cell, rounds, codec),
         "rust-zstd" => measure::<RustZstd>(cell, rounds, codec),
         "libzstd" => measure::<Libzstd>(cell, rounds, codec),
+        "zefiro-session" => measure::<ZefiroSession>(cell, rounds, codec),
+        "structured-session" => measure::<StructuredSession>(cell, rounds, codec),
+        "rust-zstd-session" => measure::<RustZstdSession>(cell, rounds, codec),
+        "libzstd-session" => measure::<LibzstdSession>(cell, rounds, codec),
         _ => return Err(USAGE.into()),
     };
     let bytes = cell.chunks.len() * cut * rounds;
