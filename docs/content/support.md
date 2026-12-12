@@ -19,7 +19,8 @@ The table lists the targets with run evidence. The `deflate` encoder is portable
 On little-endian AArch64, an assembly kernel decodes the main loop of each block with a dynamic code. Fixed-code blocks use the portable loop.
 On x86_64, a CPU with BMI2 runs a copy of the encoder and decoder loops compiled for BMI2. Without `std`, only a build that enables BMI2 uses that copy.
 At `8b31609`, M1 Pro passed the `deflate` and wrapper tests with the AArch64 kernel. Graviton4 decoded the chunks of 13 benchmark rotations with it.
-The Linux tests and a fuzz run of the AArch64 kernel are not done. Miri cannot run the kernel.
+At `80ef37c`, Graviton4 passed all tests with and without `std`. The DEFLATE fuzz target compared the kernel with the checked loops on 3,239,923 inputs, with no failure.
+AddressSanitizer does not check the memory accesses inside the kernel, and Miri cannot run it. [Fuzz run](../../fuzz/README.md#raw-deflate)
 At `38bc624`, M1 Pro ran the `deflate` tests. Xeon 6975P-C, on the BMI2 copy, and Graviton4 decoded each input of the DEFLATE benchmarks to its bytes, in one call and with `decode_at`.
 The Linux hosts last ran the `deflate` tests at `a9c187f`, before the main loop without bounds checks.
 At `f90bdad`, Xeon 6975P-C, on the BMI2 copies, and Graviton4 encoded the rotating chunks of the DEFLATE benchmarks at levels 1, 6, and 9, in one call and in 4 KiB pieces, and libdeflate decoded each stream to its input. M1 Pro ran the `deflate` tests at `f90bdad`.

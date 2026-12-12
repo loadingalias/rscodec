@@ -106,6 +106,10 @@ Seven longer tests passed their original assertions in 363 disjoint batches. Nat
 For the remaining test, Miri ran the Rust encoder and decoder against 33 streams checked by native libdeflate.
 These results cover the 18 DEFLATE integration tests on Linux x86-64 with the pinned nightly. Miri reported no error.
 
+On Graviton4 at `80ef37c`, one call ran the AArch64 kernel of the main loop. The same seeds and limits ran for 600 s with `-fork=2`
+on a host with 4 vCPUs. The target completed 3,239,923 runs with a final corpus of 621 entries, and no input failed, ran out of memory,
+or timed out. AddressSanitizer does not instrument the instructions of the kernel, so this run checks the kernel by its results.
+
 ## Brotli
 
 The Brotli targets need no simdjson. Build them with `--no-default-features`.
