@@ -776,6 +776,20 @@ At each position, the decoders ran in turn as separate processes of one binary. 
 
 The Graviton4 gaps were larger than the cycle counts above gave: 5.7% against 3.5% on `dickens`. [All 1,104 runs](results/c311-deflate-screen8.csv)
 
+## AArch64 Kernel of the DEFLATE Main Loop
+
+At `8b31609`, an assembly kernel decodes each dynamic-code block on AArch64. It keeps the steps and the refill points of the Rust loop.
+Graviton4 ran it against the Rust loop of `3a13ebc` in one binary, with 100 alternating rounds for each of 13 cells. A ratio below 1 means less time.
+
+| Cells | Kernel against the Rust loop |
+| --- | --- |
+| One call at 1 MiB, levels 6 and 9: `dickens`, `reymont`, `canada`, `mr`, `x-ray` | 0.935 to 0.958 |
+| `x-ray` at 64 KiB, level 9, and `dickens` at 4 KiB, level 6 | 0.943 and 0.975 |
+| Five controls at 512 B, 64 KiB, and 1 MiB: sessions and binary input | 0.985 to 0.999 |
+
+A form with an unscaled register offset for each table read gave the same times, so the kernel keeps the scaled form.
+On M1 Pro, nine of these cells took 0.997 to 1.027 of the time of the Rust loop. Only the bench hosts decide this kernel. [Paired rows](results/c311-deflate-kernel-paired.csv)
+
 ## DEFLATE Buffer Alignment
 
 The DEFLATE benchmarks align caller inputs, outputs, and retained history to 64 bytes.
