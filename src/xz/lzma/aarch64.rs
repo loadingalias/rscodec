@@ -1,0 +1,592 @@
+//! The AArch64 kernel of the LZMA symbol loop. It decodes the symbols of the portable loop in the same order, with
+//! the same probabilities and the same output, while each symbol has its input and its longest copy.
+
+use core::{arch::asm, mem::offset_of, ptr};
+
+use super::{LITERAL_CONTEXT_WORDS, LONGEST, LOOKAHEAD, Length, Model, Range, STATES, Symbols};
+
+/// The values that the kernel reads from memory, because the registers hold the hot values.
+#[repr(C)]
+struct Frame {
+    /// The address of the window, for the position of a byte. The kernel reads the window through `op`.
+    window: usize,
+    size: usize,
+    rep2: usize,
+    rep3: usize,
+}
+
+/// Normalizes the range: takes the next input byte while the range is below 2^24.
+macro_rules! norm {
+    () => {
+        "   tst {rng:w}, #0xff000000
+            b.ne 5f
+            ldrb {t1:w}, [{ip}], #1
+            lsl {rng:w}, {rng:w}, #8
+            orr {code:w}, {t1:w}, {code:w}, lsl #8
+        5:
+            lsr {bnd:w}, {rng:w}, #11
+            mul {bnd:w}, {bnd:w}, {p:w}
+        "
+    };
+}
+
+/// Decodes a bit with the probability `p` of the slot at `$slot` without a branch on the bit. The carry holds the bit,
+/// and the slot holds the moved probability.
+macro_rules! decide {
+    ($slot:literal) => {
+        concat!(
+            norm!(),
+            "   subs {t1:w}, {code:w}, {bnd:w}
+                sub {t2:w}, {rng:w}, {bnd:w}
+                csel {rng:w}, {t2:w}, {bnd:w}, hs
+                csel {code:w}, {t1:w}, {code:w}, hs
+                sub {t2:w}, {p:w}, #2017
+                csel {t2:w}, {p:w}, {t2:w}, hs
+                sub {t2:w}, {p:w}, {t2:w}, asr #5
+                strh {t2:w}, ",
+            $slot,
+            "\n"
+        )
+    };
+}
+
+/// One bit of a probability tree at `{base}`, most significant first. Both children load before the bit is known.
+macro_rules! tree_bit {
+    () => {
+        concat!(
+            "   add {t0}, {base}, {sym}, lsl #2
+                ldrh {c0:w}, [{t0}]
+                ldrh {c1:w}, [{t0}, #2]
+            ",
+            decide!("[{base}, {sym}, lsl #1]"),
+            "   adc {sym:w}, {sym:w}, {sym:w}
+                csel {p:w}, {c1:w}, {c0:w}, hs
+            "
+        )
+    };
+}
+
+/// The last bit of a probability tree.
+macro_rules! tree_last {
+    () => {
+        concat!(decide!("[{base}, {sym}, lsl #1]"), "   adc {sym:w}, {sym:w}, {sym:w}\n")
+    };
+}
+
+/// A tree of `2^n` probabilities at `{base}`: `{sym}` ends at its symbol plus `2^n`.
+macro_rules! tree {
+    (3) => {
+        concat!(
+            "   mov {sym:w}, #1\n   ldrh {p:w}, [{base}, #2]\n",
+            tree_bit!(),
+            tree_bit!(),
+            tree_last!()
+        )
+    };
+    (6) => {
+        concat!(
+            "   mov {sym:w}, #1\n   ldrh {p:w}, [{base}, #2]\n",
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_last!()
+        )
+    };
+    (8) => {
+        concat!(
+            "   mov {sym:w}, #1\n   ldrh {p:w}, [{base}, #2]\n",
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_last!()
+        )
+    };
+}
+
+/// Decodes a bit with the probability at `$slot` and branches to `$one` on a one. The target applies `update_one!`.
+macro_rules! branch {
+    ($slot:literal, $one:expr) => {
+        concat!(
+            "   ldrh {p:w}, ",
+            $slot,
+            "\n",
+            norm!(),
+            "   cmp {code:w}, {bnd:w}
+                b.hs ",
+            $one,
+            "
+                mov {rng:w}, {bnd:w}
+                sub {t2:w}, {p:w}, #2017
+                sub {p:w}, {p:w}, {t2:w}, asr #5
+                strh {p:w}, ",
+            $slot,
+            "\n"
+        )
+    };
+}
+
+/// The range, the code, and the probability at `$slot` after a one from `branch!`.
+macro_rules! update_one {
+    ($slot:literal) => {
+        concat!(
+            "   sub {rng:w}, {rng:w}, {bnd:w}
+                sub {code:w}, {code:w}, {bnd:w}
+                sub {p:w}, {p:w}, {p:w}, lsr #5
+                strh {p:w}, ",
+            $slot,
+            "\n"
+        )
+    };
+}
+
+/// A bit of the literal after a match: `{pos}` holds the shifted match byte and `{len}` the offset of the tree.
+macro_rules! matched_bit {
+    () => {
+        concat!(
+            "   lsl {pos:w}, {pos:w}, #1
+                and {t0:w}, {pos:w}, {len:w}
+                add {t2:w}, {len:w}, {t0:w}
+                add {t2:w}, {t2:w}, {sym:w}
+                add {c0}, {base}, {t2:w}, uxtw #1
+                ldrh {p:w}, [{c0}]
+            ",
+            decide!("[{c0}]"),
+            "   adc {sym:w}, {sym:w}, {sym:w}
+                eor {t2:w}, {len:w}, {t0:w}
+                csel {len:w}, {t0:w}, {t2:w}, hs
+            "
+        )
+    };
+}
+
+/// The length of a match, less 2, into `{len}`, from the probabilities of a length at `$at` in the model.
+macro_rules! length {
+    ($choice:literal, $second:literal, $low:literal, $middle:literal, $high:literal, $l1:literal, $l2:literal, $done:literal) => {
+        concat!(
+            branch!($choice, concat!($l1, "f")),
+            "   add {base}, {model}, {pos}, lsl #4\n   add {base}, {base}, #",
+            $low,
+            "\n",
+            tree!(3),
+            "   sub {len}, {sym}, #8\n   b ",
+            $done,
+            "f\n",
+            $l1,
+            ":\n",
+            update_one!($choice),
+            branch!($second, concat!($l2, "f")),
+            "   add {base}, {model}, {pos}, lsl #4\n   add {base}, {base}, #",
+            $middle,
+            "\n",
+            tree!(3),
+            "   mov {len}, {sym}\n   b ",
+            $done,
+            "f\n",
+            $l2,
+            ":\n",
+            update_one!($second),
+            "   add {base}, {model}, #",
+            $high,
+            "\n",
+            tree!(8),
+            "   sub {len}, {sym}, #240\n",
+            $done,
+            ":\n"
+        )
+    };
+}
+
+/// The bits of a reverse tree at `{base}`, least significant first. `{pos}` holds the count. The symbol goes to `{t0}`.
+macro_rules! reverse {
+    ($loop:literal) => {
+        concat!(
+            "   mov {sym:w}, #1\n",
+            $loop,
+            ":\n   ldrh {p:w}, [{base}, {sym}, lsl #1]\n",
+            decide!("[{base}, {sym}, lsl #1]"),
+            "   adc {sym:w}, {sym:w}, {sym:w}
+                subs {pos}, {pos}, #1
+                b.ne ",
+            $loop,
+            "b
+                rbit {t0:w}, {sym:w}
+                clz {t2:w}, {sym:w}
+                add {t2:w}, {t2:w}, #1
+                lsr {t0:w}, {t0:w}, {t2:w}
+            "
+        )
+    };
+}
+
+/// A direct bit of a distance into `{c1}`, without a normalization. `{pos}` counts the bits left.
+macro_rules! direct_bit {
+    () => {
+        "   lsr {rng:w}, {rng:w}, #1
+            subs {t1:w}, {code:w}, {rng:w}
+            csel {code:w}, {t1:w}, {code:w}, hs
+            adc {c1:w}, {c1:w}, {c1:w}
+            subs {pos}, {pos}, #1
+            b.eq 37f
+        "
+    };
+}
+
+/// A direct bit before the first normalization of the direct bits, which branches to it when the range needs it.
+macro_rules! direct_first {
+    () => {
+        concat!("   tst {rng:w}, #0xff000000\n   b.eq 36f\n", direct_bit!())
+    };
+}
+
+/// Decodes symbols until the input of the next symbol or the room for its longest copy may end, or until a copy needs
+/// the distance check and the ring copy of the portable loop. Returns the length of that copy, or zero.
+#[expect(
+    unsafe_code,
+    reason = "the kernel reads and writes only the input, the model, the literals, and the window"
+)]
+#[inline(always)]
+pub(super) fn symbols(
+    range: &mut Range<'_>,
+    model: &mut Model,
+    literals: &mut [[u16; LITERAL_CONTEXT_WORDS]],
+    bytes: &mut [u8],
+    s: &mut Symbols,
+) -> usize {
+    let size = bytes.len();
+    assert!(range.at <= range.data.len() && range.data.len() - range.at >= LOOKAHEAD);
+    assert!(s.at <= s.end && s.end <= size && s.end - s.at >= LONGEST);
+    assert!(s.state < STATES && s.reps.iter().all(|&rep| rep < size));
+    assert!(s.lc <= 8 && s.lp < 16 && s.pb < 16 && literals.len() >= (s.lp + 1) << s.lc);
+    let data = range.data.as_ptr();
+    let window = bytes.as_mut_ptr();
+    let mut frame = Frame {
+        window: window.addr(),
+        size,
+        rep2: s.reps[2],
+        rep3: s.reps[3],
+    };
+    // As in the LZMA SDK: the low five bits shift a literal context to bit 9, and the bits from 9 select it.
+    let literal = ((0x200 << (s.lp + 1).trailing_zeros()) << s.lc) - 0x1ff + s.lc;
+    let mut ip = data.wrapping_add(range.at);
+    let mut op = window.wrapping_add(s.at);
+    let [mut rep0, mut rep1, ..] = s.reps;
+    let mut previous = usize::from(s.previous);
+    let length: usize;
+    // SAFETY: each symbol starts with at least `LOOKAHEAD` input bytes, and a symbol reads at most that many, so each
+    // input read lies in `range.data`. Each symbol starts with at least `LONGEST` bytes of room before `s.end`, and a
+    // symbol writes at most that many, so each write lies in `bytes`. A probability index lies in its array of the
+    // model: the state is below `STATES`, the position is below 16, and each tree index is below the size of its tree.
+    // A literal context is below `(lp + 1) << lc`, the count of `literals`. A copy reads from `at - rep0 - 1` only
+    // when `rep0 < at`. The byte before a matched literal lies in the ring, because each repeated distance is below
+    // `size`: the asserts check them at entry, and the kernel keeps a new distance only when it is below `at`.
+    unsafe {
+        asm!(
+            "   .p2align 6",
+            // A symbol needs its input and the room for its longest copy.
+            "2:",
+            "   cmp {ip}, {ip_end}",
+            "   ccmp {op}, {op_end}, #2, ls",
+            "   b.hi 90f",
+            "   sub {t0}, {op}, {offset_base}",
+            "   and {pos}, {t0}, {pb}",
+            "   add {c0}, {pos}, {state}, lsl #4",
+            "   add {c0}, {model}, {c0}, lsl #1",
+            branch!("[{c0}, #{is_match}]", "6f"),
+            // A literal: its context selects 0x300 probabilities.
+            "   add {t0:w}, {previous:w}, {t0:w}, lsl #8",
+            "   lsl {t0:w}, {t0:w}, {literal:w}",
+            "   and {t0:w}, {t0:w}, {literal:w}",
+            "   add {base}, {literals}, {t0}",
+            "   add {base}, {base}, {t0}, lsl #1",
+            "   cmp {state}, #7",
+            "   b.hs 40f",
+            tree!(8),
+            "3:",
+            "   strb {sym:w}, [{op}], #1",
+            "   and {previous}, {sym}, #0xff",
+            "   subs {t0}, {state}, #3",
+            "   csel {t0}, xzr, {t0}, lo",
+            "   sub {t2}, {state}, #6",
+            "   cmp {state}, #10",
+            "   csel {state}, {t2}, {t0}, hs",
+            "   b 2b",
+            // A literal after a match takes the probabilities of the byte at the last distance until a bit differs.
+            "40:",
+            "   ldr {t2}, [{frame}, #{window}]",
+            "   sub {t0}, {op}, {t2}",
+            "   cmp {t0}, {rep0}",
+            "   sub {t1}, {op}, {rep0}",
+            "   ldr {t2}, [{frame}, #{size}]",
+            "   add {t2}, {t1}, {t2}",
+            "   csel {t1}, {t1}, {t2}, hi",
+            "   ldurb {pos:w}, [{t1}, #-1]",
+            "   mov {len:w}, #0x100",
+            "   mov {sym:w}, #1",
+            matched_bit!(),
+            matched_bit!(),
+            matched_bit!(),
+            matched_bit!(),
+            matched_bit!(),
+            matched_bit!(),
+            matched_bit!(),
+            matched_bit!(),
+            "   b 3b",
+            // A match.
+            "6:",
+            update_one!("[{c0}, #{is_match}]"),
+            "   add {t0}, {model}, {state}, lsl #1",
+            branch!("[{t0}, #{is_rep}]", "12f"),
+            length!(
+                "[{model}, #{len_choice}]",
+                "[{model}, #{len_second}]",
+                "{len_low}",
+                "{len_middle}",
+                "{len_high}",
+                "20",
+                "21",
+                "22"
+            ),
+            "   ldr {t0}, [{frame}, #{rep2}]",
+            "   str {t0}, [{frame}, #{rep3}]",
+            "   str {rep1}, [{frame}, #{rep2}]",
+            "   mov {rep1}, {rep0}",
+            "   cmp {state}, #7",
+            "   mov {t0}, #7",
+            "   mov {t2}, #10",
+            "   csel {state}, {t0}, {t2}, lo",
+            // The distance: a slot, then reverse-tree bits or direct bits and four align bits.
+            "   cmp {len}, #3",
+            "   mov {t0}, #3",
+            "   csel {t0}, {len}, {t0}, lo",
+            "   add {base}, {model}, {t0}, lsl #7",
+            "   add {base}, {base}, #{slot}",
+            tree!(6),
+            "   sub {rep0}, {sym}, #64",
+            "   cmp {rep0}, #4",
+            "   b.lo 18f",
+            "   lsr {pos}, {rep0}, #1",
+            "   sub {pos}, {pos}, #1",
+            "   and {c0}, {rep0}, #1",
+            "   orr {c0}, {c0}, #2",
+            "   lsl {c0}, {c0}, {pos}",
+            "   cmp {rep0}, #14",
+            "   b.hs 31f",
+            "   sub {t0}, {c0}, {rep0}",
+            "   add {base}, {model}, {t0}, lsl #1",
+            "   add {base}, {base}, #{special}",
+            reverse!("34"),
+            "   add {rep0}, {c0}, {t0}",
+            "   b 18f",
+            // After a normalization the range has eight low zero bits, so eight halvings are exact. While the code is
+            // below the range, the portable loop then normalizes once in each eight bits and takes the same bits, so
+            // the kernel normalizes before each eight. The first eight bits check the range before each bit.
+            "31:",
+            "   sub {pos}, {pos}, #4",
+            "   mov {c1:w}, #0",
+            direct_first!(),
+            direct_first!(),
+            direct_first!(),
+            direct_first!(),
+            direct_first!(),
+            direct_first!(),
+            direct_first!(),
+            direct_first!(),
+            "36:",
+            "   ldrb {t1:w}, [{ip}], #1",
+            "   lsl {rng:w}, {rng:w}, #8",
+            "   orr {code:w}, {t1:w}, {code:w}, lsl #8",
+            "   cmp {code:w}, {rng:w}",
+            "   b.hs 33f",
+            direct_bit!(),
+            direct_bit!(),
+            direct_bit!(),
+            direct_bit!(),
+            direct_bit!(),
+            direct_bit!(),
+            direct_bit!(),
+            direct_bit!(),
+            "   b 36b",
+            // A code at or past the range comes only from a corrupt stream. It takes the bits of the portable loop.
+            "32:",
+            "   tst {rng:w}, #0xff000000",
+            "   b.ne 33f",
+            "   ldrb {t1:w}, [{ip}], #1",
+            "   lsl {rng:w}, {rng:w}, #8",
+            "   orr {code:w}, {t1:w}, {code:w}, lsl #8",
+            "33:",
+            "   lsr {rng:w}, {rng:w}, #1",
+            "   subs {t1:w}, {code:w}, {rng:w}",
+            "   csel {code:w}, {t1:w}, {code:w}, hs",
+            "   adc {c1:w}, {c1:w}, {c1:w}",
+            "   subs {pos}, {pos}, #1",
+            "   b.ne 32b",
+            "37:",
+            "   add {c0}, {c0}, {c1}, lsl #4",
+            "   add {base}, {model}, #{align}",
+            "   mov {pos}, #4",
+            reverse!("35"),
+            "   add {rep0}, {c0}, {t0}",
+            "   b 18f",
+            // A match at one of the last four distances.
+            "12:",
+            update_one!("[{t0}, #{is_rep}]"),
+            branch!("[{t0}, #{is_rep0}]", "13f"),
+            branch!("[{c0}, #{is_rep0_long}]", "14f"),
+            // One byte at the last distance.
+            "   cmp {state}, #7",
+            "   mov {t0}, #9",
+            "   mov {t2}, #11",
+            "   csel {state}, {t0}, {t2}, lo",
+            "   ldr {t1}, [{frame}, #{window}]",
+            "   sub {t0}, {op}, {t1}",
+            "   cmp {rep0}, {t0}",
+            "   b.hs 81f",
+            "   sub {t1}, {op}, {rep0}",
+            "   ldurb {previous:w}, [{t1}, #-1]",
+            "   strb {previous:w}, [{op}], #1",
+            "   b 2b",
+            "81:",
+            "   mov {len}, #1",
+            "   b 91f",
+            "13:",
+            update_one!("[{t0}, #{is_rep0}]"),
+            branch!("[{t0}, #{is_rep1}]", "15f"),
+            "   mov {t2}, {rep1}",
+            "   mov {rep1}, {rep0}",
+            "   mov {rep0}, {t2}",
+            "   b 17f",
+            "14:",
+            update_one!("[{c0}, #{is_rep0_long}]"),
+            "   b 17f",
+            "15:",
+            update_one!("[{t0}, #{is_rep1}]"),
+            branch!("[{t0}, #{is_rep2}]", "16f"),
+            "   ldr {t2}, [{frame}, #{rep2}]",
+            "   str {rep1}, [{frame}, #{rep2}]",
+            "   mov {rep1}, {rep0}",
+            "   mov {rep0}, {t2}",
+            "   b 17f",
+            "16:",
+            update_one!("[{t0}, #{is_rep2}]"),
+            "   ldr {t2}, [{frame}, #{rep3}]",
+            "   ldr {t1}, [{frame}, #{rep2}]",
+            "   str {t1}, [{frame}, #{rep3}]",
+            "   str {rep1}, [{frame}, #{rep2}]",
+            "   mov {rep1}, {rep0}",
+            "   mov {rep0}, {t2}",
+            "17:",
+            "   cmp {state}, #7",
+            "   mov {t0}, #8",
+            "   mov {t2}, #11",
+            "   csel {state}, {t0}, {t2}, lo",
+            length!(
+                "[{model}, #{rep_choice}]",
+                "[{model}, #{rep_second}]",
+                "{rep_low}",
+                "{rep_middle}",
+                "{rep_high}",
+                "24",
+                "25",
+                "26"
+            ),
+            // The copy of a match. A distance at or past `at` needs the check and the ring copy of the portable loop.
+            "18:",
+            "   add {len}, {len}, #2",
+            "   ldr {t1}, [{frame}, #{window}]",
+            "   sub {t0}, {op}, {t1}",
+            "   cmp {rep0}, {t0}",
+            "   b.hs 91f",
+            "   sub {t1}, {op}, {rep0}",
+            "   sub {t1}, {t1}, #1",
+            // Eight bytes at a time when the source ends at least eight bytes before each store.
+            "   cmp {rep0}, #7",
+            "   ccmp {len}, #8, #0, hs",
+            "   b.lo 70f",
+            "   add {t2}, {op}, {len}",
+            "   sub {t2}, {t2}, #8",
+            "71:",
+            "   ldr {t0}, [{t1}], #8",
+            "   str {t0}, [{op}], #8",
+            "   cmp {op}, {t2}",
+            "   b.lo 71b",
+            "   sub {t1}, {t2}, {rep0}",
+            "   ldur {t0}, [{t1}, #-1]",
+            "   str {t0}, [{t2}]",
+            "   add {op}, {t2}, #8",
+            "   ldurb {previous:w}, [{op}, #-1]",
+            "   b 2b",
+            "70:",
+            "   ldrb {t0:w}, [{t1}], #1",
+            "   strb {t0:w}, [{op}], #1",
+            "   subs {len}, {len}, #1",
+            "   b.ne 70b",
+            "   ldurb {previous:w}, [{op}, #-1]",
+            "   b 2b",
+            "90:",
+            "   mov {len}, #0",
+            "91:",
+            ip = inout(reg) ip,
+            op = inout(reg) op,
+            rng = inout(reg) range.range,
+            code = inout(reg) range.code,
+            state = inout(reg) s.state,
+            rep0 = inout(reg) rep0,
+            rep1 = inout(reg) rep1,
+            previous = inout(reg) previous,
+            len = out(reg) length,
+            ip_end = in(reg) data.wrapping_add(range.data.len() - LOOKAHEAD),
+            op_end = in(reg) window.wrapping_add(s.end - LONGEST),
+            offset_base = in(reg) window.addr().wrapping_sub(s.position_base),
+            literal = in(reg) literal,
+            model = in(reg) ptr::from_mut(model),
+            literals = in(reg) literals.as_mut_ptr(),
+            pb = in(reg) s.pb,
+            frame = in(reg) &raw mut frame,
+            p = out(reg) _,
+            bnd = out(reg) _,
+            t0 = out(reg) _,
+            t1 = out(reg) _,
+            t2 = out(reg) _,
+            sym = out(reg) _,
+            base = out(reg) _,
+            c0 = out(reg) _,
+            c1 = out(reg) _,
+            pos = out(reg) _,
+            window = const offset_of!(Frame, window),
+            size = const offset_of!(Frame, size),
+            rep2 = const offset_of!(Frame, rep2),
+            rep3 = const offset_of!(Frame, rep3),
+            is_match = const offset_of!(Model, is_match),
+            is_rep = const offset_of!(Model, is_rep),
+            is_rep0 = const offset_of!(Model, is_rep0),
+            is_rep1 = const offset_of!(Model, is_rep1),
+            is_rep2 = const offset_of!(Model, is_rep2),
+            is_rep0_long = const offset_of!(Model, is_rep0_long),
+            slot = const offset_of!(Model, slot),
+            special = const offset_of!(Model, special),
+            align = const offset_of!(Model, align),
+            len_choice = const offset_of!(Model, length) + offset_of!(Length, choice),
+            len_second = const offset_of!(Model, length) + offset_of!(Length, choice) + 2,
+            len_low = const offset_of!(Model, length) + offset_of!(Length, low),
+            len_middle = const offset_of!(Model, length) + offset_of!(Length, middle),
+            len_high = const offset_of!(Model, length) + offset_of!(Length, high),
+            rep_choice = const offset_of!(Model, rep_length) + offset_of!(Length, choice),
+            rep_second = const offset_of!(Model, rep_length) + offset_of!(Length, choice) + 2,
+            rep_low = const offset_of!(Model, rep_length) + offset_of!(Length, low),
+            rep_middle = const offset_of!(Model, rep_length) + offset_of!(Length, middle),
+            rep_high = const offset_of!(Model, rep_length) + offset_of!(Length, high),
+            options(nostack),
+        );
+    }
+    range.at = ip.addr() - data.addr();
+    s.at = op.addr() - window.addr();
+    s.reps = [rep0, rep1, frame.rep2, frame.rep3];
+    s.previous = previous.to_le_bytes()[0];
+    length
+}

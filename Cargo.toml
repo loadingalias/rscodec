@@ -84,6 +84,10 @@ zune-inflate = "=0.2.54"
 brotlic = "=0.8.4"
 burli = "=0.3.8"
 mbrotli = "=0.5.23"
+# The XZ rivals of C303 (the user, 2026-12-11). With `asm`, lzma-turbo runs 7-Zip's assembly decode loop.
+# `enc` gives the tests an independent encoder. `native-crypto` replaces AWS-LC with a Rust SHA-256.
+lzma-rust2 = { version = "=0.26.0", default-features = false, features = ["std", "optimization", "xz"] }
+lzma-turbo = { version = "=0.12.2", default-features = false, features = ["std", "asm", "enc", "native-crypto", "xz"] }
 
 [[example]]
 name = "base64url"
@@ -127,6 +131,10 @@ harness = false
 
 [[bench]]
 name = "brotli"
+harness = false
+
+[[bench]]
+name = "xz"
 harness = false
 
 [workspace]
