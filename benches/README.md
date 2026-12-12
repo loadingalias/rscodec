@@ -790,6 +790,12 @@ Graviton4 ran it against the Rust loop of `3a13ebc` in one binary, with 100 alte
 A form with an unscaled register offset for each table read gave the same times, so the kernel keeps the scaled form.
 On M1 Pro, nine of these cells took 0.997 to 1.027 of the time of the Rust loop. Only the bench hosts decide this kernel. [Paired rows](results/c311-deflate-kernel-paired.csv)
 
+The screen of the 18 open cells then ran again on Graviton4 at `33add72`, with the same method.
+It recorded 9 wins, 6 ties, and 3 losses, and no cell over 5%. Before the kernel it recorded 3 wins, 4 ties, and 11 losses.
+One call at 1 MiB against sirocco: `dickens` level 9 at 0.994, `reymont` level 6 at 0.997, and `canada` level 6 at 0.987.
+The losses were `sao` at level 1, at 1.007 and 1.015, and the `sao` session at 512 B, level 9, at 1.009.
+One of the eight `x-ray` level-9 runs at 1 MiB took 5.2 ms against about 3.7 ms for the others, so its mean ratio of 1.035 is a tie. [All 552 runs](results/c311-deflate-screen8-kernel.csv)
+
 ## DEFLATE Buffer Alignment
 
 The DEFLATE benchmarks align caller inputs, outputs, and retained history to 64 bytes.
