@@ -540,29 +540,28 @@ impl Huffman {
             if rounds == 0 {
                 break;
             }
-            for _ in 0..rounds {
-                let chunks: [&mut [u8; 5]; 4] = core::array::from_fn(|k| {
-                    let (chunk, rest) = core::mem::take(&mut outs[k])
-                        .split_first_chunk_mut()
-                        .expect("the round count leaves five bytes");
-                    outs[k] = rest;
-                    chunk
-                });
-                #[expect(
-                    clippy::needless_range_loop,
-                    reason = "the outer loop over symbols interleaves the four independent streams"
-                )]
+            // The round count leaves five bytes per round in each output.
+            let [a, b, c, d] = outs.each_mut().map(|out| {
+                let (head, tail) = core::mem::take(out).split_at_mut(5 * rounds);
+                *out = tail;
+                head.as_chunks_mut::<5>().0
+            });
+            for (((a, b), c), d) in a.iter_mut().zip(b).zip(c).zip(d) {
+                let mut chunks = [a, b, c, d];
                 for j in 0..5 {
-                    for k in 0..4 {
-                        let index = usize::try_from(bits[k] >> shift).unwrap_or(0) & ((1 << HUFF_BITS) - 1);
-                        let [symbol, n] = self.entries[index].to_be_bytes();
-                        bits[k] = bits[k].wrapping_shl(u32::from(n));
-                        chunks[k][j] = symbol;
+                    for (bits, chunk) in bits.iter_mut().zip(&mut chunks) {
+                        // The cell holds the symbol above its code length, and a shift uses the low six bits of
+                        // its count, so a shift by the whole cell shifts by the code length.
+                        let index = usize::try_from(*bits >> shift).unwrap_or(0) & ((1 << HUFF_BITS) - 1);
+                        let cell = self.entries[index];
+                        *bits = bits.wrapping_shl(u32::from(cell));
+                        chunk[j] = cell.to_be_bytes()[0];
                     }
                 }
                 for k in 0..4 {
                     let read = bits[k].trailing_zeros();
-                    ip[k] -= (read >> 3) as usize;
+                    // The round count keeps seven bytes per round below each word.
+                    ip[k] = ip[k].wrapping_sub((read >> 3) as usize);
                     bits[k] = (load(streams[k], ip[k]) | 1) << (read & 7);
                 }
             }
