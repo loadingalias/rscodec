@@ -27,10 +27,8 @@ struct Context {
     literals: *mut u16,
     /// The state after a literal, for each state.
     after_literal: *const u8,
-    /// The match byte of a literal after a match. The bits left of a reverse tree.
+    /// The match byte of a literal after a match, with bit 8 set. The bits left of a reverse tree.
     matched: usize,
-    /// The probabilities of the literal after a match.
-    literal_base: usize,
     /// The length of a match, less 2, while the kernel decodes its distance.
     length: usize,
 }
@@ -194,25 +192,38 @@ macro_rules! update_one {
     };
 }
 
-/// A bit of the literal after a match. `{c0}` holds the offset of the tree, `{c1}` the match bit, and `{base}` the
-/// address of both. As in the LZMA SDK, the next offset and the next address come from the bit in a few steps. The
-/// match byte shifted by `$next` has the match bit of the next bit at bit 8.
+/// A bit of the literal after a match while each bit has equaled the bit of the match byte. `{c0}` holds the address of
+/// its probability, which `{p}` holds, and the context holds the match byte with bit 8 set. While the bits stay equal,
+/// the symbol is the match byte shifted right by `$right` and the next address is known before the bit, so its load
+/// starts early. The first bit that differs goes to the tree bit `$tree` with offset zero.
 macro_rules! matched_bit {
-    ($next:literal) => {
+    ($right:literal, $left:literal, $tree:literal) => {
         concat!(
-            "   movzx {p:e}, word ptr [{base} + {sym}*2]
-                xor {c0:e}, {c1:e}
-            ",
-            decide!("   cmovae {c0:e}, {c1:e}\n"),
-            settle!("[{base} + {sym}*2]"),
             "   mov {c1:e}, dword ptr [{ctx} + {matched}]
-                shl {c1:e}, ",
-            $next,
+                mov {len:e}, {c1:e}
+                shr {c1:e}, ",
+            $right,
             "
-                and {c1:e}, {c0:e}
-                mov {base}, qword ptr [{ctx} + {literal_base}]
-                lea {base}, [{base} + {c0}*2]
-                lea {base}, [{base} + {c1}*2]
+                shl {len:e}, ",
+            $left,
+            "
+                and {len:e}, 0x100
+                add {c1:e}, {len:e}
+                lea {c1}, [{base} + {c1}*2 + 0x200]
+            ",
+            decide!(""),
+            settle!("[{c0}]"),
+            "   movzx {p:e}, word ptr [{base} + {sym}*2]
+                mov {len:e}, dword ptr [{ctx} + {matched}]
+                shr {len:e}, ",
+            $right,
+            "
+                cmp {sym:e}, {len:e}
+                jne ",
+            $tree,
+            "
+                mov {c0}, {c1}
+                movzx {p:e}, word ptr [{c0}]
             "
         )
     };
@@ -325,7 +336,6 @@ pub(super) fn symbols(
         literals: literals.as_mut_ptr().cast(),
         after_literal: AFTER_LITERAL.as_ptr(),
         matched: 0,
-        literal_base: 0,
         length: 0,
     };
     let mut ip = data.wrapping_add(range.at);
@@ -389,22 +399,38 @@ pub(super) fn symbols(
             "   cmp {p}, qword ptr [{ctx} + {reps}]",
             "   cmovbe {len}, rcx",
             "   movzx {len:e}, byte ptr [{len} - 1]",
+            "   or {len:e}, 0x100",
             "   mov qword ptr [{ctx} + {matched}], {len}",
-            "   mov qword ptr [{ctx} + {literal_base}], {base}",
-            "   mov {c0:e}, 0x100",
-            "   lea {c1:e}, [{len} + {len}]",
-            "   and {c1:e}, {c0:e}",
-            "   lea {base}, [{base} + {c0}*2]",
-            "   lea {base}, [{base} + {c1}*2]",
+            "   add {len:e}, {len:e}",
+            "   and {len:e}, 0x100",
+            "   lea {c0}, [{base} + {len}*2 + 0x202]",
+            "   movzx {p:e}, word ptr [{c0}]",
             "   mov {sym:e}, 1",
-            matched_bit!("2"),
-            matched_bit!("3"),
-            matched_bit!("4"),
-            matched_bit!("5"),
-            matched_bit!("6"),
-            matched_bit!("7"),
-            matched_bit!("8"),
-            matched_bit!("9"),
+            matched_bit!("7", "2", "61f"),
+            matched_bit!("6", "3", "62f"),
+            matched_bit!("5", "4", "63f"),
+            matched_bit!("4", "5", "64f"),
+            matched_bit!("3", "6", "65f"),
+            matched_bit!("2", "7", "66f"),
+            matched_bit!("1", "8", "67f"),
+            decide!(""),
+            settle!("[{c0}]"),
+            "   jmp 3b",
+            // After the first bit that differs from the match byte, the offset is zero: the bits of a plain tree.
+            "61:",
+            tree_bit!(),
+            "62:",
+            tree_bit!(),
+            "63:",
+            tree_bit!(),
+            "64:",
+            tree_bit!(),
+            "65:",
+            tree_bit!(),
+            "66:",
+            tree_bit!(),
+            "67:",
+            tree_last!(),
             "   jmp 3b",
             // A match.
             "6:",
@@ -685,7 +711,6 @@ pub(super) fn symbols(
             literals = const offset_of!(Context, literals),
             after_literal = const offset_of!(Context, after_literal),
             matched = const offset_of!(Context, matched),
-            literal_base = const offset_of!(Context, literal_base),
             length = const offset_of!(Context, length),
             is_match = const offset_of!(Model, is_match),
             is_rep = const offset_of!(Model, is_rep),

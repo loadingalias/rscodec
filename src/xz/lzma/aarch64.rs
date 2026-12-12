@@ -154,24 +154,46 @@ macro_rules! update_one {
     };
 }
 
-/// A bit of the literal after a match. `{pos}` holds the shifted match byte, `{len}` the offset of the tree, `{c1}` the
-/// match bit, and `{c0}` the address of the offset and the match bit. As in the LZMA SDK, the next offset and the
-/// address of the next probability come from the bit in two steps, and the symbol scales in the load.
+/// A bit of the literal after a match while each bit has equaled the bit of the match byte. `{c0}` holds the address of
+/// its probability, which `{p}` holds, and `{pos}` the match byte with bit 8 set. While the bits stay equal, the symbol
+/// is the match byte shifted right by `$right` and the next address is known before the bit, so its load starts early.
+/// The first bit that differs goes to the tree bit `$tree` with offset zero.
 macro_rules! matched_bit {
-    () => {
+    ($right:literal, $left:literal, $tree:literal) => {
         concat!(
-            "   ldrh {p:w}, [{c0}, {sym}, lsl #1]
-                eor {t0:w}, {len:w}, {c1:w}
-                lsl {pos:w}, {pos:w}, #1
+            "   lsr {c1:w}, {pos:w}, #",
+            $right,
+            "
+                lsl {t0:w}, {pos:w}, #",
+            $left,
+            "
+                and {t0:w}, {t0:w}, #0x100
+                add {c1:w}, {c1:w}, {t0:w}
+                add {c1}, {base}, {c1:w}, uxtw #1
+                add {c1}, {c1}, #0x200
+                ldrh {len:w}, [{c1}]
             ",
-            decide!("[{c0}, {sym}, lsl #1]"),
-            "   csel {len:w}, {c1:w}, {t0:w}, hs
-                and {c1:w}, {pos:w}, {len:w}
-                add {c0}, {base}, {len}, lsl #1
-                add {c0}, {c0}, {c1}, lsl #1
-                adc {sym:w}, {sym:w}, {sym:w}
+            decide!("[{c0}]"),
+            "   adc {sym:w}, {sym:w}, {sym:w}
+                ldrh {p:w}, [{base}, {sym}, lsl #1]
+                lsr {t0:w}, {pos:w}, #",
+            $right,
+            "
+                cmp {sym:w}, {t0:w}
+                b.ne ",
+            $tree,
+            "
+                mov {c0}, {c1}
+                mov {p:w}, {len:w}
             "
         )
+    };
+}
+
+/// The last bit of the literal after a match while each bit has equaled the bit of the match byte.
+macro_rules! matched_last {
+    () => {
+        concat!(decide!("[{c0}]"), "   adc {sym:w}, {sym:w}, {sym:w}\n")
     };
 }
 
@@ -340,20 +362,37 @@ pub(super) fn symbols(
             "   add {t2}, {t1}, {t2}",
             "   csel {t1}, {t1}, {t2}, hi",
             "   ldurb {pos:w}, [{t1}, #-1]",
-            "   lsl {pos:w}, {pos:w}, #1",
-            "   mov {len:w}, #0x100",
-            "   and {c1:w}, {pos:w}, {len:w}",
-            "   add {c0}, {base}, {len}, lsl #1",
-            "   add {c0}, {c0}, {c1}, lsl #1",
+            "   orr {pos:w}, {pos:w}, #0x100",
+            "   lsl {t0:w}, {pos:w}, #1",
+            "   and {t0:w}, {t0:w}, #0x100",
+            "   add {c0}, {base}, {t0:w}, uxtw #1",
+            "   add {c0}, {c0}, #0x202",
+            "   ldrh {p:w}, [{c0}]",
             "   mov {sym:w}, #1",
-            matched_bit!(),
-            matched_bit!(),
-            matched_bit!(),
-            matched_bit!(),
-            matched_bit!(),
-            matched_bit!(),
-            matched_bit!(),
-            matched_bit!(),
+            matched_bit!("7", "2", "61f"),
+            matched_bit!("6", "3", "62f"),
+            matched_bit!("5", "4", "63f"),
+            matched_bit!("4", "5", "64f"),
+            matched_bit!("3", "6", "65f"),
+            matched_bit!("2", "7", "66f"),
+            matched_bit!("1", "8", "67f"),
+            matched_last!(),
+            "   b 3b",
+            // After the first bit that differs from the match byte, the offset is zero: the bits of a plain tree.
+            "61:",
+            tree_bit!(),
+            "62:",
+            tree_bit!(),
+            "63:",
+            tree_bit!(),
+            "64:",
+            tree_bit!(),
+            "65:",
+            tree_bit!(),
+            "66:",
+            tree_bit!(),
+            "67:",
+            tree_last!(),
             "   b 3b",
             // A match.
             "6:",
