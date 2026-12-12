@@ -145,11 +145,9 @@ impl Tables {
         };
         let mut fast = Fast::new(out, work);
         let mut left = count;
-        while left != 0 {
-            let mut pending = None;
-            let buf = &mut *out.buf;
-            let mut op = out.pos;
-            while left != 0 {
+        // Decode one sequence and advance the states, except after the last.
+        macro_rules! decode {
+            () => {{
                 left -= 1;
                 let ll = self.ll.cell(ls);
                 let of = self.of.cell(os);
@@ -172,17 +170,24 @@ impl Tables {
                 if bits.overflow() {
                     return Err(ErrorKind::Data);
                 }
-                let distance = repeat(&mut repeats, value as usize, n as usize)?;
-                if distance <= window && wild::sequence(buf, fast.end, op, lits, at, n, distance, length) {
-                    // The copy checked `at + n <= lits.len()` and `op + n + length <= fast.end`.
-                    at = at.wrapping_add(n as usize);
-                    op = op.wrapping_add(n as usize + length as usize);
-                } else {
-                    pending = Some([n as usize, length as usize, distance]);
-                    break;
+                (n, length, repeat(&mut repeats, value as usize, n as usize)?)
+            }};
+        }
+        while left != 0 {
+            let mut pending = None;
+            if let Some(mut cursor) = wild::Cursor::new(out.buf, fast.end, out.pos, lits, at) {
+                while left != 0 {
+                    let (n, length, distance) = decode!();
+                    if distance > window || !cursor.sequence(n, distance, length) {
+                        pending = Some([n as usize, length as usize, distance]);
+                        break;
+                    }
                 }
+                (out.pos, at) = cursor.positions();
+            } else {
+                let (n, length, distance) = decode!();
+                pending = Some([n as usize, length as usize, distance]);
             }
-            out.pos = op;
             if let Some(sequence) = pending {
                 (at, fast) = exact(literals, out, work, fast, at, sequence)?;
             }
@@ -375,62 +380,81 @@ impl Fast {
 )]
 mod wild {
     use super::WILD;
+    use core::marker::PhantomData;
     use core::ptr;
 
-    /// Copy `n` literals from `lits[at..]` to `buf[op..]`, then a match of `length` bytes from `distance` back.
-    /// Returns false and copies nothing unless the sequence ends by `limit`, the match starts in `buf`, `lits` has
-    /// 16 bytes after the literals, and `buf` has `WILD` bytes after `limit`. The copies can change those bytes.
-    #[inline(always)]
-    #[expect(clippy::too_many_arguments, reason = "the loop keeps each value in a register")]
-    pub(super) fn sequence(
-        buf: &mut [u8],
-        limit: usize,
+    /// The output and literal positions of the fixed-width path. `new` checks the room once, so a sequence checks
+    /// only its own end, its literals, and its distance.
+    pub(super) struct Cursor<'a> {
+        base: *mut u8,
         op: usize,
-        lits: &[u8],
+        limit: usize,
+        lits: *const u8,
         at: usize,
-        n: u32,
-        distance: usize,
-        length: u32,
-    ) -> bool {
-        // The first two checks bound `op` and `at` by slice lengths, below 2^63, so the sums do not wrap.
-        let start = (op as u64).wrapping_add(u64::from(n));
-        let fits = buf.len().checked_sub(limit).is_some_and(|room| room >= WILD)
-            && op <= limit
-            && at <= lits.len()
-            && start.wrapping_add(u64::from(length)) <= limit as u64
-            && (at as u64).wrapping_add(u64::from(n) + 16) <= lits.len() as u64
-            && distance != 0
-            && distance as u64 <= start;
-        if !fits {
-            return false;
+        lits_len: usize,
+        _borrows: PhantomData<(&'a mut [u8], &'a [u8])>,
+    }
+
+    impl<'a> Cursor<'a> {
+        /// Gives `None` unless `op <= limit`, `buf` has `WILD` bytes after `limit`, and `at <= lits.len()`.
+        pub(super) fn new(buf: &'a mut [u8], limit: usize, op: usize, lits: &'a [u8], at: usize) -> Option<Self> {
+            let fits = op <= limit && buf.len().checked_sub(limit).is_some_and(|room| room >= WILD) && at <= lits.len();
+            fits.then_some(Self {
+                base: buf.as_mut_ptr(),
+                op,
+                limit,
+                lits: lits.as_ptr(),
+                at,
+                lits_len: lits.len(),
+                _borrows: PhantomData,
+            })
         }
-        // The checks above bound each sum by a slice length.
-        let (n, length, start) = (n as usize, length as usize, op.wrapping_add(n as usize));
-        let base = buf.as_mut_ptr();
-        // SAFETY: `at + n + 16 <= lits.len()` and `op + n + length + WILD <= buf.len()`. The literal steps read
-        // `lits[at..at + n + 15]` and write `buf[op..op + n + 15]`, and the two slices do not overlap.
-        // `1 <= distance <= op + n`, so the match reads only `buf[op + n - distance..]`. Its steps write at most
-        // `length + 15` bytes from `op + n`, inside the `WILD` room, and each step reads bytes before its write.
-        unsafe {
-            let mut from = lits.as_ptr().add(at);
-            let mut to = base.add(op);
-            let stop = to.add(n);
-            loop {
-                ptr::copy_nonoverlapping(from, to, 16);
-                from = from.add(16);
-                to = to.add(16);
-                if to >= stop {
-                    break;
+
+        /// The next output position and literal position.
+        pub(super) fn positions(&self) -> (usize, usize) {
+            (self.op, self.at)
+        }
+
+        /// Copy `n` literals, then a match of `length` bytes from `distance` back. Returns false and copies nothing
+        /// unless the sequence ends by `limit`, 16 bytes follow its literals, and the match starts in the output.
+        /// The copies can change the `WILD` bytes after the sequence.
+        #[inline(always)]
+        pub(super) fn sequence(&mut self, n: u32, distance: usize, length: u32) -> bool {
+            // `op <= limit` and `at <= lits_len` are slice positions below 2^63, so sums with a u32 do not wrap.
+            let (n, length) = (n as usize, length as usize);
+            let start = self.op.wrapping_add(n);
+            let end = start.wrapping_add(length);
+            if end > self.limit || self.at.wrapping_add(n + 16) > self.lits_len || distance.wrapping_sub(1) >= start {
+                return false;
+            }
+            // SAFETY: `new` checked `limit + WILD <= buf.len()`, and `end <= limit`. The literal steps read
+            // `lits[at..at + n + 15]`, inside `at + n + 16 <= lits_len`, and write `buf[op..op + n + 15]`. The two
+            // slices do not overlap. `1 <= distance <= op + n`, so the match reads only `buf[op + n - distance..]`.
+            // Its steps write at most `length + 15` bytes from `op + n`, inside the `WILD` room, and each step reads
+            // bytes before its write.
+            unsafe {
+                let mut from = self.lits.add(self.at);
+                let mut to = self.base.add(self.op);
+                let stop = to.add(n);
+                loop {
+                    ptr::copy_nonoverlapping(from, to, 16);
+                    from = from.add(16);
+                    to = to.add(16);
+                    if to >= stop {
+                        break;
+                    }
+                }
+                let to = self.base.add(start);
+                if distance >= 16 {
+                    far(to.sub(distance), to, length);
+                } else {
+                    near(to.sub(distance), to, distance, length);
                 }
             }
-            let to = base.add(start);
-            if distance >= 16 {
-                far(to.sub(distance), to, length);
-            } else {
-                near(to.sub(distance), to, distance, length);
-            }
+            self.op = end;
+            self.at = self.at.wrapping_add(n);
+            true
         }
-        true
     }
 
     /// A distance of at least 16: each 16-byte step reads output that is already written.
