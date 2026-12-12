@@ -60,17 +60,104 @@ impl<'a> Bits<'a> {
     }
 }
 
+/// One state of a decoding table: the base value and extra bits of its code, then the next state.
+/// A Huffman weight table stores the weight in `base`.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Cell {
-    pub(super) symbol: u8,
+    pub(super) base: u32,
+    next: u16,
+    pub(super) extra: u8,
     bits: u8,
-    base: u16,
 }
 
 impl Cell {
     #[inline]
-    pub(super) fn next(self, stream: &mut Bits<'_>) -> Result<usize> {
-        Ok(usize::from(self.base) + stream.read(self.bits)?)
+    fn next(self, stream: &mut Bits<'_>) -> Result<usize> {
+        Ok(usize::from(self.next) + stream.read(self.bits)?)
+    }
+
+    /// The next state from a sequence stream.
+    #[inline(always)]
+    pub(super) fn state(self, stream: &mut Reverse<'_>) -> usize {
+        usize::from(self.next) + stream.read(self.bits)
+    }
+
+    fn weight(self) -> u8 {
+        self.base.to_le_bytes()[0]
+    }
+}
+
+/// The base value and extra bits of each code. A weight is its own code.
+pub(super) type Codes = [(u32, u8)];
+
+const WEIGHTS: [(u32, u8); HUFF_BITS as usize + 1] = {
+    let mut codes = [(0, 0); HUFF_BITS as usize + 1];
+    let mut w = 0u32;
+    while (w as usize) < codes.len() {
+        codes[w as usize].0 = w;
+        w += 1;
+    }
+    codes
+};
+
+/// A reverse bit stream in one 64-bit word. One reload serves every field of a sequence.
+/// Reads past the first bit return unspecified values. Check [`Self::overflow`] before using them.
+#[derive(Debug)]
+pub(super) struct Reverse<'a> {
+    src: &'a [u8],
+    at: usize,
+    word: u64,
+    used: u32,
+}
+
+impl<'a> Reverse<'a> {
+    pub(super) fn new(src: &'a [u8]) -> Result<Self> {
+        let &last = src.last().ok_or(ErrorKind::Data)?;
+        let mark = last.checked_ilog2().ok_or(ErrorKind::Data)?;
+        let (at, word) = match src.len().checked_sub(8) {
+            Some(at) => (at, u64::from_le_bytes(padded(&src[at..]))),
+            None => (0, u64::from_le_bytes(padded(src))),
+        };
+        // A short stream counts its missing high bytes as read.
+        let missing = 8 - u32::try_from(src.len().min(8)).expect("at most eight");
+        Ok(Self {
+            src,
+            at,
+            word,
+            used: 8 - mark + missing * 8,
+        })
+    }
+
+    #[inline(always)]
+    pub(super) fn read(&mut self, n: u8) -> usize {
+        // For n <= 63, !n & 63 is 63 - n. Splitting the shift also reads zero bits.
+        let value = (self.word.wrapping_shl(self.used) >> 1) >> (!u32::from(n) & 63);
+        // A sequence reads at most 57 bits between overflow checks.
+        self.used = self.used.wrapping_add(u32::from(n));
+        usize::try_from(value).unwrap_or(usize::MAX)
+    }
+
+    /// Move back by the whole bytes read. At the first byte, the word stays and `used` keeps counting.
+    #[inline(always)]
+    pub(super) fn reload(&mut self) {
+        let back = usize::try_from(self.used >> 3).unwrap_or(usize::MAX).min(self.at);
+        if back != 0 {
+            self.at -= back;
+            self.used -= u32::try_from(back).expect("at most eight bytes") * 8;
+            self.word = u64::from_le_bytes(padded(&self.src[self.at..self.at + 8]));
+        }
+    }
+
+    /// The fields read since the stream start exceed its bits.
+    #[inline(always)]
+    pub(super) fn overflow(&self) -> bool {
+        self.used > 64
+    }
+
+    /// Every bit of the stream is read.
+    pub(super) fn finished(&mut self) -> bool {
+        self.reload();
+        self.at == 0 && self.used == 64
     }
 }
 
@@ -95,14 +182,16 @@ impl<const N: usize> Fse<N> {
     pub(super) const EMPTY: Self = Self {
         log: u8::MAX,
         cells: [Cell {
-            symbol: 0,
-            bits: 0,
             base: 0,
+            next: 0,
+            extra: 0,
+            bits: 0,
         }; N],
     };
 
     /// Read normalized counts in forward bit order. The alphabet bounds zero runs.
-    pub(super) fn load(&mut self, input: &mut &[u8], max: usize, work: &mut Work) -> Result<()> {
+    pub(super) fn load(&mut self, input: &mut &[u8], codes: &Codes, work: &mut Work) -> Result<()> {
+        let max = codes.len() - 1;
         let data = *input;
         let log = (data.first().ok_or(ErrorKind::Data)? & 15) + 5;
         let size = 1usize << log;
@@ -162,19 +251,27 @@ impl<const N: usize> Fse<N> {
         }
         *input = &data[pos.div_ceil(8)..];
         work.charge(size)?;
-        self.build(log, &counts[..symbol]);
+        self.build(log, &counts[..symbol], codes);
         Ok(())
     }
 
+    /// The cell of a state. Each state is below the table size, so the mask keeps it and removes the bounds check.
+    #[inline(always)]
+    pub(super) fn cell(&self, state: usize) -> Cell {
+        const { assert!(N.is_power_of_two()) }
+        self.cells[state & (N - 1)]
+    }
+
     /// The standard distributions fill each table at compile time.
-    pub(super) const fn predefined(counts: &[i16]) -> Self {
+    pub(super) const fn predefined(counts: &[i16], codes: &Codes) -> Self {
         let mut table = Self::EMPTY;
-        table.build(log2(N), counts);
+        table.build(log2(N), counts, codes);
         table
     }
 
-    const fn build(&mut self, log: u8, counts: &[i16]) {
+    const fn build(&mut self, log: u8, counts: &[i16], codes: &Codes) {
         let size = 1usize << log;
+        let mut symbols = [0u8; N];
         let mut next = [0u16; SYMBOLS];
         let mut high = size;
         let mut symbol = 0u8;
@@ -183,7 +280,7 @@ impl<const N: usize> Fse<N> {
             next[symbol as usize] = count.unsigned_abs();
             if count < 0 {
                 high -= 1;
-                self.cells[high].symbol = symbol;
+                symbols[high] = symbol;
             }
             symbol += 1;
         }
@@ -193,7 +290,7 @@ impl<const N: usize> Fse<N> {
         while (symbol as usize) < counts.len() {
             let mut count = counts[symbol as usize];
             while count > 0 {
-                self.cells[pos].symbol = symbol;
+                symbols[pos] = symbol;
                 loop {
                     pos = (pos + step) & (size - 1);
                     if pos < high {
@@ -206,10 +303,15 @@ impl<const N: usize> Fse<N> {
         }
         let mut i = 0;
         while i < size {
-            let cell = &mut self.cells[i];
-            let n = &mut next[cell.symbol as usize];
-            cell.bits = log - log2(*n as usize);
-            cell.base = (*n << cell.bits) - (1u16 << log);
+            let symbol = symbols[i] as usize;
+            let n = &mut next[symbol];
+            let bits = log - log2(*n as usize);
+            self.cells[i] = Cell {
+                base: codes[symbol].0,
+                extra: codes[symbol].1,
+                next: (*n << bits) - (1u16 << log),
+                bits,
+            };
             *n += 1;
             i += 1;
         }
@@ -221,7 +323,7 @@ impl<const N: usize> Fse<N> {
         mode: u8,
         input: &mut &[u8],
         defaults: &Fse<D>,
-        max: usize,
+        codes: &Codes,
         work: &mut Work,
     ) -> Result<()> {
         match mode {
@@ -231,17 +333,15 @@ impl<const N: usize> Fse<N> {
                 self.log = defaults.log;
             }
             1 => {
-                let symbol = byte(input)?;
-                if usize::from(symbol) > max {
-                    return Err(ErrorKind::Data);
-                }
+                let &(base, extra) = codes.get(usize::from(byte(input)?)).ok_or(ErrorKind::Data)?;
                 self.log = 0;
                 self.cells[0] = Cell {
-                    symbol,
+                    base,
+                    extra,
                     ..Cell::default()
                 };
             }
-            2 => self.load(input, max, work)?,
+            2 => self.load(input, codes, work)?,
             _ if self.log == u8::MAX => return Err(ErrorKind::Data),
             _ => {}
         }
@@ -280,16 +380,16 @@ impl Huffman {
         } else {
             let mut desc = take(input, usize::from(header))?;
             let mut table = Fse::<64>::EMPTY;
-            table.load(&mut desc, usize::from(HUFF_BITS), work)?;
+            table.load(&mut desc, &WEIGHTS, work)?;
             let mut bits = Bits::new(desc)?;
             let mut states = [bits.read(table.log)?, bits.read(table.log)?];
             let mut count = 0;
             loop {
                 let cell = table.cells[states[count & 1]];
-                *weights[..255].get_mut(count).ok_or(ErrorKind::Data)? = cell.symbol;
+                *weights[..255].get_mut(count).ok_or(ErrorKind::Data)? = cell.weight();
                 count += 1;
                 if usize::from(cell.bits) > bits.left() {
-                    *weights[..255].get_mut(count).ok_or(ErrorKind::Data)? = table.cells[states[count & 1]].symbol;
+                    *weights[..255].get_mut(count).ok_or(ErrorKind::Data)? = table.cells[states[count & 1]].weight();
                     break count + 1;
                 }
                 states[(count - 1) & 1] = cell.next(&mut bits)?;

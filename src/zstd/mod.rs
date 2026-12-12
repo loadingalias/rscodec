@@ -297,6 +297,7 @@ impl Decoder {
     /// Decode one complete frame. The `read` count leaves following frames or container fields unread.
     /// Supply up to [`FrameHeader::literal_bytes_max`] scratch bytes. A raw block uses none.
     /// After an error, discard partial output. The decoder can immediately start another frame.
+    /// Bytes of `output` after the written count are unspecified: fixed-width copies can change them.
     pub fn decode(
         &mut self,
         input: &[u8],

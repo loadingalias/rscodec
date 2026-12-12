@@ -48,6 +48,7 @@ A frame that names a dictionary requires its exact identifier. For a frame witho
 The decoder checks the content size and verifies every present checksum with the low 32 bits of seed-zero XXH64 from rscrypto.
 
 Output stays provisional until the frame succeeds. Discard it on any error.
+In one call, the bytes of the output after `written` are unspecified, because the decoder copies in fixed widths. A session writes only the bytes that it reports.
 The error gives the cause and compressed byte offset. A one-call decoder can start another frame immediately.
 A session repeats a terminal error until you drop it. The decoder and its caller-owned buffers can then serve another frame.
 

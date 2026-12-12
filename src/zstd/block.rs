@@ -1,19 +1,30 @@
-use super::entropy::{Bits, Fse, Huffman};
+use super::entropy::{Bits, Fse, Huffman, Reverse};
 use super::{ErrorKind, Work, byte, padded, take};
 
 type Result<T> = core::result::Result<T, ErrorKind>;
 
-const LL: Fse<64> = Fse::predefined(&[
-    4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1,
-]);
-const ML: Fse<64> = Fse::predefined(&[
-    1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1,
-]);
-const OF: Fse<32> = Fse::predefined(&[
-    1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1,
-]);
-const OFFSET_CODE_MAX: usize = 31;
+const LL: Fse<64> = Fse::predefined(
+    &[
+        4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1,
+    ],
+    &LL_CODES,
+);
+const ML: Fse<64> = Fse::predefined(
+    &[
+        1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1,
+    ],
+    &ML_CODES,
+);
+const OF: Fse<32> = Fse::predefined(
+    &[
+        1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1,
+    ],
+    &OF_CODES,
+);
+
+/// Room after a sequence for the fixed-width copies, which can write past its end.
+const WILD: usize = 32;
 
 #[derive(Debug)]
 pub(super) struct Tables {
@@ -43,9 +54,9 @@ impl Tables {
 
     pub(super) fn dictionary<'a>(&mut self, mut input: &'a [u8], work: &mut Work) -> Result<&'a [u8]> {
         self.huff.load(&mut input, work)?;
-        self.of.load(&mut input, OFFSET_CODE_MAX, work)?;
-        self.ml.load(&mut input, ML_LENGTHS.len() - 1, work)?;
-        self.ll.load(&mut input, LL_LENGTHS.len() - 1, work)?;
+        self.of.load(&mut input, &OF_CODES, work)?;
+        self.ml.load(&mut input, &ML_CODES, work)?;
+        self.ll.load(&mut input, &LL_CODES, work)?;
         let offsets = take(&mut input, 12)?;
         for (repeat, field) in self.repeats.iter_mut().zip(offsets.as_chunks::<4>().0) {
             *repeat = u32::from_le_bytes(*field) as usize;
@@ -99,44 +110,83 @@ impl Tables {
             if mode & 3 != 0 {
                 return Err(ErrorKind::Data);
             }
-            self.ll.select(mode >> 6, &mut input, &LL, LL_LENGTHS.len() - 1, work)?;
-            self.of
-                .select((mode >> 4) & 3, &mut input, &OF, OFFSET_CODE_MAX, work)?;
-            self.ml
-                .select((mode >> 2) & 3, &mut input, &ML, ML_LENGTHS.len() - 1, work)?;
-            let mut bits = Bits::new(input)?;
-            let mut ls = bits.read(self.ll.log)?;
-            let mut os = bits.read(self.of.log)?;
-            let mut ms = bits.read(self.ml.log)?;
-            for i in 1..=count {
-                let ll = self.ll.cells[ls];
-                let of = self.of.cells[os];
-                let ml = self.ml.cells[ms];
-                let offset = (1usize << of.symbol) + bits.read(of.symbol)?;
-                let (base, extra) = ML_LENGTHS[usize::from(ml.symbol)];
-                let length = base + bits.read(extra)?;
-                let (base, extra) = LL_LENGTHS[usize::from(ll.symbol)];
-                let n = base + bits.read(extra)?;
-                let distance = self.distance(offset, n)?;
-                let end = out.end(n + length, work)?;
-                let after_literals = end - length;
-                literals.copy(&mut out.buf[out.pos..after_literals])?;
-                out.pos = after_literals;
-                out.copy(distance, end)?;
-                if i != count {
-                    ls = ll.next(&mut bits)?;
-                    ms = ml.next(&mut bits)?;
-                    os = of.next(&mut bits)?;
-                }
-            }
-            if bits.left() != 0 {
-                return Err(ErrorKind::Data);
-            }
+            self.ll.select(mode >> 6, &mut input, &LL, &LL_CODES, work)?;
+            self.of.select((mode >> 4) & 3, &mut input, &OF, &OF_CODES, work)?;
+            self.ml.select((mode >> 2) & 3, &mut input, &ML, &ML_CODES, work)?;
+            self.sequences(input, count, &mut literals, out, work)?;
         }
         let end = out.end(literals.len(), work)?;
         literals.copy(&mut out.buf[out.pos..end])?;
         out.pos = end;
         Ok(())
+    }
+
+    /// Decode and run each sequence. A sequence away from every limit takes fixed-width copies.
+    /// Any other sequence takes the exact path, which charges work and finds the error of each limit.
+    fn sequences(
+        &mut self,
+        input: &[u8],
+        count: usize,
+        literals: &mut Literals<'_>,
+        out: &mut Output<'_>,
+        work: &mut Work,
+    ) -> Result<()> {
+        let mut bits = Reverse::new(input)?;
+        let mut ls = bits.read(self.ll.log);
+        let mut os = bits.read(self.of.log);
+        let mut ms = bits.read(self.ml.log);
+        bits.reload();
+        let window = usize::try_from(out.window).unwrap_or(usize::MAX);
+        let mut fast = Fast::new(out, work);
+        for i in 1..=count {
+            let ll = self.ll.cell(ls);
+            let of = self.of.cell(os);
+            let ml = self.ml.cell(ms);
+            let value = of.base as usize + bits.read(of.extra);
+            let length = ml.base as usize + bits.read(ml.extra);
+            // After a reload, the fields and three states of a sequence fit 57 bits unless the extra bits exceed 31.
+            if u32::from(of.extra) + u32::from(ml.extra) + u32::from(ll.extra) > 31 {
+                bits.reload();
+            }
+            let n = ll.base as usize + bits.read(ll.extra);
+            if bits.overflow() {
+                return Err(ErrorKind::Data);
+            }
+            let distance = self.distance(value, n)?;
+            let op = out.pos + n;
+            let end = op + length;
+            if end <= fast.end
+                && distance <= window.min(op)
+                && let Literals::Bytes { src, at, end: last } = literals
+                && n <= *last - *at
+                && *at + n + 16 <= src.len()
+            {
+                wild_literals(&src[*at..], &mut out.buf[out.pos..], n);
+                *at += n;
+                if distance >= 16 {
+                    wild_match(out.buf, op, distance, length);
+                } else {
+                    overlap_match(out.buf, op, distance, length);
+                }
+                out.pos = end;
+            } else {
+                fast.charge(out.pos, work)?;
+                let end = out.end(n + length, work)?;
+                let after_literals = end - length;
+                literals.copy(&mut out.buf[out.pos..after_literals])?;
+                out.pos = after_literals;
+                out.copy(distance, end)?;
+                fast = Fast::new(out, work);
+            }
+            if i != count {
+                ls = ll.state(&mut bits);
+                ms = ml.state(&mut bits);
+                os = of.state(&mut bits);
+                bits.reload();
+            }
+        }
+        fast.charge(out.pos, work)?;
+        if bits.finished() { Ok(()) } else { Err(ErrorKind::Data) }
     }
 
     fn literals<'a>(
@@ -165,7 +215,11 @@ impl Tables {
             return Err(ErrorKind::Data);
         }
         match kind {
-            0 => return Ok(Literals::Bytes(take(input, n)?)),
+            0 => {
+                let src = *input;
+                take(input, n)?;
+                return Ok(Literals::Bytes { src, at: 0, end: n });
+            }
             1 => {
                 return Ok(Literals::Run {
                     value: byte(input)?,
@@ -198,19 +252,107 @@ impl Tables {
                 (Bits::new(streams)?, tail),
             ])?;
         }
-        Ok(Literals::Bytes(dst))
+        // The bytes after the literals give the fixed-width copies room to read.
+        let src: &'a [u8] = scratch;
+        Ok(Literals::Bytes { src, at: 0, end: n })
+    }
+}
+
+/// The end that a sequence on the fixed-width path cannot pass, and the output that its work has not charged.
+struct Fast {
+    end: usize,
+    base: usize,
+}
+
+impl Fast {
+    /// The block maximum, the declared size, the output limit, the work budget, and the copy room.
+    fn new(out: &Output<'_>, work: &Work) -> Self {
+        let end = (out.start.saturating_add(out.maximum))
+            .min(out.limit)
+            .min(out.buf.len().saturating_sub(WILD))
+            .min(usize::try_from(out.declared).unwrap_or(usize::MAX))
+            .min(out.pos.saturating_add(usize::try_from(work.0).unwrap_or(usize::MAX)));
+        Self { end, base: out.pos }
+    }
+
+    /// Charge the output of the fixed-width path. Its end keeps the charge within the budget.
+    fn charge(&mut self, pos: usize, work: &mut Work) -> Result<()> {
+        work.charge(pos - self.base)?;
+        self.base = pos;
+        Ok(())
+    }
+}
+
+/// Copy `n` literals in 16-byte steps. `src` has `n + 16` bytes, and `dst` has room for `n + 15`.
+#[inline(always)]
+fn wild_literals(src: &[u8], dst: &mut [u8], n: usize) {
+    let mut k = 0;
+    loop {
+        dst[k..k + 16].copy_from_slice(&src[k..k + 16]);
+        k += 16;
+        if k >= n {
+            break;
+        }
+    }
+}
+
+/// Copy a match with a distance of at least 16 in 16-byte steps. Each step reads output that is already written.
+#[inline(always)]
+fn wild_match(buf: &mut [u8], op: usize, distance: usize, length: usize) {
+    let from = op - distance;
+    let mut k = 0;
+    loop {
+        buf.copy_within(from + k..from + k + 16, op + k);
+        k += 16;
+        if k >= length {
+            break;
+        }
+    }
+}
+
+/// Copy a match with a distance below 16 in 8-byte steps. A distance below 8 first spreads its pattern
+/// to a distance of at least 8 that is a multiple of it (the method of libzstd's `ZSTD_overlapCopy8`).
+#[inline(always)]
+fn overlap_match(buf: &mut [u8], op: usize, distance: usize, length: usize) {
+    const ADD: [usize; 8] = [0, 1, 2, 1, 4, 4, 4, 4];
+    const SUB: [usize; 8] = [8, 8, 8, 7, 8, 9, 10, 11];
+    let mut from = op - distance;
+    if distance < 8 {
+        for k in 0..4 {
+            buf[op + k] = buf[from + k];
+        }
+        from += ADD[distance];
+        buf.copy_within(from..from + 4, op + 4);
+        from = from + 8 - SUB[distance];
+    } else {
+        buf.copy_within(from..from + 8, op);
+        from += 8;
+    }
+    let mut to = op + 8;
+    while to < op + length {
+        buf.copy_within(from..from + 8, to);
+        from += 8;
+        to += 8;
     }
 }
 
 enum Literals<'a> {
-    Bytes(&'a [u8]),
-    Run { value: u8, left: usize },
+    /// The literals are `src[at..end]`.
+    Bytes {
+        src: &'a [u8],
+        at: usize,
+        end: usize,
+    },
+    Run {
+        value: u8,
+        left: usize,
+    },
 }
 
 impl Literals<'_> {
     fn len(&self) -> usize {
         match self {
-            Self::Bytes(s) => s.len(),
+            Self::Bytes { at, end, .. } => end - at,
             Self::Run { left, .. } => *left,
         }
     }
@@ -220,7 +362,14 @@ impl Literals<'_> {
             return Ok(());
         }
         match self {
-            Self::Bytes(s) => copy_bytes(take(s, dst.len())?, dst),
+            Self::Bytes { src, at, end } => {
+                let next = at
+                    .checked_add(dst.len())
+                    .filter(|&next| next <= *end)
+                    .ok_or(ErrorKind::Data)?;
+                copy_bytes(&src[*at..next], dst);
+                *at = next;
+            }
             Self::Run { value, left } => {
                 *left = left.checked_sub(dst.len()).ok_or(ErrorKind::Data)?;
                 dst.fill(*value);
@@ -231,13 +380,23 @@ impl Literals<'_> {
 }
 
 // Each code follows the preceding range in RFC 8878, Tables 16 and 17.
-const LL_LENGTHS: [(usize, u8); 36] = lengths(0, &[1, 1, 1, 1, 2, 2, 3, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
-const ML_LENGTHS: [(usize, u8); 53] = lengths(
+const LL_CODES: [(u32, u8); 36] = lengths(0, &[1, 1, 1, 1, 2, 2, 3, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+const ML_CODES: [(u32, u8); 53] = lengths(
     3,
     &[1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
 );
+/// Offset code `c` reads `c` extra bits above 2^c, the offset value of RFC 8878, section 3.1.1.3.2.1.1.
+const OF_CODES: [(u32, u8); 32] = {
+    let mut codes = [(0, 0); 32];
+    let mut c = 0u8;
+    while (c as usize) < codes.len() {
+        codes[c as usize] = (1 << c, c);
+        c += 1;
+    }
+    codes
+};
 
-const fn lengths<const N: usize>(mut base: usize, extra: &[u8]) -> [(usize, u8); N] {
+const fn lengths<const N: usize>(mut base: u32, extra: &[u8]) -> [(u32, u8); N] {
     let mut table = [(0, 0); N];
     let first = N - extra.len();
     let mut i = 0;

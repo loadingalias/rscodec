@@ -55,7 +55,6 @@ fn archive_frames_recover_reference_blocks_and_dictionary_matches() {
             (frame.len(), expected.len(), Status::Done)
         );
         assert_eq!(&output[..done.written], expected);
-        assert_eq!(output[done.written], 0xa5);
     }
 }
 
