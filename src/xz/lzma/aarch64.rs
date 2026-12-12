@@ -83,6 +83,15 @@ macro_rules! tree {
             tree_last!()
         )
     };
+    (4) => {
+        concat!(
+            "   mov {sym:w}, #1\n   ldrh {p:w}, [{base}, #2]\n",
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_last!()
+        )
+    };
     (6) => {
         concat!(
             "   mov {sym:w}, #1\n   ldrh {p:w}, [{base}, #2]\n",
@@ -145,21 +154,22 @@ macro_rules! update_one {
     };
 }
 
-/// A bit of the literal after a match: `{pos}` holds the shifted match byte and `{len}` the offset of the tree.
+/// A bit of the literal after a match. `{pos}` holds the shifted match byte, `{len}` the offset of the tree, `{c1}` the
+/// match bit, and `{c0}` the address of the offset and the match bit. As in the LZMA SDK, the next offset and the
+/// address of the next probability come from the bit in two steps, and the symbol scales in the load.
 macro_rules! matched_bit {
     () => {
         concat!(
-            "   lsl {pos:w}, {pos:w}, #1
-                and {t0:w}, {pos:w}, {len:w}
-                add {t2:w}, {len:w}, {t0:w}
-                add {t2:w}, {t2:w}, {sym:w}
-                add {c0}, {base}, {t2:w}, uxtw #1
-                ldrh {p:w}, [{c0}]
+            "   ldrh {p:w}, [{c0}, {sym}, lsl #1]
+                eor {t0:w}, {len:w}, {c1:w}
+                lsl {pos:w}, {pos:w}, #1
             ",
-            decide!("[{c0}]"),
-            "   adc {sym:w}, {sym:w}, {sym:w}
-                eor {t2:w}, {len:w}, {t0:w}
-                csel {len:w}, {t0:w}, {t2:w}, hs
+            decide!("[{c0}, {sym}, lsl #1]"),
+            "   csel {len:w}, {c1:w}, {t0:w}, hs
+                and {c1:w}, {pos:w}, {len:w}
+                add {c0}, {base}, {len}, lsl #1
+                add {c0}, {c0}, {c1}, lsl #1
+                adc {sym:w}, {sym:w}, {sym:w}
             "
         )
     };
@@ -202,20 +212,24 @@ macro_rules! length {
     };
 }
 
-/// The bits of a reverse tree at `{base}`, least significant first. `{pos}` holds the count. The symbol goes to `{t0}`.
+/// The bits of a reverse tree at `{base}`, least significant first, into `{t0}`. `{pos}` holds the count. A reverse
+/// tree indexes its probabilities as a tree does, so its bits load both children early. Only the symbol reverses.
 macro_rules! reverse {
-    ($loop:literal) => {
+    () => {
         concat!(
-            "   mov {sym:w}, #1\n",
-            $loop,
-            ":\n   ldrh {p:w}, [{base}, {sym}, lsl #1]\n",
-            decide!("[{base}, {sym}, lsl #1]"),
-            "   adc {sym:w}, {sym:w}, {sym:w}
+            "   mov {sym:w}, #1
+                ldrh {p:w}, [{base}, #2]
                 subs {pos}, {pos}, #1
-                b.ne ",
-            $loop,
-            "b
-                rbit {t0:w}, {sym:w}
+                b.eq 39f
+            38:
+            ",
+            tree_bit!(),
+            "   subs {pos}, {pos}, #1
+                b.ne 38b
+            39:
+            ",
+            tree_last!(),
+            "   rbit {t0:w}, {sym:w}
                 clz {t2:w}, {sym:w}
                 add {t2:w}, {t2:w}, #1
                 lsr {t0:w}, {t0:w}, {t2:w}
@@ -326,7 +340,11 @@ pub(super) fn symbols(
             "   add {t2}, {t1}, {t2}",
             "   csel {t1}, {t1}, {t2}, hi",
             "   ldurb {pos:w}, [{t1}, #-1]",
+            "   lsl {pos:w}, {pos:w}, #1",
             "   mov {len:w}, #0x100",
+            "   and {c1:w}, {pos:w}, {len:w}",
+            "   add {c0}, {base}, {len}, lsl #1",
+            "   add {c0}, {c0}, {c1}, lsl #1",
             "   mov {sym:w}, #1",
             matched_bit!(),
             matched_bit!(),
@@ -380,8 +398,9 @@ pub(super) fn symbols(
             "   sub {t0}, {c0}, {rep0}",
             "   add {base}, {model}, {t0}, lsl #1",
             "   add {base}, {base}, #{special}",
-            reverse!("34"),
-            "   add {rep0}, {c0}, {t0}",
+            "   mov {rep0}, {c0}",
+            reverse!(),
+            "   add {rep0}, {rep0}, {t0}",
             "   b 18f",
             // After a normalization the range has eight low zero bits, so eight halvings are exact. While the code is
             // below the range, the portable loop then normalizes once in each eight bits and takes the same bits, so
@@ -427,11 +446,12 @@ pub(super) fn symbols(
             "   subs {pos}, {pos}, #1",
             "   b.ne 32b",
             "37:",
-            "   add {c0}, {c0}, {c1}, lsl #4",
+            "   add {rep0}, {c0}, {c1}, lsl #4",
             "   add {base}, {model}, #{align}",
-            "   mov {pos}, #4",
-            reverse!("35"),
-            "   add {rep0}, {c0}, {t0}",
+            tree!(4),
+            "   rbit {t0:w}, {sym:w}",
+            "   lsr {t0:w}, {t0:w}, #28",
+            "   add {rep0}, {rep0}, {t0}",
             "   b 18f",
             // A match at one of the last four distances.
             "12:",
@@ -502,31 +522,37 @@ pub(super) fn symbols(
             "   sub {t0}, {op}, {t1}",
             "   cmp {rep0}, {t0}",
             "   b.hs 91f",
+            // One byte at a time: a byte load of a recent byte store forwards, and a wider load of narrower stores
+            // waits for them. The previous byte stays in its register.
+            "   cbz {rep0}, 72f",
             "   sub {t1}, {op}, {rep0}",
             "   sub {t1}, {t1}, #1",
-            // Eight bytes at a time when the source ends at least eight bytes before each store.
-            "   cmp {rep0}, #7",
-            "   ccmp {len}, #8, #0, hs",
-            "   b.lo 70f",
-            "   add {t2}, {op}, {len}",
-            "   sub {t2}, {t2}, #8",
-            "71:",
-            "   ldr {t0}, [{t1}], #8",
-            "   str {t0}, [{op}], #8",
-            "   cmp {op}, {t2}",
-            "   b.lo 71b",
-            "   sub {t1}, {t2}, {rep0}",
-            "   ldur {t0}, [{t1}, #-1]",
-            "   str {t0}, [{t2}]",
-            "   add {op}, {t2}, #8",
-            "   ldurb {previous:w}, [{op}, #-1]",
-            "   b 2b",
             "70:",
-            "   ldrb {t0:w}, [{t1}], #1",
-            "   strb {t0:w}, [{op}], #1",
+            "   ldrb {previous:w}, [{t1}], #1",
+            "   strb {previous:w}, [{op}], #1",
             "   subs {len}, {len}, #1",
             "   b.ne 70b",
-            "   ldurb {previous:w}, [{op}, #-1]",
+            "   b 2b",
+            // At distance one, the previous byte repeats: eight copies at a time, and a last store that ends at the
+            // end of the match.
+            "72:",
+            "   cmp {len}, #8",
+            "   b.lo 74f",
+            "   mov {t0}, #0x0101010101010101",
+            "   mul {t0}, {previous}, {t0}",
+            "   add {t2}, {op}, {len}",
+            "   sub {t2}, {t2}, #8",
+            "73:",
+            "   str {t0}, [{op}], #8",
+            "   cmp {op}, {t2}",
+            "   b.lo 73b",
+            "   str {t0}, [{t2}]",
+            "   add {op}, {t2}, #8",
+            "   b 2b",
+            "74:",
+            "   strb {previous:w}, [{op}], #1",
+            "   subs {len}, {len}, #1",
+            "   b.ne 74b",
             "   b 2b",
             "90:",
             "   mov {len}, #0",

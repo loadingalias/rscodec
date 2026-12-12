@@ -264,3 +264,7 @@ opt-level = 3
 
 [profile.test.package.mbrotli]
 opt-level = 3
+
+# The XZ oracle of tests/xz.rs encodes each property set at preset 6.
+[profile.test.package.lzma-turbo]
+opt-level = 3
