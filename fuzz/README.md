@@ -112,6 +112,7 @@ or timed out. AddressSanitizer does not instrument the instructions of the kerne
 
 On Xeon 6975P-C at `7dea0c4`, one call ran the x86-64 kernel, with BMI2 and SSSE3, under the same conditions. The target completed
 2,620,854 runs with a final corpus of 516 entries, and no input failed, ran out of memory, or timed out.
+At `13d59c3`, the kernel also decodes fixed-code blocks. The same run completed 2,724,831 runs with a final corpus of 466 entries, with no failure.
 
 ## Brotli
 
