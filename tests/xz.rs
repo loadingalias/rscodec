@@ -398,7 +398,8 @@ fn mixed() -> Vec<u8> {
     for i in 0..16_384u32 {
         plain.extend_from_slice(&(i ^ (next() >> 28)).to_le_bytes());
     }
-    plain.extend([0; 2000]);
+    // A run of a byte that no fresh or reused window holds: copies at distance one repeat it.
+    plain.extend([0xa5; 2000]);
     plain.extend_from_within(..40_000);
     plain
 }

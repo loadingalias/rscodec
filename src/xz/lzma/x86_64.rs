@@ -25,7 +25,7 @@ struct Context {
     op_end: usize,
     model: *mut Model,
     literals: *mut u16,
-    /// The match byte of a literal after a match, shifted for its next bit. The bits left of a reverse tree.
+    /// The match byte of a literal after a match. The bits left of a reverse tree.
     matched: usize,
     /// The probabilities of the literal after a match.
     literal_base: usize,
@@ -193,17 +193,20 @@ macro_rules! update_one {
 }
 
 /// A bit of the literal after a match. `{c0}` holds the offset of the tree, `{c1}` the match bit, and `{base}` the
-/// address of both. As in the LZMA SDK, the next offset and the next address come from the bit in a few steps.
+/// address of both. As in the LZMA SDK, the next offset and the next address come from the bit in a few steps. The
+/// match byte shifted by `$next` has the match bit of the next bit at bit 8.
 macro_rules! matched_bit {
-    () => {
+    ($next:literal) => {
         concat!(
             "   movzx {p:e}, word ptr [{base} + {sym}*2]
                 xor {c0:e}, {c1:e}
-                shl qword ptr [{ctx} + {matched}], 1
             ",
             decide!("   cmovae {c0:e}, {c1:e}\n"),
             settle!("[{base} + {sym}*2]"),
             "   mov {c1:e}, dword ptr [{ctx} + {matched}]
+                shl {c1:e}, ",
+            $next,
+            "
                 and {c1:e}, {c0:e}
                 mov {base}, qword ptr [{ctx} + {literal_base}]
                 lea {base}, [{base} + {c0}*2]
@@ -392,23 +395,22 @@ pub(super) fn symbols(
             "   cmp {p}, qword ptr [{ctx} + {reps}]",
             "   cmovbe {len}, rcx",
             "   movzx {len:e}, byte ptr [{len} - 1]",
-            "   add {len:e}, {len:e}",
             "   mov qword ptr [{ctx} + {matched}], {len}",
             "   mov qword ptr [{ctx} + {literal_base}], {base}",
             "   mov {c0:e}, 0x100",
-            "   mov {c1:e}, {len:e}",
+            "   lea {c1:e}, [{len} + {len}]",
             "   and {c1:e}, {c0:e}",
             "   lea {base}, [{base} + {c0}*2]",
             "   lea {base}, [{base} + {c1}*2]",
             "   mov {sym:e}, 1",
-            matched_bit!(),
-            matched_bit!(),
-            matched_bit!(),
-            matched_bit!(),
-            matched_bit!(),
-            matched_bit!(),
-            matched_bit!(),
-            matched_bit!(),
+            matched_bit!("2"),
+            matched_bit!("3"),
+            matched_bit!("4"),
+            matched_bit!("5"),
+            matched_bit!("6"),
+            matched_bit!("7"),
+            matched_bit!("8"),
+            matched_bit!("9"),
             "   jmp 3b",
             // A match.
             "6:",
@@ -617,17 +619,18 @@ pub(super) fn symbols(
             "   jae 91f",
             // One byte at a time: a byte load of a recent byte store forwards, and a wider load of narrower stores
             // waits for them.
+            // One index counts up to zero for both the source and the destination.
             "   test {p}, {p}",
             "   jz 72f",
             "   mov rcx, {op}",
             "   sub rcx, {p}",
-            "   dec rcx",
+            "   lea rcx, [rcx + {len} - 1]",
+            "   add {op}, {len}",
+            "   neg {len}",
             "70:",
-            "   movzx {bnd:e}, byte ptr [rcx]",
-            "   inc rcx",
-            "   mov byte ptr [{op}], {bnd:l}",
-            "   inc {op}",
-            "   dec {len}",
+            "   movzx {bnd:e}, byte ptr [rcx + {len}]",
+            "   mov byte ptr [{op} + {len}], {bnd:l}",
+            "   inc {len}",
             "   jnz 70b",
             "   mov qword ptr [{ctx} + {previous}], {bnd}",
             "   jmp 2b",
