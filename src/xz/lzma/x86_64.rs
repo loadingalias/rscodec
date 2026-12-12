@@ -1,6 +1,7 @@
 //! The x86-64 kernel of the LZMA symbol loop. It decodes the symbols of the portable loop in the same order, with the
 //! same probabilities and the same output, while each symbol has its input and its longest copy. It uses only the
-//! instructions of the x86-64 baseline, and only its operands: the allocator can give a `reg` operand `rbx`.
+//! instructions of the x86-64 baseline, and only its operands: the allocator can give a `reg` operand `rbx`. Its
+//! fourteen operands take each register but `rbp` and `rsp`.
 
 use core::{arch::asm, mem::offset_of, ptr};
 
@@ -10,7 +11,6 @@ use super::{AFTER_LITERAL, LITERAL_CONTEXT_WORDS, LONGEST, LOOKAHEAD, Length, Mo
 #[repr(C)]
 struct Context {
     reps: [usize; 4],
-    state: usize,
     /// The byte before `op`: the literal context.
     previous: usize,
     /// The address of the window, for the position of a byte. The kernel reads the window through `op`.
@@ -313,7 +313,6 @@ pub(super) fn symbols(
     let window = bytes.as_mut_ptr();
     let mut context = Context {
         reps: s.reps,
-        state: s.state,
         previous: usize::from(s.previous),
         window: window.addr(),
         size,
@@ -342,8 +341,8 @@ pub(super) fn symbols(
     unsafe {
         asm!(
             "   .p2align 6",
-            // A symbol needs its input and the room for its longest copy. `{c1}` gets the position state, `{sym}` the
-            // state, and `{c0}` the index of both.
+            // A symbol needs its input and the room for its longest copy. `{c1}` gets the position state, and `{c0}`
+            // its index with the state.
             "2:",
             "   cmp {ip}, qword ptr [{ctx} + {ip_end}]",
             "   ja 90f",
@@ -352,8 +351,7 @@ pub(super) fn symbols(
             "   mov {c1}, {op}",
             "   sub {c1}, qword ptr [{ctx} + {offset_base}]",
             "   and {c1}, qword ptr [{ctx} + {pb}]",
-            "   mov {sym}, qword ptr [{ctx} + {state}]",
-            "   mov {c0}, {sym}",
+            "   mov {c0}, {state}",
             "   shl {c0}, 4",
             "   add {c0}, {c1}",
             "   mov {base}, qword ptr [{ctx} + {model}]",
@@ -369,7 +367,7 @@ pub(super) fn symbols(
             "   lea {len}, [{len} + {len}*2]",
             "   mov {base}, qword ptr [{ctx} + {literals}]",
             "   add {base}, {len}",
-            "   cmp {sym}, 7",
+            "   cmp {state}, 7",
             "   jae 40f",
             tree!(8),
             "3:",
@@ -377,10 +375,8 @@ pub(super) fn symbols(
             "   inc {op}",
             "   movzx {sym:e}, {sym:l}",
             "   mov qword ptr [{ctx} + {previous}], {sym}",
-            "   mov {sym}, qword ptr [{ctx} + {state}]",
             "   mov rcx, qword ptr [{ctx} + {after_literal}]",
-            "   movzx {len:e}, byte ptr [rcx + {sym}]",
-            "   mov qword ptr [{ctx} + {state}], {len}",
+            "   movzx {state:e}, byte ptr [rcx + {state}]",
             "   jmp 2b",
             // A literal after a match takes the probabilities of the byte at the last distance until a bit differs.
             "40:",
@@ -413,7 +409,7 @@ pub(super) fn symbols(
             // A match.
             "6:",
             update_one!("[{base} + {c0}*2 + {is_match}]"),
-            branch!("[{base} + {sym}*2 + {is_rep}]", "12f"),
+            branch!("[{base} + {state}*2 + {is_rep}]", "12f"),
             length!(
                 "[{base} + {len_choice}]",
                 "[{base} + {len_second}]",
@@ -432,10 +428,9 @@ pub(super) fn symbols(
             "   mov rcx, qword ptr [{ctx} + {reps}]",
             "   mov qword ptr [{ctx} + {reps} + 8], rcx",
             "   mov ecx, 10",
-            "   mov {p:e}, 7",
-            "   cmp qword ptr [{ctx} + {state}], 7",
-            "   cmovae {p:e}, ecx",
-            "   mov qword ptr [{ctx} + {state}], {p}",
+            "   cmp {state}, 7",
+            "   mov {state:e}, 7",
+            "   cmovae {state:e}, ecx",
             // The distance: a slot, then reverse-tree bits or direct bits and four align bits. The kernel adds them
             // in `reps[0]`, because the tree bits use each register.
             "   mov ecx, 3",
@@ -542,17 +537,16 @@ pub(super) fn symbols(
             "35:",
             "   mov {len}, qword ptr [{ctx} + {length}]",
             "   jmp 19f",
-            // A match at one of the last four distances. `{sym}` holds the state.
+            // A match at one of the last four distances.
             "12:",
-            update_one!("[{base} + {sym}*2 + {is_rep}]"),
-            branch!("[{base} + {sym}*2 + {is_rep0}]", "13f"),
+            update_one!("[{base} + {state}*2 + {is_rep}]"),
+            branch!("[{base} + {state}*2 + {is_rep0}]", "13f"),
             branch!("[{base} + {c0}*2 + {is_rep0_long}]", "14f"),
             // One byte at the last distance.
             "   mov ecx, 11",
-            "   mov {p:e}, 9",
-            "   cmp {sym}, 7",
-            "   cmovae {p:e}, ecx",
-            "   mov qword ptr [{ctx} + {state}], {p}",
+            "   cmp {state}, 7",
+            "   mov {state:e}, 9",
+            "   cmovae {state:e}, ecx",
             "   mov rcx, {op}",
             "   sub rcx, qword ptr [{ctx} + {window}]",
             "   mov {p}, qword ptr [{ctx} + {reps}]",
@@ -569,8 +563,8 @@ pub(super) fn symbols(
             "   mov {len:e}, 1",
             "   jmp 91f",
             "13:",
-            update_one!("[{base} + {sym}*2 + {is_rep0}]"),
-            branch!("[{base} + {sym}*2 + {is_rep1}]", "15f"),
+            update_one!("[{base} + {state}*2 + {is_rep0}]"),
+            branch!("[{base} + {state}*2 + {is_rep1}]", "15f"),
             "   mov rcx, qword ptr [{ctx} + {reps} + 8]",
             "   mov {p}, qword ptr [{ctx} + {reps}]",
             "   mov qword ptr [{ctx} + {reps} + 8], {p}",
@@ -580,14 +574,14 @@ pub(super) fn symbols(
             update_one!("[{base} + {c0}*2 + {is_rep0_long}]"),
             "   jmp 17f",
             "15:",
-            update_one!("[{base} + {sym}*2 + {is_rep1}]"),
-            branch!("[{base} + {sym}*2 + {is_rep2}]", "16f"),
+            update_one!("[{base} + {state}*2 + {is_rep1}]"),
+            branch!("[{base} + {state}*2 + {is_rep2}]", "16f"),
             "   mov rcx, qword ptr [{ctx} + {reps} + 16]",
             "   mov {p}, qword ptr [{ctx} + {reps} + 8]",
             "   mov qword ptr [{ctx} + {reps} + 16], {p}",
             "   jmp 24f",
             "16:",
-            update_one!("[{base} + {sym}*2 + {is_rep2}]"),
+            update_one!("[{base} + {state}*2 + {is_rep2}]"),
             "   mov rcx, qword ptr [{ctx} + {reps} + 24]",
             "   mov {p}, qword ptr [{ctx} + {reps} + 16]",
             "   mov qword ptr [{ctx} + {reps} + 24], {p}",
@@ -599,10 +593,9 @@ pub(super) fn symbols(
             "   mov qword ptr [{ctx} + {reps}], rcx",
             "17:",
             "   mov ecx, 11",
-            "   mov {p:e}, 8",
-            "   cmp {sym}, 7",
-            "   cmovae {p:e}, ecx",
-            "   mov qword ptr [{ctx} + {state}], {p}",
+            "   cmp {state}, 7",
+            "   mov {state:e}, 8",
+            "   cmovae {state:e}, ecx",
             length!(
                 "[{base} + {rep_choice}]",
                 "[{base} + {rep_second}]",
@@ -669,6 +662,7 @@ pub(super) fn symbols(
             op = inout(reg) op,
             rng = inout(reg) range.range,
             code = inout(reg) range.code,
+            state = inout(reg) s.state,
             len = out(reg) length,
             ctx = in(reg) &raw mut context,
             p = out(reg) _,
@@ -679,7 +673,6 @@ pub(super) fn symbols(
             c1 = out(reg) _,
             out("rcx") _,
             reps = const offset_of!(Context, reps),
-            state = const offset_of!(Context, state),
             previous = const offset_of!(Context, previous),
             window = const offset_of!(Context, window),
             size = const offset_of!(Context, size),
@@ -719,7 +712,6 @@ pub(super) fn symbols(
     range.at = ip.addr() - data.addr();
     s.at = op.addr() - window.addr();
     s.reps = context.reps;
-    s.state = context.state;
     s.previous = context.previous.to_le_bytes()[0];
     length
 }
