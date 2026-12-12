@@ -833,6 +833,10 @@ Xeon compared four forms with the Rust fixed loop of `3a13ebc` on 47 level-1 cel
 | First byte, 128 | 0.967, 1.166 | 0.960 | 0.994 | 0 |
 
 The worst binary cells are `osdb`, which gave up its lead: its projected ratio went from 0.86 to 0.89 to about 1.00. With the first byte and 128, `mozilla`, `ooffice`, and `sao` at 64 KiB and 1 MiB took 0.963 to 0.968. [All rows](results/c311-deflate-group-skip-paired.csv)
+
+The screen of the 18 open cells then ran on Xeon at `13d59c3`, with both kernels and the method above.
+It recorded 5 wins, 4 ties, and 9 losses, and no cell over 5%. Before the kernels it recorded 2 wins, 2 ties, and 14 losses, with 8 cells over 5%.
+The closest cells were level-1 `ooffice` against libdeflate, at 1.048 for 1 MiB and 1.045 for 64 KiB. [All 552 runs](results/c311-deflate-screen8-kernels-xeon.csv)
 ## DEFLATE Buffer Alignment
 
 The DEFLATE benchmarks align caller inputs, outputs, and retained history to 64 bytes.
