@@ -37,10 +37,6 @@ const TOP: u32 = 1 << 24;
 /// The shortest match.
 const SHORTEST: usize = 2;
 
-/// The longest match: the shortest plus the largest symbol of the high length tree.
-#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
-const LONGEST: usize = SHORTEST + 16 + 255;
-
 /// The values of the symbol loop between two symbols, which a kernel continues.
 #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
 struct Symbols {
@@ -122,7 +118,23 @@ fn back(at: usize, distance: usize, size: usize) -> usize {
 fn copy(bytes: &mut [u8], size: usize, at: usize, distance: usize, length: usize) {
     let from = back(at, distance, size);
     if length <= size - from {
-        if length > 32 && distance >= length && from < at {
+        if from < at && distance < length {
+            // The bytes repeat with the period `distance`. Each step copies a whole number of periods, all written
+            // already, to a target that they no longer overlap.
+            if distance == 1 {
+                let byte = bytes[from];
+                bytes[at..at + length].fill(byte);
+                return;
+            }
+            let mut done = 0;
+            while done < length {
+                let n = (distance + done).min(length - done);
+                bytes.copy_within(from..from + n, at + done);
+                done += n;
+            }
+            return;
+        }
+        if length > 32 {
             bytes.copy_within(from..from + length, at);
             return;
         }
@@ -442,8 +454,8 @@ impl Lzma {
             (0, false) => 0,
             _ => bytes[back(at, 1, size)],
         };
-        // The kernel decodes while each symbol has its input and the room for its longest copy. It returns the
-        // length of a copy whose distance needs the check and the ring copy of the loop below.
+        // The kernel decodes while each symbol has its input and room for a byte. It returns the length of a copy whose
+        // distance needs the check and the ring copy of the loop below, or which passes the room.
         #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
         if state < STATES && [rep0, rep1, rep2, rep3].iter().all(|&rep| rep < size) && literals.len() >= (lp + 1) << lc
         {
@@ -458,7 +470,7 @@ impl Lzma {
                 pb,
                 position_base: self.position_base,
             };
-            while data.len() - range.at >= LOOKAHEAD && end - s.at >= LONGEST {
+            while data.len() - range.at >= LOOKAHEAD && s.at < end {
                 let length = symbols(&mut range, model, literals, bytes, &mut s);
                 if length == 0 {
                     break;
@@ -466,8 +478,10 @@ impl Lzma {
                 if s.reps[0] >= if full { size } else { s.at } {
                     return Err(ErrorKind::Data);
                 }
-                copy(bytes, size, s.at, s.reps[0] + 1, length);
-                s.at += length;
+                let take = length.min(end - s.at);
+                copy(bytes, size, s.at, s.reps[0] + 1, take);
+                s.at += take;
+                self.pending = length - take;
                 s.previous = bytes[s.at - 1];
             }
             (at, state, [rep0, rep1, rep2, rep3], previous) = (s.at, s.state, s.reps, s.previous);

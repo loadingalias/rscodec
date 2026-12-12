@@ -5,7 +5,7 @@
 
 use core::{arch::asm, mem::offset_of, ptr};
 
-use super::{AFTER_LITERAL, LITERAL_CONTEXT_WORDS, LONGEST, LOOKAHEAD, Length, Model, Range, STATES, Symbols};
+use super::{AFTER_LITERAL, LITERAL_CONTEXT_WORDS, LOOKAHEAD, Length, Model, Range, STATES, Symbols};
 
 /// The values that the kernel keeps in memory, because the registers hold the hot values.
 #[repr(C)]
@@ -301,8 +301,8 @@ macro_rules! direct_first {
     };
 }
 
-/// Decodes symbols until the input of the next symbol or the room for its longest copy may end, or until a copy needs
-/// the distance check and the ring copy of the portable loop. Returns the length of that copy, or zero.
+/// Decodes symbols until the input of the next symbol may end or the room ends, or until a copy needs the distance check
+/// and the ring copy of the portable loop or passes the room. Returns the length of that copy, or zero.
 #[expect(
     unsafe_code,
     reason = "the kernel reads and writes only the input, the model, the literals, the window, and its context"
@@ -317,7 +317,7 @@ pub(super) fn symbols(
 ) -> usize {
     let size = bytes.len();
     assert!(range.at <= range.data.len() && range.data.len() - range.at >= LOOKAHEAD);
-    assert!(s.at <= s.end && s.end <= size && s.end - s.at >= LONGEST);
+    assert!(s.at < s.end && s.end <= size);
     assert!(s.state < STATES && s.reps.iter().all(|&rep| rep < size));
     assert!(s.lc <= 8 && s.lp < 16 && s.pb < 16 && literals.len() >= (s.lp + 1) << s.lc);
     let data = range.data.as_ptr();
@@ -331,7 +331,7 @@ pub(super) fn symbols(
         literal: ((0x200 << (s.lp + 1).trailing_zeros()) << s.lc) - 0x1ff + s.lc,
         pb: s.pb,
         ip_end: data.addr() + range.data.len() - LOOKAHEAD,
-        op_end: window.addr() + s.end - LONGEST,
+        op_end: window.addr() + s.end,
         model: ptr::from_mut(model),
         literals: literals.as_mut_ptr().cast(),
         after_literal: AFTER_LITERAL.as_ptr(),
@@ -342,8 +342,8 @@ pub(super) fn symbols(
     let mut op = window.wrapping_add(s.at);
     let length: usize;
     // SAFETY: each symbol starts with at least `LOOKAHEAD` input bytes, and a symbol reads at most that many, so each
-    // input read lies in `range.data`. Each symbol starts with at least `LONGEST` bytes of room before `s.end`, and a
-    // symbol writes at most that many, so each write lies in `bytes`. A probability index lies in its array of the
+    // input read lies in `range.data`. Each symbol starts with room for a byte before `s.end`, and it writes one byte or a
+    // copy that fits the room, so each write lies in `bytes`. A probability index lies in its array of the
     // model: the state is below `STATES`, the position is below 16, and each tree index is below the size of its tree.
     // A literal context is below `(lp + 1) << lc`, the count of `literals`. A copy reads from `at - rep0 - 1` only
     // when `rep0 < at`. The byte before a matched literal lies in the ring, because each repeated distance is below
@@ -351,13 +351,13 @@ pub(super) fn symbols(
     unsafe {
         asm!(
             "   .p2align 6",
-            // A symbol needs its input and the room for its longest copy. `{c1}` gets the position state, and `{c0}`
+            // A symbol needs its input and room for a byte. `{c1}` gets the position state, and `{c0}`
             // its index with the state.
             "2:",
             "   cmp {ip}, qword ptr [{ctx} + {ip_end}]",
             "   ja 90f",
             "   cmp {op}, qword ptr [{ctx} + {op_end}]",
-            "   ja 90f",
+            "   jae 90f",
             "   mov {c1}, {op}",
             "   sub {c1}, qword ptr [{ctx} + {offset_base}]",
             "   and {c1}, qword ptr [{ctx} + {pb}]",
@@ -632,7 +632,8 @@ pub(super) fn symbols(
                 "26",
                 "27"
             ),
-            // The copy of a match. A distance at or past `at` needs the check and the ring copy of the portable loop.
+            // The copy of a match. A distance at or past `at` needs the check and the ring copy of the portable loop, and
+            // a copy past the room needs its pending bytes.
             "18:",
             "   mov {p}, qword ptr [{ctx} + {reps}]",
             "19:",
@@ -641,6 +642,10 @@ pub(super) fn symbols(
             "   sub rcx, qword ptr [{ctx} + {window}]",
             "   cmp {p}, rcx",
             "   jae 91f",
+            "   mov rcx, qword ptr [{ctx} + {op_end}]",
+            "   sub rcx, {op}",
+            "   cmp {len}, rcx",
+            "   ja 91f",
             // One byte at a time: a byte load of a recent byte store forwards, and a wider load of narrower stores
             // waits for them.
             // One index counts up to zero for both the source and the destination.

@@ -1,6 +1,6 @@
 //! Decodes each input as an XZ stream in two ways: one call, which runs the symbol kernel where the target has one,
-//! and a session of 7-byte pieces and 1-byte outputs, which runs only the portable loop. Both ways must give the same
-//! bytes and the same end.
+//! and a session of 7-byte pieces and 1-byte outputs. A kernel needs 21 input bytes, so the session decodes nearly each
+//! symbol in the portable loop. Both ways must give the same bytes and the same end.
 
 #![no_main]
 

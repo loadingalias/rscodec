@@ -3,7 +3,7 @@
 
 use core::{arch::asm, mem::offset_of, ptr};
 
-use super::{LITERAL_CONTEXT_WORDS, LONGEST, LOOKAHEAD, Length, Model, Range, STATES, Symbols};
+use super::{LITERAL_CONTEXT_WORDS, LOOKAHEAD, Length, Model, Range, STATES, Symbols};
 
 /// The values that the kernel reads from memory, because the registers hold the hot values.
 #[repr(C)]
@@ -280,8 +280,8 @@ macro_rules! direct_first {
     };
 }
 
-/// Decodes symbols until the input of the next symbol or the room for its longest copy may end, or until a copy needs
-/// the distance check and the ring copy of the portable loop. Returns the length of that copy, or zero.
+/// Decodes symbols until the input of the next symbol may end or the room ends, or until a copy needs the distance check
+/// and the ring copy of the portable loop or passes the room. Returns the length of that copy, or zero.
 #[expect(
     unsafe_code,
     reason = "the kernel reads and writes only the input, the model, the literals, and the window"
@@ -296,7 +296,7 @@ pub(super) fn symbols(
 ) -> usize {
     let size = bytes.len();
     assert!(range.at <= range.data.len() && range.data.len() - range.at >= LOOKAHEAD);
-    assert!(s.at <= s.end && s.end <= size && s.end - s.at >= LONGEST);
+    assert!(s.at < s.end && s.end <= size);
     assert!(s.state < STATES && s.reps.iter().all(|&rep| rep < size));
     assert!(s.lc <= 8 && s.lp < 16 && s.pb < 16 && literals.len() >= (s.lp + 1) << s.lc);
     let data = range.data.as_ptr();
@@ -315,8 +315,8 @@ pub(super) fn symbols(
     let mut previous = usize::from(s.previous);
     let length: usize;
     // SAFETY: each symbol starts with at least `LOOKAHEAD` input bytes, and a symbol reads at most that many, so each
-    // input read lies in `range.data`. Each symbol starts with at least `LONGEST` bytes of room before `s.end`, and a
-    // symbol writes at most that many, so each write lies in `bytes`. A probability index lies in its array of the
+    // input read lies in `range.data`. Each symbol starts with room for a byte before `s.end`, and it writes one byte or a
+    // copy that fits the room, so each write lies in `bytes`. A probability index lies in its array of the
     // model: the state is below `STATES`, the position is below 16, and each tree index is below the size of its tree.
     // A literal context is below `(lp + 1) << lc`, the count of `literals`. A copy reads from `at - rep0 - 1` only
     // when `rep0 < at`. The byte before a matched literal lies in the ring, because each repeated distance is below
@@ -324,11 +324,11 @@ pub(super) fn symbols(
     unsafe {
         asm!(
             "   .p2align 6",
-            // A symbol needs its input and the room for its longest copy.
+            // A symbol needs its input and room for a byte.
             "2:",
             "   cmp {ip}, {ip_end}",
             "   ccmp {op}, {op_end}, #2, ls",
-            "   b.hi 90f",
+            "   b.hs 90f",
             "   sub {t0}, {op}, {offset_base}",
             "   and {pos}, {t0}, {pb}",
             "   add {c0}, {pos}, {state}, lsl #4",
@@ -554,13 +554,17 @@ pub(super) fn symbols(
                 "25",
                 "26"
             ),
-            // The copy of a match. A distance at or past `at` needs the check and the ring copy of the portable loop.
+            // The copy of a match. A distance at or past `at` needs the check and the ring copy of the portable loop, and
+            // a copy past the room needs its pending bytes.
             "18:",
             "   add {len}, {len}, #2",
             "   ldr {t1}, [{frame}, #{window}]",
             "   sub {t0}, {op}, {t1}",
             "   cmp {rep0}, {t0}",
             "   b.hs 91f",
+            "   sub {t0}, {op_end}, {op}",
+            "   cmp {len}, {t0}",
+            "   b.hi 91f",
             // One byte at a time: a byte load of a recent byte store forwards, and a wider load of narrower stores
             // waits for them. The previous byte stays in its register.
             "   cbz {rep0}, 72f",
@@ -606,7 +610,7 @@ pub(super) fn symbols(
             previous = inout(reg) previous,
             len = out(reg) length,
             ip_end = in(reg) data.wrapping_add(range.data.len() - LOOKAHEAD),
-            op_end = in(reg) window.wrapping_add(s.end - LONGEST),
+            op_end = in(reg) window.wrapping_add(s.end),
             offset_base = in(reg) window.addr().wrapping_sub(s.position_base),
             literal = in(reg) literal,
             model = in(reg) ptr::from_mut(model),
