@@ -817,6 +817,22 @@ Xeon ran a version of the kernel that also had a fixed-code form, against the Ru
 
 Against the screen at eight positions, the two `x-ray` cells project to 0.999 and 1.005 of libdeflate. The level-1 binary cells project to 1.049 to 1.073.
 The fixed-code form gained nothing, so fixed-code blocks keep the Rust loop. [Paired rows](results/c311-deflate-x86-kernel-paired.csv)
+
+## Skip of the Four-Literal Group on Binary Input
+
+At `13d59c3`, the x86-64 kernel also decodes fixed-code blocks. A group that fails because its first codeword starts with 11, a literal from 144, skips the group for the next 128 literal pairs of the block.
+Binary input refuses most groups, and text accepts most of them. Only the first byte is a reliable signal: after a 7-bit length code, the later bytes are not at codeword boundaries.
+Xeon compared four forms with the Rust fixed loop of `3a13ebc` on 47 level-1 cells, paired as above. The last column projects each form against the level-1 screen of `70fb79c`.
+
+| Signal, skip | Binary at 64 KiB and 1 MiB, median and worst | Text at 64 KiB and 1 MiB, median | Text at 512 B and 4 KiB, median | Cells over 5% |
+| --- | --- | --- | --- | ---: |
+| Rust loop, no skip | — | — | — | 10 of 47 |
+| Any byte, 8 | 0.990, 1.112 | 1.011 | 1.026 | 6 |
+| Any byte, 32 | 0.969, 1.153 | 0.994 | 1.047 | 1 |
+| First byte, 32 | 0.982, 1.150 | 0.961 | 0.991 | 4 |
+| First byte, 128 | 0.967, 1.166 | 0.960 | 0.994 | 0 |
+
+The worst binary cells are `osdb`, which gave up its lead: its projected ratio went from 0.86 to 0.89 to about 1.00. With the first byte and 128, `mozilla`, `ooffice`, and `sao` at 64 KiB and 1 MiB took 0.963 to 0.968. [All rows](results/c311-deflate-group-skip-paired.csv)
 ## DEFLATE Buffer Alignment
 
 The DEFLATE benchmarks align caller inputs, outputs, and retained history to 64 bytes.
