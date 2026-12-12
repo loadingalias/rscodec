@@ -449,6 +449,7 @@ pub(super) fn symbols(
             tree!(6),
             "   lea {len}, [{sym} - 64]",
             "   mov qword ptr [{ctx} + {reps}], {len}",
+            "   mov {p}, {len}",
             "   cmp {len}, 4",
             "   jb 35f",
             "   mov ecx, {len:e}",
@@ -476,7 +477,9 @@ pub(super) fn symbols(
             "39:",
             tree_last!(),
             reversed!(),
-            "   add qword ptr [{ctx} + {reps}], {len}",
+            "   mov {p}, qword ptr [{ctx} + {reps}]",
+            "   add {p}, {len}",
+            "   mov qword ptr [{ctx} + {reps}], {p}",
             "   jmp 35f",
             // After a normalization the range has eight low zero bits, so eight halvings are exact. While the code is
             // below the range, the portable loop then normalizes once in each eight bits and takes the same bits, so
@@ -534,10 +537,13 @@ pub(super) fn symbols(
             "   add {base}, {align}",
             tree!(4),
             reversed!(),
-            "   add qword ptr [{ctx} + {reps}], {len}",
+            "   mov {p}, qword ptr [{ctx} + {reps}]",
+            "   add {p}, {len}",
+            "   mov qword ptr [{ctx} + {reps}], {p}",
+            // A new distance goes to the check in `{p}`: a load of the sum just stored would wait for it.
             "35:",
             "   mov {len}, qword ptr [{ctx} + {length}]",
-            "   jmp 18f",
+            "   jmp 19f",
             // A match at one of the last four distances. `{sym}` holds the state.
             "12:",
             update_one!("[{base} + {sym}*2 + {is_rep}]"),
@@ -611,10 +617,11 @@ pub(super) fn symbols(
             ),
             // The copy of a match. A distance at or past `at` needs the check and the ring copy of the portable loop.
             "18:",
+            "   mov {p}, qword ptr [{ctx} + {reps}]",
+            "19:",
             "   add {len}, 2",
             "   mov rcx, {op}",
             "   sub rcx, qword ptr [{ctx} + {window}]",
-            "   mov {p}, qword ptr [{ctx} + {reps}]",
             "   cmp {p}, rcx",
             "   jae 91f",
             // One byte at a time: a byte load of a recent byte store forwards, and a wider load of narrower stores
