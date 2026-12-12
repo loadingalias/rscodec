@@ -1,4 +1,4 @@
-//! Progress for DEFLATE, gzip, zlib, Brotli, and XZ.
+//! The progress of a streaming codec: DEFLATE, gzip, zlib, Brotli, and XZ. One driver loop serves each of them.
 
 /// What the decoder or the encoder needs next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
