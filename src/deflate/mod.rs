@@ -1447,10 +1447,10 @@ mod main {
                 };
                 break 'main stop;
             }
-            // The kernel of x86-64 for a dynamic code. It keeps the values that it reads least in `Context`.
+            // The kernel of x86-64. It keeps the values that it reads least in `Context`.
             #[cfg(target_arch = "x86_64")]
-            if BMI2 && !FIXED_CODES {
-                // The fields at the offsets of the kernel template: 0, 8, 16, 24, 32, and 40.
+            if BMI2 {
+                // The fields at the offsets of the kernel template: 0, 8, 16, 24, 32, 40, and 44.
                 #[repr(C)]
                 struct Context {
                     in_end: *const u8,
@@ -1459,6 +1459,8 @@ mod main {
                     dist_table: *const u32,
                     spread: *const u8,
                     len_entry: u32,
+                    /// The literal pairs of a fixed code that skip the four-literal group.
+                    skip: u32,
                 }
                 let mut context = Context {
                     in_end,
@@ -1467,6 +1469,7 @@ mod main {
                     dist_table: dist_table.as_ptr(),
                     spread: super::SPREAD.as_ptr().cast(),
                     len_entry: 0,
+                    skip: 0,
                 };
                 // The refill of the kernel, as `refill!` above.
                 macro_rules! x86_refill {
@@ -1482,206 +1485,279 @@ mod main {
                             or {n:e}, 56"
                     };
                 }
+                // After one literal of a fixed code, the four eight-bit literals of `fixed_literals` in one read. A
+                // refusal whose first codeword starts with 11, a literal from 144, skips the group for the next
+                // `SKIP` literal pairs: binary input refuses most groups, and text accepts them.
+                macro_rules! x86_group {
+                    () => {
+                        concat!(
+                            "   cmp dword ptr [{context} + 44], 0
+                            jne 34f
+                            mov {t0:e}, {buf:e}
+                            mov {t1:e}, {t0:e}
+                            shr {t1:e}, 1
+                            mov {t2:e}, {t0:e}
+                            and {t2:e}, {t1:e}
+                            or {t1:e}, {t0:e}
+                            mov {len:e}, {t2:e}
+                            shr {len:e}, 2
+                            or {t1:e}, {len:e}
+                            not {t1:e}
+                            or {t1:e}, {t2:e}
+                            test {t1:e}, 0x01010101
+                            jnz 33f
+                            mov {t1:e}, {t0:e}
+                            shr {t1:e}, 1
+                            and {t1:e}, 0x55555555
+                            and {t0:e}, 0x55555555
+                            add {t0:e}, {t0:e}
+                            or {t0:e}, {t1:e}
+                            mov {t1:e}, {t0:e}
+                            shr {t1:e}, 2
+                            and {t1:e}, 0x33333333
+                            and {t0:e}, 0x33333333
+                            shl {t0:e}, 2
+                            or {t0:e}, {t1:e}
+                            mov {t1:e}, {t0:e}
+                            shr {t1:e}, 4
+                            and {t1:e}, 0x0f0f0f0f
+                            and {t0:e}, 0x0f0f0f0f
+                            shl {t0:e}, 4
+                            or {t0:e}, {t1:e}
+                            sub {t0:e}, 0x30303030
+                            mov dword ptr [{op} + 1], {t0:e}
+                            add {op}, 5
+                            shr {buf}, 32
+                            sub {n:e}, 32
+                            mov {t1:e}, {buf:e}
+                            and {t1:e}, 0x7ff
+                            mov {entry:e}, dword ptr [{litlen} + 4*{t1}]
+",
+                            x86_refill!(),
+                            "
+                            jmp 2b
+                        33:
+                            test {t2:e}, 1
+                            jz 35f
+                            mov dword ptr [{context} + 44], 128
+                            jmp 35f
+                        34:
+                            sub dword ptr [{context} + 44], 1
+                        35:"
+                        )
+                    };
+                }
+                macro_rules! x86_kernel {
+                    ($exit:ident, $len:ident, $dist:ident, $dist_entry:ident $(, $group:expr)*) => {
+                            asm!(
+                                "   .p2align 6",
+                                "2:",
+                                "   cmp {ip}, qword ptr [{context}]",
+                                "   ja 90f",
+                                "   cmp {op}, qword ptr [{context} + 8]",
+                                "   ja 90f",
+                                "   test {entry:e}, 0x1000",
+                                "   jz 30f",
+                                "   shrx {buf}, {buf}, {entry:r}",
+                                "   sub {n:e}, {entry:e}",
+                                "   mov {t0:e}, {entry:e}",
+                                "   shr {t0:e}, 16",
+                                "   mov {t1:e}, {buf:e}",
+                                "   and {t1:e}, 0x7ff",
+                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
+                                "   mov byte ptr [{op}], {t0:l}",
+                                "   test {entry:e}, 0x1000",
+                                "   jnz 3f",
+                                "   add {op}, 1",
+                                "   jmp 30f",
+                                "3:",
+                                $($group,)*
+                                "   shrx {buf}, {buf}, {entry:r}",
+                                "   sub {n:e}, {entry:e}",
+                                "   mov {t0:e}, {entry:e}",
+                                "   shr {t0:e}, 16",
+                                "   mov {t1:e}, {buf:e}",
+                                "   and {t1:e}, 0x7ff",
+                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
+                                "   mov byte ptr [{op} + 1], {t0:l}",
+                                "   test {entry:e}, 0x1000",
+                                "   jnz 4f",
+                                "   add {op}, 2",
+                                "   jmp 30f",
+                                "4:",
+                                "   shrx {buf}, {buf}, {entry:r}",
+                                "   sub {n:e}, {entry:e}",
+                                "   mov {t0:e}, {entry:e}",
+                                "   shr {t0:e}, 16",
+                                "   mov {t1:e}, {buf:e}",
+                                "   and {t1:e}, 0x7ff",
+                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
+                                "   mov byte ptr [{op} + 2], {t0:l}",
+                                "   add {op}, 3",
+                                x86_refill!(),
+                                "   jmp 2b",
+                                "30:",
+                                "   test {entry:e}, 0xc000",
+                                "   jnz 7f",
+                                "20:",
+                                "   bzhi {t0}, {buf}, {entry:r}",
+                                "   shrx {buf}, {buf}, {entry:r}",
+                                "   sub {n:e}, {entry:e}",
+                                "   mov {t1:e}, {buf:e}",
+                                "   and {t1:e}, 0xff",
+                                "   mov {t2}, qword ptr [{context} + 24]",
+                                "   mov {dist_entry:e}, dword ptr [{t2} + 4*{t1}]",
+                                "   mov dword ptr [{context} + 40], {entry:e}",
+                                "   mov {t1:e}, {entry:e}",
+                                "   shr {t1:e}, 8",
+                                "   shrx {t0}, {t0}, {t1:r}",
+                                "   mov {len:e}, {entry:e}",
+                                "   shr {len:e}, 16",
+                                "   add {len}, {t0}",
+                                "   test {dist_entry:e}, 0x4000",
+                                "   jnz 9f",
+                                "   test {n:e}, 0xe0",
+                                "   jnz 21f",
+                                x86_refill!(),
+                                "21:",
+                                "   bzhi {t0}, {buf}, {dist_entry:r}",
+                                "   shrx {buf}, {buf}, {dist_entry:r}",
+                                "   sub {n:e}, {dist_entry:e}",
+                                "   mov {t1:e}, {buf:e}",
+                                "   and {t1:e}, 0x7ff",
+                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
+                                "   mov {t1:e}, {dist_entry:e}",
+                                "   shr {t1:e}, 8",
+                                "   shrx {t0}, {t0}, {t1:r}",
+                                "   mov {dist:e}, {dist_entry:e}",
+                                "   shr {dist:e}, 16",
+                                "   add {dist}, {t0}",
+                                x86_refill!(),
+                                // One check refuses distance 0 and finds a source behind the start of the call:
+                                // `dist - 1 >= at` without a sign.
+                                "   mov {t0}, {op}",
+                                "   sub {t0}, qword ptr [{context} + 16]",
+                                "   lea {t1}, [{dist} - 1]",
+                                "   cmp {t1}, {t0}",
+                                "   jae 92f",
+                                "   mov {t1}, {op}",
+                                "   sub {t1}, {dist}",
+                                "   lea {t2}, [{op} + {len}]",
+                                "   cmp {dist}, 16",
+                                "   jb 6f",
+                                "5:",
+                                "   movdqu xmm0, xmmword ptr [{t1}]",
+                                "   movdqu xmmword ptr [{op}], xmm0",
+                                "   movdqu xmm0, xmmword ptr [{t1} + 16]",
+                                "   movdqu xmmword ptr [{op} + 16], xmm0",
+                                "   movdqu xmm0, xmmword ptr [{t1} + 32]",
+                                "   movdqu xmmword ptr [{op} + 32], xmm0",
+                                "   add {t1}, 48",
+                                "   add {op}, 48",
+                                "   cmp {op}, {t2}",
+                                "   jb 5b",
+                                "   mov {op}, {t2}",
+                                "   jmp 2b",
+                                "6:",
+                                "   movdqu xmm0, xmmword ptr [{t1}]",
+                                "   mov {t0}, qword ptr [{context} + 32]",
+                                "   mov {len}, {dist}",
+                                "   shl {len}, 4",
+                                "   movdqu xmm1, xmmword ptr [{t0} + {len}]",
+                                "   pshufb xmm0, xmm1",
+                                "   movzx {len:e}, byte ptr [{t0} + {dist}]",
+                                "   lea {dist}, [{len} + 2*{len}]",
+                                "13:",
+                                "   movdqu xmmword ptr [{op}], xmm0",
+                                "   movdqu xmmword ptr [{op} + {len}], xmm0",
+                                "   movdqu xmmword ptr [{op} + 2*{len}], xmm0",
+                                "   add {op}, {dist}",
+                                "   cmp {op}, {t2}",
+                                "   jb 13b",
+                                "   mov {op}, {t2}",
+                                "   jmp 2b",
+                                "7:",
+                                "   test {entry:e}, 0x4000",
+                                "   jz 91f",
+                                "   shrx {t0}, {buf}, {entry:r}",
+                                "   mov {t1:e}, {entry:e}",
+                                "   shr {t1:e}, 8",
+                                "   and {t1:e}, 0xf",
+                                "   bzhi {t0}, {t0}, {t1:r}",
+                                "   mov {t1:e}, {entry:e}",
+                                "   shr {t1:e}, 16",
+                                "   add {t0}, {t1}",
+                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t0}]",
+                                "   test {entry:e}, 0x1000",
+                                "   jz 8f",
+                                "   shrx {buf}, {buf}, {entry:r}",
+                                "   sub {n:e}, {entry:e}",
+                                "   mov {t0:e}, {entry:e}",
+                                "   shr {t0:e}, 16",
+                                "   mov {t1:e}, {buf:e}",
+                                "   and {t1:e}, 0x7ff",
+                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
+                                "   mov byte ptr [{op}], {t0:l}",
+                                "   add {op}, 1",
+                                x86_refill!(),
+                                "   jmp 2b",
+                                "8:",
+                                "   test {entry:e}, 0x8000",
+                                "   jnz 91f",
+                                "   jmp 20b",
+                                "9:",
+                                x86_refill!(),
+                                "   shrx {t0}, {buf}, {dist_entry:r}",
+                                "   mov {t1:e}, {dist_entry:e}",
+                                "   shr {t1:e}, 8",
+                                "   and {t1:e}, 0xf",
+                                "   bzhi {t0}, {t0}, {t1:r}",
+                                "   mov {t1:e}, {dist_entry:e}",
+                                "   shr {t1:e}, 16",
+                                "   add {t0}, {t1}",
+                                "   mov {t2}, qword ptr [{context} + 24]",
+                                "   mov {dist_entry:e}, dword ptr [{t2} + 4*{t0}]",
+                                "   jmp 21b",
+                                "90:",
+                                "   mov {t0:e}, 0",
+                                "   jmp 99f",
+                                "91:",
+                                "   mov {t0:e}, 1",
+                                "   jmp 99f",
+                                "92:",
+                                "   mov {t0:e}, 2",
+                                "99:",
+                                buf = inout(reg) b.buf,
+                                n = inout(reg) b.n,
+                                ip = inout(reg) ip,
+                                op = inout(reg) op,
+                                entry = inout(reg) entry,
+                                litlen = in(reg) litlen.as_ptr(),
+                                context = in(reg) &raw mut context,
+                                t0 = out(reg) $exit,
+                                t1 = out(reg) _,
+                                t2 = out(reg) _,
+                                len = out(reg) $len,
+                                dist = out(reg) $dist,
+                                dist_entry = out(reg) $dist_entry,
+                                out("xmm0") _,
+                                out("xmm1") _,
+                                options(nostack),
+                            )
+
+                    };
+                }
                 let stop = loop {
                     let (exit, len, dist, dist_entry): (usize, usize, usize, u32);
                     // SAFETY: the kernel is the loop below, with the same accesses, as the AArch64 kernel above.
                     // The CPU has BMI2 and SSSE3, as `BMI2` states. The fields of `context` are at the offsets
-                    // that the template reads, and the kernel writes only `len_entry` of them.
+                    // that the template reads, and the kernel writes only `len_entry` and `skip` of them.
                     unsafe {
-                        asm!(
-                            "   .p2align 6",
-                            "2:",
-                            "   cmp {ip}, qword ptr [{context}]",
-                            "   ja 90f",
-                            "   cmp {op}, qword ptr [{context} + 8]",
-                            "   ja 90f",
-                            "   test {entry:e}, 0x1000",
-                            "   jz 30f",
-                            "   shrx {buf}, {buf}, {entry:r}",
-                            "   sub {n:e}, {entry:e}",
-                            "   mov {t0:e}, {entry:e}",
-                            "   shr {t0:e}, 16",
-                            "   mov {t1:e}, {buf:e}",
-                            "   and {t1:e}, 0x7ff",
-                            "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
-                            "   mov byte ptr [{op}], {t0:l}",
-                            "   test {entry:e}, 0x1000",
-                            "   jnz 3f",
-                            "   add {op}, 1",
-                            "   jmp 30f",
-                            "3:",
-                            "   shrx {buf}, {buf}, {entry:r}",
-                            "   sub {n:e}, {entry:e}",
-                            "   mov {t0:e}, {entry:e}",
-                            "   shr {t0:e}, 16",
-                            "   mov {t1:e}, {buf:e}",
-                            "   and {t1:e}, 0x7ff",
-                            "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
-                            "   mov byte ptr [{op} + 1], {t0:l}",
-                            "   test {entry:e}, 0x1000",
-                            "   jnz 4f",
-                            "   add {op}, 2",
-                            "   jmp 30f",
-                            "4:",
-                            "   shrx {buf}, {buf}, {entry:r}",
-                            "   sub {n:e}, {entry:e}",
-                            "   mov {t0:e}, {entry:e}",
-                            "   shr {t0:e}, 16",
-                            "   mov {t1:e}, {buf:e}",
-                            "   and {t1:e}, 0x7ff",
-                            "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
-                            "   mov byte ptr [{op} + 2], {t0:l}",
-                            "   add {op}, 3",
-                            x86_refill!(),
-                            "   jmp 2b",
-                            "30:",
-                            "   test {entry:e}, 0xc000",
-                            "   jnz 7f",
-                            "20:",
-                            "   bzhi {t0}, {buf}, {entry:r}",
-                            "   shrx {buf}, {buf}, {entry:r}",
-                            "   sub {n:e}, {entry:e}",
-                            "   mov {t1:e}, {buf:e}",
-                            "   and {t1:e}, 0xff",
-                            "   mov {t2}, qword ptr [{context} + 24]",
-                            "   mov {dist_entry:e}, dword ptr [{t2} + 4*{t1}]",
-                            "   mov dword ptr [{context} + 40], {entry:e}",
-                            "   mov {t1:e}, {entry:e}",
-                            "   shr {t1:e}, 8",
-                            "   shrx {t0}, {t0}, {t1:r}",
-                            "   mov {len:e}, {entry:e}",
-                            "   shr {len:e}, 16",
-                            "   add {len}, {t0}",
-                            "   test {dist_entry:e}, 0x4000",
-                            "   jnz 9f",
-                            "   test {n:e}, 0xe0",
-                            "   jnz 21f",
-                            x86_refill!(),
-                            "21:",
-                            "   bzhi {t0}, {buf}, {dist_entry:r}",
-                            "   shrx {buf}, {buf}, {dist_entry:r}",
-                            "   sub {n:e}, {dist_entry:e}",
-                            "   mov {t1:e}, {buf:e}",
-                            "   and {t1:e}, 0x7ff",
-                            "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
-                            "   mov {t1:e}, {dist_entry:e}",
-                            "   shr {t1:e}, 8",
-                            "   shrx {t0}, {t0}, {t1:r}",
-                            "   mov {dist:e}, {dist_entry:e}",
-                            "   shr {dist:e}, 16",
-                            "   add {dist}, {t0}",
-                            x86_refill!(),
-                            // One check refuses distance 0 and finds a source behind the start of the call:
-                            // `dist - 1 >= at` without a sign.
-                            "   mov {t0}, {op}",
-                            "   sub {t0}, qword ptr [{context} + 16]",
-                            "   lea {t1}, [{dist} - 1]",
-                            "   cmp {t1}, {t0}",
-                            "   jae 92f",
-                            "   mov {t1}, {op}",
-                            "   sub {t1}, {dist}",
-                            "   lea {t2}, [{op} + {len}]",
-                            "   cmp {dist}, 16",
-                            "   jb 6f",
-                            "5:",
-                            "   movdqu xmm0, xmmword ptr [{t1}]",
-                            "   movdqu xmmword ptr [{op}], xmm0",
-                            "   movdqu xmm0, xmmword ptr [{t1} + 16]",
-                            "   movdqu xmmword ptr [{op} + 16], xmm0",
-                            "   movdqu xmm0, xmmword ptr [{t1} + 32]",
-                            "   movdqu xmmword ptr [{op} + 32], xmm0",
-                            "   add {t1}, 48",
-                            "   add {op}, 48",
-                            "   cmp {op}, {t2}",
-                            "   jb 5b",
-                            "   mov {op}, {t2}",
-                            "   jmp 2b",
-                            "6:",
-                            "   movdqu xmm0, xmmword ptr [{t1}]",
-                            "   mov {t0}, qword ptr [{context} + 32]",
-                            "   mov {len}, {dist}",
-                            "   shl {len}, 4",
-                            "   movdqu xmm1, xmmword ptr [{t0} + {len}]",
-                            "   pshufb xmm0, xmm1",
-                            "   movzx {len:e}, byte ptr [{t0} + {dist}]",
-                            "   lea {dist}, [{len} + 2*{len}]",
-                            "13:",
-                            "   movdqu xmmword ptr [{op}], xmm0",
-                            "   movdqu xmmword ptr [{op} + {len}], xmm0",
-                            "   movdqu xmmword ptr [{op} + 2*{len}], xmm0",
-                            "   add {op}, {dist}",
-                            "   cmp {op}, {t2}",
-                            "   jb 13b",
-                            "   mov {op}, {t2}",
-                            "   jmp 2b",
-                            "7:",
-                            "   test {entry:e}, 0x4000",
-                            "   jz 91f",
-                            "   shrx {t0}, {buf}, {entry:r}",
-                            "   mov {t1:e}, {entry:e}",
-                            "   shr {t1:e}, 8",
-                            "   and {t1:e}, 0xf",
-                            "   bzhi {t0}, {t0}, {t1:r}",
-                            "   mov {t1:e}, {entry:e}",
-                            "   shr {t1:e}, 16",
-                            "   add {t0}, {t1}",
-                            "   mov {entry:e}, dword ptr [{litlen} + 4*{t0}]",
-                            "   test {entry:e}, 0x1000",
-                            "   jz 8f",
-                            "   shrx {buf}, {buf}, {entry:r}",
-                            "   sub {n:e}, {entry:e}",
-                            "   mov {t0:e}, {entry:e}",
-                            "   shr {t0:e}, 16",
-                            "   mov {t1:e}, {buf:e}",
-                            "   and {t1:e}, 0x7ff",
-                            "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
-                            "   mov byte ptr [{op}], {t0:l}",
-                            "   add {op}, 1",
-                            x86_refill!(),
-                            "   jmp 2b",
-                            "8:",
-                            "   test {entry:e}, 0x8000",
-                            "   jnz 91f",
-                            "   jmp 20b",
-                            "9:",
-                            x86_refill!(),
-                            "   shrx {t0}, {buf}, {dist_entry:r}",
-                            "   mov {t1:e}, {dist_entry:e}",
-                            "   shr {t1:e}, 8",
-                            "   and {t1:e}, 0xf",
-                            "   bzhi {t0}, {t0}, {t1:r}",
-                            "   mov {t1:e}, {dist_entry:e}",
-                            "   shr {t1:e}, 16",
-                            "   add {t0}, {t1}",
-                            "   mov {t2}, qword ptr [{context} + 24]",
-                            "   mov {dist_entry:e}, dword ptr [{t2} + 4*{t0}]",
-                            "   jmp 21b",
-                            "90:",
-                            "   mov {t0:e}, 0",
-                            "   jmp 99f",
-                            "91:",
-                            "   mov {t0:e}, 1",
-                            "   jmp 99f",
-                            "92:",
-                            "   mov {t0:e}, 2",
-                            "99:",
-                            buf = inout(reg) b.buf,
-                            n = inout(reg) b.n,
-                            ip = inout(reg) ip,
-                            op = inout(reg) op,
-                            entry = inout(reg) entry,
-                            litlen = in(reg) litlen.as_ptr(),
-                            context = in(reg) &raw mut context,
-                            t0 = out(reg) exit,
-                            t1 = out(reg) _,
-                            t2 = out(reg) _,
-                            len = out(reg) len,
-                            dist = out(reg) dist,
-                            dist_entry = out(reg) dist_entry,
-                            out("xmm0") _,
-                            out("xmm1") _,
-                            options(nostack),
-                        );
+                        if FIXED_CODES {
+                            x86_kernel!(exit, len, dist, dist_entry, x86_group!());
+                        } else {
+                            x86_kernel!(exit, len, dist, dist_entry);
+                        }
                     }
                     kernel_exit!(
                         exit,
