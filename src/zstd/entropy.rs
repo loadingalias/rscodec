@@ -170,6 +170,7 @@ impl<const N: usize> Fse<N> {
     };
 
     /// Read normalized counts in forward bit order. The alphabet bounds zero runs.
+    #[cfg_attr(target_arch = "x86_64", inline(always))]
     pub(super) fn load(&mut self, input: &mut &[u8], codes: &Codes, work: &mut Work) -> Result<()> {
         let max = codes.len() - 1;
         let data = *input;
@@ -352,6 +353,7 @@ fn spread<const R: usize>(cells: &mut [u16], symbols: &[u8], bits: u8) {
 
 /// Decode the Huffman weights of a tree description with two interleaved FSE states (RFC 8878, section 4.2.1.2).
 /// Returns the count of weights. The last weight is implied.
+#[cfg_attr(target_arch = "x86_64", inline(always))]
 fn fse_weights(table: &Fse<64>, stream: &[u8], weights: &mut [u8; 256]) -> Result<usize> {
     let mut bits = Reverse::new(stream)?;
     let mut this = bits.read(table.log) as usize;
@@ -392,6 +394,7 @@ impl Huffman {
         self.log = 0;
     }
 
+    #[cfg_attr(target_arch = "x86_64", inline(always))]
     pub(super) fn load(&mut self, input: &mut &[u8], work: &mut Work) -> Result<()> {
         let header = byte(input)?;
         let mut weights = [0; 256];
@@ -475,6 +478,7 @@ impl Huffman {
     }
 
     /// Decode a section of one stream.
+    #[cfg_attr(target_arch = "x86_64", inline(always))]
     pub(super) fn decode1(&self, stream: &[u8], out: &mut [u8]) -> Result<()> {
         if self.log == 0 {
             return Err(ErrorKind::Data);
@@ -483,6 +487,7 @@ impl Huffman {
     }
 
     /// Decode four streams into their outputs. When every stream has eight bytes, they start in the fast loop.
+    #[cfg_attr(target_arch = "x86_64", inline(always))]
     pub(super) fn decode4(&self, streams: [&[u8]; 4], mut outs: [&mut [u8]; 4]) -> Result<()> {
         if self.log == 0 {
             return Err(ErrorKind::Data);
@@ -505,6 +510,7 @@ impl Huffman {
     /// libzstd's four-stream loop. Each stream reloads eight bytes, then decodes five symbols of at most 11 bits.
     /// A set bit below the loaded bytes counts the bits read. The loop runs only while every stream can move back
     /// seven bytes and write five. Returns the position of each stream's word and the bits read from it.
+    #[cfg_attr(target_arch = "x86_64", inline(always))]
     fn fast(&self, streams: [&[u8]; 4], outs: &mut [&mut [u8]; 4]) -> Result<([usize; 4], [u32; 4])> {
         let load = |stream: &[u8], at: usize| u64::from_le_bytes(padded(&stream[at..at + 8]));
         let shift = 64 - u32::from(self.log);
@@ -553,6 +559,7 @@ impl Huffman {
 
     /// Decode the rest of a stream, five symbols after each reload. The stream must end at its last literal.
     /// A stream that ends early reads past its first bit, which `finished` refuses.
+    #[cfg_attr(target_arch = "x86_64", inline(always))]
     fn finish(&self, mut bits: Reverse<'_>, out: &mut [u8]) -> Result<()> {
         let shift = 64 - u32::from(self.log);
         for symbols in out.chunks_mut(5) {
