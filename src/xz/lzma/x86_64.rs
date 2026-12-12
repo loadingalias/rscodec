@@ -4,7 +4,7 @@
 
 use core::{arch::asm, mem::offset_of, ptr};
 
-use super::{LITERAL_CONTEXT_WORDS, LONGEST, LOOKAHEAD, Length, Model, Range, STATES, Symbols};
+use super::{AFTER_LITERAL, LITERAL_CONTEXT_WORDS, LONGEST, LOOKAHEAD, Length, Model, Range, STATES, Symbols};
 
 /// The values that the kernel keeps in memory, because the registers hold the hot values.
 #[repr(C)]
@@ -25,6 +25,8 @@ struct Context {
     op_end: usize,
     model: *mut Model,
     literals: *mut u16,
+    /// The state after a literal, for each state.
+    after_literal: *const u8,
     /// The match byte of a literal after a match. The bits left of a reverse tree.
     matched: usize,
     /// The probabilities of the literal after a match.
@@ -322,6 +324,7 @@ pub(super) fn symbols(
         op_end: window.addr() + s.end - LONGEST,
         model: ptr::from_mut(model),
         literals: literals.as_mut_ptr().cast(),
+        after_literal: AFTER_LITERAL.as_ptr(),
         matched: 0,
         literal_base: 0,
         length: 0,
@@ -375,13 +378,8 @@ pub(super) fn symbols(
             "   movzx {sym:e}, {sym:l}",
             "   mov qword ptr [{ctx} + {previous}], {sym}",
             "   mov {sym}, qword ptr [{ctx} + {state}]",
-            "   lea {len}, [{sym} - 3]",
-            "   lea rcx, [{sym} - 6]",
-            "   cmp {sym}, 10",
-            "   cmovae {len}, rcx",
-            "   xor ecx, ecx",
-            "   cmp {sym}, 4",
-            "   cmovb {len}, rcx",
+            "   mov rcx, qword ptr [{ctx} + {after_literal}]",
+            "   movzx {len:e}, byte ptr [rcx + {sym}]",
             "   mov qword ptr [{ctx} + {state}], {len}",
             "   jmp 2b",
             // A literal after a match takes the probabilities of the byte at the last distance until a bit differs.
@@ -692,6 +690,7 @@ pub(super) fn symbols(
             op_end = const offset_of!(Context, op_end),
             model = const offset_of!(Context, model),
             literals = const offset_of!(Context, literals),
+            after_literal = const offset_of!(Context, after_literal),
             matched = const offset_of!(Context, matched),
             literal_base = const offset_of!(Context, literal_base),
             length = const offset_of!(Context, length),
