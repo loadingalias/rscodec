@@ -1053,7 +1053,7 @@ impl Decoder {
 mod bmi2 {
     use super::{Codes, Decoder, Flow, Reader, Refusal, main};
 
-    /// Decodes the symbols of a block, or gives `None` if the CPU does not have BMI2.
+    /// Decodes the symbols of a block, or gives `None` if the CPU does not have BMI2 and SSSE3.
     #[inline(always)]
     pub(super) fn block<const FIXED_CODES: bool>(
         decoder: &Decoder,
@@ -1061,17 +1061,20 @@ mod bmi2 {
         out: &mut [u8],
         pos: &mut usize,
     ) -> Option<Result<Flow, Refusal>> {
-        // The macro of `std` caches its detection. BMI2 implies no other feature.
+        // The macro of `std` caches its detection. The kernel of the main loop also needs SSSE3, which each CPU
+        // with BMI2 has.
         let bmi2 = cfg_select! {
-            feature = "std" => std::arch::is_x86_feature_detected!("bmi2"),
-            _ => cfg!(target_feature = "bmi2"),
+            feature = "std" => {
+                std::arch::is_x86_feature_detected!("bmi2") && std::arch::is_x86_feature_detected!("ssse3")
+            }
+            _ => cfg!(target_feature = "bmi2") && cfg!(target_feature = "ssse3"),
         };
-        // SAFETY: the CPU has BMI2.
+        // SAFETY: the CPU has BMI2 and SSSE3.
         bmi2.then(|| unsafe { symbols::<FIXED_CODES>(decoder, r, out, pos) })
     }
 
     /// # Safety
-    /// The CPU must support BMI2.
+    /// The CPU must support BMI2 and SSSE3.
     #[target_feature(enable = "bmi2")]
     fn symbols<const FIXED_CODES: bool>(
         decoder: &Decoder,
@@ -1084,11 +1087,11 @@ mod bmi2 {
         })
     }
 
-    /// The main loop compiled for BMI2, apart from the block loop, so that its registers serve the hot loop.
+    /// The main loop with its kernel, apart from the block loop, so that its registers serve the hot loop.
     ///
     /// # Safety
     ///
-    /// The CPU must support BMI2.
+    /// The CPU must support BMI2 and SSSE3.
     #[target_feature(enable = "bmi2")]
     #[inline(never)]
     fn main_loop<const FIXED_CODES: bool>(
@@ -1098,7 +1101,7 @@ mod bmi2 {
         pos: &mut usize,
         codes: Codes<'_>,
     ) -> Option<Result<Flow, Refusal>> {
-        main::run::<FIXED_CODES>(decoder, r, out, pos, codes)
+        main::run::<FIXED_CODES, true>(decoder, r, out, pos, codes)
     }
 }
 
@@ -1111,7 +1114,7 @@ mod bmi2 {
               input and `ROOM` bytes of output left, a length is at most `MATCH_MAX`, and a source starts in the output"
 )]
 mod main {
-    #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+    #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
     use core::arch::asm;
 
     use super::{
@@ -1131,14 +1134,14 @@ mod main {
         pos: &mut usize,
         codes: Codes<'_>,
     ) -> Option<Result<Flow, Refusal>> {
-        run::<FIXED_CODES>(decoder, r, out, pos, codes)
+        run::<FIXED_CODES, false>(decoder, r, out, pos, codes)
     }
 
     /// Decodes while [`FAST_INPUT`] bytes of input remain and the output holds [`ROOM`] bytes. The literal and
     /// length table must have [`LITLEN_BITS`] main bits. `None` means the end of that room, at the start of a
-    /// symbol.
+    /// symbol. With `BMI2`, which only a caller on a CPU with BMI2 and SSSE3 sets, x86-64 runs its kernel.
     #[inline(always)]
-    pub(super) fn run<const FIXED_CODES: bool>(
+    pub(super) fn run<const FIXED_CODES: bool, const BMI2: bool>(
         decoder: &Decoder,
         r: &mut Reader<'_>,
         out: &mut [u8],
@@ -1211,6 +1214,36 @@ mod main {
                     ubfx {t3:w}, {t3:w}, #3, #3
                     add {ip}, {ip}, {t3}
                     orr {n:w}, {n:w}, #56"
+            };
+        }
+        // The exits of a kernel: the end of its room, the end of the block or a symbol that no stream holds, and a
+        // match whose distance needs a check. After that check and its copy, the kernel continues.
+        #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+        macro_rules! kernel_exit {
+            ($exit:expr, $len:expr, $dist:expr, $unit:expr) => {
+                match $exit {
+                    0 => break None,
+                    1 => {
+                        if value(entry) != 0 {
+                            break Some(Err((ErrorKind::Code, bits!())));
+                        }
+                        b.consume_fast(entry);
+                        break Some(Ok(Flow::End));
+                    }
+                    _ => {
+                        let (len, dist, unit) = ($len, $dist, $unit);
+                        let at = op.addr().wrapping_sub(base.addr());
+                        if dist == 0 {
+                            break Some(Err((ErrorKind::Code, bits!() - unit)));
+                        }
+                        if dist as u64 > decoder.total + at as u64 {
+                            break Some(Err((ErrorKind::Distance, bits!() - unit)));
+                        }
+                        // SAFETY: `base` and `out_len` are of `out`, and no other access of `out` is live.
+                        let out = unsafe { core::slice::from_raw_parts_mut(base, out_len) };
+                        advance!(decoder.copy_near(out, at, dist, len));
+                    }
+                }
             };
         }
         let stop = 'main: loop {
@@ -1410,29 +1443,252 @@ mod main {
                             options(nostack),
                         );
                     }
-                    match exit {
-                        0 => break None,
-                        1 => {
-                            if value(entry) != 0 {
-                                break Some(Err((ErrorKind::Code, bits!())));
-                            }
-                            b.consume_fast(entry);
-                            break Some(Ok(Flow::End));
-                        }
-                        _ => {
-                            let unit = (consume(len_entry) + consume(dist_entry)) as usize;
-                            let at = op.addr().wrapping_sub(base.addr());
-                            if dist == 0 {
-                                break Some(Err((ErrorKind::Code, bits!() - unit)));
-                            }
-                            if dist as u64 > decoder.total + at as u64 {
-                                break Some(Err((ErrorKind::Distance, bits!() - unit)));
-                            }
-                            // SAFETY: `base` and `out_len` are of `out`, and no other access of `out` is live.
-                            let out = unsafe { core::slice::from_raw_parts_mut(base, out_len) };
-                            advance!(decoder.copy_near(out, at, dist, len));
-                        }
+                    kernel_exit!(exit, len, dist, (consume(len_entry) + consume(dist_entry)) as usize);
+                };
+                break 'main stop;
+            }
+            // The kernel of x86-64 for a dynamic code. It keeps the values that it reads least in `Context`.
+            #[cfg(target_arch = "x86_64")]
+            if BMI2 && !FIXED_CODES {
+                // The fields at the offsets of the kernel template: 0, 8, 16, 24, 32, and 40.
+                #[repr(C)]
+                struct Context {
+                    in_end: *const u8,
+                    out_end: *const u8,
+                    base: *const u8,
+                    dist_table: *const u32,
+                    spread: *const u8,
+                    len_entry: u32,
+                }
+                let mut context = Context {
+                    in_end,
+                    out_end: out_end.cast_const(),
+                    base: base.cast_const(),
+                    dist_table: dist_table.as_ptr(),
+                    spread: super::SPREAD.as_ptr().cast(),
+                    len_entry: 0,
+                };
+                // The refill of the kernel, as `refill!` above.
+                macro_rules! x86_refill {
+                    () => {
+                        "   mov {t1}, qword ptr [{ip}]
+                            shlx {t1}, {t1}, {n:r}
+                            or {buf}, {t1}
+                            mov {t1:e}, {n:e}
+                            not {t1:e}
+                            shr {t1:e}, 3
+                            and {t1:e}, 7
+                            add {ip}, {t1}
+                            or {n:e}, 56"
+                    };
+                }
+                let stop = loop {
+                    let (exit, len, dist, dist_entry): (usize, usize, usize, u32);
+                    // SAFETY: the kernel is the loop below, with the same accesses, as the AArch64 kernel above.
+                    // The CPU has BMI2 and SSSE3, as `BMI2` states. The fields of `context` are at the offsets
+                    // that the template reads, and the kernel writes only `len_entry` of them.
+                    unsafe {
+                        asm!(
+                            "   .p2align 6",
+                            "2:",
+                            "   cmp {ip}, qword ptr [{context}]",
+                            "   ja 90f",
+                            "   cmp {op}, qword ptr [{context} + 8]",
+                            "   ja 90f",
+                            "   test {entry:e}, 0x1000",
+                            "   jz 30f",
+                            "   shrx {buf}, {buf}, {entry:r}",
+                            "   sub {n:e}, {entry:e}",
+                            "   mov {t0:e}, {entry:e}",
+                            "   shr {t0:e}, 16",
+                            "   mov {t1:e}, {buf:e}",
+                            "   and {t1:e}, 0x7ff",
+                            "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
+                            "   mov byte ptr [{op}], {t0:l}",
+                            "   test {entry:e}, 0x1000",
+                            "   jnz 3f",
+                            "   add {op}, 1",
+                            "   jmp 30f",
+                            "3:",
+                            "   shrx {buf}, {buf}, {entry:r}",
+                            "   sub {n:e}, {entry:e}",
+                            "   mov {t0:e}, {entry:e}",
+                            "   shr {t0:e}, 16",
+                            "   mov {t1:e}, {buf:e}",
+                            "   and {t1:e}, 0x7ff",
+                            "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
+                            "   mov byte ptr [{op} + 1], {t0:l}",
+                            "   test {entry:e}, 0x1000",
+                            "   jnz 4f",
+                            "   add {op}, 2",
+                            "   jmp 30f",
+                            "4:",
+                            "   shrx {buf}, {buf}, {entry:r}",
+                            "   sub {n:e}, {entry:e}",
+                            "   mov {t0:e}, {entry:e}",
+                            "   shr {t0:e}, 16",
+                            "   mov {t1:e}, {buf:e}",
+                            "   and {t1:e}, 0x7ff",
+                            "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
+                            "   mov byte ptr [{op} + 2], {t0:l}",
+                            "   add {op}, 3",
+                            x86_refill!(),
+                            "   jmp 2b",
+                            "30:",
+                            "   test {entry:e}, 0xc000",
+                            "   jnz 7f",
+                            "20:",
+                            "   bzhi {t0}, {buf}, {entry:r}",
+                            "   shrx {buf}, {buf}, {entry:r}",
+                            "   sub {n:e}, {entry:e}",
+                            "   mov {t1:e}, {buf:e}",
+                            "   and {t1:e}, 0xff",
+                            "   mov {t2}, qword ptr [{context} + 24]",
+                            "   mov {dist_entry:e}, dword ptr [{t2} + 4*{t1}]",
+                            "   mov dword ptr [{context} + 40], {entry:e}",
+                            "   mov {t1:e}, {entry:e}",
+                            "   shr {t1:e}, 8",
+                            "   shrx {t0}, {t0}, {t1:r}",
+                            "   mov {len:e}, {entry:e}",
+                            "   shr {len:e}, 16",
+                            "   add {len}, {t0}",
+                            "   test {dist_entry:e}, 0x4000",
+                            "   jnz 9f",
+                            "   test {n:e}, 0xe0",
+                            "   jnz 21f",
+                            x86_refill!(),
+                            "21:",
+                            "   bzhi {t0}, {buf}, {dist_entry:r}",
+                            "   shrx {buf}, {buf}, {dist_entry:r}",
+                            "   sub {n:e}, {dist_entry:e}",
+                            "   mov {t1:e}, {buf:e}",
+                            "   and {t1:e}, 0x7ff",
+                            "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
+                            "   mov {t1:e}, {dist_entry:e}",
+                            "   shr {t1:e}, 8",
+                            "   shrx {t0}, {t0}, {t1:r}",
+                            "   mov {dist:e}, {dist_entry:e}",
+                            "   shr {dist:e}, 16",
+                            "   add {dist}, {t0}",
+                            x86_refill!(),
+                            // One check refuses distance 0 and finds a source behind the start of the call:
+                            // `dist - 1 >= at` without a sign.
+                            "   mov {t0}, {op}",
+                            "   sub {t0}, qword ptr [{context} + 16]",
+                            "   lea {t1}, [{dist} - 1]",
+                            "   cmp {t1}, {t0}",
+                            "   jae 92f",
+                            "   mov {t1}, {op}",
+                            "   sub {t1}, {dist}",
+                            "   lea {t2}, [{op} + {len}]",
+                            "   cmp {dist}, 16",
+                            "   jb 6f",
+                            "5:",
+                            "   movdqu xmm0, xmmword ptr [{t1}]",
+                            "   movdqu xmmword ptr [{op}], xmm0",
+                            "   movdqu xmm0, xmmword ptr [{t1} + 16]",
+                            "   movdqu xmmword ptr [{op} + 16], xmm0",
+                            "   movdqu xmm0, xmmword ptr [{t1} + 32]",
+                            "   movdqu xmmword ptr [{op} + 32], xmm0",
+                            "   add {t1}, 48",
+                            "   add {op}, 48",
+                            "   cmp {op}, {t2}",
+                            "   jb 5b",
+                            "   mov {op}, {t2}",
+                            "   jmp 2b",
+                            "6:",
+                            "   movdqu xmm0, xmmword ptr [{t1}]",
+                            "   mov {t0}, qword ptr [{context} + 32]",
+                            "   mov {len}, {dist}",
+                            "   shl {len}, 4",
+                            "   movdqu xmm1, xmmword ptr [{t0} + {len}]",
+                            "   pshufb xmm0, xmm1",
+                            "   movzx {len:e}, byte ptr [{t0} + {dist}]",
+                            "   lea {dist}, [{len} + 2*{len}]",
+                            "13:",
+                            "   movdqu xmmword ptr [{op}], xmm0",
+                            "   movdqu xmmword ptr [{op} + {len}], xmm0",
+                            "   movdqu xmmword ptr [{op} + 2*{len}], xmm0",
+                            "   add {op}, {dist}",
+                            "   cmp {op}, {t2}",
+                            "   jb 13b",
+                            "   mov {op}, {t2}",
+                            "   jmp 2b",
+                            "7:",
+                            "   test {entry:e}, 0x4000",
+                            "   jz 91f",
+                            "   shrx {t0}, {buf}, {entry:r}",
+                            "   mov {t1:e}, {entry:e}",
+                            "   shr {t1:e}, 8",
+                            "   and {t1:e}, 0xf",
+                            "   bzhi {t0}, {t0}, {t1:r}",
+                            "   mov {t1:e}, {entry:e}",
+                            "   shr {t1:e}, 16",
+                            "   add {t0}, {t1}",
+                            "   mov {entry:e}, dword ptr [{litlen} + 4*{t0}]",
+                            "   test {entry:e}, 0x1000",
+                            "   jz 8f",
+                            "   shrx {buf}, {buf}, {entry:r}",
+                            "   sub {n:e}, {entry:e}",
+                            "   mov {t0:e}, {entry:e}",
+                            "   shr {t0:e}, 16",
+                            "   mov {t1:e}, {buf:e}",
+                            "   and {t1:e}, 0x7ff",
+                            "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
+                            "   mov byte ptr [{op}], {t0:l}",
+                            "   add {op}, 1",
+                            x86_refill!(),
+                            "   jmp 2b",
+                            "8:",
+                            "   test {entry:e}, 0x8000",
+                            "   jnz 91f",
+                            "   jmp 20b",
+                            "9:",
+                            x86_refill!(),
+                            "   shrx {t0}, {buf}, {dist_entry:r}",
+                            "   mov {t1:e}, {dist_entry:e}",
+                            "   shr {t1:e}, 8",
+                            "   and {t1:e}, 0xf",
+                            "   bzhi {t0}, {t0}, {t1:r}",
+                            "   mov {t1:e}, {dist_entry:e}",
+                            "   shr {t1:e}, 16",
+                            "   add {t0}, {t1}",
+                            "   mov {t2}, qword ptr [{context} + 24]",
+                            "   mov {dist_entry:e}, dword ptr [{t2} + 4*{t0}]",
+                            "   jmp 21b",
+                            "90:",
+                            "   mov {t0:e}, 0",
+                            "   jmp 99f",
+                            "91:",
+                            "   mov {t0:e}, 1",
+                            "   jmp 99f",
+                            "92:",
+                            "   mov {t0:e}, 2",
+                            "99:",
+                            buf = inout(reg) b.buf,
+                            n = inout(reg) b.n,
+                            ip = inout(reg) ip,
+                            op = inout(reg) op,
+                            entry = inout(reg) entry,
+                            litlen = in(reg) litlen.as_ptr(),
+                            context = in(reg) &raw mut context,
+                            t0 = out(reg) exit,
+                            t1 = out(reg) _,
+                            t2 = out(reg) _,
+                            len = out(reg) len,
+                            dist = out(reg) dist,
+                            dist_entry = out(reg) dist_entry,
+                            out("xmm0") _,
+                            out("xmm1") _,
+                            options(nostack),
+                        );
                     }
+                    kernel_exit!(
+                        exit,
+                        len,
+                        dist,
+                        (consume(context.len_entry) + consume(dist_entry)) as usize
+                    );
                 };
                 break 'main stop;
             }
@@ -1652,9 +1908,9 @@ const REPEAT: [(u128, u8); 16] = {
     table
 };
 
-/// For each distance below 16, the `tbl` indexes that repeat its first bytes over 16 bytes. Row 0, which no
+/// For each distance below 16, the `tbl` or `pshufb` indexes that repeat its first bytes over 16 bytes. Row 0, which no
 /// distance uses, holds the step of each distance from [`REPEAT`].
-#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
 #[expect(clippy::cast_possible_truncation, reason = "an index below 16 fits u8")]
 static SPREAD: [[u8; 16]; 16] = {
     let mut table = [[0; 16]; 16];
