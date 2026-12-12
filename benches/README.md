@@ -803,6 +803,20 @@ The rscodec mispredictions per byte fell to those of the rivals: 0.0092 against 
 It still used 2.1% to 4.1% more cycles than the fastest rival at a lower IPC: 1.84 against 2.17 on `mozilla`. That is the pattern that the AArch64 kernel removed on Graviton4.
 On level-9 `x-ray` at 1 MiB, rscodec used 4.1% more cycles than libdeflate and retired 8.4% more instructions. [All 21 rows](results/c311-deflate-loop-counters-nogroup-xeon.csv)
 
+
+## x86-64 Kernel of the DEFLATE Main Loop
+
+At `126784a`, a CPU with BMI2 and SSSE3 decodes each dynamic-code block with an assembly kernel. It has the steps of the AArch64 kernel.
+Xeon ran a version of the kernel that also had a fixed-code form, against the Rust loop of `3a13ebc`, with the paired method above. `126784a` keeps its dynamic form.
+
+| Cells | Kernel against the Rust loop |
+| --- | --- |
+| Dynamic codes at 1 MiB and 64 KiB: `x-ray` level 9, `dickens` level 9, `reymont`, `mr`, and `canada` level 6 | 0.942 to 0.966 |
+| Fixed codes on binary input: `mozilla`, `ooffice`, and `sao` at level 1 | 0.991 to 1.012 |
+| Fixed codes on text, 512 B cuts, and sessions | 0.982 to 1.012 |
+
+Against the screen at eight positions, the two `x-ray` cells project to 0.999 and 1.005 of libdeflate. The level-1 binary cells project to 1.049 to 1.073.
+The fixed-code form gained nothing, so fixed-code blocks keep the Rust loop. [Paired rows](results/c311-deflate-x86-kernel-paired.csv)
 ## DEFLATE Buffer Alignment
 
 The DEFLATE benchmarks align caller inputs, outputs, and retained history to 64 bytes.
