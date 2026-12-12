@@ -361,10 +361,11 @@ fn fse_weights(table: &Fse<64>, stream: &[u8], weights: &mut [u8; 256]) -> Resul
         return Err(ErrorKind::Data);
     }
     // The states take turns. When the bits of the next state run out, the other state gives the last weight.
+    // With eight bytes below the word, at least 64 bits remain.
     for count in 0..254 {
         let cell = table.cell(this);
         weights[count] = cell.weight();
-        if u32::from(cell.bits) > bits.left() {
+        if bits.at < 8 && u32::from(cell.bits) > bits.left() {
             weights[count + 1] = table.cell(other).weight();
             return Ok(count + 2);
         }
@@ -407,14 +408,15 @@ impl Huffman {
             table.load(&mut desc, &WEIGHTS, work)?;
             fse_weights(&table, desc, &mut weights)?
         };
-        // Symbols of each weight, and the cells that all weights take. A direct weight can reach 15.
-        let mut counts = [0usize; 16];
+        // Symbols of each weight, one byte each in a register so that equal weights do not wait on memory, and the
+        // cells that all weights take. A direct weight can reach 15. At most 255 weights, so no byte carries.
+        let mut packed = 0u128;
         let mut total = 0usize;
-        // At most 255 weights of at most 15, so the sums do not wrap.
         for &w in &weights[..count] {
-            counts[usize::from(w & 15)] = counts[usize::from(w & 15)].wrapping_add(1);
+            packed = packed.wrapping_add(1 << (8 * (w & 15)));
             total = total.wrapping_add((1 << (w & 15)) >> 1);
         }
+        let mut counts = packed.to_le_bytes().map(usize::from);
         if total == 0 || counts[usize::from(HUFF_BITS) + 1..].iter().any(|&n| n != 0) {
             return Err(ErrorKind::Data);
         }
