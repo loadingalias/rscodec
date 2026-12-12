@@ -2761,3 +2761,21 @@ Three frame forms of the same level-3 parse separate the costs: with a checksum,
 The raw-literal frames leave the sequences, copies, and headers. They took 3.48 ns per byte on 1 MiB `dickens` against 0.75 for zefiro, and 2.72 against 0.60 on 1 MiB `canada`.
 Huffman literals took 1.56 ns per byte on 64 KiB `x-ray` against 0.74, and 1.02 against 0.47 on 4 KiB `dickens`. The checksum took 0.05 to 0.16 ns per byte, near zefiro.
 [Cost of each part](results/c304-zstd-cost-split-9b84cff-m1.csv)
+
+### Zstandard Host Screen at `781f8af`
+
+Both bench hosts timed the 1,392 rotating rows once at one stack position, in the shipped build, with quick Criterion settings.
+Each decoder first recovered every frame of the 232 cells. The Xeon cross-check ran the BMI2 copy of the block decoder. Every row recorded zero heap after setup.
+
+| Time against the fastest one-thread rival, geometric mean of medians | 512 B | 4 KiB | 64 KiB | 1 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C, one call | 1.433 | 1.334 | 1.275 | 1.289 |
+| Xeon 6975P-C, 4 KiB session | 1.503 | 1.384 | 1.335 | 1.378 |
+| Graviton4, one call | 1.341 | 1.293 | 1.303 | 1.306 |
+| Graviton4, 4 KiB session | 1.463 | 1.333 | 1.379 | 1.430 |
+
+All 232 cells took more than 5% longer than the fastest rival on both hosts. Level 1 had the largest gaps, from 1.35 to 1.59.
+On Xeon, rust-zstd was the fastest rival in 145 cells, structured-zstd in 65, and zefiro in 22. On Graviton4, zefiro led 218, rust-zstd 11, and structured-zstd 3.
+libzstd 1.6.0 took 0.77 to 0.82 of the rscodec time on Xeon and 0.82 to 0.87 on Graviton4.
+On the one-vCPU Graviton4, a few session cells took 2 to 2.8 times as long. A single pass there can take 1.2 to 2.2 times its usual time.
+[Xeon rows](results/c304-zstd-screen-781f8af-xeon.csv) · [Graviton4 rows](results/c304-zstd-screen-781f8af-graviton4.csv)
