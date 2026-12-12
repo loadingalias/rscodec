@@ -4,8 +4,17 @@ use core::hint::select_unpredictable;
 
 use super::{ErrorKind, LITERAL_CONTEXT_WORDS};
 
-#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
-mod aarch64;
+cfg_select! {
+    all(target_arch = "aarch64", target_endian = "little") => {
+        mod aarch64;
+        use aarch64::symbols;
+    }
+    target_arch = "x86_64" => {
+        mod x86_64;
+        use x86_64::symbols;
+    }
+    _ => {}
+}
 
 /// A complete LZMA symbol can read at most 21 range-coder bytes.
 pub(super) const LOOKAHEAD: usize = 21;
@@ -29,11 +38,11 @@ const TOP: u32 = 1 << 24;
 const SHORTEST: usize = 2;
 
 /// The longest match: the shortest plus the largest symbol of the high length tree.
-#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
 const LONGEST: usize = SHORTEST + 16 + 255;
 
 /// The values of the symbol loop between two symbols, which a kernel continues.
-#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
 struct Symbols {
     at: usize,
     end: usize,
@@ -435,7 +444,7 @@ impl Lzma {
         };
         // The kernel decodes while each symbol has its input and the room for its longest copy. It returns the
         // length of a copy whose distance needs the check and the ring copy of the loop below.
-        #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+        #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
         if state < STATES && [rep0, rep1, rep2, rep3].iter().all(|&rep| rep < size) && literals.len() >= (lp + 1) << lc
         {
             let mut s = Symbols {
@@ -450,7 +459,7 @@ impl Lzma {
                 position_base: self.position_base,
             };
             while data.len() - range.at >= LOOKAHEAD && end - s.at >= LONGEST {
-                let length = aarch64::symbols(&mut range, model, literals, bytes, &mut s);
+                let length = symbols(&mut range, model, literals, bytes, &mut s);
                 if length == 0 {
                     break;
                 }

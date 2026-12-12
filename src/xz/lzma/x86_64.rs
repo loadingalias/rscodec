@@ -1,0 +1,716 @@
+//! The x86-64 kernel of the LZMA symbol loop. It decodes the symbols of the portable loop in the same order, with the
+//! same probabilities and the same output, while each symbol has its input and its longest copy. It uses only the
+//! instructions of the x86-64 baseline, and only its operands: the allocator can give a `reg` operand `rbx`.
+
+use core::{arch::asm, mem::offset_of, ptr};
+
+use super::{LITERAL_CONTEXT_WORDS, LONGEST, LOOKAHEAD, Length, Model, Range, STATES, Symbols};
+
+/// The values that the kernel keeps in memory, because the registers hold the hot values.
+#[repr(C)]
+struct Context {
+    reps: [usize; 4],
+    state: usize,
+    /// The byte before `op`: the literal context.
+    previous: usize,
+    /// The address of the window, for the position of a byte. The kernel reads the window through `op`.
+    window: usize,
+    size: usize,
+    /// The address of the window less the low position bits at its start: an address less this gives the position.
+    offset_base: usize,
+    /// As in the LZMA SDK: the low five bits shift a literal context to bit 9, and the bits from 9 select it.
+    literal: usize,
+    pb: usize,
+    ip_end: usize,
+    op_end: usize,
+    model: *mut Model,
+    literals: *mut u16,
+    /// The match byte of a literal after a match, shifted for its next bit. The bits left of a reverse tree.
+    matched: usize,
+    /// The probabilities of the literal after a match.
+    literal_base: usize,
+    /// The length of a match, less 2, while the kernel decodes its distance.
+    length: usize,
+}
+
+/// Normalizes the range: takes the next input byte while the range is below 2^24. Then the bound of `p` in `{bnd}`.
+macro_rules! norm {
+    () => {
+        "   cmp {rng:e}, 0x1000000
+            jae 5f
+            movzx {len:e}, byte ptr [{ip}]
+            shl {code:e}, 8
+            or {code:e}, {len:e}
+            shl {rng:e}, 8
+            inc {ip}
+        5:
+            mov {bnd:e}, {rng:e}
+            shr {bnd:e}, 11
+            imul {bnd:e}, {p:e}
+        "
+    };
+}
+
+/// Decodes a bit with the probability `p` without a branch on it. `$also` adds conditional moves on the bit, with the
+/// carry set for a zero. Then `ecx` holds the bit and `{len}` the operand of the moved probability.
+macro_rules! decide {
+    ($also:literal) => {
+        concat!(
+            "   xor ecx, ecx\n",
+            norm!(),
+            "   sub {rng:e}, {bnd:e}
+                mov {len:e}, {code:e}
+                sub {len:e}, {bnd:e}
+                cmovb {rng:e}, {bnd:e}
+                cmovae {code:e}, {len:e}
+                lea {len:e}, [{p} - 2017]
+                cmovae {len:e}, {p:e}
+            ",
+            $also,
+            "   setae cl\n"
+        )
+    };
+}
+
+/// Stores the moved probability at `$slot` after `decide!`, and shifts the bit into `{sym}`.
+macro_rules! settle {
+    ($slot:literal) => {
+        concat!(
+            "   sar {len:e}, 5
+                sub {p:e}, {len:e}
+                mov word ptr ",
+            $slot,
+            ", {p:x}
+                lea {sym:e}, [rcx + {sym}*2]
+            "
+        )
+    };
+}
+
+/// One bit of a probability tree at `{base}`, most significant first. Both children load before the bit is known.
+macro_rules! tree_bit {
+    () => {
+        concat!(
+            "   movzx {c0:e}, word ptr [{base} + {sym}*4]
+                movzx {c1:e}, word ptr [{base} + {sym}*4 + 2]
+            ",
+            decide!("   cmovae {c0:e}, {c1:e}\n"),
+            settle!("[{base} + {sym}*2]"),
+            "   mov {p:e}, {c0:e}\n"
+        )
+    };
+}
+
+/// The last bit of a probability tree.
+macro_rules! tree_last {
+    () => {
+        concat!(decide!(""), settle!("[{base} + {sym}*2]"))
+    };
+}
+/// A tree of `2^n` probabilities at `{base}`: `{sym}` ends at its symbol plus `2^n`.
+macro_rules! tree {
+    (3) => {
+        concat!(
+            "   mov {sym:e}, 1\n   movzx {p:e}, word ptr [{base} + 2]\n",
+            tree_bit!(),
+            tree_bit!(),
+            tree_last!()
+        )
+    };
+    (4) => {
+        concat!(
+            "   mov {sym:e}, 1\n   movzx {p:e}, word ptr [{base} + 2]\n",
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_last!()
+        )
+    };
+    (6) => {
+        concat!(
+            "   mov {sym:e}, 1\n   movzx {p:e}, word ptr [{base} + 2]\n",
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_last!()
+        )
+    };
+    (8) => {
+        concat!(
+            "   mov {sym:e}, 1\n   movzx {p:e}, word ptr [{base} + 2]\n",
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_last!()
+        )
+    };
+}
+
+/// Decodes a bit with the probability at `$slot` and branches to `$one` on a one. The target applies `update_one!`.
+macro_rules! branch {
+    ($slot:literal, $one:expr) => {
+        concat!(
+            "   movzx {p:e}, word ptr ",
+            $slot,
+            "\n",
+            norm!(),
+            "   cmp {code:e}, {bnd:e}
+                jae ",
+            $one,
+            "
+                mov {rng:e}, {bnd:e}
+                mov ecx, 2048
+                sub ecx, {p:e}
+                shr ecx, 5
+                add {p:e}, ecx
+                mov word ptr ",
+            $slot,
+            ", {p:x}\n"
+        )
+    };
+}
+
+/// The range, the code, and the probability at `$slot` after a one from `branch!`.
+macro_rules! update_one {
+    ($slot:literal) => {
+        concat!(
+            "   sub {rng:e}, {bnd:e}
+                sub {code:e}, {bnd:e}
+                mov ecx, {p:e}
+                shr ecx, 5
+                sub {p:e}, ecx
+                mov word ptr ",
+            $slot,
+            ", {p:x}\n"
+        )
+    };
+}
+
+/// A bit of the literal after a match. `{c0}` holds the offset of the tree, `{c1}` the match bit, and `{base}` the
+/// address of both. As in the LZMA SDK, the next offset and the next address come from the bit in a few steps.
+macro_rules! matched_bit {
+    () => {
+        concat!(
+            "   movzx {p:e}, word ptr [{base} + {sym}*2]
+                xor {c0:e}, {c1:e}
+                shl qword ptr [{ctx} + {matched}], 1
+            ",
+            decide!("   cmovae {c0:e}, {c1:e}\n"),
+            settle!("[{base} + {sym}*2]"),
+            "   mov {c1:e}, dword ptr [{ctx} + {matched}]
+                and {c1:e}, {c0:e}
+                mov {base}, qword ptr [{ctx} + {literal_base}]
+                lea {base}, [{base} + {c0}*2]
+                lea {base}, [{base} + {c1}*2]
+            "
+        )
+    };
+}
+
+/// The length of a match, less 2, into `{len}`. `{base}` holds the model and `{c1}` the position state.
+macro_rules! length {
+    ($choice:literal, $second:literal, $low:literal, $middle:literal, $high:literal, $l1:literal, $l2:literal, $done:literal) => {
+        concat!(
+            branch!($choice, concat!($l1, "f")),
+            "   mov ecx, {c1:e}\n   shl ecx, 4\n   lea {base}, [{base} + rcx + ",
+            $low,
+            "]\n",
+            tree!(3),
+            "   lea {len}, [{sym} - 8]\n   jmp ",
+            $done,
+            "f\n",
+            $l1,
+            ":\n",
+            update_one!($choice),
+            branch!($second, concat!($l2, "f")),
+            "   mov ecx, {c1:e}\n   shl ecx, 4\n   lea {base}, [{base} + rcx + ",
+            $middle,
+            "]\n",
+            tree!(3),
+            "   mov {len}, {sym}\n   jmp ",
+            $done,
+            "f\n",
+            $l2,
+            ":\n",
+            update_one!($second),
+            "   add {base}, ",
+            $high,
+            "\n",
+            tree!(8),
+            "   lea {len}, [{sym} - 240]\n",
+            $done,
+            ":\n"
+        )
+    };
+}
+
+/// Reverses the bits of `{sym}` below its leading one into `{len}`: the first bit of a reverse tree is its lowest.
+macro_rules! reversed {
+    () => {
+        "   xor {len:e}, {len:e}
+        38:
+            shr {sym:e}, 1
+            adc {len:e}, {len:e}
+            cmp {sym:e}, 1
+            jne 38b
+        "
+    };
+}
+
+/// A direct bit of a distance into `{sym}`, without a normalization. `ecx` counts the bits left.
+macro_rules! direct_bit {
+    () => {
+        "   shr {rng:e}, 1
+            mov {len:e}, {code:e}
+            sub {len:e}, {rng:e}
+            cmovae {code:e}, {len:e}
+            cmc
+            adc {sym:e}, {sym:e}
+            dec ecx
+            jz 37f
+        "
+    };
+}
+
+/// A direct bit before the first normalization of the direct bits, which branches to it when the range needs it.
+macro_rules! direct_first {
+    () => {
+        concat!("   cmp {rng:e}, 0x1000000\n   jb 36f\n", direct_bit!())
+    };
+}
+
+/// Decodes symbols until the input of the next symbol or the room for its longest copy may end, or until a copy needs
+/// the distance check and the ring copy of the portable loop. Returns the length of that copy, or zero.
+#[expect(
+    unsafe_code,
+    reason = "the kernel reads and writes only the input, the model, the literals, the window, and its context"
+)]
+#[inline(always)]
+pub(super) fn symbols(
+    range: &mut Range<'_>,
+    model: &mut Model,
+    literals: &mut [[u16; LITERAL_CONTEXT_WORDS]],
+    bytes: &mut [u8],
+    s: &mut Symbols,
+) -> usize {
+    let size = bytes.len();
+    assert!(range.at <= range.data.len() && range.data.len() - range.at >= LOOKAHEAD);
+    assert!(s.at <= s.end && s.end <= size && s.end - s.at >= LONGEST);
+    assert!(s.state < STATES && s.reps.iter().all(|&rep| rep < size));
+    assert!(s.lc <= 8 && s.lp < 16 && s.pb < 16 && literals.len() >= (s.lp + 1) << s.lc);
+    let data = range.data.as_ptr();
+    let window = bytes.as_mut_ptr();
+    let mut context = Context {
+        reps: s.reps,
+        state: s.state,
+        previous: usize::from(s.previous),
+        window: window.addr(),
+        size,
+        offset_base: window.addr().wrapping_sub(s.position_base),
+        literal: ((0x200 << (s.lp + 1).trailing_zeros()) << s.lc) - 0x1ff + s.lc,
+        pb: s.pb,
+        ip_end: data.addr() + range.data.len() - LOOKAHEAD,
+        op_end: window.addr() + s.end - LONGEST,
+        model: ptr::from_mut(model),
+        literals: literals.as_mut_ptr().cast(),
+        matched: 0,
+        literal_base: 0,
+        length: 0,
+    };
+    let mut ip = data.wrapping_add(range.at);
+    let mut op = window.wrapping_add(s.at);
+    let length: usize;
+    // SAFETY: each symbol starts with at least `LOOKAHEAD` input bytes, and a symbol reads at most that many, so each
+    // input read lies in `range.data`. Each symbol starts with at least `LONGEST` bytes of room before `s.end`, and a
+    // symbol writes at most that many, so each write lies in `bytes`. A probability index lies in its array of the
+    // model: the state is below `STATES`, the position is below 16, and each tree index is below the size of its tree.
+    // A literal context is below `(lp + 1) << lc`, the count of `literals`. A copy reads from `at - rep0 - 1` only
+    // when `rep0 < at`. The byte before a matched literal lies in the ring, because each repeated distance is below
+    // `size`: the asserts check them at entry, and the kernel keeps a new distance only when it is below `at`.
+    unsafe {
+        asm!(
+            "   .p2align 6",
+            // A symbol needs its input and the room for its longest copy. `{c1}` gets the position state, `{sym}` the
+            // state, and `{c0}` the index of both.
+            "2:",
+            "   cmp {ip}, qword ptr [{ctx} + {ip_end}]",
+            "   ja 90f",
+            "   cmp {op}, qword ptr [{ctx} + {op_end}]",
+            "   ja 90f",
+            "   mov {c1}, {op}",
+            "   sub {c1}, qword ptr [{ctx} + {offset_base}]",
+            "   and {c1}, qword ptr [{ctx} + {pb}]",
+            "   mov {sym}, qword ptr [{ctx} + {state}]",
+            "   mov {c0}, {sym}",
+            "   shl {c0}, 4",
+            "   add {c0}, {c1}",
+            "   mov {base}, qword ptr [{ctx} + {model}]",
+            branch!("[{base} + {c0}*2 + {is_match}]", "6f"),
+            // A literal: its context selects 0x300 probabilities.
+            "   mov ecx, dword ptr [{ctx} + {literal}]",
+            "   mov {len}, {op}",
+            "   sub {len}, qword ptr [{ctx} + {offset_base}]",
+            "   shl {len:e}, 8",
+            "   add {len:e}, dword ptr [{ctx} + {previous}]",
+            "   shl {len:e}, cl",
+            "   and {len:e}, ecx",
+            "   lea {len}, [{len} + {len}*2]",
+            "   mov {base}, qword ptr [{ctx} + {literals}]",
+            "   add {base}, {len}",
+            "   cmp {sym}, 7",
+            "   jae 40f",
+            tree!(8),
+            "3:",
+            "   mov byte ptr [{op}], {sym:l}",
+            "   inc {op}",
+            "   movzx {sym:e}, {sym:l}",
+            "   mov qword ptr [{ctx} + {previous}], {sym}",
+            "   mov {sym}, qword ptr [{ctx} + {state}]",
+            "   lea {len}, [{sym} - 3]",
+            "   lea rcx, [{sym} - 6]",
+            "   cmp {sym}, 10",
+            "   cmovae {len}, rcx",
+            "   xor ecx, ecx",
+            "   cmp {sym}, 4",
+            "   cmovb {len}, rcx",
+            "   mov qword ptr [{ctx} + {state}], {len}",
+            "   jmp 2b",
+            // A literal after a match takes the probabilities of the byte at the last distance until a bit differs.
+            "40:",
+            "   mov {len}, {op}",
+            "   sub {len}, qword ptr [{ctx} + {reps}]",
+            "   mov rcx, qword ptr [{ctx} + {size}]",
+            "   add rcx, {len}",
+            "   mov {p}, {op}",
+            "   sub {p}, qword ptr [{ctx} + {window}]",
+            "   cmp {p}, qword ptr [{ctx} + {reps}]",
+            "   cmovbe {len}, rcx",
+            "   movzx {len:e}, byte ptr [{len} - 1]",
+            "   add {len:e}, {len:e}",
+            "   mov qword ptr [{ctx} + {matched}], {len}",
+            "   mov qword ptr [{ctx} + {literal_base}], {base}",
+            "   mov {c0:e}, 0x100",
+            "   mov {c1:e}, {len:e}",
+            "   and {c1:e}, {c0:e}",
+            "   lea {base}, [{base} + {c0}*2]",
+            "   lea {base}, [{base} + {c1}*2]",
+            "   mov {sym:e}, 1",
+            matched_bit!(),
+            matched_bit!(),
+            matched_bit!(),
+            matched_bit!(),
+            matched_bit!(),
+            matched_bit!(),
+            matched_bit!(),
+            matched_bit!(),
+            "   jmp 3b",
+            // A match.
+            "6:",
+            update_one!("[{base} + {c0}*2 + {is_match}]"),
+            branch!("[{base} + {sym}*2 + {is_rep}]", "12f"),
+            length!(
+                "[{base} + {len_choice}]",
+                "[{base} + {len_second}]",
+                "{len_low}",
+                "{len_middle}",
+                "{len_high}",
+                "20",
+                "21",
+                "22"
+            ),
+            "   mov qword ptr [{ctx} + {length}], {len}",
+            "   mov rcx, qword ptr [{ctx} + {reps} + 16]",
+            "   mov qword ptr [{ctx} + {reps} + 24], rcx",
+            "   mov rcx, qword ptr [{ctx} + {reps} + 8]",
+            "   mov qword ptr [{ctx} + {reps} + 16], rcx",
+            "   mov rcx, qword ptr [{ctx} + {reps}]",
+            "   mov qword ptr [{ctx} + {reps} + 8], rcx",
+            "   mov ecx, 10",
+            "   mov {p:e}, 7",
+            "   cmp qword ptr [{ctx} + {state}], 7",
+            "   cmovae {p:e}, ecx",
+            "   mov qword ptr [{ctx} + {state}], {p}",
+            // The distance: a slot, then reverse-tree bits or direct bits and four align bits. The kernel adds them
+            // in `reps[0]`, because the tree bits use each register.
+            "   mov ecx, 3",
+            "   cmp {len}, 3",
+            "   cmovb ecx, {len:e}",
+            "   shl ecx, 7",
+            "   mov {base}, qword ptr [{ctx} + {model}]",
+            "   lea {base}, [{base} + rcx + {slot}]",
+            tree!(6),
+            "   lea {len}, [{sym} - 64]",
+            "   mov qword ptr [{ctx} + {reps}], {len}",
+            "   cmp {len}, 4",
+            "   jb 35f",
+            "   mov ecx, {len:e}",
+            "   shr ecx, 1",
+            "   dec ecx",
+            "   mov {p:e}, {len:e}",
+            "   and {p:e}, 1",
+            "   or {p:e}, 2",
+            "   shl {p:e}, cl",
+            "   mov qword ptr [{ctx} + {reps}], {p}",
+            "   cmp {len}, 14",
+            "   jae 31f",
+            "   sub {p}, {len}",
+            "   mov {base}, qword ptr [{ctx} + {model}]",
+            "   lea {base}, [{base} + {p}*2 + {special}]",
+            "   mov qword ptr [{ctx} + {matched}], rcx",
+            "   mov {sym:e}, 1",
+            "   movzx {p:e}, word ptr [{base} + 2]",
+            "   dec qword ptr [{ctx} + {matched}]",
+            "   jz 39f",
+            "34:",
+            tree_bit!(),
+            "   dec qword ptr [{ctx} + {matched}]",
+            "   jnz 34b",
+            "39:",
+            tree_last!(),
+            reversed!(),
+            "   add qword ptr [{ctx} + {reps}], {len}",
+            "   jmp 35f",
+            // After a normalization the range has eight low zero bits, so eight halvings are exact. While the code is
+            // below the range, the portable loop then normalizes once in each eight bits and takes the same bits, so
+            // the kernel normalizes before each eight. The first eight bits check the range before each bit.
+            "31:",
+            "   sub ecx, 4",
+            "   xor {sym:e}, {sym:e}",
+            direct_first!(),
+            direct_first!(),
+            direct_first!(),
+            direct_first!(),
+            direct_first!(),
+            direct_first!(),
+            direct_first!(),
+            direct_first!(),
+            "36:",
+            "   movzx {len:e}, byte ptr [{ip}]",
+            "   shl {code:e}, 8",
+            "   or {code:e}, {len:e}",
+            "   shl {rng:e}, 8",
+            "   inc {ip}",
+            "   cmp {code:e}, {rng:e}",
+            "   jae 33f",
+            direct_bit!(),
+            direct_bit!(),
+            direct_bit!(),
+            direct_bit!(),
+            direct_bit!(),
+            direct_bit!(),
+            direct_bit!(),
+            direct_bit!(),
+            "   jmp 36b",
+            // A code at or past the range comes only from a corrupt stream. It takes the bits of the portable loop.
+            "32:",
+            "   cmp {rng:e}, 0x1000000",
+            "   jae 33f",
+            "   movzx {len:e}, byte ptr [{ip}]",
+            "   shl {code:e}, 8",
+            "   or {code:e}, {len:e}",
+            "   shl {rng:e}, 8",
+            "   inc {ip}",
+            "33:",
+            "   shr {rng:e}, 1",
+            "   mov {len:e}, {code:e}",
+            "   sub {len:e}, {rng:e}",
+            "   cmovae {code:e}, {len:e}",
+            "   cmc",
+            "   adc {sym:e}, {sym:e}",
+            "   dec ecx",
+            "   jnz 32b",
+            "37:",
+            "   shl {sym}, 4",
+            "   add qword ptr [{ctx} + {reps}], {sym}",
+            "   mov {base}, qword ptr [{ctx} + {model}]",
+            "   add {base}, {align}",
+            tree!(4),
+            reversed!(),
+            "   add qword ptr [{ctx} + {reps}], {len}",
+            "35:",
+            "   mov {len}, qword ptr [{ctx} + {length}]",
+            "   jmp 18f",
+            // A match at one of the last four distances. `{sym}` holds the state.
+            "12:",
+            update_one!("[{base} + {sym}*2 + {is_rep}]"),
+            branch!("[{base} + {sym}*2 + {is_rep0}]", "13f"),
+            branch!("[{base} + {c0}*2 + {is_rep0_long}]", "14f"),
+            // One byte at the last distance.
+            "   mov ecx, 11",
+            "   mov {p:e}, 9",
+            "   cmp {sym}, 7",
+            "   cmovae {p:e}, ecx",
+            "   mov qword ptr [{ctx} + {state}], {p}",
+            "   mov rcx, {op}",
+            "   sub rcx, qword ptr [{ctx} + {window}]",
+            "   mov {p}, qword ptr [{ctx} + {reps}]",
+            "   cmp {p}, rcx",
+            "   jae 81f",
+            "   mov rcx, {op}",
+            "   sub rcx, {p}",
+            "   movzx {len:e}, byte ptr [rcx - 1]",
+            "   mov byte ptr [{op}], {len:l}",
+            "   mov qword ptr [{ctx} + {previous}], {len}",
+            "   inc {op}",
+            "   jmp 2b",
+            "81:",
+            "   mov {len:e}, 1",
+            "   jmp 91f",
+            "13:",
+            update_one!("[{base} + {sym}*2 + {is_rep0}]"),
+            branch!("[{base} + {sym}*2 + {is_rep1}]", "15f"),
+            "   mov rcx, qword ptr [{ctx} + {reps} + 8]",
+            "   mov {p}, qword ptr [{ctx} + {reps}]",
+            "   mov qword ptr [{ctx} + {reps} + 8], {p}",
+            "   mov qword ptr [{ctx} + {reps}], rcx",
+            "   jmp 17f",
+            "14:",
+            update_one!("[{base} + {c0}*2 + {is_rep0_long}]"),
+            "   jmp 17f",
+            "15:",
+            update_one!("[{base} + {sym}*2 + {is_rep1}]"),
+            branch!("[{base} + {sym}*2 + {is_rep2}]", "16f"),
+            "   mov rcx, qword ptr [{ctx} + {reps} + 16]",
+            "   mov {p}, qword ptr [{ctx} + {reps} + 8]",
+            "   mov qword ptr [{ctx} + {reps} + 16], {p}",
+            "   jmp 24f",
+            "16:",
+            update_one!("[{base} + {sym}*2 + {is_rep2}]"),
+            "   mov rcx, qword ptr [{ctx} + {reps} + 24]",
+            "   mov {p}, qword ptr [{ctx} + {reps} + 16]",
+            "   mov qword ptr [{ctx} + {reps} + 24], {p}",
+            "   mov {p}, qword ptr [{ctx} + {reps} + 8]",
+            "   mov qword ptr [{ctx} + {reps} + 16], {p}",
+            "24:",
+            "   mov {p}, qword ptr [{ctx} + {reps}]",
+            "   mov qword ptr [{ctx} + {reps} + 8], {p}",
+            "   mov qword ptr [{ctx} + {reps}], rcx",
+            "17:",
+            "   mov ecx, 11",
+            "   mov {p:e}, 8",
+            "   cmp {sym}, 7",
+            "   cmovae {p:e}, ecx",
+            "   mov qword ptr [{ctx} + {state}], {p}",
+            length!(
+                "[{base} + {rep_choice}]",
+                "[{base} + {rep_second}]",
+                "{rep_low}",
+                "{rep_middle}",
+                "{rep_high}",
+                "25",
+                "26",
+                "27"
+            ),
+            // The copy of a match. A distance at or past `at` needs the check and the ring copy of the portable loop.
+            "18:",
+            "   add {len}, 2",
+            "   mov rcx, {op}",
+            "   sub rcx, qword ptr [{ctx} + {window}]",
+            "   mov {p}, qword ptr [{ctx} + {reps}]",
+            "   cmp {p}, rcx",
+            "   jae 91f",
+            // One byte at a time: a byte load of a recent byte store forwards, and a wider load of narrower stores
+            // waits for them.
+            "   test {p}, {p}",
+            "   jz 72f",
+            "   mov rcx, {op}",
+            "   sub rcx, {p}",
+            "   dec rcx",
+            "70:",
+            "   movzx {bnd:e}, byte ptr [rcx]",
+            "   inc rcx",
+            "   mov byte ptr [{op}], {bnd:l}",
+            "   inc {op}",
+            "   dec {len}",
+            "   jnz 70b",
+            "   mov qword ptr [{ctx} + {previous}], {bnd}",
+            "   jmp 2b",
+            // At distance one, the previous byte repeats: eight copies at a time, and a last store that ends at the
+            // end of the match.
+            "72:",
+            "   mov {bnd}, qword ptr [{ctx} + {previous}]",
+            "   cmp {len}, 8",
+            "   jb 74f",
+            "   mov rcx, 0x0101010101010101",
+            "   imul rcx, {bnd}",
+            "   lea {sym}, [{op} + {len} - 8]",
+            "73:",
+            "   mov qword ptr [{op}], rcx",
+            "   add {op}, 8",
+            "   cmp {op}, {sym}",
+            "   jb 73b",
+            "   mov qword ptr [{sym}], rcx",
+            "   lea {op}, [{sym} + 8]",
+            "   jmp 2b",
+            "74:",
+            "   mov byte ptr [{op}], {bnd:l}",
+            "   inc {op}",
+            "   dec {len}",
+            "   jnz 74b",
+            "   jmp 2b",
+            "90:",
+            "   xor {len:e}, {len:e}",
+            "91:",
+            ip = inout(reg) ip,
+            op = inout(reg) op,
+            rng = inout(reg) range.range,
+            code = inout(reg) range.code,
+            len = out(reg) length,
+            ctx = in(reg) &raw mut context,
+            p = out(reg) _,
+            bnd = out(reg) _,
+            sym = out(reg) _,
+            base = out(reg) _,
+            c0 = out(reg) _,
+            c1 = out(reg) _,
+            out("rcx") _,
+            reps = const offset_of!(Context, reps),
+            state = const offset_of!(Context, state),
+            previous = const offset_of!(Context, previous),
+            window = const offset_of!(Context, window),
+            size = const offset_of!(Context, size),
+            offset_base = const offset_of!(Context, offset_base),
+            literal = const offset_of!(Context, literal),
+            pb = const offset_of!(Context, pb),
+            ip_end = const offset_of!(Context, ip_end),
+            op_end = const offset_of!(Context, op_end),
+            model = const offset_of!(Context, model),
+            literals = const offset_of!(Context, literals),
+            matched = const offset_of!(Context, matched),
+            literal_base = const offset_of!(Context, literal_base),
+            length = const offset_of!(Context, length),
+            is_match = const offset_of!(Model, is_match),
+            is_rep = const offset_of!(Model, is_rep),
+            is_rep0 = const offset_of!(Model, is_rep0),
+            is_rep1 = const offset_of!(Model, is_rep1),
+            is_rep2 = const offset_of!(Model, is_rep2),
+            is_rep0_long = const offset_of!(Model, is_rep0_long),
+            slot = const offset_of!(Model, slot),
+            special = const offset_of!(Model, special),
+            align = const offset_of!(Model, align),
+            len_choice = const offset_of!(Model, length) + offset_of!(Length, choice),
+            len_second = const offset_of!(Model, length) + offset_of!(Length, choice) + 2,
+            len_low = const offset_of!(Model, length) + offset_of!(Length, low),
+            len_middle = const offset_of!(Model, length) + offset_of!(Length, middle),
+            len_high = const offset_of!(Model, length) + offset_of!(Length, high),
+            rep_choice = const offset_of!(Model, rep_length) + offset_of!(Length, choice),
+            rep_second = const offset_of!(Model, rep_length) + offset_of!(Length, choice) + 2,
+            rep_low = const offset_of!(Model, rep_length) + offset_of!(Length, low),
+            rep_middle = const offset_of!(Model, rep_length) + offset_of!(Length, middle),
+            rep_high = const offset_of!(Model, rep_length) + offset_of!(Length, high),
+            options(nostack),
+        );
+    }
+    range.at = ip.addr() - data.addr();
+    s.at = op.addr() - window.addr();
+    s.reps = context.reps;
+    s.state = context.state;
+    s.previous = context.previous.to_le_bytes()[0];
+    length
+}
