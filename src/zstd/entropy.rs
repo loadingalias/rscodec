@@ -701,11 +701,17 @@ impl Huffman {
         } else {
             None
         };
-        for (k, out) in outs.into_iter().enumerate() {
-            let bits = match ends {
-                Some((at, used)) => Reverse::resume(streams[k], at[k], used[k]),
-                None => Reverse::new(streams[k])?,
-            };
+        let mut readers = match ends {
+            Some((at, used)) => core::array::from_fn(|k| Reverse::resume(streams[k], at[k], used[k])),
+            None => {
+                let [a, b, c, d] = streams;
+                [Reverse::new(a)?, Reverse::new(b)?, Reverse::new(c)?, Reverse::new(d)?]
+            }
+        };
+        if !self.double {
+            self.interleave(&mut readers, &mut outs);
+        }
+        for (bits, out) in readers.into_iter().zip(outs) {
             if self.double {
                 self.finish_pairs(bits, out)?;
             } else {
@@ -713,6 +719,33 @@ impl Huffman {
             }
         }
         Ok(())
+    }
+
+    /// The four streams in turn, five symbols after each reload, while each has five literals left. A short stream
+    /// spends most of its symbols here, and the turns overlap the lookups of the four streams.
+    #[cfg_attr(target_arch = "x86_64", inline(always))]
+    fn interleave(&self, readers: &mut [Reverse<'_>; 4], outs: &mut [&mut [u8]; 4]) {
+        let shift = 64 - u32::from(self.log);
+        let rounds = outs.iter().map(|out| out.len() / 5).min().unwrap_or(0);
+        let [a, b, c, d] = outs.each_mut().map(|out| {
+            let (head, tail) = core::mem::take(out).split_at_mut(5 * rounds);
+            *out = tail;
+            head.as_chunks_mut::<5>().0
+        });
+        for (((a, b), c), d) in a.iter_mut().zip(b).zip(c).zip(d) {
+            let mut chunks = [a, b, c, d];
+            for bits in readers.iter_mut() {
+                bits.reload();
+            }
+            for j in 0..5 {
+                for (bits, chunk) in readers.iter_mut().zip(&mut chunks) {
+                    let index = usize::try_from(bits.word.wrapping_shl(bits.used) >> shift).unwrap_or(0);
+                    let [value, n] = self.entries[index & ((1 << HUFF_BITS) - 1)].to_be_bytes();
+                    bits.used = bits.used.wrapping_add(u32::from(n));
+                    chunk[j] = value;
+                }
+            }
+        }
     }
 
     /// libzstd's four-stream loop. Each stream reloads eight bytes, then decodes five symbols of at most 11 bits.
