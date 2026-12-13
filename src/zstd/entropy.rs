@@ -162,12 +162,15 @@ const fn log2(n: usize) -> u8 {
 #[derive(Debug)]
 pub(super) struct Fse<const N: usize> {
     pub(super) log: u8,
+    /// The cells whose codes have 2 to 4 extra bits: offset distances 1 to 28 in an offset table.
+    short: usize,
     pub(super) cells: [Cell; N],
 }
 
 impl<const N: usize> Fse<N> {
     pub(super) const EMPTY: Self = Self {
         log: u8::MAX,
+        short: 0,
         cells: [Cell {
             base: 0,
             next: 0,
@@ -257,12 +260,7 @@ impl<const N: usize> Fse<N> {
 
     /// The offset cells with codes 2 to 4, distances 1 to 28, out of 256.
     pub(super) fn short_share(&self) -> usize {
-        let size = 1 << self.log;
-        let short = self.cells[..size]
-            .iter()
-            .filter(|cell| (2..=4).contains(&cell.extra))
-            .count();
-        short << (8 - self.log)
+        self.short << (8 - self.log)
     }
 
     /// The standard distributions fill each table at compile time.
@@ -309,11 +307,16 @@ impl<const N: usize> Fse<N> {
     /// Give each state its code and its next state, from the symbol of each state.
     const fn fill(&mut self, log: u8, symbols: &[u8; N], counts: &[i16], codes: &Codes) {
         let mut next = [0u16; SYMBOLS];
+        let mut short = 0;
         let mut symbol = 0;
         while symbol < counts.len() {
             next[symbol] = counts[symbol].unsigned_abs();
+            if codes[symbol].1 >= 2 && codes[symbol].1 <= 4 {
+                short += next[symbol] as usize;
+            }
             symbol += 1;
         }
+        self.short = short;
         let mut i = 0;
         while i < 1 << log {
             let symbol = symbols[i] as usize;
@@ -344,10 +347,12 @@ impl<const N: usize> Fse<N> {
                 work.charge(D)?;
                 self.cells[..D].copy_from_slice(&defaults.cells);
                 self.log = defaults.log;
+                self.short = defaults.short;
             }
             1 => {
                 let &(base, extra) = codes.get(usize::from(byte(input)?)).ok_or(ErrorKind::Data)?;
                 self.log = 0;
+                self.short = usize::from(matches!(extra, 2..=4));
                 self.cells[0] = Cell {
                     base,
                     extra,
