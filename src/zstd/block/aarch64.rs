@@ -31,11 +31,11 @@ const SPREAD: [u8; 32] = [
     8, 8, 8, 7, 8, 9, 10, 11, 4, 0, 0, 0, 0, 0, 0, 0,
 ];
 
-/// `{dst}` = the next `n` bits of the stream, as `Reverse::read` gives them, where the low six bits of `$shift` are `n`
-/// and `$count` is `n`. `{bits}` holds the word shifted left by the bits read, so a value waits two operations on it
-/// and the next read one. A shift by a register uses the low six bits of its count. `$dst` may be `$shift`.
+/// `{dst}` = the next `n` bits of the stream, as `Reverse::read` gives them, where the low six bits of `$shift` are `n`.
+/// `{bits}` holds the word shifted left by the bits read, so a value waits two operations on it and the next read one.
+/// A shift by a register uses the low six bits of its count. `$dst` may be `$shift`. The caller counts the bits.
 macro_rules! read {
-    ($dst:literal, $shift:literal, $count:literal) => {
+    ($dst:literal, $shift:literal) => {
         concat!(
             "   lsr {t3}, {bits}, #1
                 mvn {t2}, ",
@@ -46,10 +46,7 @@ macro_rules! read {
             "
                 lsr ",
             $dst,
-            ", {t3}, {t2}
-                add {used}, {used}, ",
-            $count,
-            "\n"
+            ", {t3}, {t2}\n"
         )
     };
 }
@@ -134,44 +131,51 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             "   ldr {c1}, [{oft}, {os}, lsl #3]",
             "   ldr {c2}, [{mlt}, {ms}, lsl #3]",
             // The offset value and the match length. The extra bits are byte 0 of a cell, and the base its high word.
-            "   and {t1}, {c1}, #0xff",
-            read!("{val}", "{c1}", "{t1}"),
+            read!("{val}", "{c1}"),
             "   add {val}, {val}, {c1}, lsr #32",
-            "   and {t1}, {c2}, #0xff",
-            read!("{len}", "{c2}", "{t1}"),
+            read!("{len}", "{c2}"),
             "   add {len}, {len}, {c2}, lsr #32",
-            // A reload before the literal length when the extra bits pass 31.
+            // The count of the bits read adds partial sums, so the reload waits four additions, not one for each
+            // field. A reload before the literal length when the extra bits pass 31.
             "   and {t0}, {c1}, #0xff",
+            "   add {used}, {used}, {t0}",
             "   and {t1}, {c2}, #0xff",
-            "   add {t0}, {t0}, {t1}",
-            "   and {t1}, {c0}, #0xff",
+            "   and {t2}, {c0}, #0xff",
+            "   add {t1}, {t1}, {t2}",
             "   add {t0}, {t0}, {t1}",
             "   cmp {t0}, #31",
-            "   b.ls 3f",
-            reload!(),
+            "   b.hi 70f",
+            "   add {used}, {used}, {t1}",
             "3:",
-            "   and {t1}, {c0}, #0xff",
-            read!("{n}", "{c0}", "{t1}"),
+            read!("{n}", "{c0}"),
             "   add {n}, {n}, {c0}, lsr #32",
             // The next states, except after the last sequence. The state bits are byte 1 and the next state bytes 2 and 3.
+            // The address of the next word needs only the count of the state bits.
             "   subs {left}, {left}, #1",
             "   b.eq 4f",
+            "   ubfx {t0}, {c0}, #8, #8",
+            "   ubfx {t1}, {c2}, #8, #8",
+            "   add {t0}, {t0}, {t1}",
+            "   ubfx {t1}, {c1}, #8, #8",
+            "   add {t0}, {t0}, {t1}",
+            "   add {used}, {used}, {t0}",
+            "   lsr {t3}, {used}, #3",
+            "   sub {ip}, {ip}, {t3}",
+            "   and {used}, {used}, #7",
             "   lsr {t0}, {c0}, #8",
-            "   and {t1}, {t0}, #0xff",
-            read!("{t0}", "{t0}", "{t1}"),
+            read!("{t0}", "{t0}"),
             "   ubfx {t1}, {c0}, #16, #16",
             "   add {ls}, {t0}, {t1}",
             "   lsr {t0}, {c2}, #8",
-            "   and {t1}, {t0}, #0xff",
-            read!("{t0}", "{t0}", "{t1}"),
+            read!("{t0}", "{t0}"),
             "   ubfx {t1}, {c2}, #16, #16",
             "   add {ms}, {t0}, {t1}",
             "   lsr {t0}, {c1}, #8",
-            "   and {t1}, {t0}, #0xff",
-            read!("{t0}", "{t0}", "{t1}"),
+            read!("{t0}", "{t0}"),
             "   ubfx {t1}, {c1}, #16, #16",
             "   add {os}, {t0}, {t1}",
-            reload!(),
+            "   ldr {bits}, [{ip}]",
+            "   lsl {bits}, {bits}, {used}",
             "4:",
             // The distance, with the repeat offsets of `repeat`.
             "   cmp {val}, #3",
@@ -305,6 +309,14 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             "   mov {op}, {t1}",
             "   add {lit}, {lit}, {n}",
             "   b 2b",
+            // The reload before the literal length: the count holds the offset bits, `{t1}` the bits of both lengths,
+            // and `{t2}` those of the literal length.
+            "70:",
+            "   add {used}, {used}, {t1}",
+            "   sub {used}, {used}, {t2}",
+            reload!(),
+            "   add {used}, {used}, {t2}",
+            "   b 3b",
             // Near the stream start, or no sequence left.
             "80:",
             "   mov {t0}, #0",
