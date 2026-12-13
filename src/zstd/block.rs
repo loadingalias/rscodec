@@ -213,11 +213,13 @@ impl Tables {
                         Exit::Corrupt => return Err(ErrorKind::Data),
                     }
                 }
-                while left != 0 && pending.is_none() {
-                    let (n, length, distance) = decode!();
-                    if distance > window || !cursor.sequence::<STRAIGHT>(n, distance, length) {
-                        pending = Some([n as usize, length as usize, distance]);
-                        break;
+                if pending.is_none() {
+                    while left != 0 {
+                        let (n, length, distance) = decode!();
+                        if distance > window || !cursor.sequence::<STRAIGHT>(n, distance, length) {
+                            pending = Some([n as usize, length as usize, distance]);
+                            break;
+                        }
                     }
                 }
                 (out.pos, at) = cursor.positions();
