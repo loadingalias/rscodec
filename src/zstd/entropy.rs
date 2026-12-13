@@ -130,6 +130,8 @@ impl<'a> Reverse<'a> {
     }
 
     /// Near the first byte, move back at most to it. There the word stays and `used` keeps counting.
+    /// A call here would keep the reader in memory for each caller of `reload`.
+    #[inline(always)]
     fn reload_near(&mut self) {
         let back = ((self.used >> 3) as usize).min(self.at);
         if back != 0 {
@@ -482,19 +484,24 @@ fn fse_weights(table: &Fse<64>, stream: &[u8], weights: &mut [u8; 256]) -> Resul
     let mut start = 0;
     while bits.used <= 16 && bits.left() >= 48 && start + 8 <= 254 {
         let mut unread = bits.word.wrapping_shl(bits.used);
-        let mut step = |state: usize| {
-            let cell = table.cell(state);
-            let n = u32::from(cell.bits);
-            // For n <= 63, !n & 63 is 63 - n. Splitting the shift also reads zero bits.
-            let next = usize::from(cell.next) + usize::try_from((unread >> 1) >> (!n & 63)).unwrap_or(0);
-            unread = unread.wrapping_shl(n);
-            bits.used = bits.used.wrapping_add(n);
-            (cell.weight(), next)
-        };
-        for pair in weights[start..start + 8].as_chunks_mut::<2>().0 {
-            (pair[0], this) = step(this);
-            (pair[1], other) = step(other);
+        let mut used = bits.used;
+        // The weight of a state, which then moves to its next state. A macro keeps the word in a register.
+        macro_rules! step {
+            ($state:ident) => {{
+                let cell = table.cell($state);
+                let n = u32::from(cell.bits);
+                // For n <= 63, !n & 63 is 63 - n. Splitting the shift also reads zero bits.
+                $state = usize::from(cell.next) + usize::try_from((unread >> 1) >> (!n & 63)).unwrap_or(0);
+                unread = unread.wrapping_shl(n);
+                used = used.wrapping_add(n);
+                cell.weight()
+            }};
         }
+        for pair in weights[start..start + 8].as_chunks_mut::<2>().0 {
+            pair[0] = step!(this);
+            pair[1] = step!(other);
+        }
+        bits.used = used;
         bits.reload();
         start += 8;
     }
@@ -637,13 +644,9 @@ impl Huffman {
             high = high.wrapping_add(if w < 8 { 0 } else { one });
             total = total.wrapping_add((1 << w) >> 1);
         }
-        let mut counts = [0usize; 16];
-        for (count, byte) in counts
-            .iter_mut()
-            .zip(low.to_le_bytes().into_iter().chain(high.to_le_bytes()))
-        {
-            *count = usize::from(byte);
-        }
+        let mut counts = (u128::from(low) | u128::from(high) << 64)
+            .to_le_bytes()
+            .map(usize::from);
         if total == 0 || counts[usize::from(HUFF_BITS) + 1..].iter().any(|&n| n != 0) {
             return Err(ErrorKind::Data);
         }
@@ -873,11 +876,14 @@ impl Huffman {
                 break;
             }
             // The round count leaves five bytes per round in each output.
-            let heads = outs.each_mut().map(|out| {
-                let (head, tail) = core::mem::take(out).split_at_mut(5 * rounds);
-                *out = tail;
-                head
-            });
+            let [a, b, c, d] = &mut *outs;
+            let room = "the round count leaves five bytes per round";
+            let heads = [
+                a.split_off_mut(..5 * rounds).expect(room),
+                b.split_off_mut(..5 * rounds).expect(room),
+                c.split_off_mut(..5 * rounds).expect(room),
+                d.split_off_mut(..5 * rounds).expect(room),
+            ];
             #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
             if kernel::available() {
                 let lanes = Lanes {
