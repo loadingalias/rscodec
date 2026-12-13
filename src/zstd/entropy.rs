@@ -387,6 +387,31 @@ fn spread_states<const N: usize>(log: u8, counts: &[i16]) -> [u8; N] {
     symbols
 }
 
+/// A two-symbol cell: the bits of both codes, the symbol count, and the symbols.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the codes of a cell take at most 11 bits"
+)]
+const fn pair(first: u8, second: Option<u8>, bits: usize) -> u32 {
+    let (count, second) = match second {
+        Some(second) => (2, second),
+        None => (1, 0),
+    };
+    u32::from_le_bytes([bits as u8, count, first, second])
+}
+
+/// Give each symbol the `2^(11 - bits)` cells of its code, alone or as the second symbol after `first`.
+fn fill_pairs(cells: &mut [u32], symbols: &[u8], bits: usize, first: Option<u8>) {
+    let run = 1 << (usize::from(HUFF_BITS) - bits);
+    let cell = |symbol: u8| match first {
+        Some(first) => pair(first, Some(symbol), bits),
+        None => pair(symbol, None, bits),
+    };
+    for (cells, &symbol) in cells.chunks_exact_mut(run).zip(symbols) {
+        cells.fill(cell(symbol));
+    }
+}
+
 /// Give each symbol `R` cells of its code.
 #[inline(always)]
 fn spread<const R: usize>(cells: &mut [u16], symbols: &[u8], bits: u8) {
@@ -437,22 +462,68 @@ fn fse_weights(table: &Fse<64>, stream: &[u8], weights: &mut [u8; 256]) -> Resul
 #[derive(Debug)]
 pub(super) struct Huffman {
     log: u8,
+    /// The table decodes up to two symbols for each lookup, from `pairs` (libzstd's X2).
+    double: bool,
     /// The symbol in the high byte and the code length in the low byte, so that runs of cells take wide stores.
     entries: [u16; 1 << HUFF_BITS],
+    /// The bits of one or two codes in byte 0, the symbol count in byte 1, and the symbols in bytes 2 and 3.
+    pairs: [u32; 1 << HUFF_BITS],
+    /// The code length of each symbol: the last literal of a stream reads only its own bits from a pair.
+    lengths: [u8; 256],
+}
+
+/// libzstd's `algoTime`: the table build time and the decode time per 256 bytes of the one-symbol and two-symbol
+/// tables, by the compressed share of the literals in sixteenths.
+const ALGO_TIME: [[(usize, usize); 2]; 16] = [
+    [(0, 0), (1, 1)],
+    [(0, 0), (1, 1)],
+    [(150, 216), (381, 119)],
+    [(170, 205), (514, 112)],
+    [(177, 199), (539, 110)],
+    [(197, 194), (644, 107)],
+    [(221, 192), (735, 107)],
+    [(256, 189), (881, 106)],
+    [(359, 188), (1167, 109)],
+    [(582, 187), (1570, 114)],
+    [(688, 187), (1712, 122)],
+    [(825, 186), (1965, 136)],
+    [(976, 185), (2131, 150)],
+    [(1180, 186), (2070, 175)],
+    [(1377, 185), (1731, 202)],
+    [(1412, 185), (1695, 202)],
+];
+
+/// libzstd's `HUF_selectDecoder`: the two-symbol table pays for its build when the literals compress well enough.
+pub(super) fn choose_pairs(regenerated: usize, compressed: usize) -> bool {
+    let share = if compressed >= regenerated {
+        15
+    } else {
+        compressed * 16 / regenerated
+    };
+    let blocks = regenerated >> 8;
+    let time = |(build, decode): (usize, usize)| build + decode * blocks;
+    let single = time(ALGO_TIME[share][0]);
+    let double = time(ALGO_TIME[share][1]);
+    // A small advantage to the smaller table.
+    double + (double >> 5) < single
 }
 
 impl Huffman {
     pub(super) const EMPTY: Self = Self {
         log: 0,
+        double: false,
         entries: [0; 1 << HUFF_BITS],
+        pairs: [0; 1 << HUFF_BITS],
+        lengths: [0; 256],
     };
 
     pub(super) fn reset(&mut self) {
         self.log = 0;
     }
 
+    /// Read a tree description and build the one-symbol table, or the two-symbol table when `double`.
     #[cfg_attr(target_arch = "x86_64", inline(always))]
-    pub(super) fn load(&mut self, input: &mut &[u8], work: &mut Work) -> Result<()> {
+    pub(super) fn load(&mut self, input: &mut &[u8], work: &mut Work, double: bool) -> Result<()> {
         let header = byte(input)?;
         let mut weights = [0; 256];
         let count = if header >= 128 {
@@ -494,7 +565,7 @@ impl Huffman {
         if counts[1] < 2 || !counts[1].is_multiple_of(2) {
             return Err(ErrorKind::Data);
         }
-        work.charge(1 << log)?;
+        work.charge(1 << if double { HUFF_BITS } else { log })?;
         // Sort the symbols by weight, in symbol order within each weight. Weight zero goes last and takes no cells.
         let mut starts = [0usize; 16];
         let mut next = 0;
@@ -502,11 +573,21 @@ impl Huffman {
             starts[w] = next;
             next += counts[w];
         }
+        let begins = starts;
         let mut sorted = [0u8; 256];
         for (&w, &symbol) in weights[..=count].iter().zip(&BYTES) {
             let at = &mut starts[usize::from(w & 15)];
             sorted[*at] = symbol;
             *at += 1;
+        }
+        self.double = double;
+        if double {
+            for (length, &w) in self.lengths.iter_mut().zip(&weights[..=count]) {
+                *length = if w == 0 { 0 } else { log + 1 - w };
+            }
+            self.pairs(log, &counts, &begins, &sorted);
+            self.log = HUFF_BITS;
+            return Ok(());
         }
         // Each weight fills its cells in runs of one length.
         let (mut cell, mut first) = (0, 0);
@@ -534,13 +615,65 @@ impl Huffman {
         Ok(())
     }
 
+    /// libzstd's `HUF_readDTableX2`: 2^11 cells. Each code of length `n` takes `2^(11 - n)` cells, as one symbol or
+    /// followed by each second symbol whose code fits in the bits left. Symbols of one weight lie in symbol order.
+    #[cfg_attr(target_arch = "x86_64", inline(always))]
+    fn pairs(&mut self, tree_log: u8, counts: &[usize; 16], begins: &[usize; 16], sorted: &[u8; 256]) {
+        const LOG: usize = HUFF_BITS as usize;
+        let tree_log = usize::from(tree_log);
+        let max_weight = (1..=tree_log).rev().find(|&w| counts[w] != 0).unwrap_or(1);
+        // The code length of weight `w` is `baseline - w`.
+        let baseline = tree_log + 1;
+        // `ranks[consumed][w]`: the first cell of weight `w` in the cells of a code of length `consumed`.
+        let mut ranks = [[0usize; LOG + 1]; LOG + 1];
+        let mut next = 0;
+        for w in 1..=max_weight {
+            ranks[0][w] = next;
+            next += counts[w] << (w + LOG - tree_log - 1);
+        }
+        let shortest = baseline - max_weight;
+        for consumed in shortest..=LOG {
+            for w in 1..=max_weight {
+                ranks[consumed][w] = ranks[0][w] >> consumed;
+            }
+        }
+        let symbols = |w: usize| &sorted[begins[w]..begins[w] + counts[w]];
+        for w in 1..=max_weight {
+            let bits = baseline - w;
+            if LOG - bits < shortest {
+                fill_pairs(&mut self.pairs[ranks[0][w]..], symbols(w), bits, None);
+                continue;
+            }
+            // The lightest second weight whose code fits after this one.
+            let lightest = (bits + baseline).saturating_sub(LOG).max(1);
+            let rank = &ranks[bits];
+            for (cells, &first) in self.pairs[ranks[0][w]..].chunks_mut(1 << (LOG - bits)).zip(symbols(w)) {
+                if lightest > 1 {
+                    cells[..rank[lightest]].fill(pair(first, None, bits));
+                }
+                for second in lightest..=max_weight {
+                    fill_pairs(
+                        &mut cells[rank[second]..],
+                        symbols(second),
+                        baseline - second + bits,
+                        Some(first),
+                    );
+                }
+            }
+        }
+    }
+
     /// Decode a section of one stream.
     #[cfg_attr(target_arch = "x86_64", inline(always))]
     pub(super) fn decode1(&self, stream: &[u8], out: &mut [u8]) -> Result<()> {
         if self.log == 0 {
             return Err(ErrorKind::Data);
         }
-        self.finish(Reverse::new(stream)?, out)
+        if self.double {
+            self.finish_pairs(Reverse::new(stream)?, out)
+        } else {
+            self.finish(Reverse::new(stream)?, out)
+        }
     }
 
     /// Decode four streams into their outputs. When every stream has eight bytes, they start in the fast loop.
@@ -550,7 +683,11 @@ impl Huffman {
             return Err(ErrorKind::Data);
         }
         let ends = if streams.iter().all(|stream| stream.len() >= 8) {
-            Some(self.fast(streams, &mut outs)?)
+            Some(if self.double {
+                self.fast_pairs(streams, &mut outs)?
+            } else {
+                self.fast(streams, &mut outs)?
+            })
         } else {
             None
         };
@@ -559,7 +696,11 @@ impl Huffman {
                 Some((at, used)) => Reverse::resume(streams[k], at[k], used[k]),
                 None => Reverse::new(streams[k])?,
             };
-            self.finish(bits, out)?;
+            if self.double {
+                self.finish_pairs(bits, out)?;
+            } else {
+                self.finish(bits, out)?;
+            }
         }
         Ok(())
     }
@@ -611,6 +752,101 @@ impl Huffman {
             }
         }
         Ok((ip, bits.map(u64::trailing_zeros)))
+    }
+
+    /// The four-stream loop with the two-symbol table: each lookup writes two bytes and keeps one or two, so each
+    /// round needs ten bytes of room. Returns as `fast` does, with each output starting at its next literal.
+    #[cfg_attr(target_arch = "x86_64", inline(always))]
+    fn fast_pairs(&self, streams: [&[u8]; 4], outs: &mut [&mut [u8]; 4]) -> Result<([usize; 4], [u32; 4])> {
+        let load = |stream: &[u8], at: usize| u64::from_le_bytes(padded(&stream[at..at + 8]));
+        let shift = 64 - u32::from(HUFF_BITS);
+        let mut ip = [0; 4];
+        let mut bits = [0; 4];
+        for k in 0..4 {
+            let stream = streams[k];
+            let mark = stream[stream.len() - 1].checked_ilog2().ok_or(ErrorKind::Data)?;
+            ip[k] = stream.len() - 8;
+            bits[k] = (load(stream, ip[k]) | 1) << (8 - mark);
+        }
+        let mut op = [0; 4];
+        loop {
+            let rounds = (0..4)
+                .map(|k| (ip[k] / 7).min((outs[k].len() - op[k]) / 10))
+                .min()
+                .unwrap_or(0);
+            if rounds == 0 {
+                break;
+            }
+            for _ in 0..rounds {
+                // The round count leaves ten bytes per round in each output.
+                let [a, b, c, d] = &mut *outs;
+                let room = "the round count leaves ten bytes";
+                let mut chunks = [
+                    a[op[0]..].first_chunk_mut::<10>().expect(room),
+                    b[op[1]..].first_chunk_mut::<10>().expect(room),
+                    c[op[2]..].first_chunk_mut::<10>().expect(room),
+                    d[op[3]..].first_chunk_mut::<10>().expect(room),
+                ];
+                let mut at = [0usize; 4];
+                for _ in 0..5 {
+                    for ((bits, chunk), at) in bits.iter_mut().zip(&mut chunks).zip(&mut at) {
+                        let index = usize::try_from(*bits >> shift).unwrap_or(0) & ((1 << HUFF_BITS) - 1);
+                        let cell = self.pairs[index];
+                        // The low six bits of the cell are the bits of its codes.
+                        *bits = bits.wrapping_shl(cell);
+                        let [_, count, first, second] = cell.to_le_bytes();
+                        // Four lookups write at most eight bytes, so the clamp keeps the value.
+                        let here = (*at).min(8);
+                        chunk[here..here + 2].copy_from_slice(&[first, second]);
+                        *at = here + usize::from(count);
+                    }
+                }
+                for k in 0..4 {
+                    // A round writes at most ten bytes of the room that the round count left.
+                    op[k] = op[k].wrapping_add(at[k]);
+                    let read = bits[k].trailing_zeros();
+                    // The round count keeps seven bytes per round below each word.
+                    ip[k] = ip[k].wrapping_sub((read >> 3) as usize);
+                    bits[k] = (load(streams[k], ip[k]) | 1) << (read & 7);
+                }
+            }
+        }
+        for (out, op) in outs.iter_mut().zip(op) {
+            *out = &mut core::mem::take(out)[op..];
+        }
+        Ok((ip, bits.map(u64::trailing_zeros)))
+    }
+
+    /// The rest of a stream with the two-symbol table. A pair writes two bytes while two remain. The last literal
+    /// reads only the bits of its own code, so the stream must still end at it.
+    #[cfg_attr(target_arch = "x86_64", inline(always))]
+    fn finish_pairs(&self, mut bits: Reverse<'_>, out: &mut [u8]) -> Result<()> {
+        let shift = 64 - u32::from(HUFF_BITS);
+        let mut at = 0;
+        let lookup = |bits: &Reverse<'_>| {
+            let index = usize::try_from(bits.word.wrapping_shl(bits.used) >> shift).unwrap_or(0);
+            self.pairs[index & ((1 << HUFF_BITS) - 1)].to_le_bytes()
+        };
+        while out.len() - at >= 2 {
+            bits.reload();
+            for _ in 0..5 {
+                if out.len() - at < 2 {
+                    break;
+                }
+                let [n, count, first, second] = lookup(&bits);
+                bits.used = bits.used.wrapping_add(u32::from(n));
+                out[at] = first;
+                out[at + 1] = second;
+                at += usize::from(count);
+            }
+        }
+        if at < out.len() {
+            bits.reload();
+            let [_, _, first, _] = lookup(&bits);
+            bits.used = bits.used.wrapping_add(u32::from(self.lengths[usize::from(first)]));
+            out[at] = first;
+        }
+        if bits.finished() { Ok(()) } else { Err(ErrorKind::Data) }
     }
 
     /// Decode the rest of a stream, five symbols after each reload. The stream must end at its last literal.

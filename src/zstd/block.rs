@@ -1,4 +1,4 @@
-use super::entropy::{Fse, Huffman, Reverse};
+use super::entropy::{Fse, Huffman, Reverse, choose_pairs};
 use super::{ErrorKind, Work, byte, padded, take};
 
 type Result<T> = core::result::Result<T, ErrorKind>;
@@ -53,7 +53,7 @@ impl Tables {
     }
 
     pub(super) fn dictionary<'a>(&mut self, mut input: &'a [u8], work: &mut Work) -> Result<&'a [u8]> {
-        self.huff.load(&mut input, work)?;
+        self.huff.load(&mut input, work, false)?;
         self.of.load(&mut input, &OF_CODES, work)?;
         self.ml.load(&mut input, &ML_CODES, work)?;
         self.ll.load(&mut input, &LL_CODES, work)?;
@@ -242,7 +242,9 @@ impl Tables {
         work.charge(n)?;
         let mut streams = take(input, usize::try_from(fields >> width).map_err(|_| ErrorKind::Data)?)?;
         if kind == 2 {
-            self.huff.load(&mut streams, work)?;
+            // Four streams can take the two-symbol table. The choice uses the compressed size with the tree.
+            let double = format != 0 && choose_pairs(n, streams.len());
+            self.huff.load(&mut streams, work, double)?;
         }
         if format == 0 {
             self.huff.decode1(streams, dst)?;
