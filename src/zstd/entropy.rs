@@ -34,6 +34,15 @@ pub(super) struct Cell {
     bits: u8,
 }
 
+/// The byte offsets of the fields of a cell, for the x86-64 sequence kernel.
+#[cfg(target_arch = "x86_64")]
+impl Cell {
+    pub(super) const BASE: usize = core::mem::offset_of!(Self, base);
+    pub(super) const NEXT: usize = core::mem::offset_of!(Self, next);
+    pub(super) const EXTRA: usize = core::mem::offset_of!(Self, extra);
+    pub(super) const BITS: usize = core::mem::offset_of!(Self, bits);
+}
+
 impl Cell {
     /// The next state from a sequence stream.
     #[inline(always)]

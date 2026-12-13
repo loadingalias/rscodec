@@ -1,7 +1,11 @@
 use super::entropy::{Fse, Huffman, Reverse, choose_pairs};
 
 #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
-mod aarch64;
+#[path = "block/aarch64.rs"]
+mod kernel;
+#[cfg(target_arch = "x86_64")]
+#[path = "block/x86_64.rs"]
+mod kernel;
 use super::{ErrorKind, Work, byte, padded, take};
 
 type Result<T> = core::result::Result<T, ErrorKind>;
@@ -194,10 +198,10 @@ impl Tables {
         while left != 0 {
             let mut pending = None;
             if let Some(mut cursor) = wild::Cursor::new(out.buf, fast.end, out.pos, lits, at) {
-                #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+                #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
                 {
                     let mut states = [ls, ms, os];
-                    let exit = aarch64::sequences::<STRAIGHT>(
+                    let exit = kernel::sequences::<STRAIGHT>(
                         &mut cursor,
                         &mut bits,
                         self,
@@ -343,9 +347,9 @@ mod bmi2 {
     }
 }
 
-/// How a sequence kernel ends: the stream start is near or no sequence is left, a decoded sequence needs the exact path,
-/// or a repeat offset is invalid.
-#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+/// How a sequence kernel ends: the portable loop continues, a decoded sequence needs the exact path, or a repeat offset
+/// is invalid.
+#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
 enum Exit {
     Near,
     Pending([usize; 3]),
