@@ -1,4 +1,4 @@
-use super::entropy::{Fse, Huffman, Reverse, Streams, choose_pairs};
+use super::entropy::{Codes, Fse, Huffman, Reverse, Streams, choose_pairs};
 
 #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
 #[path = "block/aarch64.rs"]
@@ -656,13 +656,16 @@ impl Literals<'_> {
 }
 
 // Each code follows the preceding range in RFC 8878, Tables 16 and 17.
-const LL_CODES: [(u32, u8); 36] = lengths(0, &[1, 1, 1, 1, 2, 2, 3, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
-const ML_CODES: [(u32, u8); 53] = lengths(
+const LL_CODES: Codes = Codes::new(&lengths::<36>(
+    0,
+    &[1, 1, 1, 1, 2, 2, 3, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+));
+const ML_CODES: Codes = Codes::new(&lengths::<53>(
     3,
     &[1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
-);
+));
 /// Offset code `c` reads `c` extra bits above 2^c, the offset value of RFC 8878, section 3.1.1.3.2.1.1.
-const OF_CODES: [(u32, u8); 32] = {
+const OF_CODES: Codes = Codes::new(&{
     let mut codes = [(0, 0); 32];
     let mut c = 0u8;
     while (c as usize) < codes.len() {
@@ -670,7 +673,7 @@ const OF_CODES: [(u32, u8); 32] = {
         c += 1;
     }
     codes
-};
+});
 
 const fn lengths<const N: usize>(mut base: u32, extra: &[u8]) -> [(u32, u8); N] {
     let mut table = [(0, 0); N];

@@ -62,8 +62,36 @@ impl Cell {
     }
 }
 
-/// The base value and extra bits of each code.
-pub(super) type Codes = [(u32, u8)];
+/// The codes of one sequence field, each as a cell without a state: the base value and the extra bits. A table
+/// build adds the state to the cell of each code, so it reads no code list.
+pub(super) struct Codes {
+    cells: [u64; 64],
+    count: usize,
+    /// One bit for each code with 2 to 4 extra bits: offset distances 1 to 28 in an offset table.
+    short: u64,
+}
+
+impl Codes {
+    /// The base value and the extra bits of each code, at most 64 codes.
+    pub(super) const fn new(codes: &[(u32, u8)]) -> Self {
+        let mut cells = [0; 64];
+        let mut short = 0;
+        let mut symbol = 0;
+        while symbol < codes.len() {
+            let (base, extra) = codes[symbol];
+            cells[symbol] = u64::from_le_bytes(Cell::new(base, extra, 0, 0).0);
+            if extra >= 2 && extra <= 4 {
+                short |= 1 << symbol;
+            }
+            symbol += 1;
+        }
+        Self {
+            cells,
+            count: codes.len(),
+            short,
+        }
+    }
+}
 
 /// A reverse bit stream in one 64-bit word. One reload serves every field of a sequence.
 /// Reads past the first bit return unspecified values. Check [`Self::overflow`] before using them.
@@ -230,7 +258,7 @@ impl<const N: usize> Fse<N> {
     /// Read normalized counts and build the table from them.
     pub(super) fn load(&mut self, input: &mut &[u8], codes: &Codes, work: &mut Work) -> Result<()> {
         let mut counts = [0; SYMBOLS];
-        let (log, counts) = read_counts(input, codes.len() - 1, N, &mut counts, work)?;
+        let (log, counts) = read_counts(input, codes.count - 1, N, &mut counts, work)?;
         self.standard = false;
         self.fill(log, &state_symbols::<N>(log, counts), counts, codes);
         Ok(())
@@ -260,16 +288,13 @@ impl<const N: usize> Fse<N> {
     /// keeps each index, and the states of a symbol count up from its count, below twice the table size.
     const fn fill(&mut self, log: u8, symbols: &[u8; N], counts: &[i16], codes: &Codes) {
         const { assert!(N.is_power_of_two()) }
-        // The code of each symbol as a cell without a state, and the count of its states so far.
-        let mut code = [0u64; 64];
+        // The count of the states of each symbol so far.
         let mut next = [0u16; 64];
         let mut short = 0;
         let mut symbol = 0;
-        while symbol < counts.len() && symbol < code.len() {
-            let (base, extra) = codes[symbol];
-            code[symbol] = u64::from_le_bytes(Cell::new(base, extra, 0, 0).0);
+        while symbol < counts.len() && symbol < next.len() {
             next[symbol] = counts[symbol].unsigned_abs();
-            if extra >= 2 && extra <= 4 {
+            if codes.short >> symbol & 1 != 0 {
                 short += next[symbol] as usize;
             }
             symbol += 1;
@@ -283,7 +308,7 @@ impl<const N: usize> Fse<N> {
             // The state bits are the table logarithm less the logarithm of the state count.
             let bits = (log as u32).wrapping_add((n | 1).leading_zeros()).wrapping_sub(15) & 15;
             let state = n.wrapping_shl(bits).wrapping_sub(size);
-            let cell = code[symbol] | (bits as u64) << 8 | (state as u64) << 16;
+            let cell = codes.cells[symbol] | (bits as u64) << 8 | (state as u64) << 16;
             self.cells[i & (N - 1)] = Cell(cell.to_le_bytes());
             next[symbol] = n.wrapping_add(1);
             i += 1;
@@ -310,11 +335,14 @@ impl<const N: usize> Fse<N> {
                 self.short = defaults.short;
             }
             1 => {
-                let &(base, extra) = codes.get(usize::from(byte(input)?)).ok_or(ErrorKind::Data)?;
+                let code = usize::from(byte(input)?);
+                if code >= codes.count {
+                    return Err(ErrorKind::Data);
+                }
                 self.log = 0;
-                self.short = usize::from(matches!(extra, 2..=4));
+                self.short = usize::from(codes.short >> code & 1 != 0);
                 self.standard = false;
-                self.cells[0] = Cell::new(base, extra, 0, 0);
+                self.cells[0] = Cell(codes.cells[code].to_le_bytes());
             }
             2 => self.load(input, codes, work)?,
             _ if self.log == u8::MAX => return Err(ErrorKind::Data),
@@ -458,12 +486,14 @@ fn spread_states<const N: usize>(log: u8, counts: &[i16]) -> [u8; N] {
         }
         pos += count;
     }
+    // Two positions for each step of the position chain, as libzstd spreads them. A table has an even size.
     let step = size / 2 + size / 8 + 3;
     let mut symbols = [0u8; N];
     let mut position = 0;
-    for &symbol in &ordered[..size] {
-        symbols[position] = symbol;
-        position = (position + step) & (size - 1);
+    for &[first, second] in ordered[..size].as_chunks::<2>().0 {
+        symbols[position & (N - 1)] = first;
+        symbols[(position + step) & (size - 1) & (N - 1)] = second;
+        position = (position + 2 * step) & (size - 1);
     }
     symbols
 }
