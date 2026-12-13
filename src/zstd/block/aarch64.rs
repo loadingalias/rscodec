@@ -1,5 +1,5 @@
 //! The AArch64 kernel of the Zstd sequence loop. It decodes and copies the sequences of the portable loop in the same
-//! order, with the same tables, repeat offsets, and fixed-width copies, while each sequence has 16 stream bytes below
+//! order, with the same tables, repeat offsets, and fixed-width copies, while each sequence has 16 block bytes below
 //! the reader and passes the checks of `wild::Cursor`. It stops before any other sequence, and the portable loop
 //! continues from the same state.
 
@@ -7,7 +7,7 @@ use core::{arch::asm, mem::offset_of};
 
 use super::super::entropy::Reverse;
 use super::wild::Cursor;
-use super::{Exit, Tables, WILD};
+use super::{Exit, Seat, Tables, WILD};
 
 /// The values that the kernel reads from memory, because the registers hold the hot values.
 #[repr(C)]
@@ -67,21 +67,23 @@ macro_rules! reload {
 #[expect(clippy::too_many_lines, reason = "one asm block holds the loop")]
 pub(super) fn sequences<const STRAIGHT: bool>(
     cursor: &mut Cursor<'_>,
-    bits: &mut Reverse<'_>,
+    (bits, block, start): (&mut Reverse<'_>, &[u8], usize),
     tables: &Tables,
     states: &mut [usize; 3],
     repeats: &mut [usize; 3],
     left: &mut usize,
     window: usize,
 ) -> Exit {
-    let src = bits.src;
-    // The kernel needs a word with at most 7 bits read and 16 bytes below it, and 32 literal bytes after the next
-    // literal. The exact path can leave fewer in a full literal buffer.
+    // The kernel needs 32 literal bytes after the next literal. The exact path can leave fewer in a full literal
+    // buffer.
     let room = cursor.lits_len.checked_sub(WILD).is_some_and(|end| cursor.at <= end);
-    if *left == 0 || bits.at < 16 || bits.used > 7 || !room {
+    if *left == 0 || !room {
         return Exit::Near;
     }
-    assert!(bits.at + 8 <= src.len() && cursor.op <= cursor.limit);
+    let Some(seat) = Seat::new(bits, block, start) else {
+        return Exit::Near;
+    };
+    assert!(cursor.op <= cursor.limit);
     // The FSE build keeps each next state plus its largest read value below the table size, so the states that start
     // below it stay below it.
     assert!(
@@ -95,9 +97,8 @@ pub(super) fn sequences<const STRAIGHT: bool>(
     };
     let [mut ls, mut ms, mut os] = *states;
     let [mut r0, mut r1, _] = *repeats;
-    let shifted = bits.word << bits.used;
-    let mut used = u64::from(bits.used);
-    let mut ip = src.as_ptr().wrapping_add(bits.at);
+    let mut used = u64::from(seat.used);
+    let mut ip = seat.ip;
     let mut op = cursor.base.wrapping_add(cursor.op);
     let mut lit = cursor.lits.wrapping_add(cursor.at);
     let limit = cursor.base.wrapping_add(cursor.limit);
@@ -105,8 +106,9 @@ pub(super) fn sequences<const STRAIGHT: bool>(
     let exit: usize;
     let (n, length, distance): (usize, usize, usize);
     // SAFETY: each state indexes its table: the assert holds at entry, and `Fse::fill` gives each cell a next state
-    // `next` and state bits `b` with `next + 2^b <= size`, so the next state stays below the table size. A sequence starts with `ip >= src + 16`, and its two reloads move back at most 8 bytes each, so
-    // each stream load lies in `src`: `ip <= src + len - 8` holds at entry, and `ip` only falls. At most 7 bits are
+    // `next` and state bits `b` with `next + 2^b <= size`, so the next state stays below the table size. `Seat::new` gives a
+    // word of 8 bytes in the block and a floor with 16 block bytes below it. A sequence starts with `ip >= floor`,
+    // and its two reloads move back at most 8 bytes each, so each stream load lies in the block, and `ip` only falls. At most 7 bits are
     // read at a word's load, and a sequence reads at most 57 bits between loads. A literal copy reads 32-byte steps
     // up to `lit + n + 31 < lits + lits_len`, because `lit + n <= lend`. The output steps write up to 32 bytes past
     // the output position or a match start, or 31 past a match start or end, inside the `WILD` room after `limit`,
@@ -114,6 +116,8 @@ pub(super) fn sequences<const STRAIGHT: bool>(
     // Each copy step reads bytes before its write, as in `wild`. The frame is a local.
     unsafe {
         asm!(
+            "   ldr {bits}, [{ip}]",
+            "   lsl {bits}, {bits}, {used}",
             "   .p2align 6",
             "2:",
             // A sequence starts with 16 stream bytes below the word.
@@ -332,7 +336,7 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             "83:",
             "   mov {t0}, #3",
             "99:",
-            bits = inout(reg) shifted => _,
+            bits = out(reg) _,
             used = inout(reg) used,
             ip = inout(reg) ip,
             ls = inout(reg) ls,
@@ -349,7 +353,7 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             base = in(reg) cursor.base,
             limit = in(reg) limit,
             frame = in(reg) &raw mut frame,
-            floor = in(reg) src.as_ptr().wrapping_add(16),
+            floor = in(reg) seat.floor,
             t0 = out(reg) exit,
             t1 = out(reg) _,
             t2 = out(reg) _,
@@ -371,10 +375,10 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             options(nostack),
         );
     }
-    // The word is the eight bytes at `ip`, which the kernel keeps only shifted.
-    bits.at = ip.addr() - src.as_ptr().addr();
-    bits.used = u32::try_from(used).expect("a word holds at most 64 bits read");
-    bits.word = u64::from_le_bytes(*src[bits.at..].first_chunk().expect("the reader keeps eight bytes"));
+    // A position past the first bit of the stream is an error of the stream, as in the portable loop.
+    if !bits.place(seat.offset(ip), u32::try_from(used).unwrap_or(u32::MAX)) {
+        return Exit::Corrupt;
+    }
 
     *states = [ls, ms, os];
     *repeats = [r0, r1, frame.r2];

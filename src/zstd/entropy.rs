@@ -117,6 +117,33 @@ impl<'a> Reverse<'a> {
         }
     }
 
+    /// The position for a kernel: the offset of a word from the stream start, below the start for a negative offset,
+    /// and the bits read from that word, at most 7.
+    #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+    pub(super) fn spot(&self) -> (isize, u32) {
+        (
+            self.at.cast_signed() - (self.used >> 3).cast_signed() as isize,
+            self.used & 7,
+        )
+    }
+
+    /// Take the position of a kernel. A word below the stream start counts its missing bytes as read.
+    /// Gives false for a position past the first bit of the stream.
+    #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+    pub(super) fn place(&mut self, at: isize, used: u32) -> bool {
+        let below = u32::try_from(at.min(0).unsigned_abs()).unwrap_or(u32::MAX);
+        self.at = usize::try_from(at).unwrap_or(0);
+        self.used = below.saturating_mul(8).saturating_add(used);
+        if self.at == 0 && self.used > 64 {
+            return false;
+        }
+        self.word = match self.src.first_chunk::<8>() {
+            Some(_) => self.load(),
+            None => u64::from_le_bytes(padded(self.src)),
+        };
+        true
+    }
+
     /// Read `n <= 31` bits.
     #[inline(always)]
     #[expect(clippy::cast_possible_truncation, reason = "a field of at most 31 bits fits a u32")]

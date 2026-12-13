@@ -1,5 +1,5 @@
 //! The x86-64 kernel of the Zstd sequence loop, for a CPU with BMI2. It decodes and copies the sequences of the
-//! portable loop in the same order, with the same tables and repeat offsets, while each sequence has 16 stream bytes
+//! portable loop in the same order, with the same tables and repeat offsets, while each sequence has 16 block bytes
 //! below the reader and passes the checks of `wild::Cursor`. It stops before any other sequence and before the last
 //! one, and the portable loop continues from the same state.
 //!
@@ -21,7 +21,7 @@ use core::{arch::asm, mem::offset_of};
 use super::super::bmi2;
 use super::super::entropy::{Cell, Reverse};
 use super::wild::Cursor;
-use super::{Exit, Tables, WILD};
+use super::{Exit, Seat, Tables, WILD};
 
 /// The values of a kernel run.
 #[repr(C)]
@@ -36,7 +36,7 @@ struct Frame {
     lit: *const u8,
     /// The sequences left, less one.
     left: usize,
-    /// The lowest word address that a sequence may start at: 16 bytes above the stream start.
+    /// The lowest word address that a sequence may start at, with 16 readable bytes below it.
     floor: *const u8,
     /// The highest literal address after a sequence's literals: 32 bytes before the end of the literal slice.
     lend: *const u8,
@@ -185,22 +185,23 @@ macro_rules! advance {
 #[expect(clippy::too_many_lines, reason = "one asm block holds the loop")]
 pub(super) fn sequences<const STRAIGHT: bool>(
     cursor: &mut Cursor<'_>,
-    bits: &mut Reverse<'_>,
+    (bits, block, start): (&mut Reverse<'_>, &[u8], usize),
     tables: &Tables,
     states: &mut [usize; 3],
     repeats: &mut [usize; 3],
     left: &mut usize,
     window: usize,
 ) -> Exit {
-    let src = bits.src;
-    // The kernel needs a word with at most 7 bits read and 16 bytes below it, and 32 literal bytes after the next
-    // literal. The exact path can leave fewer in a full literal buffer. The kernel leaves the last sequence, which
-    // reads no state.
+    // The kernel needs 32 literal bytes after the next literal. The exact path can leave fewer in a full literal
+    // buffer. The kernel leaves the last sequence, which reads no state.
     let room = cursor.lits_len.checked_sub(WILD).is_some_and(|end| cursor.at <= end);
-    if !bmi2() || *left < 2 || bits.at < 16 || bits.used > 7 || !room {
+    if !bmi2() || *left < 2 || !room {
         return Exit::Near;
     }
-    assert!(bits.at + 8 <= src.len() && cursor.op <= cursor.limit);
+    let Some(seat) = Seat::new(bits, block, start) else {
+        return Exit::Near;
+    };
+    assert!(cursor.op <= cursor.limit);
     // The FSE build keeps each next state plus its largest read value below the table size, so the states that start
     // below it stay below it.
     assert!(
@@ -208,15 +209,15 @@ pub(super) fn sequences<const STRAIGHT: bool>(
     );
     let [ls, ms, os] = *states;
     let mut frame = Frame {
-        ip: src.as_ptr().wrapping_add(bits.at),
-        rem: 64 - u64::from(bits.used),
+        ip: seat.ip,
+        rem: 64 - u64::from(seat.used),
         states: [ls, ms, os],
         tables,
         repeats: *repeats,
         op: cursor.base.wrapping_add(cursor.op),
         lit: cursor.lits.wrapping_add(cursor.at),
         left: *left - 1,
-        floor: src.as_ptr().wrapping_add(16),
+        floor: seat.floor,
         lend: cursor.lits.wrapping_add(cursor.lits_len - WILD),
         limit: cursor.base.wrapping_add(cursor.limit),
         base: cursor.base,
@@ -228,10 +229,11 @@ pub(super) fn sequences<const STRAIGHT: bool>(
     };
     // SAFETY: the CPU has BMI2. Each state indexes its table: the assert holds at entry, and `Fse::fill` gives each
     // cell a next state `next` and state bits `b` with `next + 2^b <= size`, so the next state stays below the table
-    // size. A sequence starts with `ip >= src + 16` and at least 57 unread bits in its word. The offset and match
+    // size. `Seat::new` gives a word of 8 bytes in the block and a floor with 16 block bytes below it. A sequence starts
+    // with `ip >= floor` and at least 57 unread bits in its word. The offset and match
     // length take at most 47 of them. The first reload runs when fewer than 26 would remain after the literal length,
     // and the states take at most 26, so each read stays inside the word. The two reloads move back at most 6 and 8
-    // bytes, so each stream load lies in `src`: `ip <= src + len - 8` holds at entry, and `ip` only falls. A literal
+    // bytes, so each stream load lies in the block, and `ip` only falls. A literal
     // copy reads 16 bytes at `lit <= lend`, then 32-byte steps up to `lit + n + 31` after it checked
     // `lit + n <= lend`, inside the literal slice. The output steps write up to 32 bytes past a match start or 31
     // past a match start or end, inside the `WILD` room after `limit`, which `Cursor::new` checked against the buffer, because
@@ -531,10 +533,11 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             OF_NEXT = const offset_of!(Tables, of.cells) + Cell::NEXT,
         );
     }
-    // The word is the eight bytes at `ip`.
-    bits.at = frame.ip.addr() - src.as_ptr().addr();
-    bits.used = u32::try_from(64 - frame.rem).expect("a word holds at most 64 bits read");
-    bits.word = u64::from_le_bytes(*src[bits.at..].first_chunk().expect("the reader keeps eight bytes"));
+    // A position past the first bit of the stream is an error of the stream, as in the portable loop.
+    let used = u32::try_from(64u64.wrapping_sub(frame.rem)).unwrap_or(u32::MAX);
+    if !bits.place(seat.offset(frame.ip), used) {
+        return Exit::Corrupt;
+    }
     *states = frame.states;
     *repeats = frame.repeats;
     *left = frame.left + 1;

@@ -90,6 +90,7 @@ impl Tables {
         out: &mut Output<'_>,
         work: &mut Work,
     ) -> Result<()> {
+        let block = input;
         let mut literals = self.literals(&mut input, scratch, out.maximum, work)?;
         let count = match byte(&mut input)? {
             0 => 0,
@@ -115,10 +116,12 @@ impl Tables {
                 self.straight = self.of.short_share() >= SHORT_SHARE;
             }
             self.ml.select((mode >> 2) & 3, &mut input, &ML, &ML_CODES, work)?;
+            // The stream ends the block, and a kernel can read the block bytes before it.
+            let stream = (block, block.len() - input.len());
             if self.straight {
-                self.sequences::<true>(input, count, &mut literals, out, work)?;
+                self.sequences::<true>(stream, count, &mut literals, out, work)?;
             } else {
-                self.sequences::<false>(input, count, &mut literals, out, work)?;
+                self.sequences::<false>(stream, count, &mut literals, out, work)?;
             }
         }
         let end = out.end(literals.len(), work)?;
@@ -131,13 +134,13 @@ impl Tables {
     /// Any other sequence takes the exact path, which charges work and finds the error of each limit.
     fn sequences<const STRAIGHT: bool>(
         &mut self,
-        input: &[u8],
+        (block, start): (&[u8], usize),
         count: usize,
         literals: &mut Literals<'_>,
         out: &mut Output<'_>,
         work: &mut Work,
     ) -> Result<()> {
-        let mut bits = Reverse::new(input)?;
+        let mut bits = Reverse::new(&block[start..])?;
         let mut ls = bits.read(self.ll.log) as usize;
         let mut os = bits.read(self.of.log) as usize;
         let mut ms = bits.read(self.ml.log) as usize;
@@ -187,7 +190,7 @@ impl Tables {
                     let mut states = [ls, ms, os];
                     let exit = kernel::sequences::<STRAIGHT>(
                         &mut cursor,
-                        &mut bits,
+                        (&mut bits, block, start),
                         self,
                         &mut states,
                         &mut repeats,
@@ -298,8 +301,43 @@ impl Tables {
     }
 }
 
-/// How a sequence kernel ends: the portable loop continues, a decoded sequence needs the exact path, or a repeat offset
-/// is invalid.
+/// Where a sequence kernel reads its stream in the block: the address of the stream start, the lowest word address
+/// that a sequence may start at, and the word that the reader gives, with the bits read from it.
+/// A sequence steps back at most 16 bytes, so it starts 16 bytes or more above the block start. When the block has
+/// 24 bytes before the stream, a sequence can start up to 8 bytes below the stream start, and the kernel runs to the
+/// first bit. A word more than 8 bytes below the start is past that bit.
+#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+struct Seat {
+    origin: *const u8,
+    floor: *const u8,
+    ip: *const u8,
+    used: u32,
+}
+
+#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+impl Seat {
+    /// Gives `None` unless the word lies at the floor or above it, with its eight bytes inside the block.
+    fn new(bits: &Reverse<'_>, block: &[u8], start: usize) -> Option<Self> {
+        let (at, used) = bits.spot();
+        let floor = start.saturating_sub(8).max(16);
+        let ip = start.checked_add_signed(at)?;
+        let fits = ip >= floor && ip.checked_add(8)? <= block.len();
+        fits.then(|| Self {
+            origin: block.as_ptr().wrapping_add(start),
+            floor: block.as_ptr().wrapping_add(floor),
+            ip: block.as_ptr().wrapping_add(ip),
+            used,
+        })
+    }
+
+    /// The offset of a word from the stream start.
+    fn offset(&self, ip: *const u8) -> isize {
+        ip.addr().cast_signed() - self.origin.addr().cast_signed()
+    }
+}
+
+/// How a sequence kernel ends: the portable loop continues, a decoded sequence needs the exact path, or the stream
+/// or a repeat offset is invalid.
 #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
 enum Exit {
     Near,
