@@ -31,7 +31,7 @@ const OF: Fse<32> = Fse::predefined(
 );
 
 /// Room after a sequence for the fixed-width copies, which can write past its end.
-const WILD: usize = 32;
+pub(super) const WILD: usize = 32;
 
 /// zefiro's choice: when at least 32 of 256 offset cells have codes 2 to 4, distances 1 to 28 come often enough that a
 /// branch on the distance mispredicts, and matches copy their first 16 bytes on one path.

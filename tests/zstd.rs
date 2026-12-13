@@ -454,6 +454,61 @@ fn a_sequence_with_more_than_31_extra_bits_reloads_between_its_fields() {
     assert!(output == input);
 }
 
+/// A session keeps a window that is smaller than its output in a ring. Each period of the body has a match six
+/// bytes back, whose fixed-width copy can change the 32 bytes after it, and then a match 1,016 bytes back in a
+/// window of 1,024 bytes: its source is the oldest bytes of the ring, in those 32 bytes.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn a_session_decodes_a_match_near_the_window_distance_after_a_short_match() {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut random = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state.to_le_bytes()[0]
+    };
+    let mut body: Vec<u8> = (0..1024).map(|_| random()).collect();
+    while body.len() < 16 << 10 {
+        let fresh: [u8; 6] = core::array::from_fn(|_| random());
+        body.extend_from_slice(&[fresh, fresh, fresh].concat());
+        for _ in 0..16 {
+            body.push(body[body.len() - 1016]);
+        }
+    }
+    let mut compressor = zstd::bulk::Compressor::new(9).expect("level");
+    compressor
+        .set_parameter(zstd::zstd_safe::CParameter::WindowLog(10))
+        .expect("window");
+    let frame = compressor.compress(&body).expect("reference frame");
+    let header = FrameHeader::read(&frame, LIMITS.window_bytes_max).expect("header");
+    assert!(matches!(header, FrameHeader::Data { window_bytes: 1024, .. }));
+
+    let limit = body.len() as u64;
+    let mut workspace = vec![0; header.session_bytes(limit).expect("workspace")];
+    let mut decoder = Decoder::new();
+    let mut session = decoder.session(&mut workspace, Dictionary::None, limit, LIMITS);
+    let mut output = vec![0; body.len()];
+    let (mut at, mut written) = (0, 0);
+    loop {
+        let end = (written + 89).min(output.len());
+        let p = session
+            .decode(
+                &frame[at..(at + 73).min(frame.len())],
+                &mut output[written..end],
+                u64::MAX,
+            )
+            .expect("session");
+        at += p.read;
+        written += p.written;
+        if p.status == Status::Done {
+            break;
+        }
+    }
+    session.finish().expect("complete frame");
+    assert_eq!((at, written), (frame.len(), body.len()));
+    assert!(output == body);
+}
+
 /// A frame of byte runs has one code in each sequence table, and a frame of short records selects the standard
 /// tables. One decoder decodes them in turn, so the standard tables follow the one-code tables.
 #[cfg(not(target_family = "wasm"))]

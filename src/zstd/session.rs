@@ -1,4 +1,7 @@
-use super::{Block, Decoder, Dictionary, Error, ErrorKind, FrameHeader, Limits, Work, block::Output};
+use super::{
+    Block, Decoder, Dictionary, Error, ErrorKind, FrameHeader, Limits, Work,
+    block::{Output, WILD},
+};
 use crate::stream::{Progress, Status};
 use core::hash::Hasher;
 use rscrypto::Xxh64Hasher;
@@ -22,9 +25,11 @@ impl FrameHeader {
         };
         let block = self.literal_bytes_max();
         let output = output_bytes_max.min(content_bytes.unwrap_or(u64::MAX));
-        let arena =
-            usize::try_from(output.min(window_bytes.saturating_add(block as u64))).map_err(|_| ErrorKind::Window)?;
-        let ring = arena.min(usize::try_from(window_bytes).unwrap_or(usize::MAX));
+        // A fixed-width copy can change `WILD` bytes after its sequence. The ring holds that many bytes more than the
+        // window, so the changed bytes are older than each valid distance.
+        let history = window_bytes.saturating_add(WILD as u64);
+        let arena = usize::try_from(output.min(history.saturating_add(block as u64))).map_err(|_| ErrorKind::Window)?;
+        let ring = arena.min(usize::try_from(history).unwrap_or(usize::MAX));
         let bytes = arena.checked_add(block + block.max(1)).ok_or(ErrorKind::Window)?;
         Ok((ring, bytes))
     }
