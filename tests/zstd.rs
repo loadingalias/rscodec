@@ -454,6 +454,27 @@ fn a_sequence_with_more_than_31_extra_bits_reloads_between_its_fields() {
     assert!(output == input);
 }
 
+/// A frame of byte runs has one code in each sequence table, and a frame of short records selects the standard
+/// tables. One decoder decodes them in turn, so the standard tables follow the one-code tables.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn the_standard_sequence_tables_decode_after_one_code_tables() {
+    let runs: Vec<u8> = (1..=40).flat_map(|byte| [byte; 12]).collect();
+    let text = records(0, 4);
+    let mut decoder = Decoder::new();
+    for input in [&text, &runs, &text] {
+        let frame = zstd::bulk::compress(input, 3).expect("reference frame");
+        let header = FrameHeader::read(&frame, LIMITS.window_bytes_max).expect("header");
+        let mut output = vec![0; input.len()];
+        let mut literals = vec![0; header.literal_bytes_max()];
+        let done = decoder
+            .decode(&frame, &mut output, &mut literals, Dictionary::None, LIMITS)
+            .expect("one call");
+        assert_eq!((done.read, done.written), (frame.len(), input.len()));
+        assert!(output == **input);
+    }
+}
+
 /// libzstd writes each Brotli test file, and all of them as one multi-block input, at each level.
 /// One call into an exact destination and a session of short pieces both recover each input.
 #[cfg(not(target_family = "wasm"))]

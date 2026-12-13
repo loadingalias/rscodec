@@ -214,6 +214,8 @@ pub(super) struct Fse<const N: usize> {
     pub(super) log: u8,
     /// The cells whose codes have 2 to 4 extra bits: offset distances 1 to 28 in an offset table.
     short: usize,
+    /// The cells hold the standard table from an earlier block or frame, so a block that selects it copies nothing.
+    standard: bool,
     pub(super) cells: [Cell; N],
 }
 
@@ -221,6 +223,7 @@ impl<const N: usize> Fse<N> {
     pub(super) const EMPTY: Self = Self {
         log: u8::MAX,
         short: 0,
+        standard: false,
         cells: [Cell([0; 8]); N],
     };
 
@@ -228,6 +231,7 @@ impl<const N: usize> Fse<N> {
     pub(super) fn load(&mut self, input: &mut &[u8], codes: &Codes, work: &mut Work) -> Result<()> {
         let mut counts = [0; SYMBOLS];
         let (log, counts) = read_counts(input, codes.len() - 1, N, &mut counts, work)?;
+        self.standard = false;
         self.fill(log, &state_symbols::<N>(log, counts), counts, codes);
         Ok(())
     }
@@ -298,7 +302,10 @@ impl<const N: usize> Fse<N> {
         match mode {
             0 => {
                 work.charge(D)?;
-                self.cells[..D].copy_from_slice(&defaults.cells);
+                if !self.standard {
+                    self.cells[..D].copy_from_slice(&defaults.cells);
+                    self.standard = true;
+                }
                 self.log = defaults.log;
                 self.short = defaults.short;
             }
@@ -306,6 +313,7 @@ impl<const N: usize> Fse<N> {
                 let &(base, extra) = codes.get(usize::from(byte(input)?)).ok_or(ErrorKind::Data)?;
                 self.log = 0;
                 self.short = usize::from(matches!(extra, 2..=4));
+                self.standard = false;
                 self.cells[0] = Cell::new(base, extra, 0, 0);
             }
             2 => self.load(input, codes, work)?,
