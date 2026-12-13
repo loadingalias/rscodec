@@ -464,16 +464,23 @@ fn fse_weights(table: &Fse<64>, stream: &[u8], weights: &mut [u8; 256]) -> Resul
     if bits.overflow() {
         return Err(ErrorKind::Data);
     }
-    // The states take turns. With eight bytes below the word, eight steps of at most six bits cannot run out.
+    // The states take turns. Eight steps read at most 48 bits: while the word and the stream both hold that many, they
+    // cannot run out. The word stays shifted by the bits read, so each step waits one shift on it.
     let mut start = 0;
-    while bits.at >= 8 && start + 8 <= 254 {
+    while bits.used <= 16 && bits.left() >= 48 && start + 8 <= 254 {
+        let mut unread = bits.word.wrapping_shl(bits.used);
+        let mut step = |state: usize| {
+            let cell = table.cell(state);
+            let n = u32::from(cell.bits);
+            // For n <= 63, !n & 63 is 63 - n. Splitting the shift also reads zero bits.
+            let next = usize::from(cell.next) + usize::try_from((unread >> 1) >> (!n & 63)).unwrap_or(0);
+            unread = unread.wrapping_shl(n);
+            bits.used = bits.used.wrapping_add(n);
+            (cell.weight(), next)
+        };
         for pair in weights[start..start + 8].as_chunks_mut::<2>().0 {
-            let cell = table.cell(this);
-            pair[0] = cell.weight();
-            this = cell.state(&mut bits);
-            let cell = table.cell(other);
-            pair[1] = cell.weight();
-            other = cell.state(&mut bits);
+            (pair[0], this) = step(this);
+            (pair[1], other) = step(other);
         }
         bits.reload();
         start += 8;
@@ -572,15 +579,24 @@ impl Huffman {
             table.load(&mut desc, &WEIGHTS, work)?;
             fse_weights(&table, desc, &mut weights)?
         };
-        // Symbols of each weight, one byte each in a register so that equal weights do not wait on memory, and the
+        // Symbols of each weight, one byte each in two registers so that equal weights do not wait on memory, and the
         // cells that all weights take. A direct weight can reach 15. At most 255 weights, so no byte carries.
-        let mut packed = 0u128;
+        let (mut low, mut high) = (0u64, 0u64);
         let mut total = 0usize;
         for &w in &weights[..count] {
-            packed = packed.wrapping_add(1 << (8 * (w & 15)));
-            total = total.wrapping_add((1 << (w & 15)) >> 1);
+            let w = w & 15;
+            let one = 1u64 << (8 * (w & 7));
+            low = low.wrapping_add(if w < 8 { one } else { 0 });
+            high = high.wrapping_add(if w < 8 { 0 } else { one });
+            total = total.wrapping_add((1 << w) >> 1);
         }
-        let mut counts = packed.to_le_bytes().map(usize::from);
+        let mut counts = [0usize; 16];
+        for (count, byte) in counts
+            .iter_mut()
+            .zip(low.to_le_bytes().into_iter().chain(high.to_le_bytes()))
+        {
+            *count = usize::from(byte);
+        }
         if total == 0 || counts[usize::from(HUFF_BITS) + 1..].iter().any(|&n| n != 0) {
             return Err(ErrorKind::Data);
         }
