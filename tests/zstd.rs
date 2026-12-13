@@ -88,6 +88,51 @@ fn each_huffman_stream_ends_at_its_own_last_literal() {
     }
 }
 
+/// Four streams of 400 literals each run in the four-stream loops: one-bit codes take the one-symbol table, and
+/// two-bit codes take the two-symbol table. A stream that lacks 32 bytes reads them below its start, in the stream or
+/// the tree description before it. RFC 8878, section 4.2.2, requires each stream to end at its first bit.
+/// libzstd 1.6.0 decodes each whole frame and refuses a short second, third, or fourth stream. It accepts a short
+/// first stream.
+#[test]
+fn a_huffman_stream_shorter_than_its_literals_returns_an_error() {
+    // The direct weights of two and of four symbols of weight one, and the bytes of 400 zero codes below an end mark.
+    for (tree, bytes) in [(&[0x80, 0x10][..], 50), (&[0x82, 0x11, 0x10][..], 100)] {
+        let frame = |short: Option<usize>| {
+            let sizes: [usize; 4] = core::array::from_fn(|k| if short == Some(k) { bytes - 31 } else { bytes + 1 });
+            let section = u32::try_from(tree.len() + 6 + sizes.iter().sum::<usize>()).expect("a small section");
+            // A single segment of 1600 bytes, then one last compressed block: its literals and no sequence.
+            let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x60, 0x40, 0x05];
+            frame.extend_from_slice(&(1 | 2 << 1 | (4 + section + 1) << 3).to_le_bytes()[..3]);
+            frame.extend_from_slice(&(2 | 2 << 2 | 1600 << 4 | section << 18).to_le_bytes());
+            frame.extend_from_slice(tree);
+            for size in &sizes[..3] {
+                frame.extend_from_slice(&u16::try_from(*size).expect("a small stream").to_le_bytes());
+            }
+            for size in sizes {
+                frame.extend(core::iter::repeat_n(0, size - 1));
+                frame.push(1);
+            }
+            frame.push(0);
+            frame
+        };
+        let mut output = [0xa5; 1600];
+        let mut scratch = [0; 1600];
+        let mut decoder = Decoder::new();
+        let whole = frame(None);
+        let done = decoder
+            .decode(&whole, &mut output, &mut scratch, Dictionary::None, LIMITS)
+            .expect("four whole streams");
+        assert_eq!((done.read, done.written, output), (whole.len(), 1600, [0; 1600]));
+        for k in 0..4 {
+            let error = decoder
+                .decode(&frame(Some(k)), &mut output, &mut scratch, Dictionary::None, LIMITS)
+                .expect_err("a stream without its last 256 bits");
+            // The block starts after the seven bytes of the frame header.
+            assert_eq!((error.kind, error.offset), (ErrorKind::Data, 7));
+        }
+    }
+}
+
 /// The exact path runs a sequence that ends 10 bytes before the end of a full literal buffer. The next sequence then
 /// starts with fewer than 16 literal bytes of room, while the stream still holds more than 16 bytes.
 /// libzstd 1.6.0 refuses the frame, because the three sequences leave stream bits unread.

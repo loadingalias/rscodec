@@ -631,24 +631,18 @@ fn load(stream: &[u8], at: usize) -> u64 {
 }
 
 /// Four Huffman streams in the section that holds them, one after another: the start of each stream, and the end of
-/// the last. The word of a stream can start up to `BELOW` bytes below its stream, in the bytes of the section before
-/// it, so the four-stream loops run to the first bit of each stream.
+/// the last. The word of a stream can start below its stream, in the bytes of the section before it, so the
+/// four-stream loops run to the first bit of each stream. A round moves a word back at most 7 bytes, so the rounds of
+/// a pass keep 7 bytes each between a word and the start of the section, not the start of its stream: a stream that
+/// stays above its first bit then limits a pass only by its output.
 pub(super) struct Streams<'a> {
     pub(super) section: &'a [u8],
     pub(super) bounds: [usize; 5],
 }
 
 impl<'a> Streams<'a> {
-    /// Two rounds of seven bytes: a stream with unread bits starts a round at most 7 bytes below its start.
-    const BELOW: usize = 14;
-
     fn stream(&self, k: usize) -> &'a [u8] {
         &self.section[self.bounds[k]..self.bounds[k + 1]]
-    }
-
-    /// The lowest position of each stream's word.
-    fn floors(&self) -> [usize; 4] {
-        core::array::from_fn(|k| self.bounds[k].saturating_sub(Self::BELOW))
     }
 
     /// The reader of each stream from the position of its word in the section and the bits read from that word.
@@ -672,12 +666,11 @@ impl<'a> Streams<'a> {
     }
 }
 
-/// The four streams of a kernel run: the bytes that hold each stream, the lowest position of each word in them, the
-/// position of each word, and each word with the counting bit.
+/// The four streams of a kernel run: the bytes that hold each stream, the position of each word in them, and each
+/// word with the counting bit.
 #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
 struct Lanes<'a, 'b> {
     sections: [&'a [u8]; 4],
-    floors: [usize; 4],
     ip: &'b mut [usize; 4],
     bits: &'b mut [u64; 4],
 }
@@ -688,7 +681,7 @@ impl Lanes<'_, '_> {
     fn words(&self, rounds: usize) -> [*const u8; 4] {
         core::array::from_fn(|k| {
             let (section, ip) = (self.sections[k], self.ip[k]);
-            assert!(ip >= self.floors[k] + 7 * rounds && ip + 8 <= section.len());
+            assert!(ip >= 7 * rounds && ip + 8 <= section.len());
             section.as_ptr().wrapping_add(ip)
         })
     }
@@ -959,7 +952,6 @@ impl Huffman {
     /// seven bytes and write five. Returns the reader of each stream after the loop.
     fn fast<'a>(&self, streams: &Streams<'a>, outs: &mut [&mut [u8]; 4]) -> Result<[Reverse<'a>; 4]> {
         let section = streams.section;
-        let floors = streams.floors();
         let mut ip = [0; 4];
         let mut bits = [0; 4];
         for k in 0..4 {
@@ -971,7 +963,7 @@ impl Huffman {
         loop {
             let mut rounds = usize::MAX;
             for k in 0..4 {
-                rounds = rounds.min(ip[k].saturating_sub(floors[k]) / 7).min(outs[k].len() / 5);
+                rounds = rounds.min(ip[k] / 7).min(outs[k].len() / 5);
             }
             if rounds == 0 {
                 break;
@@ -989,7 +981,6 @@ impl Huffman {
             if kernel::available() {
                 let lanes = Lanes {
                     sections: [section; 4],
-                    floors,
                     ip: &mut ip,
                     bits: &mut bits,
                 };
@@ -1013,7 +1004,7 @@ impl Huffman {
                 }
                 for k in 0..4 {
                     let read = bits[k].trailing_zeros();
-                    // The round count keeps seven bytes per round between each word and its floor.
+                    // The round count keeps seven bytes per round below each word in its section.
                     ip[k] = ip[k].wrapping_sub((read >> 3) as usize);
                     bits[k] = (load(section, ip[k]) | 1) << (read & 7);
                 }
@@ -1028,7 +1019,6 @@ impl Huffman {
     /// Returns as `fast` does, with each output starting at its next literal.
     fn fast_pairs<'a>(&self, streams: &Streams<'a>, outs: &mut [&mut [u8]; 4]) -> Result<[Reverse<'a>; 4]> {
         let mut sections = [streams.section; 4];
-        let mut floors = streams.floors();
         let mut ip = [0; 4];
         let mut bits = [0; 4];
         for k in 0..4 {
@@ -1045,11 +1035,10 @@ impl Huffman {
             let mut rounds = usize::MAX;
             for k in 0..4 {
                 if parked[k].is_none() {
-                    let own = (ip[k].saturating_sub(floors[k]) / 7).min((outs[k].len() - op[k]) / 10);
+                    let own = (ip[k] / 7).min((outs[k].len() - op[k]) / 10);
                     if own == 0 {
                         parked[k] = Some((ip[k], bits[k]));
                         sections[k] = &PARKED;
-                        floors[k] = 0;
                     } else {
                         rounds = rounds.min(own);
                     }
@@ -1075,7 +1064,6 @@ impl Huffman {
             if kernel::available() {
                 let lanes = Lanes {
                     sections,
-                    floors,
                     ip: &mut ip,
                     bits: &mut bits,
                 };
@@ -1113,7 +1101,7 @@ impl Huffman {
                     // A round writes at most ten bytes of the room that the round count left.
                     pos[k] = pos[k].wrapping_add(at[k]);
                     let read = bits[k].trailing_zeros();
-                    // The round count keeps seven bytes per round between each word and its floor.
+                    // The round count keeps seven bytes per round below each word in its section.
                     ip[k] = ip[k].wrapping_sub((read >> 3) as usize);
                     bits[k] = (load(sections[k], ip[k]) | 1) << (read & 7);
                 }

@@ -90,7 +90,7 @@ pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: Lanes<'_, '_>, ou
     let [o0, o1, o2, o3] = outs.map(<[u8]>::as_mut_ptr);
     // SAFETY: the shift of at least 53 keeps each index below 2048, the table's length. A round reads at most 55 bits
     // after at most 7, so it moves its word back at most 7 bytes, and the clamp of the step keeps that bound for any
-    // table. The assert keeps 7 bytes per round below each word, so each load lies in its stream. A round writes the
+    // table. The assert keeps 7 bytes per round below each word, so each load lies in its section. A round writes the
     // 5 bytes at the round's offset of each output, which has `5 * rounds` bytes.
     unsafe {
         asm!(

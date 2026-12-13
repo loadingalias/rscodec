@@ -146,7 +146,7 @@ pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: Lanes<'_, '_>, ou
     // SAFETY: the CPU has BMI2. The shift of at least 53 keeps each index below 2048, the table's length. A round
     // moves its word back by `(count >> 3) & 7` bytes, at most 7 for any table and any count, also the count that
     // `tzcnt` gives for a zero word on a CPU that runs it as `bsf`. `Lanes::words` checked 7 bytes per round below
-    // each word, so each load lies in its stream. A round writes the 5 bytes at the round's offset of each output,
+    // each word, so each load lies in its section. A round writes the 5 bytes at the round's offset of each output,
     // which has `5 * rounds` bytes. The kernel restores `rbx`, `rbp`, and the stack pointer.
     unsafe {
         asm!(
