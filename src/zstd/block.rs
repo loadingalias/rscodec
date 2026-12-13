@@ -26,6 +26,10 @@ const OF: Fse<32> = Fse::predefined(
 /// Room after a sequence for the fixed-width copies, which can write past its end.
 const WILD: usize = 32;
 
+/// zefiro's choice: when at least 32 of 256 offset cells have codes 2 to 4, distances 1 to 28 come often enough that a
+/// branch on the distance mispredicts, and matches copy their first 16 bytes on one path.
+const SHORT_SHARE: usize = 32;
+
 #[derive(Debug)]
 pub(super) struct Tables {
     huff: Huffman,
@@ -33,6 +37,8 @@ pub(super) struct Tables {
     ml: Fse<512>,
     of: Fse<256>,
     repeats: [usize; 3],
+    /// The offset table gives distances below 29 often enough that matches copy on one straight path.
+    straight: bool,
 }
 
 impl Tables {
@@ -42,6 +48,7 @@ impl Tables {
         ml: Fse::EMPTY,
         of: Fse::EMPTY,
         repeats: [1, 4, 8],
+        straight: false,
     };
 
     pub(super) fn reset(&mut self) {
@@ -55,6 +62,7 @@ impl Tables {
     pub(super) fn dictionary<'a>(&mut self, mut input: &'a [u8], work: &mut Work) -> Result<&'a [u8]> {
         self.huff.load(&mut input, work, false)?;
         self.of.load(&mut input, &OF_CODES, work)?;
+        self.straight = self.of.short_share() >= SHORT_SHARE;
         self.ml.load(&mut input, &ML_CODES, work)?;
         self.ll.load(&mut input, &LL_CODES, work)?;
         let offsets = take(&mut input, 12)?;
@@ -111,8 +119,15 @@ impl Tables {
             }
             self.ll.select(mode >> 6, &mut input, &LL, &LL_CODES, work)?;
             self.of.select((mode >> 4) & 3, &mut input, &OF, &OF_CODES, work)?;
+            if (mode >> 4) & 3 != 3 {
+                self.straight = self.of.short_share() >= SHORT_SHARE;
+            }
             self.ml.select((mode >> 2) & 3, &mut input, &ML, &ML_CODES, work)?;
-            self.sequences(input, count, &mut literals, out, work)?;
+            if self.straight {
+                self.sequences::<true>(input, count, &mut literals, out, work)?;
+            } else {
+                self.sequences::<false>(input, count, &mut literals, out, work)?;
+            }
         }
         let end = out.end(literals.len(), work)?;
         literals.copy(&mut out.buf[out.pos..end])?;
@@ -123,7 +138,7 @@ impl Tables {
     /// Decode and run each sequence. A sequence away from every limit takes fixed-width copies.
     /// Any other sequence takes the exact path, which charges work and finds the error of each limit.
     #[cfg_attr(target_arch = "x86_64", inline(always))]
-    fn sequences(
+    fn sequences<const STRAIGHT: bool>(
         &mut self,
         input: &[u8],
         count: usize,
@@ -178,7 +193,7 @@ impl Tables {
             if let Some(mut cursor) = wild::Cursor::new(out.buf, fast.end, out.pos, lits, at) {
                 while left != 0 {
                     let (n, length, distance) = decode!();
-                    if distance > window || !cursor.sequence(n, distance, length) {
+                    if distance > window || !cursor.sequence::<STRAIGHT>(n, distance, length) {
                         pending = Some([n as usize, length as usize, distance]);
                         break;
                     }
@@ -421,7 +436,7 @@ mod wild {
         /// unless the sequence ends by `limit`, 16 bytes follow its literals, and the match starts in the output.
         /// The copies can change the `WILD` bytes after the sequence.
         #[inline(always)]
-        pub(super) fn sequence(&mut self, n: u32, distance: usize, length: u32) -> bool {
+        pub(super) fn sequence<const STRAIGHT: bool>(&mut self, n: u32, distance: usize, length: u32) -> bool {
             // `op <= limit` and `at <= lits_len` are slice positions below 2^63, so sums with a u32 do not wrap.
             let (n, length) = (n as usize, length as usize);
             let start = self.op.wrapping_add(n);
@@ -432,8 +447,8 @@ mod wild {
             // SAFETY: `new` checked `limit + WILD <= buf.len()`, and `end <= limit`. The literal steps read
             // `lits[at..at + n + 15]`, inside `at + n + 16 <= lits_len`, and write `buf[op..op + n + 15]`. The two
             // slices do not overlap. `1 <= distance <= op + n`, so the match reads only `buf[op + n - distance..]`.
-            // Its steps write at most `length + 15` bytes from `op + n`, inside the `WILD` room, and each step reads
-            // bytes before its write.
+            // Its steps write at most `max(length + 15, 32)` bytes from `op + n`, inside the `WILD` room because
+            // `length >= 3`, and each step reads bytes before its write.
             unsafe {
                 let mut from = self.lits.add(self.at);
                 let mut to = self.base.add(self.op);
@@ -447,7 +462,16 @@ mod wild {
                     }
                 }
                 let to = self.base.add(start);
-                if distance >= 16 {
+                if STRAIGHT {
+                    straight(to.sub(distance), to, distance, length);
+                } else if distance >= 32 {
+                    // Most matches are at most 32 bytes: two copies on one path, then the rest.
+                    ptr::copy_nonoverlapping(to.sub(distance), to, 16);
+                    ptr::copy_nonoverlapping(to.sub(distance).add(16), to.add(16), 16);
+                    if length > 32 {
+                        far(to.sub(distance).add(32), to.add(32), length - 32);
+                    }
+                } else if distance >= 16 {
                     far(to.sub(distance), to, length);
                 } else {
                     near(to.sub(distance), to, distance, length);
@@ -475,6 +499,43 @@ mod wild {
                 to = to.add(16);
                 if to >= stop {
                     break;
+                }
+            }
+        }
+    }
+
+    /// Any distance: the first 16 bytes take one path, the 8-byte spread of `near` with distances from 8 on in the row
+    /// of a plain copy. Only a longer match branches on the distance.
+    ///
+    /// # Safety
+    ///
+    /// `to - from == distance` with `distance >= 1`, and `length + 15` bytes from `to` are inside the allocation.
+    #[inline(always)]
+    unsafe fn straight(mut from: *const u8, mut to: *mut u8, distance: usize, length: usize) {
+        const ADD: [usize; 9] = [0, 1, 2, 1, 4, 4, 4, 4, 4];
+        const SUB: [usize; 9] = [8, 8, 8, 7, 8, 9, 10, 11, 4];
+        let row = distance.min(8);
+        // SAFETY: the caller's bounds, and those of `near`. After the spread the source is at least 8 bytes back.
+        unsafe {
+            let stop = to.add(length);
+            for k in 0..4 {
+                *to.add(k) = *from.add(k);
+            }
+            from = from.add(ADD[row]);
+            ptr::copy_nonoverlapping(from, to.add(4), 4);
+            from = from.add(8).sub(SUB[row]);
+            ptr::copy_nonoverlapping(from, to.add(8), 8);
+            from = from.add(8);
+            to = to.add(16);
+            if to < stop {
+                if distance >= 16 {
+                    far(from, to, stop.offset_from_unsigned(to));
+                } else {
+                    while to < stop {
+                        ptr::copy_nonoverlapping(from, to, 8);
+                        from = from.add(8);
+                        to = to.add(8);
+                    }
                 }
             }
         }

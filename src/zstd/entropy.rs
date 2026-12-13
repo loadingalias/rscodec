@@ -248,6 +248,16 @@ impl<const N: usize> Fse<N> {
         self.cells[state & (N - 1)]
     }
 
+    /// The offset cells with codes 2 to 4, distances 1 to 28, out of 256.
+    pub(super) fn short_share(&self) -> usize {
+        let size = 1 << self.log;
+        let short = self.cells[..size]
+            .iter()
+            .filter(|cell| (2..=4).contains(&cell.extra))
+            .count();
+        short << (8 - self.log)
+    }
+
     /// The standard distributions fill each table at compile time.
     pub(super) const fn predefined(counts: &[i16], codes: &Codes) -> Self {
         let mut table = Self::EMPTY;
