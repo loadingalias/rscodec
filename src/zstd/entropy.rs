@@ -672,11 +672,11 @@ impl<'a> Streams<'a> {
     }
 }
 
-/// The four streams of a kernel run: the section of the streams, the lowest position of each word, the position of
-/// each word, and each word with the counting bit.
+/// The four streams of a kernel run: the bytes that hold each stream, the lowest position of each word in them, the
+/// position of each word, and each word with the counting bit.
 #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
 struct Lanes<'a, 'b> {
-    section: &'a [u8],
+    sections: [&'a [u8]; 4],
     floors: [usize; 4],
     ip: &'b mut [usize; 4],
     bits: &'b mut [u64; 4],
@@ -684,23 +684,28 @@ struct Lanes<'a, 'b> {
 
 #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
 impl Lanes<'_, '_> {
-    /// Checks that the section has 7 bytes for each round below each word, and gives the address of each word.
+    /// Checks that each section has 7 bytes for each round below its word, and gives the address of each word.
     fn words(&self, rounds: usize) -> [*const u8; 4] {
         core::array::from_fn(|k| {
-            let ip = self.ip[k];
-            assert!(ip >= self.floors[k] + 7 * rounds && ip + 8 <= self.section.len());
-            self.section.as_ptr().wrapping_add(ip)
+            let (section, ip) = (self.sections[k], self.ip[k]);
+            assert!(ip >= self.floors[k] + 7 * rounds && ip + 8 <= section.len());
+            section.as_ptr().wrapping_add(ip)
         })
     }
 
     /// Writes back the position and the value of each word.
     fn set(&mut self, words: [*const u8; 4], bits: [u64; 4]) {
-        for (ip, word) in self.ip.iter_mut().zip(words) {
-            *ip = word.addr() - self.section.as_ptr().addr();
+        for ((ip, word), section) in self.ip.iter_mut().zip(words).zip(self.sections) {
+            *ip = word.addr() - section.as_ptr().addr();
         }
         *self.bits = bits;
     }
 }
+
+/// The rounds that a parked stream runs in one pass of the two-symbol loop, and the zero bytes that it reads: 7 for
+/// each round below a word.
+const PARK: usize = 64;
+static PARKED: [u8; 7 * PARK + 8] = [0; 7 * PARK + 8];
 
 impl Huffman {
     pub(super) const EMPTY: Self = Self {
@@ -983,7 +988,7 @@ impl Huffman {
             #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
             if kernel::available() {
                 let lanes = Lanes {
-                    section,
+                    sections: [section; 4],
                     floors,
                     ip: &mut ip,
                     bits: &mut bits,
@@ -1018,52 +1023,77 @@ impl Huffman {
     }
 
     /// The four-stream loop with the two-symbol table: each lookup writes two bytes and keeps one or two, so each
-    /// round needs ten bytes of room. Returns as `fast` does, with each output starting at its next literal.
+    /// round needs ten bytes of room. The streams move their outputs at different rates. A stream that has no round
+    /// left parks: it reads zero bytes into a scratch output, so that the other streams keep their rounds.
+    /// Returns as `fast` does, with each output starting at its next literal.
     fn fast_pairs<'a>(&self, streams: &Streams<'a>, outs: &mut [&mut [u8]; 4]) -> Result<[Reverse<'a>; 4]> {
-        let section = streams.section;
-        let floors = streams.floors();
+        let mut sections = [streams.section; 4];
+        let mut floors = streams.floors();
         let mut ip = [0; 4];
         let mut bits = [0; 4];
         for k in 0..4 {
             let end = streams.bounds[k + 1];
-            let mark = section[end - 1].checked_ilog2().ok_or(ErrorKind::Data)?;
+            let mark = streams.section[end - 1].checked_ilog2().ok_or(ErrorKind::Data)?;
             ip[k] = end - 8;
-            bits[k] = (load(section, ip[k]) | 1) << (8 - mark);
+            bits[k] = (load(streams.section, ip[k]) | 1) << (8 - mark);
         }
         let mut op = [0; 4];
+        // The position and the word of each stream that left the loop. Its output position stays.
+        let mut parked = [None; 4];
+        let mut scratch = [[0u8; 10 * PARK]; 4];
         loop {
             let mut rounds = usize::MAX;
             for k in 0..4 {
-                rounds = rounds
-                    .min(ip[k].saturating_sub(floors[k]) / 7)
-                    .min((outs[k].len() - op[k]) / 10);
+                if parked[k].is_none() {
+                    let own = (ip[k].saturating_sub(floors[k]) / 7).min((outs[k].len() - op[k]) / 10);
+                    if own == 0 {
+                        parked[k] = Some((ip[k], bits[k]));
+                        sections[k] = &PARKED;
+                        floors[k] = 0;
+                    } else {
+                        rounds = rounds.min(own);
+                    }
+                }
             }
-            if rounds == 0 {
+            if rounds == usize::MAX {
                 break;
             }
+            let [a, b, c, d] = &mut *outs;
+            let mut rest = [&mut a[op[0]..], &mut b[op[1]..], &mut c[op[2]..], &mut d[op[3]..]];
+            for ((k, rest), scratch) in rest.iter_mut().enumerate().zip(&mut scratch) {
+                if parked[k].is_some() {
+                    // A parked stream starts each pass at the end of its zero bytes, with no bit read.
+                    rounds = rounds.min(PARK);
+                    ip[k] = PARKED.len() - 8;
+                    bits[k] = 1;
+                    *rest = scratch;
+                }
+            }
+            // The position in each output of this pass. The round count leaves ten bytes per round in each.
+            let mut pos = [0; 4];
             #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
             if kernel::available() {
                 let lanes = Lanes {
-                    section,
+                    sections,
                     floors,
                     ip: &mut ip,
                     bits: &mut bits,
                 };
-                let [a, b, c, d] = &mut *outs;
-                let rest = [&mut a[op[0]..], &mut b[op[1]..], &mut c[op[2]..], &mut d[op[3]..]];
-                kernel::pairs(&self.pairs, lanes, rest, &mut op, rounds);
+                kernel::pairs(&self.pairs, lanes, rest, &mut pos, rounds);
+                for k in 0..4 {
+                    op[k] += if parked[k].is_none() { pos[k] } else { 0 };
+                }
                 continue;
             }
             let shift = 64 - u32::from(HUFF_BITS);
             for _ in 0..rounds {
-                // The round count leaves ten bytes per round in each output.
-                let [a, b, c, d] = &mut *outs;
+                let [a, b, c, d] = &mut rest;
                 let room = "the round count leaves ten bytes";
                 let mut chunks = [
-                    a[op[0]..].first_chunk_mut::<10>().expect(room),
-                    b[op[1]..].first_chunk_mut::<10>().expect(room),
-                    c[op[2]..].first_chunk_mut::<10>().expect(room),
-                    d[op[3]..].first_chunk_mut::<10>().expect(room),
+                    a[pos[0]..].first_chunk_mut::<10>().expect(room),
+                    b[pos[1]..].first_chunk_mut::<10>().expect(room),
+                    c[pos[2]..].first_chunk_mut::<10>().expect(room),
+                    d[pos[3]..].first_chunk_mut::<10>().expect(room),
                 ];
                 let mut at = [0usize; 4];
                 for _ in 0..5 {
@@ -1081,12 +1111,20 @@ impl Huffman {
                 }
                 for k in 0..4 {
                     // A round writes at most ten bytes of the room that the round count left.
-                    op[k] = op[k].wrapping_add(at[k]);
+                    pos[k] = pos[k].wrapping_add(at[k]);
                     let read = bits[k].trailing_zeros();
                     // The round count keeps seven bytes per round between each word and its floor.
                     ip[k] = ip[k].wrapping_sub((read >> 3) as usize);
-                    bits[k] = (load(section, ip[k]) | 1) << (read & 7);
+                    bits[k] = (load(sections[k], ip[k]) | 1) << (read & 7);
                 }
+            }
+            for k in 0..4 {
+                op[k] += if parked[k].is_none() { pos[k] } else { 0 };
+            }
+        }
+        for (k, state) in parked.into_iter().enumerate() {
+            if let Some(state) = state {
+                (ip[k], bits[k]) = state;
             }
         }
         for (out, op) in outs.iter_mut().zip(op) {
