@@ -729,7 +729,8 @@ struct Lanes<'a, 'b> {
 
 #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
 impl Lanes<'_, '_> {
-    /// Checks that each section has 7 bytes for each round below its word, and gives the address of each word.
+    /// Checks that each section holds its word, with 7 bytes for each round below it, and gives the address of each
+    /// word.
     fn words(&self, rounds: usize) -> [*const u8; 4] {
         core::array::from_fn(|k| {
             let (section, ip) = (self.sections[k], self.ip[k]);
@@ -1012,6 +1013,24 @@ impl Huffman {
             ip[k] = end - 8;
             bits[k] = (load(section, ip[k]) | 1) << (8 - mark);
         }
+        // A kernel counts its own rounds from the words, so a short stream enters it once.
+        #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+        if kernel::available() {
+            let rounds = outs.iter().map(|out| out.len() / 5).min().unwrap_or(0);
+            if rounds != 0 {
+                let lanes = Lanes {
+                    sections: [section; 4],
+                    ip: &mut ip,
+                    bits: &mut bits,
+                };
+                let heads = outs.each_mut().map(|out| &mut out[..5 * rounds]);
+                let done = kernel::singles(&self.entries, self.log, lanes, heads, rounds);
+                for out in outs.iter_mut() {
+                    *out = &mut core::mem::take(out)[5 * done..];
+                }
+            }
+            return streams.readers(ip, bits.map(u64::trailing_zeros));
+        }
         loop {
             let mut rounds = usize::MAX;
             for k in 0..4 {
@@ -1029,16 +1048,6 @@ impl Huffman {
                 c.split_off_mut(..5 * rounds).expect(room),
                 d.split_off_mut(..5 * rounds).expect(room),
             ];
-            #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
-            if kernel::available() {
-                let lanes = Lanes {
-                    sections: [section; 4],
-                    ip: &mut ip,
-                    bits: &mut bits,
-                };
-                kernel::singles(&self.entries, self.log, lanes, heads, rounds);
-                continue;
-            }
             let shift = 64 - u32::from(self.log);
             let [a, b, c, d] = heads.map(|head| head.as_chunks_mut::<5>().0);
             for (((a, b), c), d) in a.iter_mut().zip(b).zip(c).zip(d) {

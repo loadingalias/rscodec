@@ -1,6 +1,6 @@
-//! The AArch64 kernels of the four-stream Huffman loops. Each runs the rounds that the portable loop counted, with the
-//! same reads and writes: each stream decodes five lookups, then moves back by the whole bytes that it read and loads
-//! eight bytes. A set bit below the loaded bytes counts the bits read.
+//! The AArch64 kernels of the four-stream Huffman loops. Each runs rounds of the portable loop, with the same reads
+//! and writes: each stream decodes five lookups, then moves back by the whole bytes that it read and loads eight
+//! bytes. A set bit below the loaded bytes counts the bits read.
 
 use core::arch::asm;
 
@@ -78,23 +78,55 @@ macro_rules! singles {
     };
 }
 
-/// Runs `rounds` rounds of the one-symbol loop. Each output has `5 * rounds` bytes.
+/// Runs at most `rounds` rounds of the one-symbol loop, and returns the rounds that ran. Each output has `5 * rounds`
+/// bytes, and the four words lie in one section. The kernel runs in passes: a pass takes one round for each 8 bytes
+/// between the lowest word and the section start, so a frame with short streams enters the kernel once.
 #[expect(
     unsafe_code,
     reason = "the kernel reads the streams and the table and writes the outputs, within the room it checks"
 )]
-pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: Lanes<'_, '_>, outs: [&mut [u8]; 4], rounds: usize) {
-    assert!(rounds > 0 && (1..=11).contains(&log) && outs.iter().all(|out| out.len() >= 5 * rounds));
-    let [mut p0, mut p1, mut p2, mut p3] = lanes.words(rounds);
+pub(super) fn singles(
+    table: &[u16; 2048],
+    log: u8,
+    mut lanes: Lanes<'_, '_>,
+    outs: [&mut [u8]; 4],
+    rounds: usize,
+) -> usize {
+    let base = lanes.sections[0].as_ptr();
+    assert!((1..=11).contains(&log) && outs.iter().all(|out| out.len() >= 5 * rounds));
+    assert!(
+        lanes
+            .sections
+            .iter()
+            .all(|section| core::ptr::eq(section.as_ptr(), base))
+    );
+    let [mut p0, mut p1, mut p2, mut p3] = lanes.words(0);
     let [mut b0, mut b1, mut b2, mut b3] = *lanes.bits;
     let [o0, o1, o2, o3] = outs.map(<[u8]>::as_mut_ptr);
+    let mut left = rounds;
     // SAFETY: the shift of at least 53 keeps each index below 2048, the table's length. A round reads at most 55 bits
     // after at most 7, so it moves its word back at most 7 bytes, and the clamp of the step keeps that bound for any
-    // table. The assert keeps 7 bytes per round below each word, so each load lies in its section. A round writes the
-    // 5 bytes at the round's offset of each output, which has `5 * rounds` bytes.
+    // table. `Lanes::words` checked that the section holds the 8 bytes of each word, and a word only moves back. A
+    // pass starts with each word at the section start or above it, and takes one round for each 8 bytes between the
+    // lowest word and that start, so each word stays there and each load lies in the section. A round writes the 5
+    // bytes at the round's offset of each output. The passes run at most `rounds` rounds, and each output has
+    // `5 * rounds` bytes.
     unsafe {
         asm!(
             "2:",
+            "   cmp {p0}, {p1}",
+            "   csel {t0}, {p0}, {p1}, lo",
+            "   cmp {t0}, {p2}",
+            "   csel {t0}, {t0}, {p2}, lo",
+            "   cmp {t0}, {p3}",
+            "   csel {t0}, {t0}, {p3}, lo",
+            "   sub {t0}, {t0}, {base}",
+            "   lsr {t0}, {t0}, #3",
+            "   cmp {t0}, {left}",
+            "   csel {rounds}, {t0}, {left}, lo",
+            "   cbz {rounds}, 9f",
+            "   sub {left}, {left}, {rounds}",
+            "3:",
             singles!("0"),
             singles!("1"),
             singles!("2"),
@@ -109,7 +141,9 @@ pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: Lanes<'_, '_>, ou
             "   add {o2}, {o2}, #5",
             "   add {o3}, {o3}, #5",
             "   subs {rounds}, {rounds}, #1",
-            "   b.ne 2b",
+            "   b.ne 3b",
+            "   b 2b",
+            "9:",
             b0 = inout(reg) b0,
             b1 = inout(reg) b1,
             b2 = inout(reg) b2,
@@ -122,7 +156,9 @@ pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: Lanes<'_, '_>, ou
             o1 = inout(reg) o1 => _,
             o2 = inout(reg) o2 => _,
             o3 = inout(reg) o3 => _,
-            rounds = inout(reg) rounds => _,
+            left = inout(reg) left,
+            rounds = out(reg) _,
+            base = in(reg) base,
             table = in(reg) table.as_ptr(),
             shift = in(reg) 64 - u64::from(log),
             t0 = out(reg) _,
@@ -131,6 +167,7 @@ pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: Lanes<'_, '_>, ou
         );
     }
     lanes.set([p0, p1, p2, p3], [b0, b1, b2, b3]);
+    rounds - left
 }
 
 /// Lookup `$j` of stream `$k` in a round of the two-symbol loop: two bytes written at `$j` after the output position,

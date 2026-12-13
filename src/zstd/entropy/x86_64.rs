@@ -1,6 +1,6 @@
-//! The x86-64 kernels of the four-stream Huffman loops, for a CPU with BMI2. Each runs the rounds that the portable
-//! loop counted, with the same reads and writes: each stream decodes five lookups, then moves back by the whole bytes
-//! that it read and loads eight bytes. A set bit below the loaded bytes counts the bits read.
+//! The x86-64 kernels of the four-stream Huffman loops, for a CPU with BMI2. Each runs rounds of the portable loop,
+//! with the same reads and writes: each stream decodes five lookups, then moves back by the whole bytes that it read
+//! and loads eight bytes. A set bit below the loaded bytes counts the bits read.
 //!
 //! A kernel holds 15 values in registers. Rust does not lend `rbx` and `rbp` to `asm!`, so each kernel saves them,
 //! takes its values from a frame, and counts its rounds on the stack.
@@ -22,9 +22,12 @@ struct Frame {
     words: [*const u8; 4],
     outs: [*mut u8; 4],
     table: *const u8,
+    /// The rounds to run. The one-symbol kernel writes back the rounds that it did not run.
     rounds: usize,
     /// The shift that leaves the table index of the one-symbol loop.
     shift: u64,
+    /// The start of the section that holds the four words of the one-symbol loop.
+    base: *const u8,
 }
 
 /// Saves `rbx` and `rbp`, then the frame at `[rsp + 8]` and the round count at `[rsp]`.
@@ -127,30 +130,55 @@ macro_rules! singles {
     };
 }
 
-/// Runs `rounds` rounds of the one-symbol loop. Each output has `5 * rounds` bytes.
+/// Runs at most `rounds` rounds of the one-symbol loop, and returns the rounds that ran. Each output has `5 * rounds`
+/// bytes, and the four words lie in one section. The kernel runs in passes: a pass takes one round for each 8 bytes
+/// between the lowest word and the section start, so a frame with short streams enters the kernel once.
 #[expect(
     unsafe_code,
     reason = "the kernel reads the streams and the table and writes the outputs, within the room it checks"
 )]
-pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: Lanes<'_, '_>, outs: [&mut [u8]; 4], rounds: usize) {
-    assert!(available() && rounds > 0 && (1..=11).contains(&log));
+pub(super) fn singles(
+    table: &[u16; 2048],
+    log: u8,
+    mut lanes: Lanes<'_, '_>,
+    outs: [&mut [u8]; 4],
+    rounds: usize,
+) -> usize {
+    let base = lanes.sections[0].as_ptr();
+    assert!(available() && (1..=11).contains(&log));
     assert!(outs.iter().all(|out| out.len() >= 5 * rounds));
+    assert!(
+        lanes
+            .sections
+            .iter()
+            .all(|section| core::ptr::eq(section.as_ptr(), base))
+    );
     let mut frame = Frame {
         bits: *lanes.bits,
-        words: lanes.words(rounds),
+        words: lanes.words(0),
         outs: outs.map(<[u8]>::as_mut_ptr),
         table: table.as_ptr().cast(),
         rounds,
         shift: 64 - u64::from(log),
+        base,
     };
     // SAFETY: the CPU has BMI2. The shift of at least 53 keeps each index below 2048, the table's length. A round
     // moves its word back by `(count >> 3) & 7` bytes, at most 7 for any table and any count, also the count that
-    // `tzcnt` gives for a zero word on a CPU that runs it as `bsf`. `Lanes::words` checked 7 bytes per round below
-    // each word, so each load lies in its section. A round writes the 5 bytes at the round's offset of each output,
-    // which has `5 * rounds` bytes. The kernel restores `rbx`, `rbp`, and the stack pointer.
+    // `tzcnt` gives for a zero word on a CPU that runs it as `bsf`. `Lanes::words` checked that the section holds the
+    // 8 bytes of each word, and a word only moves back. A pass starts with each word at the section start or above
+    // it, and takes one round for each 8 bytes between the lowest word and that start, so each word stays there and
+    // each load lies in the section. A round writes the 5 bytes at the round's offset of each output. The passes run
+    // at most `rounds` rounds, and each output has `5 * rounds` bytes. The stack holds the rounds of the pass at
+    // `[rsp]`, the rounds left at `[rsp + 8]`, the section start at `[rsp + 16]`, and the frame at `[rsp + 24]`. The
+    // kernel restores `rbx`, `rbp`, and the stack pointer.
     unsafe {
         asm!(
-            enter!(),
+            "   push rbx",
+            "   push rbp",
+            "   push rax",
+            "   push qword ptr [rax + {BASE}]",
+            "   push qword ptr [rax + {ROUNDS}]",
+            "   push rax",
             "   mov rcx, qword ptr [rax + {BITS}]",
             "   mov rdx, qword ptr [rax + {BITS} + 8]",
             "   mov r8, qword ptr [rax + {BITS} + 16]",
@@ -165,8 +193,25 @@ pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: Lanes<'_, '_>, ou
             "   mov rbx, qword ptr [rax + {OUTS} + 24]",
             "   mov r14, qword ptr [rax + {TABLE}]",
             "   mov r15, qword ptr [rax + {SHIFT}]",
-            "   .p2align 4",
+            // The rounds of a pass, from the lowest word and the rounds left.
             "2:",
+            "   mov rax, r10",
+            "   cmp rax, r11",
+            "   cmova rax, r11",
+            "   cmp rax, r12",
+            "   cmova rax, r12",
+            "   cmp rax, r13",
+            "   cmova rax, r13",
+            "   sub rax, qword ptr [rsp + 16]",
+            "   shr rax, 3",
+            "   cmp rax, qword ptr [rsp + 8]",
+            "   cmova rax, qword ptr [rsp + 8]",
+            "   test rax, rax",
+            "   jz 9f",
+            "   sub qword ptr [rsp + 8], rax",
+            "   mov qword ptr [rsp], rax",
+            "   .p2align 4",
+            "3:",
             singles!("0"),
             singles!("1"),
             singles!("2"),
@@ -180,7 +225,11 @@ pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: Lanes<'_, '_>, ou
             "   add rdi, 5",
             "   add rbp, 5",
             "   add rbx, 5",
-            next!(),
+            "   dec qword ptr [rsp]",
+            "   jnz 3b",
+            "   jmp 2b",
+            "9:",
+            "   mov rax, qword ptr [rsp + 24]",
             "   mov qword ptr [rax + {BITS}], rcx",
             "   mov qword ptr [rax + {BITS} + 8], rdx",
             "   mov qword ptr [rax + {BITS} + 16], r8",
@@ -189,6 +238,9 @@ pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: Lanes<'_, '_>, ou
             "   mov qword ptr [rax + {WORDS} + 8], r11",
             "   mov qword ptr [rax + {WORDS} + 16], r12",
             "   mov qword ptr [rax + {WORDS} + 24], r13",
+            "   mov rcx, qword ptr [rsp + 8]",
+            "   mov qword ptr [rax + {ROUNDS}], rcx",
+            "   add rsp, 32",
             "   pop rbp",
             "   pop rbx",
             inout("rax") &raw mut frame => _,
@@ -210,9 +262,11 @@ pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: Lanes<'_, '_>, ou
             TABLE = const offset_of!(Frame, table),
             ROUNDS = const offset_of!(Frame, rounds),
             SHIFT = const offset_of!(Frame, shift),
+            BASE = const offset_of!(Frame, base),
         );
     }
     lanes.set(frame.words, frame.bits);
+    rounds - frame.rounds
 }
 
 /// A two-symbol lookup of the stream of word `$b`: two bytes written at `$o`, and the output moved by the symbol
@@ -277,6 +331,7 @@ pub(super) fn pairs(
         table: table.as_ptr().cast(),
         rounds,
         shift: 0,
+        base: core::ptr::null(),
     };
     // SAFETY: the CPU has BMI2. The shift of 53 keeps each index below 2048, the table's length. The streams move as
     // in `singles`. A lookup moves its output by 1 and one bit of its cell, 1 or 2 for any cell, so a round moves it
