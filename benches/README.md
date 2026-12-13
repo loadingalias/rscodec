@@ -2779,3 +2779,19 @@ On Xeon, rust-zstd was the fastest rival in 145 cells, structured-zstd in 65, an
 libzstd 1.6.0 took 0.77 to 0.82 of the rscodec time on Xeon and 0.82 to 0.87 on Graviton4.
 On the one-vCPU Graviton4, a few session cells took 2 to 2.8 times as long. A single pass there can take 1.2 to 2.2 times its usual time.
 [Xeon rows](results/c304-zstd-screen-781f8af-xeon.csv) · [Graviton4 rows](results/c304-zstd-screen-781f8af-graviton4.csv)
+
+### Zstandard Host Screen at `51761bd`
+
+The second screen timed 1,856 rotating rows on each host: rscodec in one call and in 4 KiB sessions, and zefiro, structured-zstd, and rust-zstd in one call and in streams of the same 4 KiB pieces.
+A session row compares with the fastest rival stream (the user, 2026-12-12). The libzstd rows stay in the release comparison and set no gate.
+
+| Time against the fastest rival, geometric mean of medians | 512 B | 4 KiB | 64 KiB | 1 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C, one call | 1.369 | 1.226 | 1.183 | 1.217 |
+| Xeon 6975P-C, session against rival streams | 1.409 | 1.226 | 1.172 | 1.195 |
+| Graviton4, one call | 1.279 | 1.214 | 1.252 | 1.259 |
+| Graviton4, session against rival streams | 1.324 | 1.225 | 1.246 | 1.245 |
+
+Every cell still took more than 5% longer than its fastest rival. The 512 B cells and level 1 had the largest gaps.
+On Xeon, rust-zstd led 154 one-call cells. On Graviton4, zefiro led 211. Only the structured-zstd stream rows allocated after setup: 4,096 allocations for each rotation.
+[Xeon rows](results/c304-zstd-screen-51761bd-xeon.csv) · [Graviton4 rows](results/c304-zstd-screen-51761bd-graviton4.csv)
