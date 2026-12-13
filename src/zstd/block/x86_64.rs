@@ -99,31 +99,6 @@ macro_rules! value {
     };
 }
 
-/// The next state of `$state` from the word.
-macro_rules! state {
-    ($state:literal, $table:literal) => {
-        concat!(
-            "   movzx eax, byte ptr [r13 + ",
-            $state,
-            "*8 + {",
-            $table,
-            "_BITS}]
-                sub cl, al
-                shrx rdx, r8, rcx
-                bzhi rdx, rdx, rax
-                movzx eax, word ptr [r13 + ",
-            $state,
-            "*8 + {",
-            $table,
-            "_NEXT}]
-                lea ",
-            $state,
-            ", [rax + rdx]
-            "
-        )
-    };
-}
-
 /// `Reverse::reload` far from the stream start: move back by the whole bytes read. `$t` and `$d` are a scratch
 /// register and its low half.
 macro_rules! reload {
@@ -150,13 +125,53 @@ macro_rules! reload {
     };
 }
 
-/// The three next states and the reload that end each sequence but the last.
+/// The next state of `$state`: its bits, read into `rbx` from the word at the position in `$at` with the width in
+/// `$width`, plus the next state of its cell.
+macro_rules! state {
+    ($state:literal, $table:literal, $at:literal, $width:literal) => {
+        concat!(
+            "   shrx rbx, r8, ",
+            $at,
+            "
+                bzhi rbx, rbx, ",
+            $width,
+            "
+                movzx eax, word ptr [r13 + ",
+            $state,
+            "*8 + {",
+            $table,
+            "_NEXT}]
+                lea ",
+            $state,
+            ", [rax + rbx]
+            "
+        )
+    };
+}
+
+/// The three next states and the reload that end each sequence but the last, with `rax`, `rdx`, `rbx`, and `rbp` as
+/// scratch. The offset state is the last field of a sequence and the first that the next sequence needs. Its position
+/// is the position after the extra bits less the sum of the three widths, which does not wait on the other states.
 macro_rules! advance {
     () => {
         concat!(
-            state!("r10", "LL"),
-            state!("r11", "ML"),
-            state!("r12", "OF"),
+            "   movzx eax, byte ptr [r13 + r10*8 + {LL_BITS}]
+                movzx edx, byte ptr [r13 + r11*8 + {ML_BITS}]
+                lea ebp, [rax + rdx]
+                add bpl, byte ptr [r13 + r12*8 + {OF_BITS}]
+                mov ebx, ecx
+                sub ebx, eax
+                shrx rbx, r8, rbx
+                bzhi rbx, rbx, rax
+                movzx eax, word ptr [r13 + r10*8 + {LL_NEXT}]
+                lea r10, [rax + rbx]
+                sub ecx, ebp
+                movzx ebp, byte ptr [r13 + r12*8 + {OF_BITS}]
+            ",
+            state!("r12", "OF", "rcx", "rbp"),
+            "   add ebp, ecx
+            ",
+            state!("r11", "ML", "rbp", "rdx"),
             reload!("rax", "eax")
         )
     };
@@ -419,13 +434,17 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             "   sub cl, bl",
             "   jmp 3b",
             // A decoded sequence for the exact path, with its literal length in `rbx`, its match length in `rbp`, and
-            // its distance in `r14`. The literals and the output stay at its start.
+            // its distance in `r14`. The literals and the output stay at its start. The frame takes both lengths
+            // before the states use their registers.
             "85:",
             "   mov rbx, rax",
             "   sub rbx, rdi",
             "84:",
             "   sub rsi, rbx",
             "82:",
+            "   mov rdx, qword ptr [rsp + {FRAME}]",
+            "   mov qword ptr [rdx + {F_N}], rbx",
+            "   mov qword ptr [rdx + {F_LENGTH}], rbp",
             "   dec r15",
             advance!(),
             "   mov eax, 2",
@@ -436,8 +455,6 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             "99:",
             "   mov rdx, qword ptr [rsp + {FRAME}]",
             "   mov qword ptr [rdx + {F_EXIT}], rax",
-            "   mov qword ptr [rdx + {F_N}], rbx",
-            "   mov qword ptr [rdx + {F_LENGTH}], rbp",
             "   mov qword ptr [rdx + {F_REPEATS}], r14",
             "   mov rax, qword ptr [rsp + {R1}]",
             "   mov qword ptr [rdx + {F_REPEATS} + 8], rax",
