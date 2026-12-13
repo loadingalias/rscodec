@@ -1,4 +1,7 @@
 use super::entropy::{Fse, Huffman, Reverse, choose_pairs};
+
+#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+mod aarch64;
 use super::{ErrorKind, Work, byte, padded, take};
 
 type Result<T> = core::result::Result<T, ErrorKind>;
@@ -191,7 +194,26 @@ impl Tables {
         while left != 0 {
             let mut pending = None;
             if let Some(mut cursor) = wild::Cursor::new(out.buf, fast.end, out.pos, lits, at) {
-                while left != 0 {
+                #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+                {
+                    let mut states = [ls, ms, os];
+                    let exit = aarch64::sequences::<STRAIGHT>(
+                        &mut cursor,
+                        &mut bits,
+                        self,
+                        &mut states,
+                        &mut repeats,
+                        &mut left,
+                        window,
+                    );
+                    [ls, ms, os] = states;
+                    match exit {
+                        Exit::Near => {}
+                        Exit::Pending(sequence) => pending = Some(sequence),
+                        Exit::Corrupt => return Err(ErrorKind::Data),
+                    }
+                }
+                while left != 0 && pending.is_none() {
                     let (n, length, distance) = decode!();
                     if distance > window || !cursor.sequence::<STRAIGHT>(n, distance, length) {
                         pending = Some([n as usize, length as usize, distance]);
@@ -324,6 +346,15 @@ mod bmi2 {
     }
 }
 
+/// How a sequence kernel ends: the stream start is near or no sequence is left, a decoded sequence needs the exact path,
+/// or a repeat offset is invalid.
+#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+enum Exit {
+    Near,
+    Pending([usize; 3]),
+    Corrupt,
+}
+
 /// Run one sequence with a check of each limit, outside the loop so that the loop keeps its values in registers.
 /// Returns the next literal position and the new fixed-width bounds.
 #[cold]
@@ -403,12 +434,12 @@ mod wild {
     /// The output and literal positions of the fixed-width path. `new` checks the room once, so a sequence checks
     /// only its own end, its literals, and its distance.
     pub(super) struct Cursor<'a> {
-        base: *mut u8,
-        op: usize,
-        limit: usize,
-        lits: *const u8,
-        at: usize,
-        lits_len: usize,
+        pub(super) base: *mut u8,
+        pub(super) op: usize,
+        pub(super) limit: usize,
+        pub(super) lits: *const u8,
+        pub(super) at: usize,
+        pub(super) lits_len: usize,
         _borrows: PhantomData<(&'a mut [u8], &'a [u8])>,
     }
 

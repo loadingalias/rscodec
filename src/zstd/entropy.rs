@@ -4,12 +4,16 @@ type Result<T> = core::result::Result<T, ErrorKind>;
 
 /// One state of a decoding table: the base value and extra bits of its code, then the next state.
 /// A Huffman weight table stores the weight in `base`.
+/// The layout is fixed for the sequence kernels, which read a cell as one little-endian word: the extra bits in byte 0,
+/// so that a shift by the whole word shifts by them, the state bits in byte 1, the next state in bytes 2 and 3, and
+/// the base in bytes 4 to 7.
 #[derive(Clone, Copy, Debug, Default)]
+#[repr(C, align(8))]
 pub(super) struct Cell {
-    pub(super) base: u32,
-    next: u16,
     pub(super) extra: u8,
     bits: u8,
+    next: u16,
+    pub(super) base: u32,
 }
 
 impl Cell {
@@ -41,10 +45,10 @@ const WEIGHTS: [(u32, u8); HUFF_BITS as usize + 1] = {
 /// Reads past the first bit return unspecified values. Check [`Self::overflow`] before using them.
 #[derive(Debug)]
 pub(super) struct Reverse<'a> {
-    src: &'a [u8],
-    at: usize,
-    word: u64,
-    used: u32,
+    pub(super) src: &'a [u8],
+    pub(super) at: usize,
+    pub(super) word: u64,
+    pub(super) used: u32,
 }
 
 impl<'a> Reverse<'a> {
