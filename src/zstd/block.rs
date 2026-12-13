@@ -147,7 +147,8 @@ impl Tables {
         bits.reload();
         let window = usize::try_from(out.window).unwrap_or(usize::MAX);
         let mut repeats = self.repeats;
-        // The fixed-width path reads 16 bytes past its literals, a kernel up to 32, and a run has no bytes for it.
+        // A fixed-width path reads up to `WILD` bytes past its literals, and a run has no bytes for it. A sequence
+        // takes that path only when `WILD` bytes of this slice follow its literals, so its literals end in the section.
         let (lits, mut at) = match *literals {
             Literals::Bytes { src, at, end } => (&src[..(end + WILD).min(src.len())], at),
             Literals::Run { .. } => (&[][..], 0),
@@ -454,7 +455,7 @@ mod wild {
         }
 
         /// Copy `n` literals, then a match of `length` bytes from `distance` back. Returns false and copies nothing
-        /// unless the sequence ends by `limit`, 16 bytes follow its literals, and the match starts in the output.
+        /// unless the sequence ends by `limit`, `WILD` bytes follow its literals, and the match starts in the output.
         /// The copies can change the `WILD` bytes after the sequence.
         #[inline(always)]
         pub(super) fn sequence<const STRAIGHT: bool>(&mut self, n: u32, distance: usize, length: u32) -> bool {
@@ -462,11 +463,11 @@ mod wild {
             let (n, length) = (n as usize, length as usize);
             let start = self.op.wrapping_add(n);
             let end = start.wrapping_add(length);
-            if end > self.limit || self.at.wrapping_add(n + 16) > self.lits_len || distance.wrapping_sub(1) >= start {
+            if end > self.limit || self.at.wrapping_add(n + WILD) > self.lits_len || distance.wrapping_sub(1) >= start {
                 return false;
             }
             // SAFETY: `new` checked `limit + WILD <= buf.len()`, and `end <= limit`. The literal steps read
-            // `lits[at..at + n + 15]`, inside `at + n + 16 <= lits_len`, and write `buf[op..op + n + 15]`. The two
+            // `lits[at..at + n + 15]`, inside `at + n + WILD <= lits_len`, and write `buf[op..op + n + 15]`. The two
             // slices do not overlap. `1 <= distance <= op + n`, so the match reads only `buf[op + n - distance..]`.
             // Its steps write at most `max(length + 15, 32)` bytes from `op + n`, inside the `WILD` room because
             // `length >= 3`, and each step reads bytes before its write.

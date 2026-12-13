@@ -157,6 +157,24 @@ fn a_sequence_near_the_end_of_a_full_literal_buffer_returns_an_error() {
     assert_eq!((error.kind, error.offset), (ErrorKind::Data, 6));
 }
 
+/// A block of 32 bytes with no literals and five sequences, from the fuzz target `zstd_decode`. The sequences take
+/// literals, and a sequence cannot take more literals than its block holds (RFC 8878, section 3.1.1.4). The bytes
+/// after an empty section of raw literals are the sequences section, and a fixed-width copy can read them.
+/// libzstd 1.6.0 refuses the frame.
+#[test]
+fn sequences_that_take_more_literals_than_the_block_holds_return_an_error() {
+    let frame = [
+        0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x24, 0x05, 0x01, 0x00, 0x00, 0x05, 0x28, 0xe1, 0xfb, 0x02, 0x00, 0x06, 0x00,
+        0x00, 0x91, 0x00, 0x00, 0x00, 0x3b, 0x00, 0x00, 0x20, 0x05, 0x01, 0x00, 0x00, 0x05, 0x00, 0xfb, 0x02, 0x00,
+        0x00, 0x00, 0x00, 0x28, 0xb5,
+    ];
+    let mut output = [0; 1024];
+    let error = Decoder::new()
+        .decode(&frame, &mut output, &mut [], Dictionary::None, LIMITS)
+        .expect_err("literals past the section");
+    assert_eq!((error.kind, error.offset), (ErrorKind::Data, 6));
+}
+
 /// A block of 1024 equal bytes, then 16 sequences without literals, with the default tables of RFC 8878. The first
 /// has offset value 2, the third repeat offset, and each later one copies 3 bytes from distance 1.
 /// Offset value 3 is the first repeat offset less one byte, which is zero at the start of a frame.
