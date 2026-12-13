@@ -479,45 +479,68 @@ fn fse_weights(table: &Fse<64>, stream: &[u8], weights: &mut [u8; 256]) -> Resul
     if bits.overflow() {
         return Err(ErrorKind::Data);
     }
-    // The states take turns. Eight steps read at most 48 bits: while the word and the stream both hold that many, they
-    // cannot run out. The word stays shifted by the bits read, so each step waits one shift on it.
-    let mut start = 0;
-    while bits.used <= 16 && bits.left() >= 48 && start + 8 <= 254 {
-        let mut unread = bits.word.wrapping_shl(bits.used);
-        let mut used = bits.used;
-        // The weight of a state, which then moves to its next state. A macro keeps the word in a register.
-        macro_rules! step {
-            ($state:ident) => {{
-                let cell = table.cell($state);
-                let n = u32::from(cell.bits);
-                // For n <= 63, !n & 63 is 63 - n. Splitting the shift also reads zero bits.
-                $state = usize::from(cell.next) + usize::try_from((unread >> 1) >> (!n & 63)).unwrap_or(0);
-                unread = unread.wrapping_shl(n);
-                used = used.wrapping_add(n);
-                cell.weight()
-            }};
-        }
-        for pair in weights[start..start + 8].as_chunks_mut::<2>().0 {
-            pair[0] = step!(this);
-            pair[1] = step!(other);
-        }
-        bits.used = used;
-        bits.reload();
-        start += 8;
+    // The states take turns, and a step reads at most 6 bits. While the stream holds the bits of a batch of steps, the
+    // batch cannot run out, and after a reload the word holds them. The word stays shifted by the bits read, so each
+    // step waits one shift on it.
+    let mut count = 0;
+    let mut left = bits.left();
+    macro_rules! batch {
+        ($steps:literal) => {
+            while left >= 6 * $steps && count + $steps <= 254 {
+                let mut unread = bits.word.wrapping_shl(bits.used);
+                let mut used = bits.used;
+                // The weight of a state, which then moves to its next state. A macro keeps the word in a register.
+                macro_rules! step {
+                    ($state:ident) => {{
+                        let cell = table.cell($state);
+                        let n = u32::from(cell.bits);
+                        // For n <= 63, !n & 63 is 63 - n. Splitting the shift also reads zero bits.
+                        $state = usize::from(cell.next) + usize::try_from((unread >> 1) >> (!n & 63)).unwrap_or(0);
+                        unread = unread.wrapping_shl(n);
+                        used = used.wrapping_add(n);
+                        cell.weight()
+                    }};
+                }
+                for pair in weights[count..count + $steps].as_chunks_mut::<2>().0 {
+                    pair[0] = step!(this);
+                    pair[1] = step!(other);
+                }
+                left -= used - bits.used;
+                bits.used = used;
+                bits.reload();
+                count += $steps;
+            }
+        };
     }
+    batch!(8);
+    batch!(2);
     // When the bits of the next state run out, the other state gives the last weight.
-    for count in start..254 {
+    while count < 254 {
         let cell = table.cell(this);
         weights[count] = cell.weight();
-        if u32::from(cell.bits) > bits.left() {
+        let n = u32::from(cell.bits);
+        if n > left {
             weights[count + 1] = table.cell(other).weight();
             return Ok(count + 2);
         }
+        left -= n;
         (this, other) = (other, cell.state(&mut bits));
         bits.reload();
+        count += 1;
     }
     Err(ErrorKind::Data)
 }
+
+/// One symbol of weight `w` in two words of counts: a byte for each weight, with weights 0 to 7 in the first word.
+const LANES: [[u64; 2]; 16] = {
+    let mut lanes = [[0; 2]; 16];
+    let mut w = 0;
+    while w < 16 {
+        lanes[w][w / 8] = 1 << (8 * (w % 8));
+        w += 1;
+    }
+    lanes
+};
 
 #[derive(Debug)]
 pub(super) struct Huffman {
@@ -633,20 +656,19 @@ impl Huffman {
             table.load(&mut desc, &WEIGHTS, work)?;
             fse_weights(&table, desc, &mut weights)?
         };
-        // Symbols of each weight, one byte each in two registers so that equal weights do not wait on memory, and the
-        // cells that all weights take. A direct weight can reach 15. At most 255 weights, so no byte carries.
+        // Symbols of each weight, one byte each in two registers so that equal weights do not wait on memory. A direct
+        // weight can reach 15. At most 255 weights, so no byte carries.
         let (mut low, mut high) = (0u64, 0u64);
-        let mut total = 0usize;
         for &w in &weights[..count] {
-            let w = w & 15;
-            let one = 1u64 << (8 * (w & 7));
-            low = low.wrapping_add(if w < 8 { one } else { 0 });
-            high = high.wrapping_add(if w < 8 { 0 } else { one });
-            total = total.wrapping_add((1 << w) >> 1);
+            let [one_low, one_high] = LANES[usize::from(w & 15)];
+            low = low.wrapping_add(one_low);
+            high = high.wrapping_add(one_high);
         }
         let mut counts = (u128::from(low) | u128::from(high) << 64)
             .to_le_bytes()
             .map(usize::from);
+        // The cells that all weights take: a symbol of weight `w` takes `2^(w - 1)`.
+        let total: usize = (1..=usize::from(HUFF_BITS)).map(|w| counts[w] << (w - 1)).sum();
         if total == 0 || counts[usize::from(HUFF_BITS) + 1..].iter().any(|&n| n != 0) {
             return Err(ErrorKind::Data);
         }
