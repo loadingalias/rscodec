@@ -133,6 +133,39 @@ fn a_huffman_stream_shorter_than_its_literals_returns_an_error() {
     }
 }
 
+/// One stream of 200 literals with one-bit codes runs in the one-stream loop. Its tree description has 32 bytes: the
+/// direct weights of symbol 0 and of 60 symbols without a code. A stream that lacks 16 bytes reads them below its
+/// start, in the tree description. RFC 8878, section 4.2.2, requires the stream to end at its first bit.
+#[test]
+fn a_single_huffman_stream_shorter_than_its_literals_returns_an_error() {
+    let frame = |zeros: usize| {
+        let section = u32::try_from(32 + zeros + 1).expect("a small section");
+        // A single segment of 200 bytes, then one last compressed block: its literals and no sequence.
+        let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x20, 200];
+        frame.extend_from_slice(&(1 | 2 << 1 | (3 + section + 1) << 3).to_le_bytes()[..3]);
+        frame.extend_from_slice(&(2 | 200 << 4 | section << 14).to_le_bytes()[..3]);
+        frame.extend_from_slice(&[0x80 + 60, 0x10]);
+        frame.extend([0; 30]);
+        // The zero codes below an end mark, then no sequence.
+        frame.extend(core::iter::repeat_n(0, zeros));
+        frame.extend([1, 0]);
+        frame
+    };
+    let mut output = [0xa5; 200];
+    let mut scratch = [0; 200];
+    let mut decoder = Decoder::new();
+    let whole = frame(25);
+    let done = decoder
+        .decode(&whole, &mut output, &mut scratch, Dictionary::None, LIMITS)
+        .expect("one whole stream");
+    assert_eq!((done.read, done.written, output), (whole.len(), 200, [0; 200]));
+    let error = decoder
+        .decode(&frame(9), &mut output, &mut scratch, Dictionary::None, LIMITS)
+        .expect_err("a stream without its last 128 bits");
+    // The block starts after the six bytes of the frame header.
+    assert_eq!((error.kind, error.offset), (ErrorKind::Data, 6));
+}
+
 /// The exact path runs a sequence that ends 10 bytes before the end of a full literal buffer. The next sequence then
 /// starts with fewer than 16 literal bytes of room, while the stream still holds more than 16 bytes.
 /// libzstd 1.6.0 refuses the frame, because the three sequences leave stream bits unread.

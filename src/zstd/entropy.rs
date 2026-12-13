@@ -700,19 +700,21 @@ impl<'a> Streams<'a> {
     fn readers(&self, ip: [usize; 4], used: [u32; 4]) -> Result<[Reverse<'a>; 4]> {
         let mut readers = [const { None }; 4];
         for k in 0..4 {
-            let below = u32::try_from(self.bounds[k].saturating_sub(ip[k])).unwrap_or(u32::MAX);
-            let used = below.saturating_mul(8).saturating_add(used[k]);
-            if used > 64 {
-                return Err(ErrorKind::Data);
-            }
-            readers[k] = Some(Reverse::resume(
-                self.stream(k),
-                ip[k].saturating_sub(self.bounds[k]),
-                used,
-            ));
+            readers[k] = Some(reader(self.stream(k), self.bounds[k], ip[k], used[k])?);
         }
         Ok(readers.map(|reader| reader.expect("each stream has a reader")))
     }
+}
+
+/// The reader of a stream that starts at `start` in its section, from the position of its word in the section and
+/// the bits read from that word.
+fn reader(stream: &[u8], start: usize, ip: usize, used: u32) -> Result<Reverse<'_>> {
+    let below = u32::try_from(start.saturating_sub(ip)).unwrap_or(u32::MAX);
+    let used = below.saturating_mul(8).saturating_add(used);
+    if used > 64 {
+        return Err(ErrorKind::Data);
+    }
+    Ok(Reverse::resume(stream, ip.saturating_sub(start), used))
 }
 
 /// The four streams of a kernel run: the bytes that hold each stream, the position of each word in them, and each
@@ -931,16 +933,45 @@ impl Huffman {
         }
     }
 
-    /// Decode a section of one stream.
-    pub(super) fn decode1(&self, stream: &[u8], out: &mut [u8]) -> Result<()> {
+    /// Decode one stream, which starts at `start` in the bytes of its literals section. A stream of eight bytes or
+    /// more with the one-symbol table starts in the fast loop.
+    pub(super) fn decode1(&self, section: &[u8], start: usize, out: &mut [u8]) -> Result<()> {
         if self.log == 0 {
             return Err(ErrorKind::Data);
         }
+        let stream = &section[start..];
         if self.double {
-            self.finish_pairs(Reverse::new(stream)?, out)
-        } else {
-            self.finish(Reverse::new(stream)?, out)
+            return self.finish_pairs(Reverse::new(stream)?, out);
         }
+        if stream.len() < 8 {
+            return self.finish(Reverse::new(stream)?, out);
+        }
+        // One lane of the four-stream loop: five symbols of at most 11 bits, then eight bytes from the position
+        // that the bits read give. A set bit below the loaded bytes counts them. The word can start below the
+        // stream, in the bytes of the section before it, and a round moves it back at most 7 bytes.
+        let mark = stream[stream.len() - 1].checked_ilog2().ok_or(ErrorKind::Data)?;
+        let mut ip = section.len() - 8;
+        let mut bits = (load(section, ip) | 1) << (8 - mark);
+        let shift = 64 - u32::from(self.log);
+        let (rounds, _) = out.as_chunks_mut::<5>();
+        let mut done = 0;
+        for round in rounds {
+            if ip < 7 {
+                break;
+            }
+            for symbol in round {
+                let index = usize::try_from(bits >> shift).unwrap_or(0) & ((1 << HUFF_BITS) - 1);
+                let cell = self.entries[index];
+                // The cell holds the symbol above its code length, and a shift uses the low six bits of its count.
+                bits = bits.wrapping_shl(u32::from(cell));
+                *symbol = cell.to_be_bytes()[0];
+            }
+            let read = bits.trailing_zeros();
+            ip = ip.wrapping_sub((read >> 3) as usize);
+            bits = (load(section, ip) | 1) << (read & 7);
+            done += 5;
+        }
+        self.finish(reader(stream, start, ip, bits.trailing_zeros())?, &mut out[done..])
     }
 
     /// Decode four streams into their outputs. When every stream has eight bytes, they start in the fast loop.

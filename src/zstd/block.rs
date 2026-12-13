@@ -278,7 +278,7 @@ impl Tables {
             self.huff.load(&mut streams, work, double)?;
         }
         if format == 0 {
-            self.huff.decode1(streams, dst)?;
+            self.huff.decode1(section, section.len() - streams.len(), dst)?;
         } else {
             let jumps = take(&mut streams, 6)?.as_chunks::<2>().0;
             // Each stream follows the one before it, and the last ends the section.
