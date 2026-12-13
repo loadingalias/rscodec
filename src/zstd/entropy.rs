@@ -491,15 +491,31 @@ const fn symbols(cell: u32) -> ([u8; 2], usize) {
     ([first, second], 1 + (cell >> 31) as usize)
 }
 
-/// Give each symbol the `2^(11 - bits)` cells of its code, alone or as the second symbol after `first`.
+/// Give each symbol the `2^(11 - bits)` cells of its code, alone or as the second symbol after `first`. Most runs
+/// have 1 to 8 cells, and each of these lengths has its own loop of fixed-width stores.
 fn fill_pairs(cells: &mut [u32], symbols: &[u8], bits: usize, first: Option<u8>) {
-    let run = 1 << (usize::from(HUFF_BITS) - bits);
     let cell = |symbol: u8| match first {
         Some(first) => pair(first, Some(symbol), bits),
         None => pair(symbol, None, bits),
     };
-    for (cells, &symbol) in cells.chunks_exact_mut(run).zip(symbols) {
-        cells.fill(cell(symbol));
+    match usize::from(HUFF_BITS) - bits {
+        0 => runs::<1>(cells, symbols, cell),
+        1 => runs::<2>(cells, symbols, cell),
+        2 => runs::<4>(cells, symbols, cell),
+        3 => runs::<8>(cells, symbols, cell),
+        log => {
+            for (cells, &symbol) in cells.chunks_exact_mut(1 << log).zip(symbols) {
+                cells.fill(cell(symbol));
+            }
+        }
+    }
+}
+
+/// Give each symbol `R` cells.
+#[inline(always)]
+fn runs<const R: usize>(cells: &mut [u32], symbols: &[u8], cell: impl Fn(u8) -> u32) {
+    for (cells, &symbol) in cells.as_chunks_mut::<R>().0.iter_mut().zip(symbols) {
+        *cells = [cell(symbol); R];
     }
 }
 
