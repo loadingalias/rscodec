@@ -1,4 +1,4 @@
-use super::entropy::{Fse, Huffman, Reverse, choose_pairs};
+use super::entropy::{Fse, Huffman, Reverse, Streams, choose_pairs};
 
 #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
 #[path = "block/aarch64.rs"]
@@ -266,7 +266,8 @@ impl Tables {
         }
         let dst = scratch.get_mut(..n).ok_or(ErrorKind::Workspace { required: n })?;
         work.charge(n)?;
-        let mut streams = take(input, usize::try_from(fields >> width).map_err(|_| ErrorKind::Data)?)?;
+        let section = take(input, usize::try_from(fields >> width).map_err(|_| ErrorKind::Data)?)?;
+        let mut streams = section;
         if kind == 2 {
             // Four streams can take the two-symbol table. The choice uses the compressed size with the tree.
             let double = format != 0 && choose_pairs(n, streams.len());
@@ -276,14 +277,20 @@ impl Tables {
             self.huff.decode1(streams, dst)?;
         } else {
             let jumps = take(&mut streams, 6)?.as_chunks::<2>().0;
-            let mut lane = |field: [u8; 2]| take(&mut streams, usize::from(u16::from_le_bytes(field)));
-            let lanes = [lane(jumps[0])?, lane(jumps[1])?, lane(jumps[2])?];
+            // Each stream follows the one before it, and the last ends the section.
+            let mut bounds = [section.len() - streams.len(); 5];
+            for k in 0..3 {
+                bounds[k + 1] = bounds[k] + usize::from(u16::from_le_bytes(jumps[k]));
+            }
+            bounds[4] = section.len();
+            if bounds[3] > bounds[4] {
+                return Err(ErrorKind::Data);
+            }
             let width = n.div_ceil(4);
             let mut tail = &mut *dst;
             let mut part = || tail.split_off_mut(..width).ok_or(ErrorKind::Data);
             let [a, b, c] = [part()?, part()?, part()?];
-            self.huff
-                .decode4([lanes[0], lanes[1], lanes[2], streams], [a, b, c, tail])?;
+            self.huff.decode4(&Streams { section, bounds }, [a, b, c, tail])?;
         }
         // The bytes after the literals give the fixed-width copies room to read.
         let src: &'a [u8] = scratch;

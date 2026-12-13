@@ -603,29 +603,73 @@ fn load(stream: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(padded(&stream[at..at + 8]))
 }
 
-/// The four streams of a kernel run: each stream, the position of its word, and its word with the counting bit.
+/// Four Huffman streams in the section that holds them, one after another: the start of each stream, and the end of
+/// the last. The word of a stream can start up to `BELOW` bytes below its stream, in the bytes of the section before
+/// it, so the four-stream loops run to the first bit of each stream.
+pub(super) struct Streams<'a> {
+    pub(super) section: &'a [u8],
+    pub(super) bounds: [usize; 5],
+}
+
+impl<'a> Streams<'a> {
+    /// Two rounds of seven bytes: a stream with unread bits starts a round at most 7 bytes below its start.
+    const BELOW: usize = 14;
+
+    fn stream(&self, k: usize) -> &'a [u8] {
+        &self.section[self.bounds[k]..self.bounds[k + 1]]
+    }
+
+    /// The lowest position of each stream's word.
+    fn floors(&self) -> [usize; 4] {
+        core::array::from_fn(|k| self.bounds[k].saturating_sub(Self::BELOW))
+    }
+
+    /// The reader of each stream from the position of its word in the section and the bits read from that word.
+    /// A word below its stream counts its missing bytes as read. A position past the first bit of a stream is an
+    /// error, as it is when a reader finishes.
+    fn readers(&self, ip: [usize; 4], used: [u32; 4]) -> Result<[Reverse<'a>; 4]> {
+        let mut readers = [const { None }; 4];
+        for k in 0..4 {
+            let below = u32::try_from(self.bounds[k].saturating_sub(ip[k])).unwrap_or(u32::MAX);
+            let used = below.saturating_mul(8).saturating_add(used[k]);
+            if used > 64 {
+                return Err(ErrorKind::Data);
+            }
+            readers[k] = Some(Reverse::resume(
+                self.stream(k),
+                ip[k].saturating_sub(self.bounds[k]),
+                used,
+            ));
+        }
+        Ok(readers.map(|reader| reader.expect("each stream has a reader")))
+    }
+}
+
+/// The four streams of a kernel run: the section of the streams, the lowest position of each word, the position of
+/// each word, and each word with the counting bit.
 #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
 struct Lanes<'a, 'b> {
-    streams: [&'a [u8]; 4],
+    section: &'a [u8],
+    floors: [usize; 4],
     ip: &'b mut [usize; 4],
     bits: &'b mut [u64; 4],
 }
 
 #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
 impl Lanes<'_, '_> {
-    /// Checks that each stream has 7 bytes for each round below its word, and gives the address of each word.
+    /// Checks that the section has 7 bytes for each round below each word, and gives the address of each word.
     fn words(&self, rounds: usize) -> [*const u8; 4] {
         core::array::from_fn(|k| {
-            let (stream, ip) = (self.streams[k], self.ip[k]);
-            assert!(ip >= 7 * rounds && ip + 8 <= stream.len());
-            stream.as_ptr().wrapping_add(ip)
+            let ip = self.ip[k];
+            assert!(ip >= self.floors[k] + 7 * rounds && ip + 8 <= self.section.len());
+            self.section.as_ptr().wrapping_add(ip)
         })
     }
 
     /// Writes back the position and the value of each word.
     fn set(&mut self, words: [*const u8; 4], bits: [u64; 4]) {
-        for ((ip, word), stream) in self.ip.iter_mut().zip(words).zip(self.streams) {
-            *ip = word.addr() - stream.as_ptr().addr();
+        for (ip, word) in self.ip.iter_mut().zip(words) {
+            *ip = word.addr() - self.section.as_ptr().addr();
         }
         *self.bits = bits;
     }
@@ -821,25 +865,23 @@ impl Huffman {
     }
 
     /// Decode four streams into their outputs. When every stream has eight bytes, they start in the fast loop.
-    pub(super) fn decode4(&self, streams: [&[u8]; 4], mut outs: [&mut [u8]; 4]) -> Result<()> {
+    pub(super) fn decode4(&self, streams: &Streams<'_>, mut outs: [&mut [u8]; 4]) -> Result<()> {
         if self.log == 0 {
             return Err(ErrorKind::Data);
         }
-        let ends = if streams.iter().all(|stream| stream.len() >= 8) {
-            Some(if self.double {
+        let mut readers = if (0..4).all(|k| streams.stream(k).len() >= 8) {
+            if self.double {
                 self.fast_pairs(streams, &mut outs)?
             } else {
                 self.fast(streams, &mut outs)?
-            })
-        } else {
-            None
-        };
-        let mut readers = match ends {
-            Some((at, used)) => core::array::from_fn(|k| Reverse::resume(streams[k], at[k], used[k])),
-            None => {
-                let [a, b, c, d] = streams;
-                [Reverse::new(a)?, Reverse::new(b)?, Reverse::new(c)?, Reverse::new(d)?]
             }
+        } else {
+            [
+                Reverse::new(streams.stream(0))?,
+                Reverse::new(streams.stream(1))?,
+                Reverse::new(streams.stream(2))?,
+                Reverse::new(streams.stream(3))?,
+            ]
         };
         if !self.double {
             self.interleave(&mut readers, &mut outs);
@@ -882,18 +924,23 @@ impl Huffman {
 
     /// libzstd's four-stream loop. Each stream reloads eight bytes, then decodes five symbols of at most 11 bits.
     /// A set bit below the loaded bytes counts the bits read. The loop runs only while every stream can move back
-    /// seven bytes and write five. Returns the position of each stream's word and the bits read from it.
-    fn fast(&self, streams: [&[u8]; 4], outs: &mut [&mut [u8]; 4]) -> Result<([usize; 4], [u32; 4])> {
+    /// seven bytes and write five. Returns the reader of each stream after the loop.
+    fn fast<'a>(&self, streams: &Streams<'a>, outs: &mut [&mut [u8]; 4]) -> Result<[Reverse<'a>; 4]> {
+        let section = streams.section;
+        let floors = streams.floors();
         let mut ip = [0; 4];
         let mut bits = [0; 4];
         for k in 0..4 {
-            let stream = streams[k];
-            let mark = stream[stream.len() - 1].checked_ilog2().ok_or(ErrorKind::Data)?;
-            ip[k] = stream.len() - 8;
-            bits[k] = (load(stream, ip[k]) | 1) << (8 - mark);
+            let end = streams.bounds[k + 1];
+            let mark = section[end - 1].checked_ilog2().ok_or(ErrorKind::Data)?;
+            ip[k] = end - 8;
+            bits[k] = (load(section, ip[k]) | 1) << (8 - mark);
         }
         loop {
-            let rounds = (0..4).map(|k| (ip[k] / 7).min(outs[k].len() / 5)).min().unwrap_or(0);
+            let mut rounds = usize::MAX;
+            for k in 0..4 {
+                rounds = rounds.min(ip[k].saturating_sub(floors[k]) / 7).min(outs[k].len() / 5);
+            }
             if rounds == 0 {
                 break;
             }
@@ -909,7 +956,8 @@ impl Huffman {
             #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
             if kernel::available() {
                 let lanes = Lanes {
-                    streams,
+                    section,
+                    floors,
                     ip: &mut ip,
                     bits: &mut bits,
                 };
@@ -933,48 +981,49 @@ impl Huffman {
                 }
                 for k in 0..4 {
                     let read = bits[k].trailing_zeros();
-                    // The round count keeps seven bytes per round below each word.
+                    // The round count keeps seven bytes per round between each word and its floor.
                     ip[k] = ip[k].wrapping_sub((read >> 3) as usize);
-                    bits[k] = (load(streams[k], ip[k]) | 1) << (read & 7);
+                    bits[k] = (load(section, ip[k]) | 1) << (read & 7);
                 }
             }
         }
-        Ok((ip, bits.map(u64::trailing_zeros)))
+        streams.readers(ip, bits.map(u64::trailing_zeros))
     }
 
     /// The four-stream loop with the two-symbol table: each lookup writes two bytes and keeps one or two, so each
     /// round needs ten bytes of room. Returns as `fast` does, with each output starting at its next literal.
-    fn fast_pairs(&self, streams: [&[u8]; 4], outs: &mut [&mut [u8]; 4]) -> Result<([usize; 4], [u32; 4])> {
+    fn fast_pairs<'a>(&self, streams: &Streams<'a>, outs: &mut [&mut [u8]; 4]) -> Result<[Reverse<'a>; 4]> {
+        let section = streams.section;
+        let floors = streams.floors();
         let mut ip = [0; 4];
         let mut bits = [0; 4];
         for k in 0..4 {
-            let stream = streams[k];
-            let mark = stream[stream.len() - 1].checked_ilog2().ok_or(ErrorKind::Data)?;
-            ip[k] = stream.len() - 8;
-            bits[k] = (load(stream, ip[k]) | 1) << (8 - mark);
+            let end = streams.bounds[k + 1];
+            let mark = section[end - 1].checked_ilog2().ok_or(ErrorKind::Data)?;
+            ip[k] = end - 8;
+            bits[k] = (load(section, ip[k]) | 1) << (8 - mark);
         }
         let mut op = [0; 4];
         loop {
-            let rounds = (0..4)
-                .map(|k| (ip[k] / 7).min((outs[k].len() - op[k]) / 10))
-                .min()
-                .unwrap_or(0);
+            let mut rounds = usize::MAX;
+            for k in 0..4 {
+                rounds = rounds
+                    .min(ip[k].saturating_sub(floors[k]) / 7)
+                    .min((outs[k].len() - op[k]) / 10);
+            }
             if rounds == 0 {
                 break;
             }
             #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
             if kernel::available() {
                 let lanes = Lanes {
-                    streams,
+                    section,
+                    floors,
                     ip: &mut ip,
                     bits: &mut bits,
                 };
-                let mut k = 0;
-                let rest = outs.each_mut().map(|out| {
-                    let rest = &mut out[op[k]..];
-                    k += 1;
-                    rest
-                });
+                let [a, b, c, d] = &mut *outs;
+                let rest = [&mut a[op[0]..], &mut b[op[1]..], &mut c[op[2]..], &mut d[op[3]..]];
                 kernel::pairs(&self.pairs, lanes, rest, &mut op, rounds);
                 continue;
             }
@@ -1007,16 +1056,16 @@ impl Huffman {
                     // A round writes at most ten bytes of the room that the round count left.
                     op[k] = op[k].wrapping_add(at[k]);
                     let read = bits[k].trailing_zeros();
-                    // The round count keeps seven bytes per round below each word.
+                    // The round count keeps seven bytes per round between each word and its floor.
                     ip[k] = ip[k].wrapping_sub((read >> 3) as usize);
-                    bits[k] = (load(streams[k], ip[k]) | 1) << (read & 7);
+                    bits[k] = (load(section, ip[k]) | 1) << (read & 7);
                 }
             }
         }
         for (out, op) in outs.iter_mut().zip(op) {
             *out = &mut core::mem::take(out)[op..];
         }
-        Ok((ip, bits.map(u64::trailing_zeros)))
+        streams.readers(ip, bits.map(u64::trailing_zeros))
     }
 
     /// The rest of a stream with the two-symbol table. A pair writes two bytes while two remain. The last literal
