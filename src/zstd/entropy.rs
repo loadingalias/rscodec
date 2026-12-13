@@ -623,11 +623,31 @@ impl Huffman {
             next += counts[w];
         }
         let begins = starts;
+        // Two lanes, so that equal weights in a row wait on two counters: the low symbols fill each weight from its
+        // start upward, the high symbols from its end downward. They meet in the middle.
+        let mut ends = [0usize; 16];
+        for (end, (&start, &n)) in ends.iter_mut().zip(starts.iter().zip(&counts)) {
+            *end = start + n;
+        }
+        // At most 256 symbols, so each position is below 256 and the mask keeps it.
         let mut sorted = [0u8; 256];
-        for (&w, &symbol) in weights[..=count].iter().zip(&BYTES) {
-            let at = &mut starts[usize::from(w & 15)];
-            sorted[*at] = symbol;
-            *at += 1;
+        let half = count.div_ceil(2);
+        let (low, high) = weights[..=count].split_at(half);
+        let (low_symbols, high_symbols) = BYTES[..=count].split_at(half);
+        let lanes = low
+            .iter()
+            .zip(low_symbols)
+            .zip(high.iter().rev().zip(high_symbols.iter().rev()));
+        for ((&a, &low_symbol), (&b, &high_symbol)) in lanes {
+            let at = &mut starts[usize::from(a & 15)];
+            sorted[*at & 255] = low_symbol;
+            *at = at.wrapping_add(1);
+            let end = &mut ends[usize::from(b & 15)];
+            *end = end.wrapping_sub(1);
+            sorted[*end & 255] = high_symbol;
+        }
+        if high.len() > low.len() {
+            sorted[starts[usize::from(high[0] & 15)] & 255] = high_symbols[0];
         }
         self.double = double;
         if double {
