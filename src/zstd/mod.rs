@@ -260,8 +260,7 @@ impl Work {
     }
 }
 
-/// The CPU has BMI2, which the copy of the block decoder and the kernels need. The macro of `std` caches its
-/// detection.
+/// The CPU has BMI2, which the kernels need. The macro of `std` caches its detection.
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
 fn bmi2() -> bool {

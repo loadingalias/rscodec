@@ -82,23 +82,8 @@ impl Tables {
         Ok(input)
     }
 
+    /// One block.
     pub(super) fn decode<'a>(
-        &mut self,
-        input: &'a [u8],
-        scratch: &'a mut [u8],
-        out: &mut Output<'_>,
-        work: &mut Work,
-    ) -> Result<()> {
-        #[cfg(target_arch = "x86_64")]
-        if let Some(result) = bmi2::decode(self, input, scratch, out, work) {
-            return result;
-        }
-        self.decode_portable(input, scratch, out, work)
-    }
-
-    /// One block. On x86-64 the BMI2 copy inlines this body and its hot helpers.
-    #[cfg_attr(target_arch = "x86_64", inline(always))]
-    fn decode_portable<'a>(
         &mut self,
         mut input: &'a [u8],
         scratch: &'a mut [u8],
@@ -144,7 +129,6 @@ impl Tables {
 
     /// Decode and run each sequence. A sequence away from every limit takes fixed-width copies.
     /// Any other sequence takes the exact path, which charges work and finds the error of each limit.
-    #[cfg_attr(target_arch = "x86_64", inline(always))]
     fn sequences<const STRAIGHT: bool>(
         &mut self,
         input: &[u8],
@@ -241,7 +225,6 @@ impl Tables {
         if bits.finished() { Ok(()) } else { Err(ErrorKind::Data) }
     }
 
-    #[cfg_attr(target_arch = "x86_64", inline(always))]
     fn literals<'a>(
         &mut self,
         input: &mut &'a [u8],
@@ -305,45 +288,6 @@ impl Tables {
         // The bytes after the literals give the fixed-width copies room to read.
         let src: &'a [u8] = scratch;
         Ok(Literals::Bytes { src, at: 0, end: n })
-    }
-}
-
-/// The block decoder compiled for BMI2, whose shifts by a register take one micro-operation, as in the DEFLATE and
-/// Brotli decoders.
-#[cfg(target_arch = "x86_64")]
-#[expect(
-    unsafe_code,
-    reason = "the BMI2 copy of the block decoder runs only on a CPU that has BMI2"
-)]
-mod bmi2 {
-    use super::{Output, Result, Tables, Work};
-
-    /// Decodes one block, or gives `None` if the CPU does not have BMI2.
-    #[inline(always)]
-    pub(super) fn decode<'a>(
-        tables: &mut Tables,
-        input: &'a [u8],
-        scratch: &'a mut [u8],
-        out: &mut Output<'_>,
-        work: &mut Work,
-    ) -> Option<Result<()>> {
-        // SAFETY: the CPU has BMI2.
-        super::super::bmi2().then(|| unsafe { run(tables, input, scratch, out, work) })
-    }
-
-    /// # Safety
-    ///
-    /// The CPU must support BMI2.
-    #[target_feature(enable = "bmi2")]
-    #[inline(never)]
-    fn run<'a>(
-        tables: &mut Tables,
-        input: &'a [u8],
-        scratch: &'a mut [u8],
-        out: &mut Output<'_>,
-        work: &mut Work,
-    ) -> Result<()> {
-        tables.decode_portable(input, scratch, out, work)
     }
 }
 
