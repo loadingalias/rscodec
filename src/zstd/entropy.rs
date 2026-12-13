@@ -7,9 +7,9 @@ type Result<T> = core::result::Result<T, ErrorKind>;
 
 /// One state of a decoding table: the base value and extra bits of its code, then the next state.
 /// A Huffman weight table stores the weight in `base`.
-/// The layout is fixed for the sequence kernels, which read a cell as one little-endian word: the extra bits in byte 0,
-/// so that a shift by the whole word shifts by them, the state bits in byte 1, the next state in bytes 2 and 3, and
-/// the base in bytes 4 to 7.
+/// The AArch64 sequence kernel reads a cell as one little-endian word: the extra bits in byte 0, so that a shift by the
+/// whole word shifts by them, the state bits in byte 1, the next state in bytes 2 and 3, and the base in bytes 4 to 7.
+#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
 #[derive(Clone, Copy, Debug, Default)]
 #[repr(C, align(8))]
 pub(super) struct Cell {
@@ -17,6 +17,17 @@ pub(super) struct Cell {
     bits: u8,
     next: u16,
     pub(super) base: u32,
+}
+
+/// Without the kernel, the base comes first: with the kernel's order, the x86-64 loop retired 14.5 instructions per byte
+/// of raw-literal 1 MiB `dickens` on Xeon against 13.4.
+#[cfg(not(all(target_arch = "aarch64", target_endian = "little")))]
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Cell {
+    pub(super) base: u32,
+    next: u16,
+    pub(super) extra: u8,
+    bits: u8,
 }
 
 impl Cell {
