@@ -323,13 +323,8 @@ mod bmi2 {
         out: &mut Output<'_>,
         work: &mut Work,
     ) -> Option<Result<()>> {
-        // The macro of `std` caches its detection. BMI2 implies no other feature.
-        let bmi2 = cfg_select! {
-            feature = "std" => std::arch::is_x86_feature_detected!("bmi2"),
-            _ => cfg!(target_feature = "bmi2"),
-        };
         // SAFETY: the CPU has BMI2.
-        bmi2.then(|| unsafe { run(tables, input, scratch, out, work) })
+        super::super::bmi2().then(|| unsafe { run(tables, input, scratch, out, work) })
     }
 
     /// # Safety

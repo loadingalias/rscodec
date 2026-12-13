@@ -4,27 +4,11 @@
 
 use core::arch::asm;
 
-/// One stream of a kernel run: the position of its word in `stream`, its word with the counting bit, and its output.
-pub(super) struct Lane<'a, 'b> {
-    pub(super) stream: &'a [u8],
-    pub(super) ip: &'b mut usize,
-    pub(super) bits: &'b mut u64,
-}
+use super::Lanes;
 
-/// Checks the room of each lane and gives the address of its word.
-fn words(lanes: &[Lane<'_, '_>; 4], rounds: usize) -> [*const u8; 4] {
-    core::array::from_fn(|k| {
-        let lane = &lanes[k];
-        assert!(*lane.ip >= 7 * rounds && *lane.ip + 8 <= lane.stream.len());
-        lane.stream.as_ptr().wrapping_add(*lane.ip)
-    })
-}
-
-/// Writes back the position of each word.
-fn positions(lanes: &mut [Lane<'_, '_>; 4], words: [*const u8; 4]) {
-    for (lane, word) in lanes.iter_mut().zip(words) {
-        *lane.ip = word.addr() - lane.stream.as_ptr().addr();
-    }
+/// Each AArch64 CPU runs the kernels.
+pub(super) const fn available() -> bool {
+    true
 }
 
 /// Moves stream `$k` back by the whole bytes read, at most 7, and loads its word with the counting bit.
@@ -99,10 +83,10 @@ macro_rules! singles {
     unsafe_code,
     reason = "the kernel reads the streams and the table and writes the outputs, within the room it checks"
 )]
-pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: [Lane<'_, '_>; 4], outs: [&mut [u8]; 4], rounds: usize) {
+pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: Lanes<'_, '_>, outs: [&mut [u8]; 4], rounds: usize) {
     assert!(rounds > 0 && (1..=11).contains(&log) && outs.iter().all(|out| out.len() >= 5 * rounds));
-    let [mut p0, mut p1, mut p2, mut p3] = words(&lanes, rounds);
-    let [mut b0, mut b1, mut b2, mut b3] = [0, 1, 2, 3].map(|k| *lanes[k].bits);
+    let [mut p0, mut p1, mut p2, mut p3] = lanes.words(rounds);
+    let [mut b0, mut b1, mut b2, mut b3] = *lanes.bits;
     let [o0, o1, o2, o3] = outs.map(<[u8]>::as_mut_ptr);
     // SAFETY: the shift of at least 53 keeps each index below 2048, the table's length. A round reads at most 55 bits
     // after at most 7, so it moves its word back at most 7 bytes, and the clamp of the step keeps that bound for any
@@ -146,10 +130,7 @@ pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: [Lane<'_, '_>; 4]
             options(nostack),
         );
     }
-    for (lane, bits) in lanes.iter_mut().zip([b0, b1, b2, b3]) {
-        *lane.bits = bits;
-    }
-    positions(&mut lanes, [p0, p1, p2, p3]);
+    lanes.set([p0, p1, p2, p3], [b0, b1, b2, b3]);
 }
 
 /// A two-symbol lookup of stream `$k`: two bytes written, and the output moved by the symbol count, 1 or 2. The cell
@@ -200,14 +181,14 @@ macro_rules! pairs {
 )]
 pub(super) fn pairs(
     table: &[u32; 2048],
-    mut lanes: [Lane<'_, '_>; 4],
+    mut lanes: Lanes<'_, '_>,
     outs: [&mut [u8]; 4],
     ops: &mut [usize; 4],
     rounds: usize,
 ) {
     assert!(rounds > 0 && outs.iter().all(|out| out.len() >= 10 * rounds));
-    let [mut p0, mut p1, mut p2, mut p3] = words(&lanes, rounds);
-    let [mut b0, mut b1, mut b2, mut b3] = [0, 1, 2, 3].map(|k| *lanes[k].bits);
+    let [mut p0, mut p1, mut p2, mut p3] = lanes.words(rounds);
+    let [mut b0, mut b1, mut b2, mut b3] = *lanes.bits;
     let starts = outs.map(<[u8]>::as_mut_ptr);
     let [mut o0, mut o1, mut o2, mut o3] = starts;
     // SAFETY: the shift of 53 keeps each index below 2048, the table's length. The streams move as in `singles`. A
@@ -246,10 +227,7 @@ pub(super) fn pairs(
             options(nostack),
         );
     }
-    for (lane, bits) in lanes.iter_mut().zip([b0, b1, b2, b3]) {
-        *lane.bits = bits;
-    }
-    positions(&mut lanes, [p0, p1, p2, p3]);
+    lanes.set([p0, p1, p2, p3], [b0, b1, b2, b3]);
     for ((op, end), start) in ops.iter_mut().zip([o0, o1, o2, o3]).zip(starts) {
         *op += end.addr() - start.addr();
     }

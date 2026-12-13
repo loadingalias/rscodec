@@ -259,6 +259,17 @@ impl Work {
     }
 }
 
+/// The CPU has BMI2, which the copy of the block decoder and the kernels need. The macro of `std` caches its
+/// detection.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn bmi2() -> bool {
+    cfg_select! {
+        feature = "std" => std::arch::is_x86_feature_detected!("bmi2"),
+        _ => cfg!(target_feature = "bmi2"),
+    }
+}
+
 fn padded<const N: usize>(bytes: &[u8]) -> [u8; N] {
     let mut word = [0; N];
     word[..bytes.len()].copy_from_slice(bytes);

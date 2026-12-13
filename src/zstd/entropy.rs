@@ -1,7 +1,11 @@
 use super::{ErrorKind, Work, byte, padded, take};
 
 #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
-mod aarch64;
+#[path = "entropy/aarch64.rs"]
+mod kernel;
+#[cfg(target_arch = "x86_64")]
+#[path = "entropy/x86_64.rs"]
+mod kernel;
 
 type Result<T> = core::result::Result<T, ErrorKind>;
 
@@ -548,6 +552,40 @@ pub(super) fn choose_pairs(regenerated: usize, compressed: usize) -> bool {
     double + (double >> 5) < single
 }
 
+/// The eight stream bytes at `at`, the word of a four-stream loop.
+#[inline(always)]
+fn load(stream: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(padded(&stream[at..at + 8]))
+}
+
+/// The four streams of a kernel run: each stream, the position of its word, and its word with the counting bit.
+#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+struct Lanes<'a, 'b> {
+    streams: [&'a [u8]; 4],
+    ip: &'b mut [usize; 4],
+    bits: &'b mut [u64; 4],
+}
+
+#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+impl Lanes<'_, '_> {
+    /// Checks that each stream has 7 bytes for each round below its word, and gives the address of each word.
+    fn words(&self, rounds: usize) -> [*const u8; 4] {
+        core::array::from_fn(|k| {
+            let (stream, ip) = (self.streams[k], self.ip[k]);
+            assert!(ip >= 7 * rounds && ip + 8 <= stream.len());
+            stream.as_ptr().wrapping_add(ip)
+        })
+    }
+
+    /// Writes back the position and the value of each word.
+    fn set(&mut self, words: [*const u8; 4], bits: [u64; 4]) {
+        for ((ip, word), stream) in self.ip.iter_mut().zip(words).zip(self.streams) {
+            *ip = word.addr() - stream.as_ptr().addr();
+        }
+        *self.bits = bits;
+    }
+}
+
 impl Huffman {
     pub(super) const EMPTY: Self = Self {
         log: 0,
@@ -812,7 +850,6 @@ impl Huffman {
     /// seven bytes and write five. Returns the position of each stream's word and the bits read from it.
     #[cfg_attr(target_arch = "x86_64", inline(always))]
     fn fast(&self, streams: [&[u8]; 4], outs: &mut [&mut [u8]; 4]) -> Result<([usize; 4], [u32; 4])> {
-        let load = |stream: &[u8], at: usize| u64::from_le_bytes(padded(&stream[at..at + 8]));
         let mut ip = [0; 4];
         let mut bits = [0; 4];
         for k in 0..4 {
@@ -832,57 +869,36 @@ impl Huffman {
                 *out = tail;
                 head
             });
-            cfg_select! {
-                all(target_arch = "aarch64", target_endian = "little") => {
-                    let [i0, i1, i2, i3] = ip.each_mut();
-                    let [b0, b1, b2, b3] = bits.each_mut();
-                    let lanes = [
-                        aarch64::Lane {
-                            stream: streams[0],
-                            ip: i0,
-                            bits: b0,
-                        },
-                        aarch64::Lane {
-                            stream: streams[1],
-                            ip: i1,
-                            bits: b1,
-                        },
-                        aarch64::Lane {
-                            stream: streams[2],
-                            ip: i2,
-                            bits: b2,
-                        },
-                        aarch64::Lane {
-                            stream: streams[3],
-                            ip: i3,
-                            bits: b3,
-                        },
-                    ];
-                    aarch64::singles(&self.entries, self.log, lanes, heads, rounds);
-                }
-                _ => {
-                    let shift = 64 - u32::from(self.log);
-                    let [a, b, c, d] = heads.map(|head| head.as_chunks_mut::<5>().0);
-                    for (((a, b), c), d) in a.iter_mut().zip(b).zip(c).zip(d) {
-                        let mut chunks = [a, b, c, d];
-                        // The outer loop over symbols interleaves the four independent streams.
-                        for j in 0..5 {
-                            for (bits, chunk) in bits.iter_mut().zip(&mut chunks) {
-                                // The cell holds the symbol above its code length, and a shift uses the low six bits
-                                // of its count, so a shift by the whole cell shifts by the code length.
-                                let index = usize::try_from(*bits >> shift).unwrap_or(0) & ((1 << HUFF_BITS) - 1);
-                                let cell = self.entries[index];
-                                *bits = bits.wrapping_shl(u32::from(cell));
-                                chunk[j] = cell.to_be_bytes()[0];
-                            }
-                        }
-                        for k in 0..4 {
-                            let read = bits[k].trailing_zeros();
-                            // The round count keeps seven bytes per round below each word.
-                            ip[k] = ip[k].wrapping_sub((read >> 3) as usize);
-                            bits[k] = (load(streams[k], ip[k]) | 1) << (read & 7);
-                        }
+            #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+            if kernel::available() {
+                let lanes = Lanes {
+                    streams,
+                    ip: &mut ip,
+                    bits: &mut bits,
+                };
+                kernel::singles(&self.entries, self.log, lanes, heads, rounds);
+                continue;
+            }
+            let shift = 64 - u32::from(self.log);
+            let [a, b, c, d] = heads.map(|head| head.as_chunks_mut::<5>().0);
+            for (((a, b), c), d) in a.iter_mut().zip(b).zip(c).zip(d) {
+                let mut chunks = [a, b, c, d];
+                // The outer loop over symbols interleaves the four independent streams.
+                for j in 0..5 {
+                    for (bits, chunk) in bits.iter_mut().zip(&mut chunks) {
+                        // The cell holds the symbol above its code length, and a shift uses the low six bits
+                        // of its count, so a shift by the whole cell shifts by the code length.
+                        let index = usize::try_from(*bits >> shift).unwrap_or(0) & ((1 << HUFF_BITS) - 1);
+                        let cell = self.entries[index];
+                        *bits = bits.wrapping_shl(u32::from(cell));
+                        chunk[j] = cell.to_be_bytes()[0];
                     }
+                }
+                for k in 0..4 {
+                    let read = bits[k].trailing_zeros();
+                    // The round count keeps seven bytes per round below each word.
+                    ip[k] = ip[k].wrapping_sub((read >> 3) as usize);
+                    bits[k] = (load(streams[k], ip[k]) | 1) << (read & 7);
                 }
             }
         }
@@ -893,7 +909,6 @@ impl Huffman {
     /// round needs ten bytes of room. Returns as `fast` does, with each output starting at its next literal.
     #[cfg_attr(target_arch = "x86_64", inline(always))]
     fn fast_pairs(&self, streams: [&[u8]; 4], outs: &mut [&mut [u8]; 4]) -> Result<([usize; 4], [u32; 4])> {
-        let load = |stream: &[u8], at: usize| u64::from_le_bytes(padded(&stream[at..at + 8]));
         let mut ip = [0; 4];
         let mut bits = [0; 4];
         for k in 0..4 {
@@ -911,75 +926,54 @@ impl Huffman {
             if rounds == 0 {
                 break;
             }
-            cfg_select! {
-                all(target_arch = "aarch64", target_endian = "little") => {
-                    let [i0, i1, i2, i3] = ip.each_mut();
-                    let [b0, b1, b2, b3] = bits.each_mut();
-                    let lanes = [
-                        aarch64::Lane {
-                            stream: streams[0],
-                            ip: i0,
-                            bits: b0,
-                        },
-                        aarch64::Lane {
-                            stream: streams[1],
-                            ip: i1,
-                            bits: b1,
-                        },
-                        aarch64::Lane {
-                            stream: streams[2],
-                            ip: i2,
-                            bits: b2,
-                        },
-                        aarch64::Lane {
-                            stream: streams[3],
-                            ip: i3,
-                            bits: b3,
-                        },
-                    ];
-                    let mut k = 0;
-                    let rest = outs.each_mut().map(|out| {
-                        let rest = &mut out[op[k]..];
-                        k += 1;
-                        rest
-                    });
-                    aarch64::pairs(&self.pairs, lanes, rest, &mut op, rounds);
-                }
-                _ => {
-                    let shift = 64 - u32::from(HUFF_BITS);
-                    for _ in 0..rounds {
-                        // The round count leaves ten bytes per round in each output.
-                        let [a, b, c, d] = &mut *outs;
-                        let room = "the round count leaves ten bytes";
-                        let mut chunks = [
-                            a[op[0]..].first_chunk_mut::<10>().expect(room),
-                            b[op[1]..].first_chunk_mut::<10>().expect(room),
-                            c[op[2]..].first_chunk_mut::<10>().expect(room),
-                            d[op[3]..].first_chunk_mut::<10>().expect(room),
-                        ];
-                        let mut at = [0usize; 4];
-                        for _ in 0..5 {
-                            for ((bits, chunk), at) in bits.iter_mut().zip(&mut chunks).zip(&mut at) {
-                                let index = usize::try_from(*bits >> shift).unwrap_or(0) & ((1 << HUFF_BITS) - 1);
-                                let cell = self.pairs[index];
-                                // The low six bits of the cell are the bits of its codes.
-                                *bits = bits.wrapping_shl(cell);
-                                let [_, count, first, second] = cell.to_le_bytes();
-                                // Four lookups write at most eight bytes, so the clamp keeps the value.
-                                let here = (*at).min(8);
-                                chunk[here..here + 2].copy_from_slice(&[first, second]);
-                                *at = here + usize::from(count);
-                            }
-                        }
-                        for k in 0..4 {
-                            // A round writes at most ten bytes of the room that the round count left.
-                            op[k] = op[k].wrapping_add(at[k]);
-                            let read = bits[k].trailing_zeros();
-                            // The round count keeps seven bytes per round below each word.
-                            ip[k] = ip[k].wrapping_sub((read >> 3) as usize);
-                            bits[k] = (load(streams[k], ip[k]) | 1) << (read & 7);
-                        }
+            #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+            if kernel::available() {
+                let lanes = Lanes {
+                    streams,
+                    ip: &mut ip,
+                    bits: &mut bits,
+                };
+                let mut k = 0;
+                let rest = outs.each_mut().map(|out| {
+                    let rest = &mut out[op[k]..];
+                    k += 1;
+                    rest
+                });
+                kernel::pairs(&self.pairs, lanes, rest, &mut op, rounds);
+                continue;
+            }
+            let shift = 64 - u32::from(HUFF_BITS);
+            for _ in 0..rounds {
+                // The round count leaves ten bytes per round in each output.
+                let [a, b, c, d] = &mut *outs;
+                let room = "the round count leaves ten bytes";
+                let mut chunks = [
+                    a[op[0]..].first_chunk_mut::<10>().expect(room),
+                    b[op[1]..].first_chunk_mut::<10>().expect(room),
+                    c[op[2]..].first_chunk_mut::<10>().expect(room),
+                    d[op[3]..].first_chunk_mut::<10>().expect(room),
+                ];
+                let mut at = [0usize; 4];
+                for _ in 0..5 {
+                    for ((bits, chunk), at) in bits.iter_mut().zip(&mut chunks).zip(&mut at) {
+                        let index = usize::try_from(*bits >> shift).unwrap_or(0) & ((1 << HUFF_BITS) - 1);
+                        let cell = self.pairs[index];
+                        // The low six bits of the cell are the bits of its codes.
+                        *bits = bits.wrapping_shl(cell);
+                        let [_, count, first, second] = cell.to_le_bytes();
+                        // Four lookups write at most eight bytes, so the clamp keeps the value.
+                        let here = (*at).min(8);
+                        chunk[here..here + 2].copy_from_slice(&[first, second]);
+                        *at = here + usize::from(count);
                     }
+                }
+                for k in 0..4 {
+                    // A round writes at most ten bytes of the room that the round count left.
+                    op[k] = op[k].wrapping_add(at[k]);
+                    let read = bits[k].trailing_zeros();
+                    // The round count keeps seven bytes per round below each word.
+                    ip[k] = ip[k].wrapping_sub((read >> 3) as usize);
+                    bits[k] = (load(streams[k], ip[k]) | 1) << (read & 7);
                 }
             }
         }
