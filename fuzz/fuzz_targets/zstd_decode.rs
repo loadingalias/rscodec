@@ -1,0 +1,128 @@
+//! Decodes each input as a Zstandard frame in two ways: one call, and a session of short pieces and outputs. Both
+//! ways must end in the same way and give the same bytes. libzstd must accept each frame that this crate accepts,
+//! at the same byte with the same bytes. The README gives each rule.
+
+#![no_main]
+
+use libfuzzer_sys::fuzz_target;
+use rscodec::{
+    stream::Status,
+    zstd::{Decoder, Dictionary, ErrorKind, FrameHeader, Limits},
+};
+
+/// The longest frame of a run.
+const INPUT_MAX: usize = 64 << 10;
+/// The output limit of each way. A frame of a few bytes can give GiB.
+const OUTPUT_MAX: usize = 512 << 10;
+/// No call reaches the work limit, so only the frame, the window, and the output limit end a decode.
+const LIMITS: Limits = Limits {
+    window_bytes_max: 8 << 20,
+    work_max: u64::MAX,
+};
+/// The input pieces and the outputs of the session.
+const PIECE: usize = 7;
+const SLICE: usize = 13;
+/// More calls than a decode needs: each call with input or room reads or writes a byte, or ends the decode.
+const CALLS_MAX: usize = 1 << 18;
+
+/// How a decode of this crate ends: the bytes read and written, or the cause of the refusal. Each way reads up to
+/// an error in other calls, so only the cause compares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum End {
+    Done(usize, usize),
+    Error(ErrorKind),
+}
+
+fuzz_target!(|frame: &[u8]| {
+    if frame.len() > INPUT_MAX {
+        return;
+    }
+    let (out, end) = once(frame);
+    let (other, other_end) = session(frame);
+    assert_eq!(other_end, end, "the session ends as one call does");
+    assert!(other == out, "the session gives the bytes of one call");
+
+    let theirs = reference(frame);
+    match (end, theirs) {
+        (End::Done(read, written), Some((size, bytes))) => {
+            assert_eq!(read, size, "both decoders end the frame at the same byte");
+            assert_eq!(written, bytes.len(), "both decoders give the same count of bytes");
+            assert!(out == bytes, "both decoders give the same bytes");
+        }
+        (End::Done(..), None) => panic!("only rscodec accepts the frame: {end:?}"),
+        // This crate refuses what RFC 8878 forbids and libzstd accepts, a window above its limit, and a frame that
+        // names a dictionary. Any other refusal of a frame that libzstd accepts is a defect.
+        (End::Error(kind), Some(_)) => assert!(
+            matches!(kind, ErrorKind::Data | ErrorKind::Window | ErrorKind::Dictionary { .. }),
+            "only libzstd accepts the frame: {kind:?}"
+        ),
+        (End::Error(_), None) => {}
+    }
+});
+
+/// One call with the whole input and an output of `OUTPUT_MAX` bytes.
+fn once(frame: &[u8]) -> (Vec<u8>, End) {
+    let mut out = vec![0; OUTPUT_MAX];
+    let mut literals = vec![0; literals(frame)];
+    match Decoder::new().decode(frame, &mut out, &mut literals, Dictionary::None, LIMITS) {
+        Ok(done) => {
+            assert_eq!(done.status, Status::Done, "one call ends the frame");
+            out.truncate(done.written);
+            (out, End::Done(done.read, done.written))
+        }
+        Err(error) => (Vec::new(), End::Error(error.kind)),
+    }
+}
+
+/// A session of `PIECE`-byte input pieces and `SLICE`-byte outputs, with the output limit of `once`. Each call gets
+/// only the bytes after the last byte read. At the end of the input, `finish` gives the refusal of a short frame.
+fn session(frame: &[u8]) -> (Vec<u8>, End) {
+    let bytes = FrameHeader::read(frame, LIMITS.window_bytes_max)
+        .ok()
+        .and_then(|header| header.session_bytes(OUTPUT_MAX as u64).ok())
+        .unwrap_or(0);
+    let mut workspace = vec![0; bytes];
+    let mut decoder = Decoder::new();
+    let mut session = decoder.session(&mut workspace, Dictionary::None, OUTPUT_MAX as u64, LIMITS);
+    let (mut out, mut slice) = (Vec::new(), [0; SLICE]);
+    let (mut start, mut end) = (0, 0);
+    for _ in 0..CALLS_MAX {
+        let progress = match session.decode(&frame[start..end], &mut slice, u64::MAX) {
+            Ok(progress) => progress,
+            Err(error) => return (Vec::new(), End::Error(error.kind)),
+        };
+        out.extend_from_slice(&slice[..progress.written]);
+        start += progress.read;
+        match progress.status {
+            Status::Done => {
+                let written = out.len();
+                return (out, End::Done(start, written));
+            }
+            Status::Input => {
+                assert_eq!(start, end, "a call that needs input reads all of it");
+                if end == frame.len() {
+                    let error = session.finish().expect_err("a frame that needs input is short");
+                    return (Vec::new(), End::Error(error.kind));
+                }
+                end = (end + PIECE).min(frame.len());
+            }
+            Status::Output => assert_eq!(progress.written, SLICE, "a call that needs output fills it"),
+        }
+    }
+    panic!("the session passed {CALLS_MAX} calls");
+}
+
+/// The literals workspace that the header of the frame gives, or none for a header that this crate refuses.
+fn literals(frame: &[u8]) -> usize {
+    FrameHeader::read(frame, LIMITS.window_bytes_max).map_or(0, FrameHeader::literal_bytes_max)
+}
+
+/// libzstd on the first frame of the input, with the output limit of `once`: the size of the frame and its bytes,
+/// or `None` for a frame that libzstd refuses.
+fn reference(frame: &[u8]) -> Option<(usize, Vec<u8>)> {
+    let size = zstd::zstd_safe::find_frame_compressed_size(frame).ok()?;
+    let mut out = vec![0; OUTPUT_MAX];
+    let written = zstd::zstd_safe::decompress(&mut out[..], &frame[..size]).ok()?;
+    out.truncate(written);
+    Some((size, out))
+}
