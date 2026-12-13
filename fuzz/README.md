@@ -168,6 +168,7 @@ the cause must be one of these:
 | `Data`       | This crate refuses what RFC 8878 forbids. libzstd 1.6.0 accepts a frame whose first of four Huffman streams does not end at its first bit (section 4.2.2). |
 | `Window`     | libzstd admits a window above 8 MiB.                                                                       |
 | `Dictionary` | The frame names a dictionary. libzstd decodes it with none.                                                |
+| `Output`     | The frame declares 2^64 − 1 bytes, more than the output limit. libzstd reads that value as no declared size. |
 
 The `zstd_frames` target reads two parameter bytes and a program of at most 160 KiB:
 

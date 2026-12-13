@@ -50,10 +50,12 @@ fuzz_target!(|frame: &[u8]| {
             assert!(out == bytes, "both decoders give the same bytes");
         }
         (End::Done(..), None) => panic!("only rscodec accepts the frame: {end:?}"),
-        // This crate refuses what RFC 8878 forbids and libzstd accepts, a window above its limit, and a frame that
-        // names a dictionary. Any other refusal of a frame that libzstd accepts is a defect.
+        // This crate refuses what RFC 8878 forbids and libzstd accepts, a window above its limit, a frame that names a
+        // dictionary, and a declared size above the output limit: libzstd reads a size of 2^64 - 1 as no size. Any
+        // other refusal of a frame that libzstd accepts is a defect.
         (End::Error(kind), Some(_)) => assert!(
-            matches!(kind, ErrorKind::Data | ErrorKind::Window | ErrorKind::Dictionary { .. }),
+            matches!(kind, ErrorKind::Data | ErrorKind::Window | ErrorKind::Dictionary { .. })
+                || (kind == ErrorKind::Output && declared(frame) > OUTPUT_MAX as u64),
             "only libzstd accepts the frame: {kind:?}"
         ),
         (End::Error(_), None) => {}
@@ -110,6 +112,17 @@ fn session(frame: &[u8]) -> (Vec<u8>, End) {
         }
     }
     panic!("the session passed {CALLS_MAX} calls");
+}
+
+/// The content size that the header of the frame declares, or zero for none.
+fn declared(frame: &[u8]) -> u64 {
+    match FrameHeader::read(frame, LIMITS.window_bytes_max) {
+        Ok(FrameHeader::Data {
+            content_bytes: Some(bytes),
+            ..
+        }) => bytes,
+        _ => 0,
+    }
 }
 
 /// The literals workspace that the header of the frame gives, or none for a header that this crate refuses.

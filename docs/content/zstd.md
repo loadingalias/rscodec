@@ -36,7 +36,8 @@ A frame with an unknown content size uses the same destination limit.
 6. If the enclosing input ends after `Status::Input`, call `finish()` to report truncation.
 
 The session stores a fragmented block and lends complete blocks directly to the decoder.
-Its history holds at most the admitted output size or the declared window, whichever is smaller.
+Its history holds at most the admitted output size, or the declared window and 32 bytes, whichever is smaller.
+The 32 bytes are room for the fixed-width copies of the decoder.
 The session also needs two block buffers of at most 128 KiB each.
 It reserves space past the history window only for output that can cross that window, up to one block.
 Both the caller’s output limit and the frame’s declared content size bound this space. A skippable frame uses no workspace.
