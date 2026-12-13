@@ -159,14 +159,14 @@ impl Tables {
                 let of = self.of.cell(os);
                 let ml = self.ml.cell(ms);
                 // Each base leaves room for its extra bits below 2^32.
-                let value = of.base.wrapping_add(bits.read(of.extra));
-                let length = ml.base.wrapping_add(bits.read(ml.extra));
+                let value = of.base().wrapping_add(bits.read(of.extra()));
+                let length = ml.base().wrapping_add(bits.read(ml.extra()));
                 // After a reload, the fields and three states of a sequence fit 57 bits unless the extra bits
                 // exceed 31.
-                if u32::from(of.extra) + u32::from(ml.extra) + u32::from(ll.extra) > 31 {
+                if u32::from(of.extra()) + u32::from(ml.extra()) + u32::from(ll.extra()) > 31 {
                     bits.reload();
                 }
-                let n = ll.base.wrapping_add(bits.read(ll.extra));
+                let n = ll.base().wrapping_add(bits.read(ll.extra()));
                 if left != 0 {
                     ls = ll.state(&mut bits);
                     ms = ml.state(&mut bits);

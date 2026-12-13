@@ -9,49 +9,62 @@ mod kernel;
 
 type Result<T> = core::result::Result<T, ErrorKind>;
 
-/// One state of a decoding table: the base value and extra bits of its code, then the next state.
-/// A Huffman weight table stores the weight in `base`.
-/// The AArch64 sequence kernel reads a cell as one little-endian word: the extra bits in byte 0, so that a shift by the
-/// whole word shifts by them, the state bits in byte 1, the next state in bytes 2 and 3, and the base in bytes 4 to 7.
-#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+/// One state of a decoding table in one word: the extra bits of its code in byte 0, the bits of its next state in
+/// byte 1, the next state in bytes 2 and 3, and the base value of its code in bytes 4 to 7. A build writes each cell
+/// with one store, so a decode right after the build does not wait on four stores for one load. A shift by the whole
+/// word shifts by the extra bits. A Huffman weight table stores the weight in the base.
 #[derive(Clone, Copy, Debug, Default)]
-#[repr(C, align(8))]
-pub(super) struct Cell {
-    pub(super) extra: u8,
-    bits: u8,
-    next: u16,
-    pub(super) base: u32,
-}
-
-/// Without the kernel, the base comes first: with the kernel's order, the x86-64 loop retired 14.5 instructions per byte
-/// of raw-literal 1 MiB `dickens` on Xeon against 13.4.
-#[cfg(not(all(target_arch = "aarch64", target_endian = "little")))]
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct Cell {
-    pub(super) base: u32,
-    next: u16,
-    pub(super) extra: u8,
-    bits: u8,
-}
-
-/// The byte offsets of the fields of a cell, for the x86-64 sequence kernel.
-#[cfg(target_arch = "x86_64")]
-impl Cell {
-    pub(super) const BASE: usize = core::mem::offset_of!(Self, base);
-    pub(super) const NEXT: usize = core::mem::offset_of!(Self, next);
-    pub(super) const EXTRA: usize = core::mem::offset_of!(Self, extra);
-    pub(super) const BITS: usize = core::mem::offset_of!(Self, bits);
-}
+#[repr(transparent)]
+pub(super) struct Cell(u64);
 
 impl Cell {
+    /// The byte offsets of the fields in the little-endian word, for the x86-64 sequence kernel.
+    #[cfg(target_arch = "x86_64")]
+    pub(super) const EXTRA: usize = 0;
+    #[cfg(target_arch = "x86_64")]
+    pub(super) const BITS: usize = 1;
+    #[cfg(target_arch = "x86_64")]
+    pub(super) const NEXT: usize = 2;
+    #[cfg(target_arch = "x86_64")]
+    pub(super) const BASE: usize = 4;
+
+    const fn new(base: u32, extra: u8, next: u16, bits: u8) -> Self {
+        let [n0, n1] = next.to_le_bytes();
+        let [b0, b1, b2, b3] = base.to_le_bytes();
+        Self(u64::from_le_bytes([extra, bits, n0, n1, b0, b1, b2, b3]))
+    }
+
+    #[inline(always)]
+    pub(super) const fn extra(self) -> u8 {
+        self.0.to_le_bytes()[0]
+    }
+
+    #[inline(always)]
+    const fn bits(self) -> u8 {
+        self.0.to_le_bytes()[1]
+    }
+
+    #[inline(always)]
+    const fn next(self) -> u16 {
+        let [_, _, n0, n1, ..] = self.0.to_le_bytes();
+        u16::from_le_bytes([n0, n1])
+    }
+
+    #[inline(always)]
+    pub(super) const fn base(self) -> u32 {
+        let [.., b0, b1, b2, b3] = self.0.to_le_bytes();
+        u32::from_le_bytes([b0, b1, b2, b3])
+    }
+
     /// The next state from a sequence stream.
     #[inline(always)]
     pub(super) fn state(self, stream: &mut Reverse<'_>) -> usize {
-        usize::from(self.next) + stream.read(self.bits) as usize
+        usize::from(self.next()) + stream.read(self.bits()) as usize
     }
 
-    fn weight(self) -> u8 {
-        self.base.to_le_bytes()[0]
+    #[inline(always)]
+    const fn weight(self) -> u8 {
+        self.0.to_le_bytes()[4]
     }
 }
 
@@ -197,12 +210,7 @@ impl<const N: usize> Fse<N> {
     pub(super) const EMPTY: Self = Self {
         log: u8::MAX,
         short: 0,
-        cells: [Cell {
-            base: 0,
-            next: 0,
-            extra: 0,
-            bits: 0,
-        }; N],
+        cells: [Cell(0); N],
     };
 
     /// Read normalized counts in forward bit order. The alphabet bounds zero runs.
@@ -329,31 +337,35 @@ impl<const N: usize> Fse<N> {
         self.fill(log, &symbols, counts, codes);
     }
 
-    /// Give each state its code and its next state, from the symbol of each state.
+    /// Give each state its code and its next state, from the symbol of each state. The loop has no check: a mask
+    /// keeps each index, and the states of a symbol count up from its count, below twice the table size.
     const fn fill(&mut self, log: u8, symbols: &[u8; N], counts: &[i16], codes: &Codes) {
-        let mut next = [0u16; SYMBOLS];
+        const { assert!(N.is_power_of_two()) }
+        // The code of each symbol as a cell without a state, and the count of its states so far.
+        let mut code = [0u64; 64];
+        let mut next = [0u16; 64];
         let mut short = 0;
         let mut symbol = 0;
-        while symbol < counts.len() {
+        while symbol < counts.len() && symbol < code.len() {
+            let (base, extra) = codes[symbol];
+            code[symbol] = Cell::new(base, extra, 0, 0).0;
             next[symbol] = counts[symbol].unsigned_abs();
-            if codes[symbol].1 >= 2 && codes[symbol].1 <= 4 {
+            if extra >= 2 && extra <= 4 {
                 short += next[symbol] as usize;
             }
             symbol += 1;
         }
         self.short = short;
+        let size = 1u16.wrapping_shl(log as u32);
         let mut i = 0;
-        while i < 1 << log {
-            let symbol = symbols[i] as usize;
-            let n = &mut next[symbol];
-            let bits = log - log2(*n as usize);
-            self.cells[i] = Cell {
-                base: codes[symbol].0,
-                extra: codes[symbol].1,
-                next: (*n << bits) - (1u16 << log),
-                bits,
-            };
-            *n += 1;
+        while i < size as usize {
+            let symbol = (symbols[i & (N - 1)] & 63) as usize;
+            let n = next[symbol];
+            // The state bits are the table logarithm less the logarithm of the state count.
+            let bits = (log as u32).wrapping_add((n | 1).leading_zeros()).wrapping_sub(15) & 15;
+            let state = n.wrapping_shl(bits).wrapping_sub(size);
+            self.cells[i & (N - 1)] = Cell(code[symbol] | (bits as u64) << 8 | (state as u64) << 16);
+            next[symbol] = n.wrapping_add(1);
             i += 1;
         }
         self.log = log;
@@ -378,11 +390,7 @@ impl<const N: usize> Fse<N> {
                 let &(base, extra) = codes.get(usize::from(byte(input)?)).ok_or(ErrorKind::Data)?;
                 self.log = 0;
                 self.short = usize::from(matches!(extra, 2..=4));
-                self.cells[0] = Cell {
-                    base,
-                    extra,
-                    ..Cell::default()
-                };
+                self.cells[0] = Cell::new(base, extra, 0, 0);
             }
             2 => self.load(input, codes, work)?,
             _ if self.log == u8::MAX => return Err(ErrorKind::Data),
@@ -491,9 +499,9 @@ fn fse_weights(table: &Fse<64>, stream: &[u8], weights: &mut [u8; 256]) -> Resul
                 macro_rules! step {
                     ($state:ident) => {{
                         let cell = table.cell($state);
-                        let n = u32::from(cell.bits);
+                        let n = u32::from(cell.bits());
                         // For n <= 63, !n & 63 is 63 - n. Splitting the shift also reads zero bits.
-                        $state = usize::from(cell.next) + usize::try_from((unread >> 1) >> (!n & 63)).unwrap_or(0);
+                        $state = usize::from(cell.next()) + usize::try_from((unread >> 1) >> (!n & 63)).unwrap_or(0);
                         unread = unread.wrapping_shl(n);
                         used = used.wrapping_add(n);
                         cell.weight()
@@ -516,7 +524,7 @@ fn fse_weights(table: &Fse<64>, stream: &[u8], weights: &mut [u8; 256]) -> Resul
     while count < 254 {
         let cell = table.cell(this);
         weights[count] = cell.weight();
-        let n = u32::from(cell.bits);
+        let n = u32::from(cell.bits());
         if n > left {
             weights[count + 1] = table.cell(other).weight();
             return Ok(count + 2);
