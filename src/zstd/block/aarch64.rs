@@ -82,12 +82,13 @@ pub(super) fn sequences<const STRAIGHT: bool>(
     window: usize,
 ) -> Exit {
     let src = bits.src;
-    // The kernel needs a word with at most 7 bits read and 16 bytes below it, and 16 literal bytes of room.
-    if *left == 0 || bits.at < 16 || bits.used > 7 || cursor.lits_len < 16 {
+    // The kernel needs a word with at most 7 bits read and 16 bytes below it, and 16 literal bytes after the next
+    // literal. The exact path can leave fewer in a full literal buffer.
+    let room = cursor.lits_len.checked_sub(16).is_some_and(|end| cursor.at <= end);
+    if *left == 0 || bits.at < 16 || bits.used > 7 || !room {
         return Exit::Near;
     }
-    assert!(bits.at + 8 <= src.len());
-    assert!(cursor.op <= cursor.limit && cursor.at <= cursor.lits_len - 16);
+    assert!(bits.at + 8 <= src.len() && cursor.op <= cursor.limit);
     // The FSE build keeps each next state plus its largest read value below the table size, so the states that start
     // below it stay below it.
     assert!(

@@ -88,6 +88,77 @@ fn each_huffman_stream_ends_at_its_own_last_literal() {
     }
 }
 
+/// The exact path runs a sequence that ends 10 bytes before the end of a full literal buffer. The next sequence then
+/// starts with fewer than 16 literal bytes of room, while the stream still holds more than 16 bytes.
+/// libzstd 1.6.0 refuses the frame, because the three sequences leave stream bits unread.
+#[test]
+fn a_sequence_near_the_end_of_a_full_literal_buffer_returns_an_error() {
+    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0, 0, 0xe5, 1, 0];
+    // Two one-bit codes, then one stream of 100 literals: 100 zero bits below its end mark.
+    frame.extend([0x42, 0xc6, 0x03, 0x80, 0x10]);
+    frame.extend([0; 12]);
+    frame.push(0x10);
+    // Three sequences with the default tables of RFC 8878, appendix A. A stream starts at its last byte: the end
+    // mark, literal-length state 17 for lengths 64 to 127, offset state 0 and match-length state 0 for code 0, then
+    // the 6 bits of length 90. The first sequence copies 90 literals and 3 bytes from distance 1.
+    frame.extend([3, 0]);
+    frame.extend([0; 37]);
+    frame.extend([0x1a, 0x00, 0xa2]);
+    let mut output = [0; 1024];
+    let mut literals = [0; 100];
+    let error = Decoder::new()
+        .decode(&frame, &mut output, &mut literals, Dictionary::None, LIMITS)
+        .expect_err("unread stream bits");
+    assert_eq!((error.kind, error.offset), (ErrorKind::Data, 6));
+}
+
+/// A block of 1024 equal bytes, then 16 sequences without literals, with the default tables of RFC 8878. The first
+/// has offset value 2, the third repeat offset, and each later one copies 3 bytes from distance 1.
+/// Offset value 3 is the first repeat offset less one byte, which is zero at the start of a frame.
+/// libzstd 1.6.0 decodes the first frame and refuses the second.
+#[test]
+fn a_repeat_offset_of_zero_returns_an_error() {
+    let mut frame = [
+        0x28, 0xb5, 0x2f, 0xfd, 0, 0, 2, 0x20, 0, 0x7a, 0x35, 1, 0, 0, 0x10, 0, 0x38, 0, 0x70, 0, 0xe0, 0, 0xc0, 1,
+        0x80, 3, 0, 7, 0, 0x0e, 0, 0x1c, 0, 0x38, 0, 0x70, 0, 0xe0, 0, 0xc0, 1, 0x80, 3, 0, 7, 0, 0x0e, 0, 0xc0, 5, 2,
+    ];
+    let mut output = [0; 1072];
+    let mut decoder = Decoder::new();
+    let done = decoder
+        .decode(&frame, &mut output, &mut [], Dictionary::None, LIMITS)
+        .expect("third repeat offset");
+    assert_eq!((done.read, done.written, output), (frame.len(), 1072, [b'z'; 1072]));
+    frame[47] = 0x80;
+    let error = decoder
+        .decode(&frame, &mut output, &mut [], Dictionary::None, LIMITS)
+        .expect_err("distance zero");
+    assert_eq!((error.kind, error.offset), (ErrorKind::Data, 10));
+}
+
+/// Two blocks of 1024 equal bytes in a window of 1024 bytes, then 16 sequences without literals. The first match
+/// starts 1024 bytes back, and each later one copies 3 bytes from distance 1.
+/// RFC 8878, section 3.1.1.4, keeps each offset into decoded data inside the window: a first match from 1500 bytes
+/// back fails, although the destination holds those bytes.
+#[test]
+fn a_match_beyond_the_window_returns_an_error() {
+    let mut frame = [
+        0x28, 0xb5, 0x2f, 0xfd, 0, 0, 2, 0x20, 0, 0x7a, 2, 0x20, 0, 0x7a, 0x3d, 1, 0, 0, 0x10, 0, 0x38, 0, 0x70, 0,
+        0xe0, 0, 0xc0, 1, 0x80, 3, 0, 7, 0, 0x0e, 0, 0x1c, 0, 0x38, 0, 0x70, 0, 0xe0, 0, 0xc0, 1, 0x80, 3, 0, 7, 0,
+        0x0e, 0x80, 1, 0x80, 0x0c, 4,
+    ];
+    let mut output = [0; 2096];
+    let mut decoder = Decoder::new();
+    let done = decoder
+        .decode(&frame, &mut output, &mut [], Dictionary::None, LIMITS)
+        .expect("match at the window");
+    assert_eq!((done.read, done.written, output), (frame.len(), 2096, [b'z'; 2096]));
+    frame[52] = 0xef;
+    let error = decoder
+        .decode(&frame, &mut output, &mut [], Dictionary::None, LIMITS)
+        .expect_err("match beyond the window");
+    assert_eq!((error.kind, error.offset), (ErrorKind::Data, 14));
+}
+
 #[test]
 fn archive_refuses_the_wrong_dictionary_before_writing_output() {
     let mut decoder = Decoder::new();
@@ -303,6 +374,39 @@ fn a_refused_or_truncated_archive_session_cannot_publish_success() {
         .expect_err("checksum");
     assert_eq!((error.kind, error.offset), (ErrorKind::Checksum, 12));
     assert_eq!(corrupt.finish(), Err(error));
+}
+
+/// One block whose first sequence has 39 extra bits: 16 for 65,700 literals, 15 for a match of 33,000 bytes, and 8
+/// for its distance of 300. A reader of 64 bits must load again between those fields and the three next states.
+/// Short matches follow, so the sequence stream is long.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn a_sequence_with_more_than_31_extra_bits_reloads_between_its_fields() {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut random = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state.to_le_bytes()[0]
+    };
+    let mut input: Vec<u8> = (0..65_700).map(|_| random()).collect();
+    for _ in 0..33_000 {
+        input.push(input[input.len() - 300]);
+    }
+    // Words from a small set give many short matches.
+    while input.len() < 128 << 10 {
+        let word = usize::from(random() % 61);
+        input.extend_from_slice(&RECORDS[word * 7..word * 7 + 3 + word % 5]);
+    }
+    let frame = zstd::bulk::compress(&input, 3).expect("reference frame");
+    let header = FrameHeader::read(&frame, LIMITS.window_bytes_max).expect("header");
+    let mut output = vec![0; input.len()];
+    let mut literals = vec![0; header.literal_bytes_max()];
+    let done = Decoder::new()
+        .decode(&frame, &mut output, &mut literals, Dictionary::None, LIMITS)
+        .expect("one call");
+    assert_eq!((done.read, done.written), (frame.len(), input.len()));
+    assert!(output == input);
 }
 
 /// libzstd writes each Brotli test file, and all of them as one multi-block input, at each level.
