@@ -396,17 +396,6 @@ fn read_counts<'c>(
 
 const HUFF_BITS: u8 = 11;
 
-/// Each byte value in order: the symbols of a Huffman tree description.
-const BYTES: [u8; 256] = {
-    let mut bytes = [0; 256];
-    let mut b = 0u8;
-    while b < u8::MAX {
-        b += 1;
-        bytes[b as usize] = b;
-    }
-    bytes
-};
-
 /// The symbol of each state, with the step of RFC 8878, section 4.1.1.
 fn state_symbols<const N: usize>(log: u8, counts: &[i16]) -> [u8; N] {
     if counts.iter().all(|&count| count >= 0) {
@@ -823,38 +812,34 @@ impl Huffman {
         }
         work.charge(1 << if double { HUFF_BITS } else { log })?;
         // Sort the symbols by weight, in symbol order within each weight. Weight zero goes last and takes no cells.
-        let mut starts = [0usize; 16];
-        let mut next = 0;
+        // A position is one byte. At most 256 symbols, so its wrapping arithmetic is exact, and it indexes `sorted`
+        // without a check.
+        let mut begins = [0usize; 16];
+        let (mut starts, mut ends) = ([0u8; 16], [0u8; 16]);
+        let mut next = 0usize;
         for w in (1..16).chain([0]) {
-            starts[w] = next;
+            begins[w] = next;
+            starts[w] = next.to_le_bytes()[0];
             next += counts[w];
+            ends[w] = next.to_le_bytes()[0];
         }
-        let begins = starts;
         // Two lanes, so that equal weights in a row wait on two counters: the low symbols fill each weight from its
-        // start upward, the high symbols from its end downward. They meet in the middle.
-        let mut ends = [0usize; 16];
-        for (end, (&start, &n)) in ends.iter_mut().zip(starts.iter().zip(&counts)) {
-            *end = start + n;
-        }
-        // At most 256 symbols, so each position is below 256 and the mask keeps it.
+        // start upward, the high symbols from its end downward. They meet in the middle. The loop holds one index:
+        // with a pointer for each lane, the x86-64 build kept values on the stack and took 5.5 cycles for a symbol.
         let mut sorted = [0u8; 256];
-        let half = count.div_ceil(2);
-        let (low, high) = weights[..=count].split_at(half);
-        let (low_symbols, high_symbols) = BYTES[..=count].split_at(half);
-        let lanes = low
-            .iter()
-            .zip(low_symbols)
-            .zip(high.iter().rev().zip(high_symbols.iter().rev()));
-        for ((&a, &low_symbol), (&b, &high_symbol)) in lanes {
-            let at = &mut starts[usize::from(a & 15)];
-            sorted[*at & 255] = low_symbol;
+        let symbols = count + 1;
+        for low in 0..symbols / 2 {
+            let high = symbols - 1 - low;
+            let at = &mut starts[usize::from(weights[low & 255] & 15)];
+            sorted[usize::from(*at)] = low.to_le_bytes()[0];
             *at = at.wrapping_add(1);
-            let end = &mut ends[usize::from(b & 15)];
+            let end = &mut ends[usize::from(weights[high & 255] & 15)];
             *end = end.wrapping_sub(1);
-            sorted[*end & 255] = high_symbol;
+            sorted[usize::from(*end)] = high.to_le_bytes()[0];
         }
-        if high.len() > low.len() {
-            sorted[starts[usize::from(high[0] & 15)] & 255] = high_symbols[0];
+        if !symbols.is_multiple_of(2) {
+            let middle = symbols / 2;
+            sorted[usize::from(starts[usize::from(weights[middle & 255] & 15)])] = middle.to_le_bytes()[0];
         }
         self.double = double;
         if double {
