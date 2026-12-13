@@ -471,17 +471,24 @@ fn spread_states<const N: usize>(log: u8, counts: &[i16]) -> [u8; N] {
     symbols
 }
 
-/// A two-symbol cell: the bits of both codes, the symbol count, and the symbols.
+/// A two-symbol cell: the bits of both codes in byte 0, the symbols in bytes 1 and 2, and bit 31 set for two symbols.
+/// A shift by the cell shifts by its bits, and a shift of the cell by 31 gives the symbols after the first.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "the codes of a cell take at most 11 bits"
 )]
 const fn pair(first: u8, second: Option<u8>, bits: usize) -> u32 {
-    let (count, second) = match second {
-        Some(second) => (2, second),
-        None => (1, 0),
+    let (two, second) = match second {
+        Some(second) => (0x80, second),
+        None => (0, 0),
     };
-    u32::from_le_bytes([bits as u8, count, first, second])
+    u32::from_le_bytes([bits as u8, first, second, two])
+}
+
+/// The symbols of a two-symbol cell, and their count: 1 or 2 for any cell.
+const fn symbols(cell: u32) -> ([u8; 2], usize) {
+    let [_, first, second, _] = cell.to_le_bytes();
+    ([first, second], 1 + (cell >> 31) as usize)
 }
 
 /// Give each symbol the `2^(11 - bits)` cells of its code, alone or as the second symbol after `first`.
@@ -611,7 +618,7 @@ pub(super) struct Huffman {
     double: bool,
     /// The symbol in the high byte and the code length in the low byte, so that runs of cells take wide stores.
     entries: [u16; 1 << HUFF_BITS],
-    /// The bits of one or two codes in byte 0, the symbol count in byte 1, and the symbols in bytes 2 and 3.
+    /// The cells of `pair`.
     pairs: [u32; 1 << HUFF_BITS],
     /// The code length of each symbol: the last literal of a stream reads only its own bits from a pair.
     lengths: [u8; 256],
@@ -1119,11 +1126,11 @@ impl Huffman {
                         let cell = self.pairs[index];
                         // The low six bits of the cell are the bits of its codes.
                         *bits = bits.wrapping_shl(cell);
-                        let [_, count, first, second] = cell.to_le_bytes();
+                        let (pair, count) = symbols(cell);
                         // Four lookups write at most eight bytes, so the clamp keeps the value.
                         let here = (*at).min(8);
-                        chunk[here..here + 2].copy_from_slice(&[first, second]);
-                        *at = here + usize::from(count);
+                        chunk[here..here + 2].copy_from_slice(&pair);
+                        *at = here + count;
                     }
                 }
                 for k in 0..4 {
@@ -1157,7 +1164,7 @@ impl Huffman {
         let mut at = 0;
         let lookup = |bits: &Reverse<'_>| {
             let index = usize::try_from(bits.word.wrapping_shl(bits.used) >> shift).unwrap_or(0);
-            self.pairs[index & ((1 << HUFF_BITS) - 1)].to_le_bytes()
+            self.pairs[index & ((1 << HUFF_BITS) - 1)]
         };
         while out.len() - at >= 2 {
             bits.reload();
@@ -1165,16 +1172,16 @@ impl Huffman {
                 if out.len() - at < 2 {
                     break;
                 }
-                let [n, count, first, second] = lookup(&bits);
-                bits.used = bits.used.wrapping_add(u32::from(n));
-                out[at] = first;
-                out[at + 1] = second;
-                at += usize::from(count);
+                let cell = lookup(&bits);
+                bits.used = bits.used.wrapping_add(cell & 0xff);
+                let (pair, count) = symbols(cell);
+                out[at..at + 2].copy_from_slice(&pair);
+                at += count;
             }
         }
         if at < out.len() {
             bits.reload();
-            let [_, _, first, _] = lookup(&bits);
+            let ([first, _], _) = symbols(lookup(&bits));
             bits.used = bits.used.wrapping_add(u32::from(self.lengths[usize::from(first)]));
             out[at] = first;
         }

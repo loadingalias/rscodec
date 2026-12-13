@@ -133,11 +133,11 @@ pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: Lanes<'_, '_>, ou
     lanes.set([p0, p1, p2, p3], [b0, b1, b2, b3]);
 }
 
-/// A two-symbol lookup of stream `$k`: two bytes written, and the output moved by the symbol count, 1 or 2. The cell
-/// holds the bits of its codes in byte 0, the count in byte 1, and the symbols in bytes 2 and 3. A post-index store
-/// with one instruction less took 1.3% more time on 64 KiB `x-ray` on Graviton4.
+/// Lookup `$j` of stream `$k` in a round of the two-symbol loop: two bytes written at `$j` after the output position,
+/// which then moves by the symbols after the first, 0 or 1. The cell holds the bits of its codes in byte 0, the symbols
+/// in bytes 1 and 2, and bit 31 for two symbols.
 macro_rules! pair {
-    ($k:literal) => {
+    ($k:literal, $j:literal) => {
         concat!(
             "   lsr {t0}, {b",
             $k,
@@ -148,29 +148,25 @@ macro_rules! pair {
             "}, {b",
             $k,
             "}, {t1}
-                lsr {t0:w}, {t1:w}, #16
-                strh {t0:w}, [{o",
+                lsr {t0:w}, {t1:w}, #8
+                sturh {t0:w}, [{o",
             $k,
-            "}]
-                ubfx {t1}, {t1}, #8, #1
+            "}, #",
+            $j,
+            "]
                 add {o",
             $k,
             "}, {o",
             $k,
-            "}, #2
-                sub {o",
-            $k,
-            "}, {o",
-            $k,
-            "}, {t1}
+            "}, {t1}, lsr #31
             "
         )
     };
 }
 
 macro_rules! pairs {
-    () => {
-        concat!(pair!("0"), pair!("1"), pair!("2"), pair!("3"))
+    ($j:literal) => {
+        concat!(pair!("0", $j), pair!("1", $j), pair!("2", $j), pair!("3", $j))
     };
 }
 
@@ -192,21 +188,26 @@ pub(super) fn pairs(
     let [mut b0, mut b1, mut b2, mut b3] = *lanes.bits;
     let starts = outs.map(<[u8]>::as_mut_ptr);
     let [mut o0, mut o1, mut o2, mut o3] = starts;
-    // SAFETY: the shift of 53 keeps each index below 2048, the table's length. The streams move as in `singles`. A
-    // lookup moves its output by `2 - (count & 1)`, 1 or 2 for any cell, so a round moves it at most 10 bytes and
-    // writes at most 2 bytes past its fourth move, inside the 10 bytes of each round.
+    // SAFETY: the shift of 53 keeps each index below 2048, the table's length. The streams move as in `singles`.
+    // Lookup `j` of a round writes 2 bytes at `j` after its output position, which each earlier lookup moved by 0 or 1
+    // for any cell. So a round writes at most to its byte `4 + 4 + 2`, inside the 10 bytes of each round, and then
+    // moves the position by 5: at most 10 bytes.
     unsafe {
         asm!(
             "2:",
-            pairs!(),
-            pairs!(),
-            pairs!(),
-            pairs!(),
-            pairs!(),
+            pairs!("0"),
+            pairs!("1"),
+            pairs!("2"),
+            pairs!("3"),
+            pairs!("4"),
             reload!("0"),
             reload!("1"),
             reload!("2"),
             reload!("3"),
+            "   add {o0}, {o0}, #5",
+            "   add {o1}, {o1}, #5",
+            "   add {o2}, {o2}, #5",
+            "   add {o3}, {o3}, #5",
             "   subs {rounds}, {rounds}, #1",
             "   b.ne 2b",
             b0 = inout(reg) b0,

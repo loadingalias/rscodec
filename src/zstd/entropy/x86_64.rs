@@ -216,8 +216,8 @@ pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: Lanes<'_, '_>, ou
 }
 
 /// A two-symbol lookup of the stream of word `$b`: two bytes written at `$o`, and the output moved by the symbol
-/// count, 1 or 2. The cell holds the bits of its codes in byte 0, the count in byte 1, and the symbols in bytes 2
-/// and 3. The carry is the low bit of the count, so the output moves by 2 less the carry.
+/// count, 1 or 2. The cell holds the bits of its codes in byte 0, the symbols in bytes 1 and 2, and bit 31 for two
+/// symbols. The carry is that bit, so the output moves by 1 and the carry.
 macro_rules! pair {
     ($b:literal, $o:literal) => {
         concat!(
@@ -231,14 +231,14 @@ macro_rules! pair {
             ", ",
             $b,
             ", rax
-                rorx ecx, eax, 16
+                rorx ecx, eax, 8
                 mov word ptr [",
             $o,
             "], cx
-                bt eax, 8
-                sbb ",
+                bt eax, 31
+                adc ",
             $o,
-            ", -2
+            ", 1
             "
         )
     };
@@ -279,7 +279,7 @@ pub(super) fn pairs(
         shift: 0,
     };
     // SAFETY: the CPU has BMI2. The shift of 53 keeps each index below 2048, the table's length. The streams move as
-    // in `singles`. A lookup moves its output by 2 less one bit of its cell, 1 or 2 for any cell, so a round moves it
+    // in `singles`. A lookup moves its output by 1 and one bit of its cell, 1 or 2 for any cell, so a round moves it
     // at most 10 bytes and writes at most 2 bytes past its fourth move, inside the 10 bytes of each round. The kernel
     // restores `rbx`, `rbp`, and the stack pointer.
     unsafe {
