@@ -643,12 +643,29 @@ fn fse_weights(log: u8, cells: &[u16; 64], stream: &[u8], weights: &mut [u8; 256
     Err(ErrorKind::Data)
 }
 
+/// The symbol sort of a Huffman tree has a form for x86-64 and a form for the other targets. A symbol of the sort
+/// loads the position that the symbol of the same weight before it in its lane stored. On Xeon that wait made two
+/// lanes take 5.5 cycles for a symbol, and four lanes took 2.3% off the 512 B frames. On Graviton4 two lanes took 2.7
+/// cycles for a symbol, and each change of the tree build cost 1.7% or more, also with the same sort.
+#[cfg(not(target_arch = "x86_64"))]
 /// One symbol of weight `w` in two words of counts: a byte for each weight, with weights 0 to 7 in the first word.
 const LANES: [[u64; 2]; 16] = {
     let mut lanes = [[0; 2]; 16];
     let mut w = 0;
     while w < 16 {
         lanes[w][w / 8] = 1 << (8 * (w % 8));
+        w += 1;
+    }
+    lanes
+};
+
+#[cfg(target_arch = "x86_64")]
+/// One symbol of weight `w` in 16 counts of one byte each. A sum of rows is one vector addition.
+const LANES: [[u8; 16]; 16] = {
+    let mut lanes = [[0; 16]; 16];
+    let mut w = 0;
+    while w < 16 {
+        lanes[w][w] = 1;
         w += 1;
     }
     lanes
@@ -812,17 +829,48 @@ impl Huffman {
             let (log, counts) = read_counts(&mut desc, usize::from(HUFF_BITS), 64, &mut counts, work)?;
             fse_weights(log, &weight_states(log, counts), desc, &mut weights)?
         };
-        // Symbols of each weight, one byte each in two registers so that equal weights do not wait on memory. A direct
-        // weight can reach 15. At most 255 weights, so no byte carries.
-        let (mut low, mut high) = (0u64, 0u64);
-        for &w in &weights[..count] {
-            let [one_low, one_high] = LANES[usize::from(w & 15)];
-            low = low.wrapping_add(one_low);
-            high = high.wrapping_add(one_high);
-        }
-        let mut counts = (u128::from(low) | u128::from(high) << 64)
-            .to_le_bytes()
-            .map(usize::from);
+        #[cfg(not(target_arch = "x86_64"))]
+        let mut counts = {
+            // Symbols of each weight, one byte each in two registers so that equal weights do not wait on memory. A direct
+            // weight can reach 15. At most 255 weights, so no byte carries.
+            let (mut low, mut high) = (0u64, 0u64);
+            for &w in &weights[..count] {
+                let [one_low, one_high] = LANES[usize::from(w & 15)];
+                low = low.wrapping_add(one_low);
+                high = high.wrapping_add(one_high);
+            }
+            (u128::from(low) | u128::from(high) << 64)
+                .to_le_bytes()
+                .map(usize::from)
+        };
+        #[cfg(target_arch = "x86_64")]
+        let (mut counts, quarter, parts) = {
+            // The symbols of each weight in each quarter of the weights, one byte each in a vector register so that
+            // equal weights do not wait on memory. The last quarter also takes the remainder. A direct weight can reach
+            // 15. At most 255 weights, so no count passes a byte.
+            let quarter = count / 4;
+            let add = |part: &mut [u8; 16], weight: u8| {
+                for (n, one) in part.iter_mut().zip(LANES[usize::from(weight & 15)]) {
+                    *n = n.wrapping_add(one);
+                }
+            };
+            let mut parts = [[0u8; 16]; 4];
+            for i in 0..quarter {
+                for (q, part) in parts.iter_mut().enumerate() {
+                    add(part, weights[(q * quarter + i) & 255]);
+                }
+            }
+            for &weight in &weights[4 * quarter..count] {
+                add(&mut parts[3], weight);
+            }
+            let mut total = parts[0];
+            for part in &parts[1..] {
+                for (n, more) in total.iter_mut().zip(part) {
+                    *n = n.wrapping_add(*more);
+                }
+            }
+            (total.map(usize::from), quarter, parts)
+        };
         // The cells that all weights take: a symbol of weight `w` takes `2^(w - 1)`.
         let total: usize = (1..=usize::from(HUFF_BITS)).map(|w| counts[w] << (w - 1)).sum();
         if total == 0 || counts[usize::from(HUFF_BITS) + 1..].iter().any(|&n| n != 0) {
@@ -843,43 +891,84 @@ impl Huffman {
             return Err(ErrorKind::Data);
         }
         work.charge(1 << if double { HUFF_BITS } else { log })?;
-        // Sort the symbols by weight, in symbol order within each weight. Weight zero goes last and takes no cells.
-        // A position is one byte. At most 256 symbols, so its wrapping arithmetic is exact, and it indexes `sorted`
-        // without a check.
         let mut begins = [0usize; 16];
-        let (mut starts, mut ends) = ([0u8; 32], [0u8; 32]);
-        let mut next = 0usize;
-        for w in (1..16).chain([0]) {
-            begins[w] = next;
-            starts[w] = next.to_le_bytes()[0];
-            next += counts[w];
-            ends[w] = next.to_le_bytes()[0];
-        }
-        // Two lanes, so that equal weights in a row wait on two counters: the low symbols fill each weight from its
-        // start upward, the high symbols from its end downward. They meet in the middle. The loop holds one index:
-        // with a pointer for each lane, the x86-64 build kept values on the stack. A symbol loads the position that
-        // the symbol of the same weight before it stored. The symbols of weight zero come in long runs, and no one
-        // reads their positions, so they store to slot 16 and their loads wait on no store.
-        let slot = |weight: u8| {
-            let w = usize::from(weight & 15);
-            (w, if w == 0 { 16 } else { w })
-        };
         let mut sorted = [0u8; 256];
-        let symbols = count + 1;
-        for low in 0..symbols / 2 {
-            let high = symbols - 1 - low;
-            let (load, store) = slot(weights[low & 255]);
-            let at = starts[load];
-            sorted[usize::from(at)] = low.to_le_bytes()[0];
-            starts[store] = at.wrapping_add(1);
-            let (load, store) = slot(weights[high & 255]);
-            let end = ends[load].wrapping_sub(1);
-            ends[store] = end;
-            sorted[usize::from(end)] = high.to_le_bytes()[0];
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            // Sort the symbols by weight, in symbol order within each weight. Weight zero goes last and takes no cells.
+            // A position is one byte. At most 256 symbols, so its wrapping arithmetic is exact, and it indexes `sorted`
+            // without a check.
+            let (mut starts, mut ends) = ([0u8; 32], [0u8; 32]);
+            let mut next = 0usize;
+            for w in (1..16).chain([0]) {
+                begins[w] = next;
+                starts[w] = next.to_le_bytes()[0];
+                next += counts[w];
+                ends[w] = next.to_le_bytes()[0];
+            }
+            // Two lanes, so that equal weights in a row wait on two counters: the low symbols fill each weight from its
+            // start upward, the high symbols from its end downward. They meet in the middle. The loop holds one index:
+            // with a pointer for each lane, the x86-64 build kept values on the stack. A symbol loads the position that
+            // the symbol of the same weight before it stored. The symbols of weight zero come in long runs, and no one
+            // reads their positions, so they store to slot 16 and their loads wait on no store.
+            let slot = |weight: u8| {
+                let w = usize::from(weight & 15);
+                (w, if w == 0 { 16 } else { w })
+            };
+            let symbols = count + 1;
+            for low in 0..symbols / 2 {
+                let high = symbols - 1 - low;
+                let (load, store) = slot(weights[low & 255]);
+                let at = starts[load];
+                sorted[usize::from(at)] = low.to_le_bytes()[0];
+                starts[store] = at.wrapping_add(1);
+                let (load, store) = slot(weights[high & 255]);
+                let end = ends[load].wrapping_sub(1);
+                ends[store] = end;
+                sorted[usize::from(end)] = high.to_le_bytes()[0];
+            }
+            if !symbols.is_multiple_of(2) {
+                let middle = symbols / 2;
+                sorted[usize::from(starts[slot(weights[middle & 255]).0])] = middle.to_le_bytes()[0];
+            }
         }
-        if !symbols.is_multiple_of(2) {
-            let middle = symbols / 2;
-            sorted[usize::from(starts[slot(weights[middle & 255]).0])] = middle.to_le_bytes()[0];
+        #[cfg(target_arch = "x86_64")]
+        {
+            // Sort the symbols by weight, in symbol order within each weight. Weight zero goes last and takes no cells.
+            // A position is one byte. At most 256 symbols, so its wrapping arithmetic is exact, and it indexes `sorted`
+            // without a check.
+            let mut next = 0usize;
+            for w in (1..16).chain([0]) {
+                begins[w] = next;
+                next += counts[w];
+            }
+            // Four lanes, one for each quarter of the symbols. A symbol loads the position that the symbol of the same
+            // weight before it in its lane stored, so equal weights in a row wait on four counters and not on one. A
+            // lane starts each weight after the symbols of that weight in the quarters before it. The symbols of weight
+            // zero come in long runs, and no one reads their positions, so they store to slot 16 and their loads wait
+            // on no store.
+            let mut lanes = [[0u8; 32]; 4];
+            let mut start: [u8; 16] = begins.map(|begin| begin.to_le_bytes()[0]);
+            for (lane, part) in lanes.iter_mut().zip(&parts) {
+                lane[..16].copy_from_slice(&start);
+                for (at, &n) in start.iter_mut().zip(part) {
+                    *at = at.wrapping_add(n);
+                }
+            }
+            let mut place = |lane: &mut [u8; 32], symbol: usize| {
+                let w = usize::from(weights[symbol & 255] & 15);
+                let at = lane[w];
+                sorted[usize::from(at)] = symbol.to_le_bytes()[0];
+                lane[if w == 0 { 16 } else { w }] = at.wrapping_add(1);
+            };
+            for i in 0..quarter {
+                for (q, lane) in lanes.iter_mut().enumerate() {
+                    place(lane, q * quarter + i);
+                }
+            }
+            for symbol in 4 * quarter..=count {
+                place(&mut lanes[3], symbol);
+            }
         }
         self.double = double;
         if double {
