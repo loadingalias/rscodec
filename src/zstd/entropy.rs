@@ -815,7 +815,7 @@ impl Huffman {
         // A position is one byte. At most 256 symbols, so its wrapping arithmetic is exact, and it indexes `sorted`
         // without a check.
         let mut begins = [0usize; 16];
-        let (mut starts, mut ends) = ([0u8; 16], [0u8; 16]);
+        let (mut starts, mut ends) = ([0u8; 32], [0u8; 32]);
         let mut next = 0usize;
         for w in (1..16).chain([0]) {
             begins[w] = next;
@@ -825,21 +825,29 @@ impl Huffman {
         }
         // Two lanes, so that equal weights in a row wait on two counters: the low symbols fill each weight from its
         // start upward, the high symbols from its end downward. They meet in the middle. The loop holds one index:
-        // with a pointer for each lane, the x86-64 build kept values on the stack and took 5.5 cycles for a symbol.
+        // with a pointer for each lane, the x86-64 build kept values on the stack. A symbol loads the position that
+        // the symbol of the same weight before it stored. The symbols of weight zero come in long runs, and no one
+        // reads their positions, so they store to slot 16 and their loads wait on no store.
+        let slot = |weight: u8| {
+            let w = usize::from(weight & 15);
+            (w, if w == 0 { 16 } else { w })
+        };
         let mut sorted = [0u8; 256];
         let symbols = count + 1;
         for low in 0..symbols / 2 {
             let high = symbols - 1 - low;
-            let at = &mut starts[usize::from(weights[low & 255] & 15)];
-            sorted[usize::from(*at)] = low.to_le_bytes()[0];
-            *at = at.wrapping_add(1);
-            let end = &mut ends[usize::from(weights[high & 255] & 15)];
-            *end = end.wrapping_sub(1);
-            sorted[usize::from(*end)] = high.to_le_bytes()[0];
+            let (load, store) = slot(weights[low & 255]);
+            let at = starts[load];
+            sorted[usize::from(at)] = low.to_le_bytes()[0];
+            starts[store] = at.wrapping_add(1);
+            let (load, store) = slot(weights[high & 255]);
+            let end = ends[load].wrapping_sub(1);
+            ends[store] = end;
+            sorted[usize::from(end)] = high.to_le_bytes()[0];
         }
         if !symbols.is_multiple_of(2) {
             let middle = symbols / 2;
-            sorted[usize::from(starts[usize::from(weights[middle & 255] & 15)])] = middle.to_le_bytes()[0];
+            sorted[usize::from(starts[slot(weights[middle & 255]).0])] = middle.to_le_bytes()[0];
         }
         self.double = double;
         if double {
