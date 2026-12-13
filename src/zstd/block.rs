@@ -144,9 +144,9 @@ impl Tables {
         bits.reload();
         let window = usize::try_from(out.window).unwrap_or(usize::MAX);
         let mut repeats = self.repeats;
-        // The fixed-width path reads 16 bytes past its literals, and a run has no bytes for it.
+        // The fixed-width path reads 16 bytes past its literals, a kernel up to 32, and a run has no bytes for it.
         let (lits, mut at) = match *literals {
-            Literals::Bytes { src, at, end } => (&src[..(end + 16).min(src.len())], at),
+            Literals::Bytes { src, at, end } => (&src[..(end + WILD).min(src.len())], at),
             Literals::Run { .. } => (&[][..], 0),
         };
         let mut fast = Fast::new(out, work);

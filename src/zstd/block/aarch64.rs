@@ -12,7 +12,7 @@ use super::{Exit, Tables, WILD};
 /// The values that the kernel reads from memory, because the registers hold the hot values.
 #[repr(C)]
 struct Frame {
-    /// The highest literal position after a sequence's literals: 16 bytes before the end of the literal slice.
+    /// The highest literal position after a sequence's literals: 32 bytes before the end of the literal slice.
     lend: usize,
     window: usize,
     /// The third repeat offset.
@@ -75,9 +75,9 @@ pub(super) fn sequences<const STRAIGHT: bool>(
     window: usize,
 ) -> Exit {
     let src = bits.src;
-    // The kernel needs a word with at most 7 bits read and 16 bytes below it, and 16 literal bytes after the next
+    // The kernel needs a word with at most 7 bits read and 16 bytes below it, and 32 literal bytes after the next
     // literal. The exact path can leave fewer in a full literal buffer.
-    let room = cursor.lits_len.checked_sub(16).is_some_and(|end| cursor.at <= end);
+    let room = cursor.lits_len.checked_sub(WILD).is_some_and(|end| cursor.at <= end);
     if *left == 0 || bits.at < 16 || bits.used > 7 || !room {
         return Exit::Near;
     }
@@ -88,7 +88,7 @@ pub(super) fn sequences<const STRAIGHT: bool>(
         states[0] < tables.ll.cells.len() && states[1] < tables.ml.cells.len() && states[2] < tables.of.cells.len()
     );
     let mut frame = Frame {
-        lend: cursor.lits.addr() + cursor.lits_len - 16,
+        lend: cursor.lits.addr() + cursor.lits_len - WILD,
         window,
         r2: repeats[2],
         spread: SPREAD,
@@ -107,10 +107,10 @@ pub(super) fn sequences<const STRAIGHT: bool>(
     // SAFETY: each state indexes its table: the assert holds at entry, and `Fse::fill` gives each cell a next state
     // `next` and state bits `b` with `next + 2^b <= size`, so the next state stays below the table size. A sequence starts with `ip >= src + 16`, and its two reloads move back at most 8 bytes each, so
     // each stream load lies in `src`: `ip <= src + len - 8` holds at entry, and `ip` only falls. At most 7 bits are
-    // read at a word's load, and a sequence reads at most 57 bits between loads. A literal copy reads 16-byte steps
-    // up to `lit + n + 15 < lits + lits_len`, because `lit + n <= lend`. The output steps write up to 32 bytes past a
-    // match start or 15 past its end, inside the `WILD` room after `limit`, which `Cursor::new` checked against the
-    // buffer, because `end <= limit` and a match has at least 3 bytes. A match reads from `start - distance >= base`.
+    // read at a word's load, and a sequence reads at most 57 bits between loads. A literal copy reads 32-byte steps
+    // up to `lit + n + 31 < lits + lits_len`, because `lit + n <= lend`. The output steps write up to 32 bytes past
+    // the output position or a match start, or 31 past a match start or end, inside the `WILD` room after `limit`,
+    // which `Cursor::new` checked against the buffer, because `end <= limit` and a match has at least 3 bytes. A match reads from `start - distance >= base`.
     // Each copy step reads bytes before its write, as in `wild`. The frame is a local.
     unsafe {
         asm!(
@@ -223,14 +223,13 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             "   sub {t3}, {val}, #1",
             "   cmp {t3}, {t2}",
             "   b.hs 82f",
-            // The literals in 16-byte steps: `{t0}` is the match start and `{t1}` its end.
-            "   mov {t2}, {lit}",
-            "   mov {t3}, {op}",
+            // The first 32 literals on one path, as zefiro copies them on AArch64: a branch at 16 mispredicts on
+            // literal runs near that length. `{t0}` is the match start and `{t1}` its end.
+            "   ldp q0, q1, [{lit}]",
+            "   stp q0, q1, [{op}]",
+            "   cmp {n}, #32",
+            "   b.hi 60f",
             "20:",
-            "   ldr q0, [{t2}], #16",
-            "   str q0, [{t3}], #16",
-            "   cmp {t3}, {t0}",
-            "   b.lo 20b",
             "   sub {t2}, {t0}, {val}",
             "   .if {STRAIGHT}",
             "   b 30f",
@@ -311,6 +310,16 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             reload!(),
             "   add {used}, {used}, {t2}",
             "   b 3b",
+            // More than 32 literals, in 32-byte steps.
+            "60:",
+            "   add {t2}, {lit}, #32",
+            "   add {t3}, {op}, #32",
+            "61:",
+            "   ldp q0, q1, [{t2}], #32",
+            "   stp q0, q1, [{t3}], #32",
+            "   cmp {t3}, {t0}",
+            "   b.lo 61b",
+            "   b 20b",
             // Near the stream start, or no sequence left.
             "80:",
             "   mov {t0}, #0",

@@ -38,7 +38,7 @@ struct Frame {
     left: usize,
     /// The lowest word address that a sequence may start at: 16 bytes above the stream start.
     floor: *const u8,
-    /// The highest literal address after a sequence's literals: 16 bytes before the end of the literal slice.
+    /// The highest literal address after a sequence's literals: 32 bytes before the end of the literal slice.
     lend: *const u8,
     limit: *mut u8,
     base: *mut u8,
@@ -193,10 +193,10 @@ pub(super) fn sequences<const STRAIGHT: bool>(
     window: usize,
 ) -> Exit {
     let src = bits.src;
-    // The kernel needs a word with at most 7 bits read and 16 bytes below it, and 16 literal bytes after the next
+    // The kernel needs a word with at most 7 bits read and 16 bytes below it, and 32 literal bytes after the next
     // literal. The exact path can leave fewer in a full literal buffer. The kernel leaves the last sequence, which
     // reads no state.
-    let room = cursor.lits_len.checked_sub(16).is_some_and(|end| cursor.at <= end);
+    let room = cursor.lits_len.checked_sub(WILD).is_some_and(|end| cursor.at <= end);
     if !bmi2() || *left < 2 || bits.at < 16 || bits.used > 7 || !room {
         return Exit::Near;
     }
@@ -217,7 +217,7 @@ pub(super) fn sequences<const STRAIGHT: bool>(
         lit: cursor.lits.wrapping_add(cursor.at),
         left: *left - 1,
         floor: src.as_ptr().wrapping_add(16),
-        lend: cursor.lits.wrapping_add(cursor.lits_len - 16),
+        lend: cursor.lits.wrapping_add(cursor.lits_len - WILD),
         limit: cursor.base.wrapping_add(cursor.limit),
         base: cursor.base,
         window,
@@ -232,9 +232,9 @@ pub(super) fn sequences<const STRAIGHT: bool>(
     // length take at most 47 of them. The first reload runs when fewer than 26 would remain after the literal length,
     // and the states take at most 26, so each read stays inside the word. The two reloads move back at most 6 and 8
     // bytes, so each stream load lies in `src`: `ip <= src + len - 8` holds at entry, and `ip` only falls. A literal
-    // copy reads 16 bytes at `lit <= lend`, then 16-byte steps up to `lit + n + 15` after it checked
-    // `lit + n <= lend`, inside the literal slice. The output steps write up to 32 bytes past a match start or 15
-    // past its end, inside the `WILD` room after `limit`, which `Cursor::new` checked against the buffer, because
+    // copy reads 16 bytes at `lit <= lend`, then 32-byte steps up to `lit + n + 31` after it checked
+    // `lit + n <= lend`, inside the literal slice. The output steps write up to 32 bytes past a match start or 31
+    // past a match start or end, inside the `WILD` room after `limit`, which `Cursor::new` checked against the buffer, because
     // `end <= limit` and a match has at least 3 bytes. A match reads from `start - distance >= base`: the signed
     // comparison also refuses a distance above the address of the start. Each copy step reads bytes before its write,
     // as in `wild`. The kernel restores `rbx`, `rbp`, and the stack pointer.
@@ -417,14 +417,17 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             "   cmp rax, rdi",
             "   jb 31b",
             "   jmp 39b",
-            // More than 16 literals: `rsi` and `rax` are the ends of the literals and of their copy.
+            // More than 16 literals, in 32-byte steps, so that a run of up to 48 takes one step: `rsi` and `rax` are
+            // the ends of the literals and of their copy.
             "60:",
             "   neg rbx",
             "   add rbx, 16",
             "61:",
             "   movups xmm0, xmmword ptr [rsi + rbx]",
+            "   movups xmm1, xmmword ptr [rsi + rbx + 16]",
             "   movups xmmword ptr [rax + rbx], xmm0",
-            "   add rbx, 16",
+            "   movups xmmword ptr [rax + rbx + 16], xmm1",
+            "   add rbx, 32",
             "   jl 61b",
             "   jmp 20b",
             // The reload before the literal length.
