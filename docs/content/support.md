@@ -28,6 +28,11 @@ The base64 and hex guide lists the kernels and hardware limits for secret data. 
 ## Zstandard Archive Decoder
 
 The `zstd` leaf uses rscrypto's `xxh64` leaf for its checksum. It works with or without `std`.
+The decoder is portable Rust with assembly kernels for its sequence loop and its four-stream Huffman loops.
+The kernels run on AArch64 and on x86-64 CPUs with BMI2. Without `std`, an x86-64 build uses them only when it enables BMI2.
+At `3a4af6c`, the M1 Pro ran the 13 `zstd` tests on the AArch64 kernels, with and without `std`.
+On the same Mac, Rosetta 2 ran those tests on the x86-64 kernels, with BMI2 reported, and on the portable x86-64 code.
+Xeon 6975P-C and Graviton4 decoded libzstd 1.6.0 frames of four benchmark inputs on the kernels, from 512 B to 1 MiB, to their bytes.
 The M1 Pro decoded reference frames with both dictionary formats and through one-byte input and output buffers.
 Release speed and the conditional HTTP profile remain open. [Archive guide](zstd.md)
 
