@@ -9,7 +9,8 @@ pub use session::Session;
 use crate::stream::{Progress, Status};
 use block::{Output, Tables};
 use core::fmt;
-use rscrypto::{FastHash, Xxh64};
+use core::hash::Hasher as _;
+use rscrypto::{FastHash, Xxh64, Xxh64Hasher};
 
 const MAGIC: u32 = 0xfd2f_b528;
 const DICTIONARY_MAGIC: u32 = 0xec30_a437;
@@ -368,6 +369,8 @@ impl Decoder {
             dictionary: history,
         };
         let mut rest = &input[header_bytes..];
+        // A frame of several blocks hashes each block while the cache holds it. One block takes the one-call hash.
+        let mut hash: Option<Xxh64Hasher> = None;
         loop {
             let offset = (input.len() - rest.len()) as u64;
             let here = |kind| Error { kind, offset };
@@ -381,6 +384,11 @@ impl Decoder {
             if block.last {
                 break;
             }
+            if checksum {
+                work.charge(out.pos - out.start).map_err(here)?;
+                hash.get_or_insert_with(Xxh64Hasher::new)
+                    .write(&out.buf[out.start..out.pos]);
+            }
         }
         let offset = (input.len() - rest.len()) as u64;
         if content_bytes.is_some_and(|n| n != out.pos as u64) {
@@ -391,10 +399,18 @@ impl Decoder {
         }
         if checksum {
             let expected = take(&mut rest, 4).map_err(|_| truncated)?;
+            let from = if hash.is_some() { out.start } else { 0 };
             work.charge(4)
-                .and_then(|()| work.charge(out.pos))
+                .and_then(|()| work.charge(out.pos - from))
                 .map_err(|kind| Error { kind, offset })?;
-            if Xxh64::hash_with_seed(0, &out.buf[..out.pos]).to_le_bytes()[..4] != *expected {
+            let digest = match hash {
+                Some(mut hash) => {
+                    hash.write(&out.buf[from..out.pos]);
+                    hash.finish()
+                }
+                None => Xxh64::hash_with_seed(0, &out.buf[..out.pos]),
+            };
+            if digest.to_le_bytes()[..4] != *expected {
                 return Err(Error {
                     kind: ErrorKind::Checksum,
                     offset,
