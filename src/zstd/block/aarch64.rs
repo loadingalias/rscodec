@@ -12,15 +12,11 @@ use super::{Exit, Tables, WILD};
 /// The values that the kernel reads from memory, because the registers hold the hot values.
 #[repr(C)]
 struct Frame {
-    /// The lowest reader position that a sequence may start at: 16 bytes above the stream start.
-    floor: usize,
     /// The highest literal position after a sequence's literals: 16 bytes before the end of the literal slice.
     lend: usize,
     window: usize,
     /// The third repeat offset.
     r2: usize,
-    /// The block's matches copy their first 16 bytes on one path.
-    straight: usize,
     /// libzstd's spread of a short match: what the source moves before its second four bytes, at 0, and what it
     /// moves back after them, at 16, for distances 0 to 8. Distances from 8 on take the row of a plain copy.
     spread: [u8; 32],
@@ -92,11 +88,9 @@ pub(super) fn sequences<const STRAIGHT: bool>(
         states[0] < tables.ll.cells.len() && states[1] < tables.ml.cells.len() && states[2] < tables.of.cells.len()
     );
     let mut frame = Frame {
-        floor: src.as_ptr().addr() + 16,
         lend: cursor.lits.addr() + cursor.lits_len - 16,
         window,
         r2: repeats[2],
-        straight: usize::from(STRAIGHT),
         spread: SPREAD,
     };
     let [mut ls, mut ms, mut os] = *states;
@@ -123,8 +117,7 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             "   .p2align 6",
             "2:",
             // A sequence starts with 16 stream bytes below the word.
-            "   ldr {t0}, [{frame}, #{FLOOR}]",
-            "   cmp {ip}, {t0}",
+            "   cmp {ip}, {floor}",
             "   b.lo 80f",
             "   cbz {left}, 80f",
             "   ldr {c0}, [{llt}, {ls}, lsl #3]",
@@ -239,8 +232,9 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             "   cmp {t3}, {t0}",
             "   b.lo 20b",
             "   sub {t2}, {t0}, {val}",
-            "   ldr {t3}, [{frame}, #{STRAIGHT}]",
-            "   cbnz {t3}, 30f",
+            "   .if {STRAIGHT}",
+            "   b 30f",
+            "   .endif",
             "   cmp {val}, #32",
             "   b.lo 25f",
             // A distance of 32 or more: 32 bytes on one path, then 16-byte steps.
@@ -346,6 +340,7 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             base = in(reg) cursor.base,
             limit = in(reg) limit,
             frame = in(reg) &raw mut frame,
+            floor = in(reg) src.as_ptr().wrapping_add(16),
             t0 = out(reg) exit,
             t1 = out(reg) _,
             t2 = out(reg) _,
@@ -358,8 +353,7 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             n = out(reg) n,
             out("v0") _,
             out("v1") _,
-            STRAIGHT = const offset_of!(Frame, straight),
-            FLOOR = const offset_of!(Frame, floor),
+            STRAIGHT = const STRAIGHT as usize,
             LEND = const offset_of!(Frame, lend),
             WINDOW = const offset_of!(Frame, window),
             R2 = const offset_of!(Frame, r2),

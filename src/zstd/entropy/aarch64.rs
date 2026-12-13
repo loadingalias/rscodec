@@ -134,7 +134,8 @@ pub(super) fn singles(table: &[u16; 2048], log: u8, mut lanes: Lanes<'_, '_>, ou
 }
 
 /// A two-symbol lookup of stream `$k`: two bytes written, and the output moved by the symbol count, 1 or 2. The cell
-/// holds the bits of its codes in byte 0, the count in byte 1, and the symbols in bytes 2 and 3.
+/// holds the bits of its codes in byte 0, the count in byte 1, and the symbols in bytes 2 and 3. The store moves the
+/// output by 2, and the low bit of the count takes 1 back.
 macro_rules! pair {
     ($k:literal) => {
         concat!(
@@ -150,13 +151,8 @@ macro_rules! pair {
                 lsr {t0:w}, {t1:w}, #16
                 strh {t0:w}, [{o",
             $k,
-            "}]
+            "}], #2
                 ubfx {t1}, {t1}, #8, #1
-                add {o",
-            $k,
-            "}, {o",
-            $k,
-            "}, #2
                 sub {o",
             $k,
             "}, {o",
