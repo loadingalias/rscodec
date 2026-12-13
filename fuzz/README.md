@@ -233,5 +233,18 @@ sequence. In a session whose window is smaller than its output, those bytes held
 and a match at a distance within 32 bytes of the window read them. The ring now holds 32 bytes more than the window.
 `a_session_decodes_a_match_near_the_window_distance_after_a_short_match` in `tests/zstd.rs` keeps the case.
 
+On Linux, run the same build for the host triple. At `2d542db`, cargo-fuzz 0.13.2 built both targets with
+AddressSanitizer on two hosts with 4 vCPUs. The two targets ran at the same time from the seeds, each with `-fork=2`
+for 600 s. No input failed, ran out of memory, or timed out:
+
+| Host                                | `zstd_decode` runs | Corpus | `zstd_frames` runs | Corpus |
+| ----------------------------------- | -----------------: | -----: | -----------------: | -----: |
+| Xeon 6975P-C, with the BMI2 kernels |          5,364,080 |    749 |             94,305 |    534 |
+| Graviton4 (Neoverse-V2)             |         12,807,480 |    934 |            210,381 |    852 |
+
+The first Linux run, at `d300646`, made `zstd_decode` panic on both hosts in less than 40 s.
+The portable sequence loop took up to 16 literals more than a corrupt block holds.
+`sequences_that_take_more_literals_than_the_block_holds_return_an_error` in `tests/zstd.rs` keeps the 41-byte frame.
+
 AddressSanitizer does not check the instructions of the assembly kernels. The targets check the results of a kernel
 against libzstd and against the body.
