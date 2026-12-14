@@ -129,15 +129,25 @@ pub enum FrameHeader {
 impl FrameHeader {
     /// Read one header and check its window before using a dictionary or workspace.
     pub fn read(input: &[u8], window_bytes_max: u64) -> Result<Self, Error> {
-        let mut at = 0;
-        let mut field = |n| -> Result<u64, Error> {
-            let value = le(&input[at..], n).ok_or(Error {
+        Self::parse(input, window_bytes_max)
+    }
+
+    /// The header for a decoder. Inside its caller the fields stay in registers: a header that returns through memory
+    /// makes the caller wait on the stores of its fields.
+    #[inline(always)]
+    fn parse(input: &[u8], window_bytes_max: u64) -> Result<Self, Error> {
+        /// The next `n` bytes as a little-endian value.
+        #[inline(always)]
+        fn next(input: &[u8], at: &mut usize, n: usize) -> Result<u64, Error> {
+            let value = le(&input[*at..], n).ok_or(Error {
                 kind: ErrorKind::Truncated,
                 offset: input.len() as u64,
             })?;
-            at += n;
+            *at += n;
             Ok(value)
-        };
+        }
+        let mut at = 0;
+        let mut field = |n| next(input, &mut at, n);
         match field(4)? {
             0x184d_2a50..=0x184d_2a5f => {
                 return Ok(Self::Skippable {
@@ -333,7 +343,7 @@ impl Decoder {
         dictionary: Dictionary<'_>,
         limits: Limits,
     ) -> Result<Progress, Error> {
-        let header = FrameHeader::read(input, limits.window_bytes_max)?;
+        let header = FrameHeader::parse(input, limits.window_bytes_max)?;
         let mut work = Work(limits.work_max);
         let truncated = Error {
             kind: ErrorKind::Truncated,
@@ -417,8 +427,7 @@ impl Decoder {
         if checksum {
             let expected = take(&mut rest, 4).map_err(|_| truncated)?;
             let from = if hash.is_some() { out.start } else { 0 };
-            work.charge(4)
-                .and_then(|()| work.charge(out.pos - from))
+            work.charge(4 + (out.pos - from))
                 .map_err(|kind| Error { kind, offset })?;
             let digest = match hash {
                 Some(mut hash) => {

@@ -146,8 +146,8 @@ impl Session<'_> {
                 Phase::Header => {
                     // A header that the input holds whole is read in place. Any other header, also an invalid one,
                     // takes one byte for each turn, which finds the first byte that refuses it.
-                    if self.filled == 0
-                        && let Ok(header) = FrameHeader::read(rest, self.limits.window_bytes_max)
+                    let header = if self.filled == 0
+                        && let Ok(header) = FrameHeader::parse(rest, self.limits.window_bytes_max)
                     {
                         let n = match header {
                             FrameHeader::Data { header_bytes, .. } => header_bytes,
@@ -156,28 +156,27 @@ impl Session<'_> {
                         work.charge(n).map_err(here)?;
                         self.input_at += n as u64;
                         rest = &rest[n..];
-                        self.admit(header, work)?;
-                        continue;
-                    }
-                    let Some((&b, tail)) = rest.split_first() else {
-                        break Status::Input;
-                    };
-                    work.charge(1).map_err(here)?;
-                    self.field[self.filled] = b;
-                    self.filled += 1;
-                    self.input_at += 1;
-                    rest = tail;
-                    match FrameHeader::read(&self.field[..self.filled], self.limits.window_bytes_max) {
-                        Err(Error {
-                            kind: ErrorKind::Truncated,
-                            ..
-                        }) => {}
-                        Err(error) => return Err(error),
-                        Ok(header) => {
-                            self.admit(header, work)?;
-                            self.filled = 0;
+                        header
+                    } else {
+                        let Some((&b, tail)) = rest.split_first() else {
+                            break Status::Input;
+                        };
+                        work.charge(1).map_err(here)?;
+                        self.field[self.filled] = b;
+                        self.filled += 1;
+                        self.input_at += 1;
+                        rest = tail;
+                        match FrameHeader::read(&self.field[..self.filled], self.limits.window_bytes_max) {
+                            Err(Error {
+                                kind: ErrorKind::Truncated,
+                                ..
+                            }) => continue,
+                            Err(error) => return Err(error),
+                            Ok(header) => header,
                         }
-                    }
+                    };
+                    self.admit(header, work)?;
+                    self.filled = 0;
                 }
                 Phase::Skip(left) => {
                     let n = rest.len().min(left as usize);
@@ -290,6 +289,7 @@ impl Session<'_> {
         })
     }
 
+    #[inline(always)]
     fn admit(&mut self, header: FrameHeader, work: &mut Work) -> Result<(), Error> {
         let here = |kind| Error { kind, offset: 4 };
         match header {
