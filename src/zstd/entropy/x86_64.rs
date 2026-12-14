@@ -6,13 +6,17 @@
 //! after the first: the other two lookups read the old word and also shift the new one. A word then has at most 29
 //! bits read at the start of a round and 62 at its end.
 //!
+//! An Intel CPU runs each shift, rotate, and add with carry on one of two ports, and the two shifts of a lookup are
+//! in the wait of its stream. So a lookup has no other instruction of these kinds: it reads each field of a cell with
+//! its own load.
+//!
 //! A kernel holds 15 values in registers: a scratch value, the four words, the four next words, the four outputs, the
 //! table, and the shift or a second scratch value. Rust does not lend `rbx` and `rbp` to `asm!`, so each kernel saves
 //! them. The place of each word is on the stack, as the address of its first bit, and so is the round count.
 
 use core::{arch::asm, mem::offset_of};
 
-use super::Lanes;
+use super::{Lanes, Pair};
 
 /// The symbols of a round of the one-symbol loop, and the lookups of a round of the two-symbol loop.
 pub(super) const ROUND: usize = 3;
@@ -332,9 +336,9 @@ pub(super) fn singles(
     rounds - frame.rounds
 }
 
-/// A two-symbol lookup of the stream of word `$b`: two bytes written at `$o`, and the output moved by the symbol
-/// count, 1 or 2. The cell holds the bits of its codes in byte 0, the symbols in bytes 1 and 2, and bit 31 for two
-/// symbols. The carry is that bit, so the output moves by 1 and the carry.
+/// A two-symbol lookup of the stream of word `$b`: two bytes written at `$o`, and the output moved by the count of the
+/// cell. The cell holds the bits of its codes in byte 0, the symbols in bytes 1 and 2, and their count in byte 3. The
+/// load of the whole cell is first, because the stream waits on it.
 macro_rules! pair {
     ($b:literal, $o:literal) => {
         concat!(
@@ -342,20 +346,20 @@ macro_rules! pair {
             $b,
             "
                 shr rax, 53
-                mov eax, dword ptr [rdi + rax*4]
+                mov ecx, dword ptr [rdi + rax*4]
                 shlx ",
             $b,
             ", ",
             $b,
-            ", rax
-                rorx ecx, eax, 8
+            ", rcx
+                movzx ecx, word ptr [rdi + rax*4 + 1]
                 mov word ptr [",
             $o,
             "], cx
-                bt eax, 31
-                adc ",
+                movzx eax, byte ptr [rdi + rax*4 + 3]
+                add ",
             $o,
-            ", 1
+            ", rax
             "
         )
     };
@@ -369,25 +373,25 @@ macro_rules! pair_both {
             $b,
             "
                 shr rax, 53
-                mov eax, dword ptr [rdi + rax*4]
+                mov ecx, dword ptr [rdi + rax*4]
                 shlx ",
             $b,
             ", ",
             $b,
-            ", rax
+            ", rcx
                 shlx ",
             $w,
             ", ",
             $w,
-            ", rax
-                rorx ecx, eax, 8
+            ", rcx
+                movzx ecx, word ptr [rdi + rax*4 + 1]
                 mov word ptr [",
             $o,
             "], cx
-                bt eax, 31
-                adc ",
+                movzx eax, byte ptr [rdi + rax*4 + 3]
+                add ",
             $o,
-            ", 1
+            ", rax
             "
         )
     };
@@ -401,20 +405,20 @@ macro_rules! pair_last {
             $b,
             "
                 shr rax, 53
-                mov eax, dword ptr [rdi + rax*4]
+                mov ecx, dword ptr [rdi + rax*4]
                 shlx ",
             $b,
             ", ",
             $w,
-            ", rax
-                rorx ecx, eax, 8
+            ", rcx
+                movzx ecx, word ptr [rdi + rax*4 + 1]
                 mov word ptr [",
             $o,
             "], cx
-                bt eax, 31
-                adc ",
+                movzx eax, byte ptr [rdi + rax*4 + 3]
+                add ",
             $o,
-            ", 1
+            ", rax
             "
         )
     };
@@ -427,7 +431,7 @@ macro_rules! pair_last {
     reason = "the kernel reads the streams and the table and writes the outputs, within the room it checks"
 )]
 pub(super) fn pairs(
-    table: &[u32; 2048],
+    table: &[Pair; 2048],
     mut lanes: Lanes<'_, '_>,
     outs: [&mut [u8]; 4],
     ops: &mut [usize; 4],
@@ -447,9 +451,9 @@ pub(super) fn pairs(
         base: core::ptr::null(),
     };
     // SAFETY: the CPU has BMI2. The shift of 53 keeps each index below 2048, the table's length. The streams move as
-    // in `singles`, and `Lanes::words` checked 7 bytes for each round below each word. A lookup moves its output by 1
-    // and one bit of its cell, 1 or 2 for any cell, so a round moves it at most 6 bytes and writes at most 2 bytes
-    // past its second move, inside the 6 bytes of each round. The stack holds the rounds at `[rsp]`, eight times the
+    // in `singles`, and `Lanes::words` checked 7 bytes for each round below each word. A lookup reads its cell and
+    // the two fields inside it, writes 2 bytes at its output, and moves the output by the count of the cell, at most 2
+    // for any `Pair`. So a round writes and moves inside the 6 bytes of each round. The stack holds the rounds at `[rsp]`, eight times the
     // address of each word from `[rsp + 8]`, and the frame at `[rsp + 40]`. The kernel restores `rbx`, `rbp`, and the
     // stack pointer.
     unsafe {

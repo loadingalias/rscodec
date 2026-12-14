@@ -525,33 +525,52 @@ fn spread_states<const N: usize>(log: u8, counts: &[i16]) -> [u8; N] {
     symbols
 }
 
-/// A two-symbol cell: the bits of both codes in byte 0, the symbols in bytes 1 and 2, and bit 31 set for two symbols.
-/// A shift by the cell shifts by its bits, and a shift of the cell by 31 gives the symbols after the first.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "the codes of a cell take at most 11 bits"
-)]
-const fn pair(first: u8, second: Option<u8>, bits: usize) -> u32 {
-    let (two, second) = match second {
-        Some(second) => (0x80, second),
-        None => (0, 0),
-    };
-    u32::from_le_bytes([bits as u8, first, second, two])
-}
+/// The cells of the two-symbol table. Only this module makes a cell, so each cell has a count of at most 2.
+mod pair {
+    /// A two-symbol cell: the bits of its codes in byte 0, its symbols in bytes 1 and 2, and their count in byte 3.
+    /// A shift by the cell shifts by its bits. A kernel moves its output by the count.
+    #[derive(Clone, Copy, Debug)]
+    #[repr(transparent)]
+    pub(super) struct Pair(u32);
 
-/// The symbols of a two-symbol cell, and their count: 1 or 2 for any cell.
-const fn symbols(cell: u32) -> ([u8; 2], usize) {
-    let [_, first, second, _] = cell.to_le_bytes();
-    ([first, second], 1 + (cell >> 31) as usize)
+    impl Pair {
+        /// The cell of no code, with no symbol.
+        pub(super) const EMPTY: Self = Self(0);
+
+        /// The cell of one code, or of two codes that take `bits` together.
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the codes of a cell take at most 11 bits"
+        )]
+        pub(super) const fn new(first: u8, second: Option<u8>, bits: usize) -> Self {
+            let (second, count) = match second {
+                Some(second) => (second, 2),
+                None => (0, 1),
+            };
+            Self(u32::from_le_bytes([bits as u8, first, second, count]))
+        }
+
+        /// The bits of the codes.
+        pub(super) const fn bits(self) -> u32 {
+            self.0 & 0xff
+        }
+
+        /// The symbols, and their count: at most 2.
+        pub(super) const fn symbols(self) -> ([u8; 2], usize) {
+            let [_, first, second, count] = self.0.to_le_bytes();
+            ([first, second], count as usize)
+        }
+    }
 }
+use pair::Pair;
 
 /// Give each symbol the `2^(11 - bits)` cells of its code, alone or as the second symbol after `first`. Most runs
 /// have 1 to 8 cells, and each of these lengths has its own loop of fixed-width stores.
 #[cfg_attr(target_arch = "x86_64", inline(always))]
-fn fill_pairs(cells: &mut [u32], symbols: &[u8], bits: usize, first: Option<u8>) {
+fn fill_pairs(cells: &mut [Pair], symbols: &[u8], bits: usize, first: Option<u8>) {
     let cell = |symbol: u8| match first {
-        Some(first) => pair(first, Some(symbol), bits),
-        None => pair(symbol, None, bits),
+        Some(first) => Pair::new(first, Some(symbol), bits),
+        None => Pair::new(symbol, None, bits),
     };
     match usize::from(HUFF_BITS) - bits {
         0 => runs::<1>(cells, symbols, cell),
@@ -568,7 +587,7 @@ fn fill_pairs(cells: &mut [u32], symbols: &[u8], bits: usize, first: Option<u8>)
 
 /// Give each symbol `R` cells.
 #[inline(always)]
-fn runs<const R: usize>(cells: &mut [u32], symbols: &[u8], cell: impl Fn(u8) -> u32) {
+fn runs<const R: usize>(cells: &mut [Pair], symbols: &[u8], cell: impl Fn(u8) -> Pair) {
     for (cells, &symbol) in cells.as_chunks_mut::<R>().0.iter_mut().zip(symbols) {
         *cells = [cell(symbol); R];
     }
@@ -761,45 +780,39 @@ pub(super) struct Huffman {
     /// The symbol in the high byte and the code length in the low byte, so that runs of cells take wide stores.
     entries: [u16; 1 << HUFF_BITS],
     /// The cells of `pair`.
-    pairs: [u32; 1 << HUFF_BITS],
+    pairs: [Pair; 1 << HUFF_BITS],
     /// The code length of each symbol: the last literal of a stream reads only its own bits from a pair.
     lengths: [u8; 256],
 }
 
-/// libzstd's `algoTime`: the table build time and the decode time per 256 bytes of the one-symbol and two-symbol
-/// tables, by the compressed share of the literals in sixteenths.
-const ALGO_TIME: [[(usize, usize); 2]; 16] = [
-    [(0, 0), (1, 1)],
-    [(0, 0), (1, 1)],
-    [(150, 216), (381, 119)],
-    [(170, 205), (514, 112)],
-    [(177, 199), (539, 110)],
-    [(197, 194), (644, 107)],
-    [(221, 192), (735, 107)],
-    [(256, 189), (881, 106)],
-    [(359, 188), (1167, 109)],
-    [(582, 187), (1570, 114)],
-    [(688, 187), (1712, 122)],
-    [(825, 186), (1965, 136)],
-    [(976, 185), (2131, 150)],
-    [(1180, 186), (2070, 175)],
-    [(1377, 185), (1731, 202)],
-    [(1412, 185), (1695, 202)],
+/// The least literals for which the two-symbol table takes less time than the one-symbol table, by the compressed
+/// share of the literals in sixteenths. The two-symbol table takes about 1.3 µs more to build, and a lookup gives
+/// fewer second symbols as the share grows. The counts for shares up to 11 are those of libzstd's `algoTime`, which
+/// the AArch64 kernels reproduce on Graviton4. From share 12 on, a lookup of these kernels gives too few second
+/// symbols to pay for the build of a small table.
+#[cfg(not(target_arch = "x86_64"))]
+const PAIRS_LEAST: [usize; 16] = [
+    NEVER, NEVER, 768, 1280, 1280, 1536, 1792, 2304, 3072, 3840, 4608, 6912, 16384, 44544, NEVER, NEVER,
 ];
 
-/// libzstd's `HUF_selectDecoder`: the two-symbol table pays for its build when the literals compress well enough.
+/// The x86-64 kernel reads each field of a two-symbol cell with its own load, so a lookup costs more against a
+/// one-symbol lookup than on AArch64. The counts from share 8 on are the measured points of equal time on Xeon 6975P-C.
+#[cfg(target_arch = "x86_64")]
+const PAIRS_LEAST: [usize; 16] = [
+    NEVER, NEVER, 768, 1280, 1280, 1536, 1792, 2304, 8192, 5632, 7680, 14336, NEVER, NEVER, NEVER, NEVER,
+];
+
+/// No count of literals: the one-symbol table takes less time for each count.
+const NEVER: usize = usize::MAX;
+
+/// The two-symbol table pays for its build when the literals compress well enough and there are enough of them.
 pub(super) fn choose_pairs(regenerated: usize, compressed: usize) -> bool {
     let share = if compressed >= regenerated {
         15
     } else {
         compressed * 16 / regenerated
     };
-    let blocks = regenerated >> 8;
-    let time = |(build, decode): (usize, usize)| build + decode * blocks;
-    let single = time(ALGO_TIME[share][0]);
-    let double = time(ALGO_TIME[share][1]);
-    // A small advantage to the smaller table.
-    double + (double >> 5) < single
+    regenerated >= PAIRS_LEAST[share]
 }
 
 /// The eight stream bytes at `at`, the word of a four-stream loop.
@@ -886,7 +899,7 @@ impl Huffman {
         log: 0,
         double: false,
         entries: [0; 1 << HUFF_BITS],
-        pairs: [0; 1 << HUFF_BITS],
+        pairs: [Pair::EMPTY; 1 << HUFF_BITS],
         lengths: [0; 256],
     };
 
@@ -1044,7 +1057,7 @@ impl Huffman {
             let rank = &ranks[bits];
             for (cells, &first) in self.pairs[ranks[0][w]..].chunks_mut(1 << (LOG - bits)).zip(symbols(w)) {
                 if lightest > 1 {
-                    cells[..rank[lightest]].fill(pair(first, None, bits));
+                    cells[..rank[lightest]].fill(Pair::new(first, None, bits));
                 }
                 for second in lightest..=max_weight {
                     fill_pairs(
@@ -1331,9 +1344,8 @@ impl Huffman {
                     for ((bits, chunk), at) in bits.iter_mut().zip(&mut chunks).zip(&mut at) {
                         let index = usize::try_from(*bits >> shift).unwrap_or(0) & ((1 << HUFF_BITS) - 1);
                         let cell = self.pairs[index];
-                        // The low six bits of the cell are the bits of its codes.
-                        *bits = bits.wrapping_shl(cell);
-                        let (pair, count) = symbols(cell);
+                        *bits = bits.wrapping_shl(cell.bits());
+                        let (pair, count) = cell.symbols();
                         // Four lookups write at most eight bytes, so the clamp keeps the value.
                         let here = (*at).min(8);
                         chunk[here..here + 2].copy_from_slice(&pair);
@@ -1380,15 +1392,15 @@ impl Huffman {
                     break;
                 }
                 let cell = lookup(&bits);
-                bits.used = bits.used.wrapping_add(cell & 0xff);
-                let (pair, count) = symbols(cell);
+                bits.used = bits.used.wrapping_add(cell.bits());
+                let (pair, count) = cell.symbols();
                 out[at..at + 2].copy_from_slice(&pair);
                 at += count;
             }
         }
         if at < out.len() {
             bits.reload();
-            let ([first, _], _) = symbols(lookup(&bits));
+            let ([first, _], _) = lookup(&bits).symbols();
             bits.used = bits.used.wrapping_add(u32::from(self.lengths[usize::from(first)]));
             out[at] = first;
         }

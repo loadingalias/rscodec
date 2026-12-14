@@ -8,7 +8,7 @@
 
 use core::arch::asm;
 
-use super::Lanes;
+use super::{Lanes, Pair};
 
 /// Each AArch64 CPU runs the kernels.
 pub(super) const fn available() -> bool {
@@ -236,11 +236,11 @@ pub(super) fn singles(
     rounds - left
 }
 
-/// Lookup `$j` of stream `$k` in a round of the two-symbol loop: two bytes written at `$j` after the output position,
-/// which then moves by the symbols after the first, 0 or 1. The cell holds the bits of its codes in byte 0, the symbols
-/// in bytes 1 and 2, and bit 31 for two symbols.
+/// A lookup of stream `$k` in a round of the two-symbol loop: two bytes written at the output position, which then
+/// moves by the count of the cell. The cell holds the bits of its codes in byte 0, the symbols in bytes 1 and 2, and
+/// their count in byte 3.
 macro_rules! pair {
-    ($k:literal, $j:literal) => {
+    ($k:literal) => {
         concat!(
             "   lsr {t0}, {b",
             $k,
@@ -252,16 +252,14 @@ macro_rules! pair {
             $k,
             "}, {t1}
                 lsr {t0:w}, {t1:w}, #8
-                sturh {t0:w}, [{o",
+                strh {t0:w}, [{o",
             $k,
-            "}, #",
-            $j,
-            "]
+            "}]
                 add {o",
             $k,
             "}, {o",
             $k,
-            "}, {t1}, lsr #31
+            "}, {t1}, lsr #24
             "
         )
     };
@@ -269,7 +267,7 @@ macro_rules! pair {
 
 /// The second lookup of a round of the two-symbol loop: it reads the old word and shifts both words.
 macro_rules! pair_both {
-    ($k:literal, $j:literal) => {
+    ($k:literal) => {
         concat!(
             "   lsr {t0}, {b",
             $k,
@@ -286,16 +284,14 @@ macro_rules! pair_both {
             $k,
             "}, {t1}
                 lsr {t0:w}, {t1:w}, #8
-                sturh {t0:w}, [{o",
+                strh {t0:w}, [{o",
             $k,
-            "}, #",
-            $j,
-            "]
+            "}]
                 add {o",
             $k,
             "}, {o",
             $k,
-            "}, {t1}, lsr #31
+            "}, {t1}, lsr #24
             "
         )
     };
@@ -303,7 +299,7 @@ macro_rules! pair_both {
 
 /// The last lookup of a round of the two-symbol loop: the next word shifted by its bits becomes the word.
 macro_rules! pair_last {
-    ($k:literal, $j:literal) => {
+    ($k:literal) => {
         concat!(
             "   lsr {t0}, {b",
             $k,
@@ -315,16 +311,14 @@ macro_rules! pair_last {
             $k,
             "}, {t1}
                 lsr {t0:w}, {t1:w}, #8
-                sturh {t0:w}, [{o",
+                strh {t0:w}, [{o",
             $k,
-            "}, #",
-            $j,
-            "]
+            "}]
                 add {o",
             $k,
             "}, {o",
             $k,
-            "}, {t1}, lsr #31
+            "}, {t1}, lsr #24
             "
         )
     };
@@ -337,7 +331,7 @@ macro_rules! pair_last {
     reason = "the kernel reads the streams and the table and writes the outputs, within the room it checks"
 )]
 pub(super) fn pairs(
-    table: &[u32; 2048],
+    table: &[Pair; 2048],
     mut lanes: Lanes<'_, '_>,
     outs: [&mut [u8]; 4],
     ops: &mut [usize; 4],
@@ -351,20 +345,16 @@ pub(super) fn pairs(
     let starts = outs.map(<[u8]>::as_mut_ptr);
     let [mut o0, mut o1, mut o2, mut o3] = starts;
     // SAFETY: the shift of 53 keeps each index below 2048, the table's length. The streams move as in `singles`, and
-    // `Lanes::words` checked 7 bytes for each round below each word. Lookup `j` of a round writes 2 bytes at `j` after
-    // its output position, which each earlier lookup moved by 0 or 1 for any cell. So a round writes at most to its
-    // byte `2 + 2 + 2`, inside the 6 bytes of each round, and then moves the position by 3: at most 6 bytes.
+    // `Lanes::words` checked 7 bytes for each round below each word. A lookup writes 2 bytes at its output position
+    // and moves it by the count of its cell, at most 2 for any `Pair`. So a round writes and moves inside the 6 bytes
+    // of each round.
     unsafe {
         asm!(
             "2:",
-            each!(pair, "0"),
+            each!(pair),
             each!(ahead),
-            each!(pair_both, "1"),
-            each!(pair_last, "2"),
-            "   add {o0}, {o0}, #3",
-            "   add {o1}, {o1}, #3",
-            "   add {o2}, {o2}, #3",
-            "   add {o3}, {o3}, #3",
+            each!(pair_both),
+            each!(pair_last),
             "   subs {rounds}, {rounds}, #1",
             "   b.ne 2b",
             b0 = inout(reg) b0,
@@ -384,7 +374,7 @@ pub(super) fn pairs(
             w2 = out(reg) _,
             w3 = out(reg) _,
             rounds = inout(reg) rounds => _,
-            table = in(reg) table.as_ptr(),
+            table = in(reg) table.as_ptr().cast::<u32>(),
             t0 = out(reg) _,
             t1 = out(reg) _,
             options(nostack),
