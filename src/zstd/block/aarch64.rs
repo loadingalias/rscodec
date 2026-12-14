@@ -240,7 +240,8 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             "   .endif",
             "   cmp {val}, #32",
             "   b.lo 25f",
-            // A distance of 32 or more: 32 bytes on one path, then 16-byte steps.
+            // A distance of 32 or more: 32 bytes on one path, then 32-byte steps. A step of 16 gives the loop twice
+            // as many lengths to predict.
             "   ldp q0, q1, [{t2}]",
             "   stp q0, q1, [{t0}]",
             "   cmp {len}, #32",
@@ -248,8 +249,8 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             "   add {t2}, {t2}, #32",
             "   add {t3}, {t0}, #32",
             "21:",
-            "   ldr q0, [{t2}], #16",
-            "   str q0, [{t3}], #16",
+            "   ldp q0, q1, [{t2}], #32",
+            "   stp q0, q1, [{t3}], #32",
             "   cmp {t3}, {t1}",
             "   b.lo 21b",
             "   b 39f",

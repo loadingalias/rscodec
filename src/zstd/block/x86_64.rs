@@ -234,8 +234,8 @@ pub(super) fn sequences<const STRAIGHT: bool>(
     // length take at most 47 of them. The first reload runs when fewer than 26 would remain after the literal length,
     // and the states take at most 26, so each read stays inside the word. The two reloads move back at most 6 and 8
     // bytes, so each stream load lies in the block, and `ip` only falls. A literal
-    // copy reads 16 bytes at `lit <= lend`, then 32-byte steps up to `lit + n + 31` after it checked
-    // `lit + n <= lend`, inside the literal slice. The output steps write up to 32 bytes past a match start or 31
+    // copy reads 32 bytes at `lit <= lend`, then 32-byte steps up to `lit + n + 31` after it checked
+    // `lit + n <= lend`, inside the literal slice. The output steps write up to 32 bytes past the output position or a match start, or 31
     // past a match start or end, inside the `WILD` room after `limit`, which `Cursor::new` checked against the buffer, because
     // `end <= limit` and a match has at least 3 bytes. A match reads from `start - distance >= base`: the signed
     // comparison also refuses a distance above the address of the start. Each copy step reads bytes before its write,
@@ -303,13 +303,16 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             "   lea rdx, [rax + rbp]",
             "   cmp rdx, qword ptr [rsp + {LIMIT}]",
             "   ja 82f",
-            // The first 16 literals need no check: 16 bytes follow each literal position.
+            // The first 32 literals on one path, with no check: 32 bytes follow each literal position. A branch at 16
+            // mispredicts on literal runs near that length.
             "   movups xmm0, xmmword ptr [rsi]",
+            "   movups xmm1, xmmword ptr [rsi + 16]",
             "   movups xmmword ptr [rdi], xmm0",
+            "   movups xmmword ptr [rdi + 16], xmm1",
             "   add rsi, rbx",
             "   cmp rsi, qword ptr [rsp + {LEND}]",
             "   ja 84f",
-            "   cmp rbx, 16",
+            "   cmp rbx, 32",
             "   ja 60f",
             "20:",
             // The match source in `rbx`.
@@ -323,7 +326,8 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             "   .endif",
             "   cmp r14, 32",
             "   jb 26f",
-            // A distance of 32 or more: 32 bytes on one path, then 16-byte steps.
+            // A distance of 32 or more: 32 bytes on one path, then 32-byte steps. A step of 16 gives the loop twice
+            // as many lengths to predict.
             "   movups xmm0, xmmword ptr [rbx]",
             "   movups xmm1, xmmword ptr [rbx + 16]",
             "   movups xmmword ptr [rax], xmm0",
@@ -368,11 +372,20 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             "   mov qword ptr [rsp + {R1}], r14",
             "   mov r14, rdx",
             "   jmp 15b",
-            // More than 16 bytes after a distance of 32 or more.
+            // More than 32 bytes of a match from 32 bytes back or more.
             "25:",
             "   add rbx, 32",
             "   add rax, 32",
-            "   jmp 27f",
+            "28:",
+            "   movups xmm0, xmmword ptr [rbx]",
+            "   movups xmm1, xmmword ptr [rbx + 16]",
+            "   movups xmmword ptr [rax], xmm0",
+            "   movups xmmword ptr [rax + 16], xmm1",
+            "   add rbx, 32",
+            "   add rax, 32",
+            "   cmp rax, rdi",
+            "   jb 28b",
+            "   jmp 39b",
             "26:",
             "   cmp r14, 16",
             "   jb 30f",
@@ -419,11 +432,10 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             "   cmp rax, rdi",
             "   jb 31b",
             "   jmp 39b",
-            // More than 16 literals, in 32-byte steps, so that a run of up to 48 takes one step: `rsi` and `rax` are
-            // the ends of the literals and of their copy.
+            // More than 32 literals, in 32-byte steps: `rsi` and `rax` are the ends of the literals and of their copy.
             "60:",
             "   neg rbx",
-            "   add rbx, 16",
+            "   add rbx, 32",
             "61:",
             "   movups xmm0, xmmword ptr [rsi + rbx]",
             "   movups xmm1, xmmword ptr [rsi + rbx + 16]",
