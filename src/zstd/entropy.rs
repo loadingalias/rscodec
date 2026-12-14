@@ -1193,17 +1193,17 @@ impl Huffman {
         // A kernel counts its own rounds from the words, so a short stream enters it once.
         #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
         if kernel::available() {
-            let rounds = outs.iter().map(|out| out.len() / 5).min().unwrap_or(0);
+            let rounds = outs.iter().map(|out| out.len() / kernel::ROUND).min().unwrap_or(0);
             if rounds != 0 {
                 let lanes = Lanes {
                     sections: [section; 4],
                     ip: &mut ip,
                     bits: &mut bits,
                 };
-                let heads = outs.each_mut().map(|out| &mut out[..5 * rounds]);
+                let heads = outs.each_mut().map(|out| &mut out[..kernel::ROUND * rounds]);
                 let done = kernel::singles(&self.entries, self.log, lanes, heads, rounds);
                 for out in outs.iter_mut() {
-                    *out = &mut core::mem::take(out)[5 * done..];
+                    *out = &mut core::mem::take(out)[kernel::ROUND * done..];
                 }
             }
             return streams.readers(ip, bits.map(u64::trailing_zeros));
@@ -1269,11 +1269,16 @@ impl Huffman {
         // The position and the word of each stream that left the loop. Its output position stays.
         let mut parked = [None; 4];
         let mut scratch = [[0u8; 10 * PARK]; 4];
+        // The output bytes that a round needs: two for each lookup, and a kernel has its own count of lookups.
+        #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+        let room = if kernel::available() { kernel::PAIRS_ROOM } else { 10 };
+        #[cfg(not(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64")))]
+        let room = 10;
         loop {
             let mut rounds = usize::MAX;
             for k in 0..4 {
                 if parked[k].is_none() {
-                    let own = (ip[k] / 7).min((outs[k].len() - op[k]) / 10);
+                    let own = (ip[k] / 7).min((outs[k].len() - op[k]) / room);
                     if own == 0 {
                         parked[k] = Some((ip[k], bits[k]));
                         sections[k] = &PARKED;

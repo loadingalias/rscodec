@@ -1,13 +1,24 @@
-//! The x86-64 kernels of the four-stream Huffman loops, for a CPU with BMI2. Each runs rounds of the portable loop,
-//! with the same reads and writes: each stream decodes five lookups, then moves back by the whole bytes that it read
-//! and loads eight bytes. A set bit below the loaded bytes counts the bits read.
+//! The x86-64 kernels of the four-stream Huffman loops, for a CPU with BMI2. Each decodes the symbols of the portable
+//! loop in the same order, with the same tables. A set bit below the loaded bytes of a word counts the bits read.
 //!
-//! A kernel holds 15 values in registers. Rust does not lend `rbx` and `rbp` to `asm!`, so each kernel saves them,
-//! takes its values from a frame, and counts its rounds on the stack.
+//! A stream waits on each lookup in turn: the bits of a symbol give the place of the next. A reload after the
+//! lookups of a round adds its load to that wait. So a round has three lookups, and the next word of a stream loads
+//! after the first: the other two lookups read the old word and also shift the new one. A word then has at most 29
+//! bits read at the start of a round and 62 at its end.
+//!
+//! A kernel holds 15 values in registers: a scratch value, the four words, the four next words, the four outputs, the
+//! table, and the shift or a second scratch value. Rust does not lend `rbx` and `rbp` to `asm!`, so each kernel saves
+//! them. The place of each word is on the stack, as the address of its first bit, and so is the round count.
 
 use core::{arch::asm, mem::offset_of};
 
 use super::Lanes;
+
+/// The symbols of a round of the one-symbol loop, and the lookups of a round of the two-symbol loop.
+pub(super) const ROUND: usize = 3;
+
+/// The output bytes that a round of the two-symbol loop needs: each lookup writes two bytes and keeps one or two.
+pub(super) const PAIRS_ROOM: usize = 2 * ROUND;
 
 /// The CPU runs the kernels.
 pub(super) fn available() -> bool {
@@ -30,63 +41,49 @@ struct Frame {
     base: *const u8,
 }
 
-/// Saves `rbx` and `rbp`, then the frame at `[rsp + 8]` and the round count at `[rsp]`.
-macro_rules! enter {
-    () => {
-        "   push rbx
-            push rbp
-            push rax
-            push qword ptr [rax + {ROUNDS}]
-        "
-    };
-}
-
-/// One round less. At the last, takes the frame back into `rax`.
-macro_rules! next {
-    () => {
-        "   dec qword ptr [rsp]
-            jnz 2b
-            pop rax
-            pop rax
-        "
-    };
-}
-
-/// Moves the stream of word `$b` at `$p` back by the whole bytes read, at most 7, and loads its word with the
-/// counting bit. `$d` is the low half of `$b`.
-macro_rules! reload {
-    ($b:literal, $d:literal, $p:literal) => {
+/// Moves the stream of word `$b` back by the whole bytes that the word has read, and loads its next word `$w` with
+/// the counting bit, shifted by the other bits read. `$q` is the stack slot with the address of the first bit of the
+/// word. The mask keeps the step at most 7 bytes for any count, also the count that `tzcnt` gives for a zero word on a
+/// CPU that runs it as `bsf`.
+macro_rules! ahead {
+    ($b:literal, $w:literal, $q:literal) => {
         concat!(
             "   tzcnt rax, ",
             $b,
             "
+                and eax, 63
                 mov ",
-            $d,
-            ", eax
-                shr ",
-            $d,
-            ", 3
-                and ",
-            $d,
-            ", 7
-                sub ",
-            $p,
-            ", ",
-            $b,
-            "
-                and eax, 7
-                mov ",
-            $b,
+            $w,
             ", qword ptr [",
-            $p,
+            $q,
+            "]
+                sub ",
+            $w,
+            ", rax
+                and eax, 7
+                add ",
+            $w,
+            ", rax
+                mov qword ptr [",
+            $q,
+            "], ",
+            $w,
+            "
+                shr ",
+            $w,
+            ", 3
+                mov ",
+            $w,
+            ", qword ptr [",
+            $w,
             "]
                 or ",
-            $b,
+            $w,
             ", 1
                 shlx ",
-            $b,
+            $w,
             ", ",
-            $b,
+            $w,
             ", rax
             "
         )
@@ -118,21 +115,61 @@ macro_rules! single {
     };
 }
 
-/// The lookups of one symbol position in the four streams, so that their chains overlap.
-macro_rules! singles {
-    ($j:literal) => {
+/// The second lookup of a round: it reads the old word `$b` and shifts both words.
+macro_rules! single_both {
+    ($b:literal, $w:literal, $o:literal, $j:literal) => {
         concat!(
-            single!("rcx", "rsi", $j),
-            single!("rdx", "rdi", $j),
-            single!("r8", "rbp", $j),
-            single!("r9", "rbx", $j)
+            "   shrx rax, ",
+            $b,
+            ", r15
+                movzx eax, word ptr [r14 + rax*2]
+                shlx ",
+            $b,
+            ", ",
+            $b,
+            ", rax
+                shlx ",
+            $w,
+            ", ",
+            $w,
+            ", rax
+                mov byte ptr [",
+            $o,
+            " + ",
+            $j,
+            "], ah
+            "
         )
     };
 }
 
-/// Runs at most `rounds` rounds of the one-symbol loop, and returns the rounds that ran. Each output has `5 * rounds`
-/// bytes, and the four words lie in one section. The kernel runs in passes: a pass takes one round for each 8 bytes
-/// between the lowest word and the section start, so a frame with short streams enters the kernel once.
+/// The last lookup of a round: it reads the old word, and the next word shifted by its bits becomes the word.
+macro_rules! single_last {
+    ($b:literal, $w:literal, $o:literal, $j:literal) => {
+        concat!(
+            "   shrx rax, ",
+            $b,
+            ", r15
+                movzx eax, word ptr [r14 + rax*2]
+                shlx ",
+            $b,
+            ", ",
+            $w,
+            ", rax
+                mov byte ptr [",
+            $o,
+            " + ",
+            $j,
+            "], ah
+            "
+        )
+    };
+}
+
+/// Runs at most `rounds` rounds of the one-symbol loop, and returns the rounds that ran. Each output has
+/// `ROUND * rounds` bytes, and the four words lie in one section. The kernel runs in passes: a pass takes one round
+/// for each 8 bytes between the lowest word and the section start, so a frame with short streams enters the kernel
+/// once.
 #[expect(
     unsafe_code,
     reason = "the kernel reads the streams and the table and writes the outputs, within the room it checks"
@@ -146,7 +183,9 @@ pub(super) fn singles(
 ) -> usize {
     let base = lanes.sections[0].as_ptr();
     assert!(available() && (1..=11).contains(&log));
-    assert!(outs.iter().all(|out| out.len() >= 5 * rounds));
+    assert!(outs.iter().all(|out| out.len() >= ROUND * rounds));
+    // A word that the portable loop or a kernel leaves has at most 29 bits read.
+    assert!(lanes.bits.iter().all(|bits| bits.trailing_zeros() <= 29));
     assert!(
         lanes
             .sections
@@ -163,19 +202,31 @@ pub(super) fn singles(
         base,
     };
     // SAFETY: the CPU has BMI2. The shift of at least 53 keeps each index below 2048, the table's length. A round
-    // moves its word back by `(count >> 3) & 7` bytes, at most 7 for any table and any count, also the count that
-    // `tzcnt` gives for a zero word on a CPU that runs it as `bsf`. `Lanes::words` checked that the section holds the
-    // 8 bytes of each word, and a word only moves back. A pass starts with each word at the section start or above
-    // it, and takes one round for each 8 bytes between the lowest word and that start, so each word stays there and
-    // each load lies in the section. A round writes the 5 bytes at the round's offset of each output. The passes run
-    // at most `rounds` rounds, and each output has `5 * rounds` bytes. The stack holds the rounds of the pass at
-    // `[rsp]`, the rounds left at `[rsp + 8]`, the section start at `[rsp + 16]`, and the frame at `[rsp + 24]`. The
-    // kernel restores `rbx`, `rbp`, and the stack pointer.
+    // moves its word back once, by the whole bytes of a count that the mask keeps below 64: at most 7 bytes for any
+    // table. `Lanes::words` checked that the section holds the 8 bytes of each word, and a word only moves back. A pass
+    // starts with each word at the section start or above it, and takes one round for each 8 bytes between the lowest
+    // word and that start, so each word stays there and each load lies in the section. A round writes the 3 bytes at
+    // the round's offset of each output. The passes run at most `rounds` rounds, and each output has `ROUND * rounds`
+    // bytes. The stack holds the rounds of the pass at `[rsp]`, the rounds left at `[rsp + 8]`, the section start at
+    // `[rsp + 16]`, eight times the address of each word from `[rsp + 24]`, and the frame at `[rsp + 56]`. A user
+    // address is below 2^56, so eight times it is exact. The kernel restores `rbx`, `rbp`, and the stack pointer.
     unsafe {
         asm!(
             "   push rbx",
             "   push rbp",
             "   push rax",
+            "   mov rcx, qword ptr [rax + {WORDS} + 24]",
+            "   shl rcx, 3",
+            "   push rcx",
+            "   mov rcx, qword ptr [rax + {WORDS} + 16]",
+            "   shl rcx, 3",
+            "   push rcx",
+            "   mov rcx, qword ptr [rax + {WORDS} + 8]",
+            "   shl rcx, 3",
+            "   push rcx",
+            "   mov rcx, qword ptr [rax + {WORDS}]",
+            "   shl rcx, 3",
+            "   push rcx",
             "   push qword ptr [rax + {BASE}]",
             "   push qword ptr [rax + {ROUNDS}]",
             "   push rax",
@@ -183,10 +234,6 @@ pub(super) fn singles(
             "   mov rdx, qword ptr [rax + {BITS} + 8]",
             "   mov r8, qword ptr [rax + {BITS} + 16]",
             "   mov r9, qword ptr [rax + {BITS} + 24]",
-            "   mov r10, qword ptr [rax + {WORDS}]",
-            "   mov r11, qword ptr [rax + {WORDS} + 8]",
-            "   mov r12, qword ptr [rax + {WORDS} + 16]",
-            "   mov r13, qword ptr [rax + {WORDS} + 24]",
             "   mov rsi, qword ptr [rax + {OUTS}]",
             "   mov rdi, qword ptr [rax + {OUTS} + 8]",
             "   mov rbp, qword ptr [rax + {OUTS} + 16]",
@@ -195,13 +242,14 @@ pub(super) fn singles(
             "   mov r15, qword ptr [rax + {SHIFT}]",
             // The rounds of a pass, from the lowest word and the rounds left.
             "2:",
-            "   mov rax, r10",
-            "   cmp rax, r11",
-            "   cmova rax, r11",
-            "   cmp rax, r12",
-            "   cmova rax, r12",
-            "   cmp rax, r13",
-            "   cmova rax, r13",
+            "   mov rax, qword ptr [rsp + 24]",
+            "   cmp rax, qword ptr [rsp + 32]",
+            "   cmova rax, qword ptr [rsp + 32]",
+            "   cmp rax, qword ptr [rsp + 40]",
+            "   cmova rax, qword ptr [rsp + 40]",
+            "   cmp rax, qword ptr [rsp + 48]",
+            "   cmova rax, qword ptr [rsp + 48]",
+            "   shr rax, 3",
             "   sub rax, qword ptr [rsp + 16]",
             "   shr rax, 3",
             "   cmp rax, qword ptr [rsp + 8]",
@@ -212,35 +260,50 @@ pub(super) fn singles(
             "   mov qword ptr [rsp], rax",
             "   .p2align 4",
             "3:",
-            singles!("0"),
-            singles!("1"),
-            singles!("2"),
-            singles!("3"),
-            singles!("4"),
-            reload!("rcx", "ecx", "r10"),
-            reload!("rdx", "edx", "r11"),
-            reload!("r8", "r8d", "r12"),
-            reload!("r9", "r9d", "r13"),
-            "   add rsi, 5",
-            "   add rdi, 5",
-            "   add rbp, 5",
-            "   add rbx, 5",
+            single!("rcx", "rsi", "0"),
+            single!("rdx", "rdi", "0"),
+            single!("r8", "rbp", "0"),
+            single!("r9", "rbx", "0"),
+            ahead!("rcx", "r10", "rsp + 24"),
+            ahead!("rdx", "r11", "rsp + 32"),
+            ahead!("r8", "r12", "rsp + 40"),
+            ahead!("r9", "r13", "rsp + 48"),
+            single_both!("rcx", "r10", "rsi", "1"),
+            single_both!("rdx", "r11", "rdi", "1"),
+            single_both!("r8", "r12", "rbp", "1"),
+            single_both!("r9", "r13", "rbx", "1"),
+            single_last!("rcx", "r10", "rsi", "2"),
+            single_last!("rdx", "r11", "rdi", "2"),
+            single_last!("r8", "r12", "rbp", "2"),
+            single_last!("r9", "r13", "rbx", "2"),
+            "   add rsi, 3",
+            "   add rdi, 3",
+            "   add rbp, 3",
+            "   add rbx, 3",
             "   dec qword ptr [rsp]",
             "   jnz 3b",
             "   jmp 2b",
             "9:",
-            "   mov rax, qword ptr [rsp + 24]",
+            "   mov rax, qword ptr [rsp + 56]",
             "   mov qword ptr [rax + {BITS}], rcx",
             "   mov qword ptr [rax + {BITS} + 8], rdx",
             "   mov qword ptr [rax + {BITS} + 16], r8",
             "   mov qword ptr [rax + {BITS} + 24], r9",
-            "   mov qword ptr [rax + {WORDS}], r10",
-            "   mov qword ptr [rax + {WORDS} + 8], r11",
-            "   mov qword ptr [rax + {WORDS} + 16], r12",
-            "   mov qword ptr [rax + {WORDS} + 24], r13",
+            "   mov rcx, qword ptr [rsp + 24]",
+            "   shr rcx, 3",
+            "   mov qword ptr [rax + {WORDS}], rcx",
+            "   mov rcx, qword ptr [rsp + 32]",
+            "   shr rcx, 3",
+            "   mov qword ptr [rax + {WORDS} + 8], rcx",
+            "   mov rcx, qword ptr [rsp + 40]",
+            "   shr rcx, 3",
+            "   mov qword ptr [rax + {WORDS} + 16], rcx",
+            "   mov rcx, qword ptr [rsp + 48]",
+            "   shr rcx, 3",
+            "   mov qword ptr [rax + {WORDS} + 24], rcx",
             "   mov rcx, qword ptr [rsp + 8]",
             "   mov qword ptr [rax + {ROUNDS}], rcx",
-            "   add rsp, 32",
+            "   add rsp, 64",
             "   pop rbp",
             "   pop rbx",
             inout("rax") &raw mut frame => _,
@@ -298,19 +361,67 @@ macro_rules! pair {
     };
 }
 
-macro_rules! pairs {
-    () => {
+/// The second lookup of a round of the two-symbol loop: it reads the old word `$b` and shifts both words.
+macro_rules! pair_both {
+    ($b:literal, $w:literal, $o:literal) => {
         concat!(
-            pair!("rdx", "r14"),
-            pair!("rsi", "r15"),
-            pair!("r8", "rbx"),
-            pair!("r9", "rbp")
+            "   mov rax, ",
+            $b,
+            "
+                shr rax, 53
+                mov eax, dword ptr [rdi + rax*4]
+                shlx ",
+            $b,
+            ", ",
+            $b,
+            ", rax
+                shlx ",
+            $w,
+            ", ",
+            $w,
+            ", rax
+                rorx ecx, eax, 8
+                mov word ptr [",
+            $o,
+            "], cx
+                bt eax, 31
+                adc ",
+            $o,
+            ", 1
+            "
         )
     };
 }
 
-/// Runs `rounds` rounds of the two-symbol loop. Each output has `10 * rounds` bytes, and each position moves by the
-/// output that the lookups kept.
+/// The last lookup of a round of the two-symbol loop: the next word shifted by its bits becomes the word.
+macro_rules! pair_last {
+    ($b:literal, $w:literal, $o:literal) => {
+        concat!(
+            "   mov rax, ",
+            $b,
+            "
+                shr rax, 53
+                mov eax, dword ptr [rdi + rax*4]
+                shlx ",
+            $b,
+            ", ",
+            $w,
+            ", rax
+                rorx ecx, eax, 8
+                mov word ptr [",
+            $o,
+            "], cx
+                bt eax, 31
+                adc ",
+            $o,
+            ", 1
+            "
+        )
+    };
+}
+
+/// Runs `rounds` rounds of the two-symbol loop. Each output has `PAIRS_ROOM * rounds` bytes, and each position moves
+/// by the output that the lookups kept.
 #[expect(
     unsafe_code,
     reason = "the kernel reads the streams and the table and writes the outputs, within the room it checks"
@@ -322,7 +433,9 @@ pub(super) fn pairs(
     ops: &mut [usize; 4],
     rounds: usize,
 ) {
-    assert!(available() && rounds > 0 && outs.iter().all(|out| out.len() >= 10 * rounds));
+    assert!(available() && rounds > 0 && outs.iter().all(|out| out.len() >= PAIRS_ROOM * rounds));
+    // A word that the portable loop or a kernel leaves has at most 29 bits read.
+    assert!(lanes.bits.iter().all(|bits| bits.trailing_zeros() <= 29));
     let starts = outs.map(<[u8]>::as_mut_ptr);
     let mut frame = Frame {
         bits: *lanes.bits,
@@ -334,20 +447,33 @@ pub(super) fn pairs(
         base: core::ptr::null(),
     };
     // SAFETY: the CPU has BMI2. The shift of 53 keeps each index below 2048, the table's length. The streams move as
-    // in `singles`. A lookup moves its output by 1 and one bit of its cell, 1 or 2 for any cell, so a round moves it
-    // at most 10 bytes and writes at most 2 bytes past its fourth move, inside the 10 bytes of each round. The kernel
-    // restores `rbx`, `rbp`, and the stack pointer.
+    // in `singles`, and `Lanes::words` checked 7 bytes for each round below each word. A lookup moves its output by 1
+    // and one bit of its cell, 1 or 2 for any cell, so a round moves it at most 6 bytes and writes at most 2 bytes
+    // past its second move, inside the 6 bytes of each round. The stack holds the rounds at `[rsp]`, eight times the
+    // address of each word from `[rsp + 8]`, and the frame at `[rsp + 40]`. The kernel restores `rbx`, `rbp`, and the
+    // stack pointer.
     unsafe {
         asm!(
-            enter!(),
+            "   push rbx",
+            "   push rbp",
+            "   push rax",
+            "   mov rcx, qword ptr [rax + {WORDS} + 24]",
+            "   shl rcx, 3",
+            "   push rcx",
+            "   mov rcx, qword ptr [rax + {WORDS} + 16]",
+            "   shl rcx, 3",
+            "   push rcx",
+            "   mov rcx, qword ptr [rax + {WORDS} + 8]",
+            "   shl rcx, 3",
+            "   push rcx",
+            "   mov rcx, qword ptr [rax + {WORDS}]",
+            "   shl rcx, 3",
+            "   push rcx",
+            "   push qword ptr [rax + {ROUNDS}]",
             "   mov rdx, qword ptr [rax + {BITS}]",
             "   mov rsi, qword ptr [rax + {BITS} + 8]",
             "   mov r8, qword ptr [rax + {BITS} + 16]",
             "   mov r9, qword ptr [rax + {BITS} + 24]",
-            "   mov r10, qword ptr [rax + {WORDS}]",
-            "   mov r11, qword ptr [rax + {WORDS} + 8]",
-            "   mov r12, qword ptr [rax + {WORDS} + 16]",
-            "   mov r13, qword ptr [rax + {WORDS} + 24]",
             "   mov r14, qword ptr [rax + {OUTS}]",
             "   mov r15, qword ptr [rax + {OUTS} + 8]",
             "   mov rbx, qword ptr [rax + {OUTS} + 16]",
@@ -355,28 +481,46 @@ pub(super) fn pairs(
             "   mov rdi, qword ptr [rax + {TABLE}]",
             "   .p2align 4",
             "2:",
-            pairs!(),
-            pairs!(),
-            pairs!(),
-            pairs!(),
-            pairs!(),
-            reload!("rdx", "edx", "r10"),
-            reload!("rsi", "esi", "r11"),
-            reload!("r8", "r8d", "r12"),
-            reload!("r9", "r9d", "r13"),
-            next!(),
+            pair!("rdx", "r14"),
+            pair!("rsi", "r15"),
+            pair!("r8", "rbx"),
+            pair!("r9", "rbp"),
+            ahead!("rdx", "r10", "rsp + 8"),
+            ahead!("rsi", "r11", "rsp + 16"),
+            ahead!("r8", "r12", "rsp + 24"),
+            ahead!("r9", "r13", "rsp + 32"),
+            pair_both!("rdx", "r10", "r14"),
+            pair_both!("rsi", "r11", "r15"),
+            pair_both!("r8", "r12", "rbx"),
+            pair_both!("r9", "r13", "rbp"),
+            pair_last!("rdx", "r10", "r14"),
+            pair_last!("rsi", "r11", "r15"),
+            pair_last!("r8", "r12", "rbx"),
+            pair_last!("r9", "r13", "rbp"),
+            "   dec qword ptr [rsp]",
+            "   jnz 2b",
+            "   mov rax, qword ptr [rsp + 40]",
             "   mov qword ptr [rax + {BITS}], rdx",
             "   mov qword ptr [rax + {BITS} + 8], rsi",
             "   mov qword ptr [rax + {BITS} + 16], r8",
             "   mov qword ptr [rax + {BITS} + 24], r9",
-            "   mov qword ptr [rax + {WORDS}], r10",
-            "   mov qword ptr [rax + {WORDS} + 8], r11",
-            "   mov qword ptr [rax + {WORDS} + 16], r12",
-            "   mov qword ptr [rax + {WORDS} + 24], r13",
+            "   mov rcx, qword ptr [rsp + 8]",
+            "   shr rcx, 3",
+            "   mov qword ptr [rax + {WORDS}], rcx",
+            "   mov rcx, qword ptr [rsp + 16]",
+            "   shr rcx, 3",
+            "   mov qword ptr [rax + {WORDS} + 8], rcx",
+            "   mov rcx, qword ptr [rsp + 24]",
+            "   shr rcx, 3",
+            "   mov qword ptr [rax + {WORDS} + 16], rcx",
+            "   mov rcx, qword ptr [rsp + 32]",
+            "   shr rcx, 3",
+            "   mov qword ptr [rax + {WORDS} + 24], rcx",
             "   mov qword ptr [rax + {OUTS}], r14",
             "   mov qword ptr [rax + {OUTS} + 8], r15",
             "   mov qword ptr [rax + {OUTS} + 16], rbx",
             "   mov qword ptr [rax + {OUTS} + 24], rbp",
+            "   add rsp, 48",
             "   pop rbp",
             "   pop rbx",
             inout("rax") &raw mut frame => _,
