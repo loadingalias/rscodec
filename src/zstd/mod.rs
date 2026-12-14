@@ -12,7 +12,7 @@ use core::fmt;
 use core::hash::Hasher as _;
 use rscrypto::{FastHash, Xxh64, Xxh64Hasher};
 
-const MAGIC: u32 = 0xfd2f_b528;
+const MAGIC: u64 = 0xfd2f_b528;
 const DICTIONARY_MAGIC: u32 = 0xec30_a437;
 const BLOCK_MAX: usize = 128 << 10;
 
@@ -129,19 +129,19 @@ pub enum FrameHeader {
 impl FrameHeader {
     /// Read one header and check its window before using a dictionary or workspace.
     pub fn read(input: &[u8], window_bytes_max: u64) -> Result<Self, Error> {
-        let mut rest = input;
-        let mut field = |n| -> Result<&[u8], Error> {
-            let (bytes, tail) = rest.split_at_checked(n).ok_or(Error {
+        let mut at = 0;
+        let mut field = |n| -> Result<u64, Error> {
+            let value = le(&input[at..], n).ok_or(Error {
                 kind: ErrorKind::Truncated,
                 offset: input.len() as u64,
             })?;
-            rest = tail;
-            Ok(bytes)
+            at += n;
+            Ok(value)
         };
-        match u32::from_le_bytes(padded(field(4)?)) {
+        match field(4)? {
             0x184d_2a50..=0x184d_2a5f => {
                 return Ok(Self::Skippable {
-                    payload_bytes: u32::from_le_bytes(padded(field(4)?)),
+                    payload_bytes: u32::try_from(field(4)?).unwrap_or(u32::MAX),
                 });
             }
             MAGIC => {}
@@ -152,7 +152,7 @@ impl FrameHeader {
                 });
             }
         }
-        let flags = field(1)?[0];
+        let flags = field(1)?.to_le_bytes()[0];
         if flags & 8 != 0 {
             return Err(Error {
                 kind: ErrorKind::Data,
@@ -163,7 +163,7 @@ impl FrameHeader {
         let window = if single {
             0
         } else {
-            let descriptor = u64::from(field(1)?[0]);
+            let descriptor = field(1)?;
             let base = 1u64 << (10 + (descriptor >> 3));
             let size = base + (base >> 3) * (descriptor & 7);
             if size > window_bytes_max {
@@ -174,15 +174,15 @@ impl FrameHeader {
             }
             size
         };
-        let dictionary_id = u32::from_le_bytes(padded(field([0, 1, 2, 4][usize::from(flags & 3)])?));
+        let dictionary_id = u32::try_from(field([0, 1, 2, 4][usize::from(flags & 3)])?).unwrap_or(u32::MAX);
         let n = [usize::from(single), 2, 4, 8][usize::from(flags >> 6)];
         let content_bytes = if n == 0 {
             None
         } else {
-            Some(u64::from_le_bytes(padded(field(n)?)) + if n == 2 { 256 } else { 0 })
+            Some(field(n)? + if n == 2 { 256 } else { 0 })
         };
         let window_bytes = if single { content_bytes.unwrap_or(0) } else { window };
-        let header_bytes = input.len() - rest.len();
+        let header_bytes = at;
         if window_bytes > window_bytes_max {
             return Err(Error {
                 kind: ErrorKind::Window,
@@ -216,10 +216,10 @@ struct Block {
 }
 
 impl Block {
-    fn read(bytes: &[u8], maximum: usize) -> Result<Self, ErrorKind> {
-        let field = u32::from_le_bytes(padded(bytes));
+    /// A block from the three bytes of its header.
+    fn read(field: u32, maximum: usize) -> Result<Self, ErrorKind> {
         let size = (field >> 3) as usize;
-        let kind = (bytes[0] >> 1) & 3;
+        let kind = (field.to_le_bytes()[0] >> 1) & 3;
         if size > maximum || kind == 3 {
             return Err(ErrorKind::Data);
         }
@@ -274,6 +274,22 @@ fn padded<const N: usize>(bytes: &[u8]) -> [u8; N] {
     let mut word = [0; N];
     word[..bytes.len()].copy_from_slice(bytes);
     word
+}
+
+/// The first `n` bytes of `bytes` as a little-endian value, for `n` up to 8, or `None` when fewer bytes are there.
+/// With eight bytes there, one load and a mask give the value. A copy of a variable length into a word makes the
+/// load of that word wait on the copy.
+fn le(bytes: &[u8], n: usize) -> Option<u64> {
+    let n = n.min(8);
+    match bytes.first_chunk::<8>() {
+        Some(word) => {
+            let mask = u64::MAX
+                .checked_shr(64 - 8 * u32::try_from(n).unwrap_or(8))
+                .unwrap_or(0);
+            Some(u64::from_le_bytes(*word) & mask)
+        }
+        None => Some(u64::from_le_bytes(padded(bytes.get(..n)?))),
+    }
 }
 
 fn take<'a>(input: &mut &'a [u8], n: usize) -> Result<&'a [u8], ErrorKind> {
@@ -373,7 +389,9 @@ impl Decoder {
         loop {
             let offset = (input.len() - rest.len()) as u64;
             let here = |kind| Error { kind, offset };
-            let block = Block::read(take(&mut rest, 3).map_err(|_| truncated)?, out.maximum).map_err(here)?;
+            let field = le(rest, 3).ok_or(truncated)?;
+            rest = &rest[3..];
+            let block = Block::read(u32::try_from(field).unwrap_or(u32::MAX), out.maximum).map_err(here)?;
             let body = take(&mut rest, block.encoded()).map_err(|_| truncated)?;
             work.charge(3 + body.len()).map_err(here)?;
             out.start = out.pos;

@@ -1,6 +1,7 @@
 use super::{
     Block, Decoder, Dictionary, Error, ErrorKind, FrameHeader, Limits, Work,
     block::{Output, WILD},
+    le, padded,
 };
 use crate::stream::{Progress, Status};
 use core::hash::Hasher;
@@ -143,6 +144,21 @@ impl Session<'_> {
             let here = |kind| Error { kind, offset };
             match self.phase {
                 Phase::Header => {
+                    // A header that the input holds whole is read in place. Any other header, also an invalid one,
+                    // takes one byte for each turn, which finds the first byte that refuses it.
+                    if self.filled == 0
+                        && let Ok(header) = FrameHeader::read(rest, self.limits.window_bytes_max)
+                    {
+                        let n = match header {
+                            FrameHeader::Data { header_bytes, .. } => header_bytes,
+                            FrameHeader::Skippable { .. } => 8,
+                        };
+                        work.charge(n).map_err(here)?;
+                        self.input_at += n as u64;
+                        rest = &rest[n..];
+                        self.admit(header, work)?;
+                        continue;
+                    }
                     let Some((&b, tail)) = rest.split_first() else {
                         break Status::Input;
                     };
@@ -178,24 +194,37 @@ impl Session<'_> {
                 Phase::Block | Phase::Checksum => {
                     let check = matches!(self.phase, Phase::Checksum);
                     let need = if check { 4 } else { 3 };
-                    let n = rest.len().min(need - self.filled);
-                    work.charge(n).map_err(here)?;
-                    self.field[self.filled..self.filled + n].copy_from_slice(&rest[..n]);
-                    self.filled += n;
-                    self.input_at += n as u64;
-                    rest = &rest[n..];
-                    if self.filled < need {
-                        break Status::Input;
-                    }
-                    self.filled = 0;
+                    // A field that the input holds whole is read in place.
+                    let field = if self.filled == 0
+                        && rest.len() >= need
+                        && let Some(field) = le(rest, need)
+                    {
+                        work.charge(need).map_err(here)?;
+                        self.input_at += need as u64;
+                        rest = &rest[need..];
+                        field
+                    } else {
+                        let n = rest.len().min(need - self.filled);
+                        work.charge(n).map_err(here)?;
+                        self.field[self.filled..self.filled + n].copy_from_slice(&rest[..n]);
+                        self.filled += n;
+                        self.input_at += n as u64;
+                        rest = &rest[n..];
+                        if self.filled < need {
+                            break Status::Input;
+                        }
+                        self.filled = 0;
+                        u64::from(u32::from_le_bytes(padded(&self.field[..need])))
+                    };
+                    let field = u32::try_from(field).unwrap_or(u32::MAX);
                     if check {
                         let hash = self.hash.as_ref().expect("the checksum phase has a hasher");
-                        if hash.finish().to_le_bytes()[..4] != self.field[..4] {
+                        if hash.finish().to_le_bytes()[..4] != field.to_le_bytes() {
                             return Err(here(ErrorKind::Checksum));
                         }
                         self.phase = Phase::Done;
                     } else {
-                        let block = Block::read(&self.field[..3], self.block_max).map_err(here)?;
+                        let block = Block::read(field, self.block_max).map_err(here)?;
                         self.phase = Phase::Body(block, offset);
                     }
                 }

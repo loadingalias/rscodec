@@ -6,7 +6,7 @@ mod kernel;
 #[cfg(target_arch = "x86_64")]
 #[path = "block/x86_64.rs"]
 mod kernel;
-use super::{ErrorKind, Work, byte, padded, take};
+use super::{ErrorKind, Work, byte, le, padded, take};
 
 type Result<T> = core::result::Result<T, ErrorKind>;
 
@@ -32,6 +32,10 @@ const OF: Fse<32> = Fse::predefined(
 
 /// Room after a sequence for the fixed-width copies, which can write past its end.
 pub(super) const WILD: usize = 32;
+
+/// The longest run of raw literals that moves to the scratch to get room for the fixed-width copies. A longer run
+/// costs more to copy than the exact path of its last sequences.
+const RAW_MOVE_MAX: usize = 1024;
 
 /// zefiro's choice: when at least 32 of 256 offset cells have codes 2 to 4, distances 1 to 28 come often enough that a
 /// branch on the distance mispredicts, and matches copy their first 16 bytes on one path.
@@ -183,49 +187,58 @@ impl Tables {
                 (n, length, repeat(&mut repeats, value as usize, n as usize)?)
             }};
         }
+        // The fixed-width path, while the output and the literals have its room. Each end of that room is final for
+        // the block.
         while left != 0 {
+            let Some(mut cursor) = wild::Cursor::new(out.buf, fast.end, out.pos, lits, at) else {
+                break;
+            };
             let mut pending = None;
-            if let Some(mut cursor) = wild::Cursor::new(out.buf, fast.end, out.pos, lits, at) {
-                #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
-                {
-                    let mut states = [ls, ms, os];
-                    let exit = kernel::sequences::<STRAIGHT>(
-                        &mut cursor,
-                        (&mut bits, block, start),
-                        self,
-                        &mut states,
-                        &mut repeats,
-                        &mut left,
-                        window,
-                    );
-                    [ls, ms, os] = states;
-                    match exit {
-                        Exit::Near => {}
-                        Exit::Pending(sequence) => pending = Some(sequence),
-                        Exit::Corrupt => return Err(ErrorKind::Data),
-                    }
+            #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+            {
+                let mut states = [ls, ms, os];
+                let exit = kernel::sequences::<STRAIGHT>(
+                    &mut cursor,
+                    (&mut bits, block, start),
+                    self,
+                    &mut states,
+                    &mut repeats,
+                    &mut left,
+                    window,
+                );
+                [ls, ms, os] = states;
+                match exit {
+                    Exit::Near => {}
+                    Exit::Pending(sequence) => pending = Some(sequence),
+                    Exit::Corrupt => return Err(ErrorKind::Data),
                 }
-                if pending.is_none() {
-                    while left != 0 {
-                        let (n, length, distance) = decode!();
-                        if distance > window || !cursor.sequence::<STRAIGHT>(n, distance, length) {
-                            pending = Some([n as usize, length as usize, distance]);
-                            break;
-                        }
-                    }
-                }
-                (out.pos, at) = cursor.positions();
-            } else {
-                let (n, length, distance) = decode!();
-                pending = Some([n as usize, length as usize, distance]);
             }
+            if pending.is_none() {
+                while left != 0 {
+                    let (n, length, distance) = decode!();
+                    if distance > window || !cursor.sequence::<STRAIGHT>(n, distance, length) {
+                        pending = Some([n as usize, length as usize, distance]);
+                        break;
+                    }
+                }
+            }
+            (out.pos, at) = cursor.positions();
             if let Some(sequence) = pending {
                 (at, fast) = exact(literals, out, work, fast, at, sequence)?;
             }
         }
-        self.repeats = repeats;
         literals.seek(at);
         fast.charge(out.pos, work)?;
+        // The last sequences of the block, each with a check of each limit and with copies of its exact length.
+        while left != 0 {
+            let (n, length, distance) = decode!();
+            let end = out.end(n as usize + length as usize, work)?;
+            let after_literals = end - length as usize;
+            literals.copy(&mut out.buf[out.pos..after_literals])?;
+            out.pos = after_literals;
+            out.copy(distance, end)?;
+        }
+        self.repeats = repeats;
         if bits.finished() { Ok(()) } else { Err(ErrorKind::Data) }
     }
 
@@ -249,7 +262,8 @@ impl Tables {
             let bytes = 2 + usize::from(format == 3);
             (bytes, 4, bytes * 8 - 4)
         };
-        let fields = u64::from_le_bytes(padded(take(input, bytes)?)) >> shift;
+        let fields = le(input, bytes).ok_or(ErrorKind::Data)? >> shift;
+        *input = &input[bytes..];
         let n = usize::try_from(fields & ((1 << width) - 1)).map_err(|_| ErrorKind::Data)?;
         if n > maximum {
             return Err(ErrorKind::Data);
@@ -257,7 +271,17 @@ impl Tables {
         match kind {
             0 => {
                 let src = *input;
-                take(input, n)?;
+                let raw = take(input, n)?;
+                // A short block ends less than `WILD` bytes after its raw literals, so its last sequences have no
+                // room to read. The scratch gives that room.
+                if input.len() < WILD
+                    && n <= RAW_MOVE_MAX
+                    && let Some(room) = scratch.get_mut(..n + WILD)
+                {
+                    room[..n].copy_from_slice(raw);
+                    let src: &'a [u8] = scratch;
+                    return Ok(Literals::Bytes { src, at: 0, end: n });
+                }
                 return Ok(Literals::Bytes { src, at: 0, end: n });
             }
             1 => {
@@ -435,9 +459,12 @@ mod wild {
     }
 
     impl<'a> Cursor<'a> {
-        /// Gives `None` unless `op <= limit`, `buf` has `WILD` bytes after `limit`, and `at <= lits.len()`.
+        /// Gives `None` unless `op <= limit`, `buf` has `WILD` bytes after `limit`, and `lits` has `WILD` bytes after
+        /// `at`. Without those bytes no sequence can take this path.
         pub(super) fn new(buf: &'a mut [u8], limit: usize, op: usize, lits: &'a [u8], at: usize) -> Option<Self> {
-            let fits = op <= limit && buf.len().checked_sub(limit).is_some_and(|room| room >= WILD) && at <= lits.len();
+            let fits = op <= limit
+                && buf.len().checked_sub(limit).is_some_and(|room| room >= WILD)
+                && lits.len().checked_sub(at).is_some_and(|room| room >= WILD);
             fits.then_some(Self {
                 base: buf.as_mut_ptr(),
                 op,
