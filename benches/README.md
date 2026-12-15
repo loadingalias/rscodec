@@ -375,6 +375,30 @@ Looking up the next position on demand reduced instructions on `x-ray` by about 
 Loading only the four-byte entry early also used more cycles at both levels. Both trials reproduced the existing encoder’s bytes on the binary and text controls.
 The production parser keeps both early loads. [Paired counters against the existing parser](results/c312-deflate-next-position-counters-m1.csv)
 
+## DEFLATE Levels 6 and 9 on Linux
+
+On 2026-12-15 each encoder ran 30 binary rotations and 14 text controls in one call on Xeon 6975P-C and Graviton4.
+Each host ran the shipped and native builds at eight distinct stack addresses modulo 4,096.
+The [raw DEFLATE benchmark](deflate/mod.rs) selected rival levels by output size.
+For each input, the comparison uses the fastest measured Rust rival that wrote no more bytes.
+If all rivals wrote more, it uses the smallest output. Libdeflate level 2 sets a separate size limit.
+
+| Parser and scores | Wins / ties / losses | Over 5% | Largest gap | Xeon | Graviton4 |
+| --- | ---: | ---: | ---: | --- | --- |
+| [Bounded lookahead](results/c312-deflate-encode-982f2b6-scores.csv) | 99 / 18 / 59 | 40 | +85.48% | [shipped](results/c312-deflate-encode-982f2b6-xeon-shipped.csv) · [native](results/c312-deflate-encode-982f2b6-xeon-native.csv) | [shipped](results/c312-deflate-encode-982f2b6-graviton4-shipped.csv) · [native](results/c312-deflate-encode-982f2b6-graviton4-native.csv) |
+| [Second chain search](results/c312-deflate-encode-4a9cf15-scores.csv) | 74 / 5 / 97 | 56 | +43.49% | [shipped](results/c312-deflate-encode-4a9cf15-xeon-shipped.csv) · [native](results/c312-deflate-encode-4a9cf15-xeon-native.csv) | [shipped](results/c312-deflate-encode-4a9cf15-graviton4-shipped.csv) · [native](results/c312-deflate-encode-4a9cf15-graviton4-native.csv) |
+
+The first native Xeon run at `982f2b6` repeated a stack address at position five. The check stopped the run before it saved that position.
+The first four positions kept their results. A second Xeon ran the missing four with address randomization disabled.
+All 2,816 rscodec rows across the two comparisons had zero allocations after setup.
+
+At `4a9cf15` a second search checked for a better match one byte later.
+The parser also counted each byte in the initial sample to identify inputs with one frequent byte.
+The 30 binary totals fell by 180,742 bytes in all. Every total met the level-2 size limit.
+Libdeflate recovered all 4,158 inputs. Fragmented calls matched one call. The 1,418 text streams kept their bytes.
+The median change in binary time was +12.83%. The number of binary cases over 5% rose from 39 to 51.
+The frequency count also increased time on 4 KiB `citm_catalog` at level 6. Both parsers missed the speed limit.
+
 ## Compact DEFLATE Match Positions
 
 The prototype stores binary match positions in 16 bits. Each 32 KiB of input updates the active positions.
