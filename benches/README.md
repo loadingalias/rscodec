@@ -2685,7 +2685,7 @@ The shipped Rust release build used a reusable decoder of 9,248 bytes. Both deco
 Each pair ran once. The process monitor reported no competing work.
 In an earlier build, 380 of 943 samples were in byte copies from literals and matches.
 The decoder now copies short ranges in fixed widths and charges each complete sequence before writing it.
-Both release hosts still need the archive speed comparison. [Archive decoder](../docs/content/zstd.md)
+This first check compared one file with the reference decoder. [Archive decoder](../docs/content/zstd.md) · [Release comparison](#zstandard-release-comparison-at-8f2aa0c)
 
 ### Four Huffman Streams in Zstandard Blocks
 
@@ -2706,7 +2706,7 @@ Both decoders reused state, wrote into caller-owned destinations, and verified t
 | One call | 1.033 ms | 1.144 ms |
 | Session | 1.099 ms | 1.136 ms |
 
-Both comparisons used one M1 Pro stack position. Release qualification also needs competing Rust decoders on the same frames.
+Both comparisons used one M1 Pro stack position. The release comparison uses eight positions and three Rust decoders on the same frames.
 One candidate publishes AVX2 results for Silesia frames produced by its encoder. [zstd-codec measurements](https://docs.rs/crate/zstd-codec/0.10.1)
 
 ### Zstandard Tables and Session Workspace
@@ -2795,3 +2795,100 @@ A session row compares with the fastest rival stream (the user, 2026-12-12). The
 Every cell still took more than 5% longer than its fastest rival. The 512 B cells and level 1 had the largest gaps.
 On Xeon, rust-zstd led 154 one-call cells. On Graviton4, zefiro led 211. Only the structured-zstd stream rows allocated after setup: 4,096 allocations for each rotation.
 [Xeon rows](results/c304-zstd-screen-51761bd-xeon.csv) · [Graviton4 rows](results/c304-zstd-screen-51761bd-graviton4.csv)
+
+### Zstandard Session Costs at Eight Stack Positions
+
+One rotating session exceeded the 5% limit at each of two revisions. Both losses occurred in the shipped build.
+The table gives the mean of eight medians in microseconds per rotation. A positive gap means rscodec took more time.
+
+| Input and host | Fastest stream | `ca26f8f` rscodec / rival | Gap | `c856b0f` rscodec / rival | Gap |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 MiB `nci`, level 9, Xeon | structured-zstd | 916.38 / 862.50 | +6.25% | 856.13 / 864.04 | −0.91% |
+| 512 B `sao`, level 1, Graviton4 | rust-zstd | 326.42 / 314.14 | +3.91% | 334.87 / 314.11 | +6.61% |
+
+At `ca26f8f`, the session computed the checksum of a whole block before it copied 4 KiB pieces to the caller.
+At `c856b0f`, it read each piece for the checksum just before its copy.
+The Xeon session then tied the fastest stream on `nci`. On Graviton4, all eight session medians on `sao` exceeded all eight rust-zstd medians.
+The `sao` rotation covers 2,048 frames. The difference between revisions was about 4.1 ns per frame on that host.
+
+The comparison used one thread on CPU 3 of a four-vCPU Xeon 6975P-C (`c8i.xlarge`) or Graviton4 (`c8g.xlarge`).
+Each build ran 232 rotating inputs per operation. Each process added 0 to 3,584 bytes of environment padding in 512-byte steps.
+Criterion used 10 samples, 100 ms of warm-up, 300 ms of measurement, and 1,000 resamples per row.
+The fastest rival had the lowest mean of medians across all eight positions. Overlapping ranges count as ties.
+The 5% limit applies to the rotating inputs. The repeated inputs at `ca26f8f` exclude Xeon native because that group did not run.
+No measured rscodec row allocated after setup.
+[Scores at `ca26f8f`](results/c304-zstd-scores-ca26f8f.csv) · [Scores at `c856b0f`](results/c304-zstd-scores-c856b0f.csv)
+
+### Direct Delivery of the Last Raw Zstandard Block
+
+No later match reads the last block. At `8f2aa0c`, a session can copy that block directly from the input to the caller.
+The block must be raw, complete the declared size, and fit both slices. Other blocks keep the history path.
+Both paths compute the checksum of each piece before its copy and charge the same work.
+
+One Graviton4 host (`c8g.xlarge`, CPU 3) ran the shipped benchmark with each revision of `src/zstd/session.rs`.
+The `--once` command checked the decoded bytes before timing. Each row gives the mean time per rotation for 1,600 rotations of 512 B `sao` at level 1.
+
+| Session | rscodec | rust-zstd stream | Gap |
+| --- | ---: | ---: | ---: |
+| Checksum per block, `ca26f8f` | 323.19 µs | 312.45 µs | +3.44% |
+| Checksum per piece, `c856b0f` | 329.44 µs | 311.04 µs | +5.92% |
+| Direct delivery, `8f2aa0c` | 228.78 µs | 315.24 µs | −27.43% |
+
+The change to a checksum per piece added 3.1 ns per frame in this comparison. The run did not isolate the cost of each instruction.
+Direct delivery saved 49.2 ns per frame. On 400 rotations of compressed 64 KiB `citm_catalog` at level 1, the session went from 182.43 to 182.74 µs.
+This check used one stack position. [Elapsed times and byte counts](results/c304-zstd-direct-8f2aa0c-graviton4.csv)
+
+### Zstandard Release Comparison at `8f2aa0c`
+
+The [benchmark](zstd/mod.rs) decoded 232 rotating inputs in one call and in sessions with 4 KiB input and output pieces.
+The [15 files](data/README.md#fetched-files) supplied chunks of 512 B, 4 KiB, 64 KiB, and 1 MiB where at least two chunks fit.
+libzstd 1.6.0 wrote each frame with a checksum at levels 1, 3, 9, and 19. Its decode times give a reference.
+The three Rust rivals were zefiro 1.1.0, structured-zstd 0.4.4, and rust-zstd 0.4.2. Each used one thread.
+The benchmark checked the decoded bytes against the input and used aligned buffers. The native build added `-C target-cpu=native`.
+
+Each cell compares the mean of eight rscodec medians with the lowest rival mean for that operation.
+The limit is +5% per cell. A win requires all eight medians to beat every median of every rival.
+A loss requires all eight medians to trail every median of one rival. The other cells tie.
+The table gives wins / ties / losses and the largest gap. A negative maximum means every rscodec mean beat the fastest rival mean.
+
+#### Linux
+
+Both builds met the limit in all 1,856 cells. Rscodec won 1,785 (96.17%), tied 63, and lost eight.
+All 14,848 rscodec rows recorded zero allocations and zero peak heap bytes after setup.
+Each run used CPU 3 on a four-vCPU host. The [eight positions and Criterion settings](#zstandard-session-costs-at-eight-stack-positions) stayed the same.
+
+| Host | Build and rows | One call | Worst gap | Over 5% | Session | Worst gap | Over 5% |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Graviton4 | [native](results/c304-zstd-release-8f2aa0c-graviton4-native.csv) | 230 / 0 / 2 | +1.73% | 0 | 232 / 0 / 0 | −1.25% | 0 |
+| Graviton4 | [shipped](results/c304-zstd-release-8f2aa0c-graviton4-shipped.csv) | 210 / 18 / 4 | +4.01% | 0 | 212 / 19 / 1 | +1.22% | 0 |
+| Xeon 6975P-C | [native](results/c304-zstd-release-8f2aa0c-xeon-native.csv) | 221 / 10 / 1 | +0.59% | 0 | 227 / 5 / 0 | −0.09% | 0 |
+| Xeon 6975P-C | [shipped](results/c304-zstd-release-8f2aa0c-xeon-shipped.csv) | 227 / 5 / 0 | +0.78% | 0 | 226 / 6 / 0 | +0.48% | 0 |
+
+Seven losses were to zefiro on Graviton4. The native build lost in one call on 512 B `canada` at levels 9 and 19.
+The shipped build lost both operations on 4 KiB `canada` at level 19.
+It also lost in one call on 64 KiB `citm_catalog` at levels 1, 3, and 9.
+On Xeon, the native build lost one call on 4 KiB `nci` at level 3 to structured-zstd.
+[All Linux scores](results/c304-zstd-release-8f2aa0c-linux-scores.csv)
+
+Both shipped sessions that exceeded 5% in earlier comparisons won.
+On Graviton4, 512 B `sao` at level 1 took 227.39 µs per rotation against 314.34 µs for rust-zstd (−27.66%).
+On Xeon, 1 MiB `nci` at level 9 took 835.36 µs against 860.79 µs for structured-zstd (−2.95%).
+
+#### macOS
+
+Two GitHub Actions runners used macOS 15.8.3 on virtual Apple M1 processors with three logical CPUs.
+Each build passed 19 Zstd tests and decoded the same 232 inputs in both call modes.
+The runners varied the stack offset by 512 bytes between positions. Idle CPU time before each position ranged from 85.77% to 98.23%.
+One earlier shipped job stopped at the 80% idle check before it timed any case.
+The next shipped job allowed more time for that check. It used the same limit.
+
+Both builds met the 5% limit in all 928 cells. Rscodec won 154 and tied 774.
+The eight medians overlapped a rival's range in most cases. The largest gap was 4.97% on native one-call 512 B `dickens` at level 1.
+All 7,424 rscodec rows recorded zero allocations and zero peak heap bytes after setup.
+
+| Host | Build and rows | One call | Worst gap | Over 5% | Session | Worst gap | Over 5% |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| GitHub Mac | [native](results/c304-zstd-release-8f2aa0c-github-mac-native.csv) | 16 / 216 / 0 | +4.97% | 0 | 20 / 212 / 0 | +4.37% | 0 |
+| GitHub Mac | [shipped](results/c304-zstd-release-8f2aa0c-github-mac-shipped.csv) | 62 / 170 / 0 | +4.66% | 0 | 56 / 176 / 0 | +4.75% | 0 |
+
+[All macOS scores](results/c304-zstd-release-8f2aa0c-macos-scores.csv) · [Native job](https://github.com/loadingalias/rscodec/actions/runs/49468290661/job/152282027297) · [Shipped job](https://github.com/loadingalias/rscodec/actions/runs/49475978029/job/152307539510)

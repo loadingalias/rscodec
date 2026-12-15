@@ -2,7 +2,7 @@
 
 The `zstd` feature decodes one standard or skippable frame. Supply the input, destination, and workspace.
 The decoder accepts raw, run-length, and compressed blocks. It supports raw and trained dictionaries.
-The archive reader is under qualification on `blocked/C304`. HTTP encoding remains open. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html)
+The source checkout includes the archive reader. It does not encode HTTP bodies. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html)
 
 ## Decode One Frame
 

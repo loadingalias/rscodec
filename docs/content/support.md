@@ -33,12 +33,14 @@ The kernels run on AArch64 and on x86-64 CPUs with BMI2. Without `std`, an x86-6
 
 | Target | Decoder evidence |
 | --- | --- |
-| macOS AArch64 | At `58142e2`, M1 Pro passed the 18 Zstd tests on the AArch64 kernels, with and without `std`. The tests decode reference frames with both dictionary formats and through one-byte input and output buffers. |
-| macOS x86-64 under Rosetta | At `58142e2`, the 18 Zstd tests passed on the x86-64 kernels, with BMI2 reported, and on the portable x86-64 code. |
-| Linux x86-64 | At `2d542db`, Xeon 6975P-C passed the tests on the BMI2 kernels and, without `std`, on the portable code. Two differential fuzz targets ran for 600 s each: 5,364,080 frames against libzstd 1.6.0, and 94,305 bodies that libzstd wrote. |
-| Linux AArch64 | At `2d542db`, Graviton4 passed the tests with and without `std`. The same fuzz targets ran 12,807,480 frames and 210,381 bodies. |
+| macOS AArch64 | At `8f2aa0c`, M1 Pro passed all 19 Zstd tests with and without `std`. They cover both dictionary formats, one-byte buffers, and work limits for raw blocks and checksums. |
+| macOS x86-64 under Rosetta | At `8f2aa0c`, all 19 Zstd tests passed with and without `ROSETTA_ADVERTISE_AVX=1`. These runs check correctness only. |
+| Linux x86-64 | At `8f2aa0c`, Xeon 6975P-C passed all 19 tests on the BMI2 kernels and, without `std`, on the portable code. Two fuzz targets compared 5,951,567 frames and 82,695 generated bodies with libzstd 1.6.0. |
+| Linux AArch64 | At `8f2aa0c`, Graviton4 passed all 19 tests with and without `std`. The same fuzz targets checked 7,150,034 frames and 212,826 generated bodies. |
 
-Release speed and the conditional HTTP profile remain open.
+On Linux, both builds met the 5% limit against the fastest Rust rival in all 1,856 cells.
+On macOS 15.8.3, both virtual Apple M1 runners passed the 19 tests and met the same limit in all 928 cells.
+The archive decoder used no heap after setup in all 22,272 measured rscodec rows. HTTP encoding remains open. [Zstandard release comparison](../../benches/README.md#zstandard-release-comparison-at-8f2aa0c)
 
 ## Brotli Decoder
 
