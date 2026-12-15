@@ -5,7 +5,8 @@
 //! - `scan [binary] [x86_64|aarch64]` checks disassembly. The default binary is this executable.
 //! - `stack [public]` searches a painted stack for secret residue. The public control must find residue.
 //! - `dudect [samples] [random|zero|aa] [case] [bytes] [calls] [warm|unwarmed] [codec|buffers]`
-//!   compares input classes at one decoded length. The A/A control gives both classes random inputs.
+//!   compares input classes at a decoded length of 1 to 4,096 bytes. The default lengths are 16, 32, 64, and 4,096.
+//!   The A/A control gives both classes random inputs.
 //!
 //! In a scratch checkout, apply `ct/dudect-extra-call.patch`. Then `dudect 100000 aa hex-encode-secret 4096` must report one timing difference.
 //!
