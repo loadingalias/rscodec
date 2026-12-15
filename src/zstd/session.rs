@@ -236,6 +236,24 @@ impl Session<'_> {
                     self.input_at += n as u64;
                     rest = tail;
                     let direct = if self.filled == 0 && n == need {
+                        // No later match can read the last block. The header already admitted the declared size.
+                        if block.last
+                            && block.kind == 0
+                            && n <= output.len() - written
+                            && self.declared.is_some_and(|size| size - self.produced == n as u64)
+                        {
+                            work.charge(n).map_err(err)?;
+                            Self::deliver(&mut self.hash, bytes, &mut output[written..written + n], work).map_err(
+                                |kind| Error {
+                                    kind,
+                                    offset: self.input_at,
+                                },
+                            )?;
+                            written += n;
+                            self.produced += n as u64;
+                            self.phase = self.after_last_block();
+                            continue;
+                        }
                         Some(bytes)
                     } else {
                         self.workspace[self.filled..self.filled + n].copy_from_slice(bytes);
@@ -251,15 +269,13 @@ impl Session<'_> {
                 Phase::Drain { next, end, last } => {
                     let n = (output.len() - written).min(end - next);
                     let arena = &mut self.workspace[self.block_max.max(1) + self.block_max..];
-                    let piece = &arena[next..next + n];
-                    // The checksum reads each piece just before its copy, so the copy reads the piece from the
-                    // cache. On Xeon this took 7% from a session of 1 MiB `nci`.
-                    if let Some(hash) = &mut self.hash {
-                        work.charge(n).map_err(here)?;
-                        hash.write(piece);
-                    }
-                    work.charge(n).map_err(here)?;
-                    output[written..written + n].copy_from_slice(piece);
+                    Self::deliver(
+                        &mut self.hash,
+                        &arena[next..next + n],
+                        &mut output[written..written + n],
+                        work,
+                    )
+                    .map_err(here)?;
                     written += n;
                     if next + n < end {
                         self.phase = Phase::Drain {
@@ -270,11 +286,7 @@ impl Session<'_> {
                         break Status::Output;
                     }
                     if last {
-                        self.phase = if self.hash.is_some() {
-                            Phase::Checksum
-                        } else {
-                            Phase::Done
-                        };
+                        self.phase = self.after_last_block();
                     } else {
                         self.cursor = end;
                         if end >= self.ring {
@@ -294,6 +306,30 @@ impl Session<'_> {
             written,
             status,
         })
+    }
+
+    fn after_last_block(&self) -> Phase {
+        if self.hash.is_some() {
+            Phase::Checksum
+        } else {
+            Phase::Done
+        }
+    }
+
+    // Hash each piece just before its copy so the copy reads it from the cache.
+    fn deliver(
+        hash: &mut Option<Xxh64Hasher>,
+        piece: &[u8],
+        output: &mut [u8],
+        work: &mut Work,
+    ) -> Result<(), ErrorKind> {
+        if let Some(hash) = hash {
+            work.charge(piece.len())?;
+            hash.write(piece);
+        }
+        work.charge(piece.len())?;
+        output.copy_from_slice(piece);
+        Ok(())
     }
 
     #[inline(always)]

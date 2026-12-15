@@ -434,6 +434,52 @@ fn a_session_reserves_only_the_output_that_can_cross_its_window() {
 }
 
 #[test]
+fn stored_frame_charges_the_checksum_and_each_delivered_byte() {
+    // 16 input bytes, 3 decoded bytes and 3 bytes to hash. A session also delivers 3 bytes.
+    let frame = b"\x28\xb5\x2f\xfd\x24\x03\x19\0\0abc\x99\x09\x77\xad!";
+    let mut decoder = Decoder::new();
+    let mut output = [0xa5; 4];
+    let mut workspace = [0; 9];
+    let err = decoder
+        .decode(
+            frame,
+            &mut output,
+            &mut [],
+            Dictionary::None,
+            Limits { work_max: 21, ..LIMITS },
+        )
+        .expect_err("last checksum byte exceeds the frame budget");
+    assert_eq!((err.kind, err.offset), (ErrorKind::Work, 12));
+
+    for budget in [20, 24] {
+        output.fill(0xa5);
+        let mut session = decoder.session(&mut workspace, Dictionary::None, 3, LIMITS);
+        let err = session
+            .decode(frame, &mut output, budget)
+            .expect_err("short call budget");
+        assert_eq!((err.kind, err.offset), (ErrorKind::Work, 12));
+        if budget == 20 {
+            assert_eq!(output, [0xa5; 4], "refuse delivery before the copy");
+        }
+        assert_eq!(session.finish(), Err(err));
+    }
+
+    for (room, status) in [(1, Status::Output), (3, Status::Input)] {
+        output.fill(0xa5);
+        let mut session = decoder.session(&mut workspace, Dictionary::None, 3, Limits { work_max: 25, ..LIMITS });
+        let first = session
+            .decode(&frame[..12], &mut output[..room], 15 + 2 * room as u64)
+            .expect("exact delivery budget");
+        assert_eq!((first.status, first.read, first.written), (status, 12, room));
+        let last = session
+            .decode(&frame[12..], &mut output[room..], 4 + 2 * (3 - room) as u64)
+            .expect("exact remaining budget");
+        assert_eq!((last.status, last.read, last.written), (Status::Done, 4, 3 - room));
+        assert_eq!(output, [b'a', b'b', b'c', 0xa5]);
+    }
+}
+
+#[test]
 fn a_refused_or_truncated_archive_session_cannot_publish_success() {
     let mut decoder = Decoder::new();
     let mut frame = *b"\x28\xb5\x2f\xfd\x24\x03\x19\0\0abc\x99\x09\x77\xad";

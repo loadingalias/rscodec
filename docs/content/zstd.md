@@ -29,13 +29,16 @@ A frame with an unknown content size uses the same destination limit.
 ## Decode in Pieces
 
 1. Read up to 18 header bytes to determine the workspace size. Retain them for the session.
-2. Call `header.session_bytes(output_bytes_max)`. Lend that many bytes to `decoder.session`.
+2. Call `header.session_bytes(output_bytes_max)`. Pass that workspace to `decoder.session` with the same output limit.
 3. Call `session.decode(input, output, work_max)`. Advance by `read` bytes and retain the `written` output bytes.
 4. On `Status::Output`, supply another output slice and the unread input. On `Status::Input`, supply the next input piece.
 5. On `Status::Done`, commit the output and retain the unread input for the next unit.
 6. If the enclosing input ends after `Status::Input`, call `finish()` to report truncation.
 
 The session stores a fragmented block and lends complete blocks directly to the decoder.
+When a final raw block completes the declared size and fits both slices, the session copies it directly to the caller.
+Use the same workspace size and work limits for this case.
+
 Its history holds at most the admitted output size, or the declared window and 32 bytes, whichever is smaller.
 The 32 bytes are room for the fixed-width copies of the decoder.
 The session also needs two block buffers of at most 128 KiB each.
@@ -55,4 +58,6 @@ A session repeats a terminal error until you drop it. The decoder and its caller
 
 The work budget counts encoded bytes, decoded bytes, regenerated Huffman literals, entropy table entries, and checksum bytes.
 A session also charges output delivery and copies at a history boundary. Set both frame and per-call work limits.
+The example above needs 22 work units in one call. A session needs 25 because it delivers three bytes.
+A work refusal ends the session. Start a new session at the frame boundary to try a larger limit.
 An oversized declared window fails before the decoder uses a dictionary or workspace. The HTTP window boundary is 8 MiB. [RFC 9659](https://www.rfc-editor.org/rfc/rfc9659.html)
