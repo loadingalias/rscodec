@@ -109,6 +109,7 @@ fn reverse(code: u32, len: u32) -> usize {
 }
 
 /// Writes `value` at `start` and each `step` after it.
+#[inline(always)]
 fn replicate(table: &mut [u32], start: usize, step: usize, value: u32) {
     let quarter = table.len() / 4;
     if step <= quarter {
@@ -287,15 +288,13 @@ impl Code {
         }
         let short = longest.min(root_bits);
         let period = 1 << short;
+        let entries = &mut table[..period];
         for len in (1..=short).rev() {
-            for sym in self.symbol_runs(len).flat_map(Iterator::rev) {
-                code -= 1;
-                replicate(
-                    &mut table[..period],
-                    reverse(code, len),
-                    1 << len,
-                    leaf(len, u32::from(sym)),
-                );
+            for run in self.symbol_runs(len) {
+                for sym in run.rev() {
+                    code -= 1;
+                    replicate(entries, reverse(code, len), 1 << len, leaf(len, u32::from(sym)));
+                }
             }
             code >>= 1;
         }

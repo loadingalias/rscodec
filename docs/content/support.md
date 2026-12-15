@@ -52,12 +52,12 @@ Without `std`, the build target selects that loop. [Decoder guide](brotli.md)
 | --- | --- |
 | macOS AArch64 | M1 Pro passed all 18 Brotli tests with and without `std`, including the work limit on a stored stream. |
 | macOS x86-64 under Rosetta | At `999711f`, all 135 decodes of the 45 Google vectors matched the expected bytes. Progress matched `d035b60` across 163,695 calls. |
-| Linux x86-64 | Xeon 6975P-C matched 37,914 fragmented calls on 45 Google vectors and 6,570 stored-stream boundary checks. At `d311e85`, all 18 Brotli tests passed with and without `std`. |
-| Linux AArch64 | At `d311e85`, Graviton4 passed all 18 Brotli tests with and without `std`. |
+| Linux x86-64 | Xeon 6975P-C matched 37,914 fragmented calls on 45 Google vectors and 6,570 stored-stream boundary checks. On 2026-12-15, all 18 Brotli tests passed with and without `std`. |
+| Linux AArch64 | On 2026-12-15, Graviton4 passed all 18 Brotli tests with and without `std`. |
 | Windows x64 | Xeon passed the 14 Brotli tests at `92f4224` and decoded the rotating benchmark streams in one call and in sessions. |
 
-At `d311e85`, the shipped and native Xeon builds won 566 and 567 of the 580 rotating cases. Both Graviton4 builds won 579.
-Every rotating mean stayed within the 5% limit. On repeated inputs, six shipped and four native Xeon cases exceeded 5%. Both Graviton4 builds won all 295 repeated cases. [Full comparison and raw measurements](../../benches/README.md#brotli-release-comparison-at-d311e85)
+On 2026-12-15, the decoder won 2,316 of 2,320 rotating cases, including all 1,160 sessions.
+All 2,320 rotating cases and 1,180 repeated inputs met the 5% limit. [Full comparison and raw measurements](../../benches/README.md#brotli-decoder-with-inlined-table-writes)
 
 ## Brotli Encoder
 

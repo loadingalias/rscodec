@@ -58,7 +58,7 @@ The encoder compares speed against rivals that write no more bytes. If none qual
 | Operation and measurements | System | Cases | Wins | Ties | Losses | Largest gap |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | [Brotli encode](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#brotli-encoder-release-comparison-at-1333c86) | Linux | 1,392 | 1,382 | 6 | 4 | +2.64% |
-| [Brotli decode](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#brotli-release-comparison-at-d311e85) | Linux | 2,320 | 2,291 | 23 | 6 | +3.36% |
+| [Brotli decode](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#brotli-decoder-with-inlined-table-writes) | Linux | 2,320 | 2,316 | 2 | 2 | +2.42% |
 | [Zstd decode](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#zstandard-release-comparison-at-8f2aa0c) | Linux | 1,856 | 1,785 | 63 | 8 | +4.01% |
 | [Zstd decode](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#macos) | macOS | 928 | 154 | 774 | 0 | +4.97% |
 
