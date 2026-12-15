@@ -685,12 +685,28 @@ The four typed outputs with vectors made 2, 10, 57, and 6 allocations for the ap
 
 [All 116 comparisons](results/json-34ec4e1-scores.csv) · [All 4,704 medians and allocation counts](results/json-34ec4e1-rows.csv)
 
+## Shipped Xeon Hex Decode at `927d7db`
+
+The 2026-12-15 run used all six lengths and both classes from the November comparison.
+The driver recorded the stack address in the benchmark entry point. It measured 60 rows at each of eight positions.
+All 12 comparisons were wins. All rscodec rows had zero allocations.
+At 32 decoded bytes, the public call went from 11.35% slower than faster-hex to 9.17% faster.
+At 64 bytes it took 6.30% less time than faster-hex.
+
+The Xeon used the hex code at `927d7db` with the rest of `df43117` and the Brotli prefix table change (Git blob `9975e4b`).
+The timing tool at `df43117` accepted only its four default lengths.
+It checked 16, 32, and 64 bytes, including rejection of an invalid digit at 64 bytes.
+The tool at `b72897b` checked the remaining lengths on the same host.
+The first command returned an error for five unsupported lengths. The second command supplied those missing measurements and the 4,096-byte result.
+
+[All 12 comparisons](results/hex-927d7db-scores.csv) · [All 480 medians and allocation counts](results/hex-927d7db-rows.csv) · [Timing checks](../docs/content/base64-and-hex.md#timing-evidence)
+
 ## Measured Losses
 
 | Owner | What the measurements show |
 | --- | --- |
 | JSON reader | At `34ec4e1`, sonic-rs led by time ratios of 1.011 on shipped Xeon for `canada.json` and 1.047 on native Xeon for the sparse index. |
-| Hex kernels | On Xeon, the 32-byte decode kernel beat faster-hex in an earlier run. The public call lost. AVX-512 warm-up and power state remain unconfirmed explanations. On Graviton4, 256-byte encode used the same loop instructions in both builds. The cycle difference remains unexplained. |
+| Hex kernels | The shipped Xeon decoder now wins all 12 cases. The 16-byte encoder still trails const-hex. On Graviton4, 256-byte encode used the same loop instructions in both builds. The cycle difference remains unexplained. |
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
 | Float writer | The random `f64` print times overlapped those of zmij on both Xeon builds at `34ec4e1`. The native time ratio fell from 1.054 to 1.014. |
 

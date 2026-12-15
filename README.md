@@ -44,10 +44,11 @@ For secret data, the constant-time functions `encode_secret` and `decode_secret`
 
 ## Benchmarks
 
-rscodec won 282 of 308 comparisons, tied 14, and lost 12. It won all 96 secret base64 and hex
+rscodec won 284 of 308 comparisons, tied 14, and lost 10. It won all 96 secret base64 and hex
 comparisons and all 20 typed JSON comparisons. It beat sonic-rs on `canada.json` in three of four builds.
 
-The table uses the latest run for each operation. The base64 and hex results come from `e03f296` (2026-11-27).
+The shipped Xeon hex decoder at `927d7db` won all 12 comparisons on 2026-12-15.
+The other base64 and hex results come from `e03f296` (2026-11-27).
 The JSON and floating-point results come from `34ec4e1` (2026-12-15).
 Each operation used the same input as its fastest measured rival. Secret operations competed against base64ct or base16ct.
 
@@ -63,21 +64,19 @@ Each entry gives wins–ties–losses.
 | base64 encode                |        4–1–1 |       5–0–1 |             6–0–0 |            5–1–0 |        20–2–2 |
 | base64 decode                |        6–0–0 |       6–0–0 |             5–0–1 |            4–0–2 |        21–0–3 |
 | hex encode                   |        4–1–1 |       5–1–0 |             2–4–0 |            2–2–2 |        13–8–3 |
-| hex decode                   |        4–0–2 |       6–0–0 |             6–0–0 |            6–0–0 |        22–0–2 |
+| hex decode                   |        6–0–0 |       6–0–0 |             6–0–0 |            6–0–0 |        24–0–0 |
 | base64 and hex, secret class |       24–0–0 |      24–0–0 |            24–0–0 |           24–0–0 |        96–0–0 |
 | JSON read                    |        8–1–1 |       9–0–1 |            10–0–0 |           10–0–0 |        37–1–2 |
 | JSON typed read              |        5–0–0 |       5–0–0 |             5–0–0 |            5–0–0 |        20–0–0 |
 | JSON write                   |       10–0–0 |      10–0–0 |             9–1–0 |           10–0–0 |        39–1–0 |
 | f64 print                    |        1–1–0 |       1–1–0 |             2–0–0 |            2–0–0 |         6–2–0 |
 | f64 read                     |        2–0–0 |       2–0–0 |             2–0–0 |            2–0–0 |         8–0–0 |
-| **All cells**                |   **68–4–5** |  **73–2–2** |        **71–5–1** |       **70–3–4** | **282–14–12** |
+| **All cells**                |   **70–4–3** |  **73–2–2** |        **71–5–1** |       **70–3–4** | **284–14–10** |
 
 The ratio below is rscodec time divided by rival time. Base64 and hex sizes count decoded bytes.
 
 | Operation and input       | Build             | Fastest rival | Time ratio |
 | ------------------------- | ----------------- | ------------- | ---------: |
-| hex decode 32             | Xeon shipped      | faster-hex    |      1.114 |
-| hex decode 64             | Xeon shipped      | faster-hex    |      1.050 |
 | hex encode 256            | Graviton4 native  | const-hex     |      1.047 |
 | JSON read b1-sparse-index | Xeon native       | sonic-rs      |      1.047 |
 | hex encode 16             | Xeon shipped      | const-hex     |      1.036 |
@@ -90,6 +89,7 @@ The ratio below is rscodec time divided by rival time. Base64 and hex sizes coun
 | hex encode 4096           | Graviton4 native  | faster-hex    |      1.001 |
 
 [Base64 and hex in the November run (CSV)](https://github.com/loadingalias/rscodec/blob/main/benches/results/e03f296.csv) ·
+[Xeon hex decode (CSV)](https://github.com/loadingalias/rscodec/blob/main/benches/results/hex-927d7db-scores.csv) ·
 [JSON and floats in the December run (CSV)](https://github.com/loadingalias/rscodec/blob/main/benches/results/json-34ec4e1-scores.csv) ·
 [Run the benchmarks](https://github.com/loadingalias/rscodec/blob/main/benches/README.md) ·
 [Report a vulnerability](https://github.com/loadingalias/rscodec/security/advisories/new) ·
