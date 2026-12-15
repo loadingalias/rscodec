@@ -1,6 +1,6 @@
 //! The match finders and parsers of the encoder. A parser turns the data of a block into sequences: a run of
 //! literals, then a match. Level 1 searches one position per hash. Levels 6 and 9 use a four-byte chain.
-//! With a broad literal alphabet, a second index finds three-byte matches. A longer match at the next byte has priority.
+//! With a broad literal alphabet and no dominant byte, a second index finds three-byte matches.
 //!
 //! Wide positions start each stream beyond the previous window. Compact positions count modulo 64 KiB.
 //! Each compact match checks the source bytes in the current window. A stream initializes only the index range it uses.
@@ -258,7 +258,7 @@ enum SearchMode {
     /// The stream uses wide positions for four-byte prefixes.
     Wide,
     /// The stream uses separate three-byte and four-byte indexes.
-    Greedy,
+    Compact,
 }
 
 // The wide table shares its allocation with the two compact tables.
@@ -444,7 +444,7 @@ impl Matcher {
         }
         // Each older link stays in its slot in the 32 KiB ring.
         let delta = (now - ORIGIN_MIN) & (u32::MAX << WINDOW.ilog2());
-        if self.search_mode != SearchMode::Greedy {
+        if self.search_mode != SearchMode::Compact {
             for h in 0..self.wide_len() {
                 self.head.set_wide(h, self.head.wide(h).saturating_sub(delta));
             }
@@ -468,21 +468,23 @@ impl Matcher {
     fn first_min_len(&mut self, data: &[u8], end: Option<usize>, depth: u32) {
         let pos = self.pos;
         let rest = end.map_or(usize::MAX, |end| end - pos);
-        if self.search_mode == SearchMode::Greedy {
+        if self.search_mode == SearchMode::Compact {
             return;
         }
         self.block.min_len = if rest < SHORT_4 {
             4
         } else {
-            let mut used = [false; 256];
-            for &byte in &data[pos..pos + rest.min(4096)] {
-                used[usize::from(byte)] = true;
+            let sample = &data[pos..pos + rest.min(4096)];
+            let mut counts = [0_u16; 256];
+            for &byte in sample {
+                counts[usize::from(byte)] += 1;
             }
-            let distinct = used.iter().filter(|&&present| present).count();
+            let distinct = counts.iter().filter(|&&count| count != 0).count();
             if self.search_mode == SearchMode::Unset {
-                // The sampled alphabet estimates the bit cost of three independent literals.
+                // A frequent byte makes triples cheap even in a broad alphabet. If it occupies a third of the
+                // sample, three independent literals cost less than 19 bits on average even at maximum entropy.
                 let triples = distinct * distinct * distinct;
-                if triples > 1 << 22 {
+                if triples > 1 << 22 && counts.iter().all(|&count| 3 * usize::from(count) <= sample.len()) {
                     let size = 1usize << (32 - self.hash_shift);
                     let heads = self.head.0.as_flattened_mut();
                     heads[..size].fill(0);
@@ -490,7 +492,7 @@ impl Matcher {
                     // A wrapped hash can refer to an unused link in this stream.
                     self.prev[..rest.min(WINDOW)].fill(FAR);
                     self.wide_prefix_bits = 0;
-                    self.search_mode = SearchMode::Greedy;
+                    self.search_mode = SearchMode::Compact;
                     // A fixed three-byte copy needs seven length bits and five distance bits.
                     // Two codes cover each distance width above four.
                     let extra = (triples - 1).ilog2() - 12;
@@ -753,12 +755,11 @@ impl Matcher {
         }
     }
 
-    /// Levels 6 and 9: hash chains. A match gives way to a better one at the next position, which a search of
-    /// half the depth finds.
+    /// Levels 6 and 9 let a better match at the next position replace the current match.
     #[inline(always)]
     fn lazy(&mut self, data: &[u8], limit: usize, end: Option<usize>, chain: Chain) -> bool {
-        if self.search_mode == SearchMode::Greedy {
-            return self.greedy(data, limit, end, chain);
+        if self.search_mode == SearchMode::Compact {
+            return self.compact(data, limit, end, chain);
         }
         let bulk = limit.min(data.len().saturating_sub(LAZY_MARGIN));
         self.lazy_run::<false>(data, bulk, end, chain) || self.lazy_run::<true>(data, limit, end, chain)
@@ -793,11 +794,10 @@ impl Matcher {
         }
     }
 
-    /// Takes the longest match in a shallow chain immediately. Each parsed position enters both the three-byte index
-    /// and its four-byte chain. A miss emits one literal.
+    /// A shallow chain checks both positions. A three-byte match competes with the next four-byte chain.
     #[inline(never)]
-    fn greedy(&mut self, data: &[u8], limit: usize, end: Option<usize>, chain: Chain) -> bool {
-        let depth = if chain.depth <= 16 { 6 } else { 12 };
+    fn compact(&mut self, data: &[u8], limit: usize, end: Option<usize>, chain: Chain) -> bool {
+        let depth = if chain.depth <= 16 { 8 } else { 12 };
         let nice = chain.nice;
         let start = self.block.start;
         let mut pos = self.pos;
@@ -830,15 +830,28 @@ impl Matcher {
                     && (distance.wrapping_sub(1) as usize) < pos.min(usize::from(self.short_distance))
                     && (load32(data, pos - distance as usize) ^ word) << 8 == 0
                 {
-                    let next = pos + 1;
-                    // The next word must match inside the same history in both calling modes.
-                    let can_extend = ahead.is_some_and(|(_, next_code, _, _)| {
-                        let distance = usize::from(code.wrapping_add(1).wrapping_sub(next_code));
-                        distance.wrapping_sub(1) < next.min(DIST_MAX)
-                            && load32(data, next) == load32(data, next - distance)
-                    });
-                    if !can_extend {
-                        found = (3, distance);
+                    found = (3, distance);
+                }
+                // The next head already includes the current position. Reuse it if this match gives way.
+                if found.1 != 0
+                    && found.0 < nice
+                    && let Some((_, next_code, _, _)) = ahead
+                {
+                    let distance = u32::from(code.wrapping_add(1).wrapping_sub(next_code));
+                    let next = value.wrapping_add(1);
+                    let (length, distance) = hot::longest(
+                        &self.prev,
+                        data,
+                        pos + 1,
+                        next,
+                        next.wrapping_sub(distance),
+                        max - 1,
+                        (found.0 - 1).max(3),
+                        nice,
+                        depth,
+                    );
+                    if distance != 0 && better(found.0, found.1, length, distance) {
+                        found = (0, 0);
                     }
                 }
             }
