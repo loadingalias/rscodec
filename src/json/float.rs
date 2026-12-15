@@ -104,10 +104,10 @@ fn shortest(binary: Binary) -> Decimal {
             tenfold(fraction, BIASED_HALF),
         )
     };
-    let longer = !up && !down;
     Decimal {
         digits: integral + u64::from(up),
-        extra: if longer { u8::try_from(digit).unwrap_or(0) } else { 0 },
+        // The high word of 10 times a fraction plus one carry is at most 10.
+        extra: if up | down { 0 } else { digit.to_le_bytes()[0] },
         exponent: k,
     }
 }
@@ -138,8 +138,7 @@ fn scale(c: u64, q: i32, k: i32) -> (u64, u64, u64) {
 /// subnormal value, one scaling gives `v` unrounded: its integer part, a half bit, and a sticky bit
 /// that is set when a lower bit is set. Then one step rounds it to the nearest with a tie to even.
 ///
-/// It inlines into each caller, so [`Number::to_f64`](super::Number::to_f64), which a reader calls
-/// out of line, makes no second call.
+/// Inlining lets the caller eliminate the scale and exponent checks for short fractions.
 #[inline(always)]
 pub(super) fn read(digits: u64, power: i32) -> Option<f64> {
     let index = usize::try_from(power.saturating_sub(POW10_UP_MIN)).ok();
@@ -163,11 +162,9 @@ pub(super) fn read(digits: u64, power: i32) -> Option<f64> {
     let unrounded = unrounded >> u32::from(over) | unrounded & 1;
     let e = e - i32::from(over);
     let significand = (unrounded + 1 + (unrounded >> 2 & 1)) >> 2;
-    if significand < 1 << 52 {
-        return Some(f64::from_bits(significand));
-    }
-    let biased = u64::try_from(1075 - e).ok().filter(|&biased| biased < 0x7ff)?;
-    Some(f64::from_bits(significand & ((1 << 52) - 1) | biased << 52))
+    // A normal significand supplies the last unit of the biased exponent. A subnormal has e = 1074.
+    let exponent = u64::try_from(1074 - e).ok().filter(|&exponent| exponent < 0x7fe)?;
+    Some(f64::from_bits((exponent << 52) + significand))
 }
 
 /// `x × pm / 2^(128 + shift)` unrounded, for `x` with its high bit set and `pm = hi × 2^64 − lo`

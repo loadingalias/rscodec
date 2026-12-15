@@ -667,14 +667,32 @@ It used 0.1 seconds of warm-up and 0.3 seconds of measurement per row. Published
 The CSV gives each library's mean, minimum, and maximum across the eight medians, in nanoseconds per operation.
 The rival had the lowest mean among eligible libraries. [All 308 comparisons](results/e03f296.csv) · [Results and hosts](../README.md#benchmarks)
 
+## JSON and Floating-Point Comparison at `34ec4e1`
+
+The 2026-12-15 comparison covers all 116 JSON and floating-point cases from the November run.
+It uses the same Linux hosts, builds, stack steps, and timing rules. Each position ran 147 rows.
+The harness recorded the position of a local variable before it called the benchmark.
+Each build used eight distinct addresses modulo 4,096. The addresses differ by steps of 512 bytes.
+
+Rscodec won 110 comparisons, tied four, and lost two. No mean exceeded the fastest rival's mean by more than 5%.
+The JSON reader and writer and the float conversions allocated nothing.
+The four typed outputs with vectors made 2, 10, 57, and 6 allocations for the application values.
+
+| Time divided by rival time | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | ---: | ---: | ---: | ---: |
+| Read `canada.json` against sonic-rs | 1.011 | 0.982 | 0.979 | 0.970 |
+| Print random `f64` values against zmij | 1.030 | 1.014 | 0.881 | 0.882 |
+
+[All 116 comparisons](results/json-34ec4e1-scores.csv) · [All 4,704 medians and allocation counts](results/json-34ec4e1-rows.csv)
+
 ## Measured Losses
 
 | Owner | What the measurements show |
 | --- | --- |
-| JSON reader | On Canada, a faster digit scan cut 8.7 cycles per float in isolation and about 3.5 in the full read on M1 Pro. No measured cause accounts for the entire gap to sonic-rs. On Xeon, emitting each scalar directly reduced the sparse-index gap. |
+| JSON reader | At `34ec4e1`, sonic-rs led by time ratios of 1.011 on shipped Xeon for `canada.json` and 1.047 on native Xeon for the sparse index. |
 | Hex kernels | On Xeon, the 32-byte decode kernel beat faster-hex in an earlier run. The public call lost. AVX-512 warm-up and power state remain unconfirmed explanations. On Graviton4, 256-byte encode used the same loop instructions in both builds. The cycle difference remains unexplained. |
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
-| Float writer | Removing the second rounding path reduced random float print time in all four builds. On native Xeon, printing random values took 1.054 times as long as zmij. The remaining cause is unknown. |
+| Float writer | The random `f64` print times overlapped those of zmij on both Xeon builds at `34ec4e1`. The native time ratio fell from 1.054 to 1.014. |
 
 ## Direct Copy Of Stored Brotli Streams
 
