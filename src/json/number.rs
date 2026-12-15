@@ -171,12 +171,10 @@ impl<'a> Number<'a> {
     ///
     /// [`ErrorKind::Range`] at the offset of the number if its magnitude rounds to infinity. The
     /// recovery is [`Number::to_decimal`], or the text of [`Number::as_str`].
-    // Inlining improved canada.json by 9% on AArch64. On x86_64 it spilled reader state to the stack.
-    #[cfg_attr(target_arch = "aarch64", inline(always))]
-    #[cfg_attr(target_arch = "x86_64", inline(never))]
-    #[cfg_attr(not(any(target_arch = "aarch64", target_arch = "x86_64")), inline)]
+    #[inline(always)]
     pub fn to_f64(&self) -> Result<f64, Error> {
-        if self.digits != EXACT {
+        // A cached number has at least one integer digit. Keep its scale bound visible to the compiler.
+        if self.digits != EXACT && usize::from(self.fraction_digits()) < DIGITS_MAX {
             let value = float::read(self.digits, -i32::from(self.fraction_digits())).ok_or_else(|| self.range())?;
             return Ok(if self.raw.as_bytes().first() == Some(&b'-') {
                 -value
@@ -317,9 +315,11 @@ const fn eight_digits(word: u64) -> u64 {
 
 #[inline(always)]
 const fn digit_values(digits: u64) -> u64 {
-    let pairs = digits.wrapping_mul(10).wrapping_add(digits >> 8) & 0x00ff_00ff_00ff_00ff;
-    let groups = pairs.wrapping_mul(100).wrapping_add(pairs >> 16) & 0x0000_ffff_0000_ffff;
-    groups.wrapping_mul(10_000).wrapping_add(groups >> 32) & 0xffff_ffff
+    let pairs = digits.wrapping_mul(10).wrapping_add(digits >> 8);
+    // Two products put the four pairs in the high word at their decimal places.
+    let even = (pairs & 0x0000_00ff_0000_00ff).wrapping_mul((1_000_000 << 32) + 100);
+    let odd = (pairs >> 16 & 0x0000_00ff_0000_00ff).wrapping_mul((10_000 << 32) + 1);
+    even.wrapping_add(odd) >> 32
 }
 
 #[derive(Clone, Debug)]
@@ -358,10 +358,8 @@ fn leading_digits(bytes: &[u8]) -> usize {
 
 #[inline(always)]
 const fn non_digits(word: u64) -> u64 {
-    const HIGH_NIBBLES: u64 = u64::from_ne_bytes([0xf0; 8]);
-    const THREES: u64 = u64::from_ne_bytes([0x30; 8]);
-    const SIXES: u64 = u64::from_ne_bytes([0x06; 8]);
-    (word & HIGH_NIBBLES ^ THREES) | (word.wrapping_add(SIXES) & HIGH_NIBBLES ^ THREES)
+    // A digit causes no carry or borrow. The first other byte sets its high bit in one result.
+    (word.wrapping_sub(ASCII_ZEROS) | word.wrapping_add(u64::from_ne_bytes([0x46; 8]))) & u64::from_ne_bytes([0x80; 8])
 }
 
 #[inline(always)]
