@@ -231,7 +231,7 @@ pub(super) struct Splitter {
     contexts: usize,
     alphabet: usize,
     min: usize,
-    threshold: i64,
+    pub(super) threshold: i64,
     types_max: usize,
     target: usize,
     size: usize,
@@ -342,10 +342,8 @@ impl Splitter {
         self.size = self.size.max(self.min);
         if self.len == 0 {
             area.set(0, 0, self.size);
-            for c in 0..n {
-                let sums = Sums::of(&area.histogram(c)[..a]);
-                self.last_sums[0][c] = sums;
-                self.last_sums[1][c] = sums;
+            for (c, sums) in self.last_sums[0][..n].iter_mut().enumerate() {
+                *sums = Sums::of(&area.histogram(c)[..a]);
             }
             self.len = 1;
             self.types = 1;
@@ -370,13 +368,18 @@ impl Splitter {
             each_counted(&current[..a], |symbol, count| {
                 block[c].add(0, count);
                 merged[0][c].add(last[0][symbol], count);
-                merged[1][c].add(last[1][symbol], count);
+                if self.types > 1 {
+                    merged[1][c].add(last[1][symbol], count);
+                }
             });
-            for j in 0..2 {
+            for j in 0..self.types.min(2) {
                 diff[j] += merged[j][c].cost() - block[c].cost() - self.last_sums[j][c].cost();
             }
         }
         let types = self.types;
+        if types == 1 {
+            diff[1] = diff[0];
+        }
         if types < self.types_max && diff[0] > self.threshold && diff[1] > self.threshold {
             area.set(self.len, types, self.size);
             self.last = [types * n, self.last[0]];
@@ -401,9 +404,6 @@ impl Splitter {
             area.set(self.len - 1, kind, len as usize + self.size);
             self.merge_into(area, self.last[0]);
             self.last_sums[0] = merged[0];
-            if types == 1 {
-                self.last_sums[1] = self.last_sums[0];
-            }
             self.merged_last += 1;
             if self.merged_last > 1 {
                 self.target += self.min;

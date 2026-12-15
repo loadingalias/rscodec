@@ -82,9 +82,9 @@ The decoder uses the RFC static dictionary. Brotli streams carry no checksum. [P
 ## Encode a Stream
 
 The source checkout includes an encoder at qualities 4, 5, and 6.
-At `8c78a71`, its shipped and native builds won 1,318 of 1,392 Linux speed cases on Xeon and Graviton4.
-Each case faces the fastest configuration of `mbrotli` or `burli` that writes no more bytes.
-17 cases took more than 5% longer: 15 on Xeon, most of them on 1 MiB `mozilla`, and two `mozilla` sessions on Graviton4. [Encoder comparison](../../benches/README.md#brotli-encoder-release-comparison-at-8c78a71)
+At `1333c86`, the encoder won 1,382 of 1,392 Linux speed cases on Xeon and Graviton4. It tied six and lost four.
+The comparison uses the fastest measured Rust rival that writes no more bytes. If all write more, it uses the smallest output.
+All four losses were one-call 1 MiB `xml` on Xeon. The largest gap was 2.64%. [Encoder comparison](../../benches/README.md#brotli-encoder-release-comparison-at-1333c86)
 No measurement qualifies the maximum work of one call.
 A session can pass 4 GiB using the same workspace. Its history buffer reuses slots as old bytes leave the window.
 Quality 4 writes the same stream as quality 5 and needs the same workspace. Quality 6 needs more.

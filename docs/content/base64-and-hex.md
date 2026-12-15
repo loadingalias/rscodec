@@ -99,6 +99,12 @@ A default build uses the default target features. A native build uses `-C target
 | Path counts at `ea85a8e`                | For each tested length and outcome, instructions and branches had one count. Xeon tested 15,606 cases. Each Graviton4 build tested 9,620. Each build tested 570 for the secret JSON string.                                                                                                                                   |
 | Fixed versus random inputs at `28bdb86` | All six secret operations passed at 16, 32, 64, and 4,096 decoded bytes on default Xeon, default Graviton4, and native Graviton4. At 4,096 bytes the largest absolute t statistic was 3.15 against a threshold of 8.                                                                                                          |
 
+The shipped Xeon build with the hex decoder from `927d7db` passed the instruction scan at all 21 entries.
+No secret call left residue in 2,787 checks. The public control found residue in 36 of 11,745 calls.
+Hex decode had one instruction and branch count for each of 2,562 lengths and outcomes.
+Fixed and random inputs passed at 1, 7, 8, 9, 15, 16, 32, 64, and 4,096 decoded bytes.
+An invalid digit at 64 bytes also passed. The largest absolute t statistic was 2.48 against a limit of 8.
+
 Graviton4 native standard base64 encode at 4,096 bytes exceeded the timing threshold in two of 35 runs on four instances.
 The largest absolute t statistic was 17.04. All 12 default-build runs passed. The cause is unknown.
 Earlier tests prepared fixed and random inputs differently. Tests with matched preparation did not reproduce the earlier default-build result.

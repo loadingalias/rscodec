@@ -780,8 +780,8 @@ impl<const KEYS: usize, const SLOTS: usize, const BYTES: u32> Finder for Tagged<
         let cursor = self.cursors[key];
         let head = u32::from(cursor.wrapping_neg()) & mask;
         // Visit newest first. Unwritten and expired positions fall outside the backward window.
-        let matches = tag_matches(&self.tags[key], tag);
-        let mut matches = ((matches | (matches << size)) >> head) & ((1_u64 << size) - 1);
+        // Both row sizes divide 32. The slot mask maps the wrapped high bits back to a 16-slot row.
+        let mut matches = tag_matches(&self.tags[key], tag).rotate_right(head);
         // The last distances first: a copy of one of them takes a short code.
         // The finder has at least four bytes at both positions, including during a lazy search.
         let prefix = load32(data, at);
@@ -893,7 +893,7 @@ fn recent(
 /// Each bit names a slot whose tag equals `tag`. Each group contains sixteen slots.
 // Inlining made the M1 Pro build load each tag separately.
 #[inline(never)]
-fn tag_matches<const SLOTS: usize>(tags: &[u8; SLOTS], tag: u8) -> u64 {
+fn tag_matches<const SLOTS: usize>(tags: &[u8; SLOTS], tag: u8) -> u32 {
     const { assert!(SLOTS == 16 || SLOTS == 32) }
     let mut matches = 0;
     for (group, tags) in tags.as_chunks::<16>().0.iter().enumerate() {
@@ -901,7 +901,7 @@ fn tag_matches<const SLOTS: usize>(tags: &[u8; SLOTS], tag: u8) -> u64 {
             .iter()
             .enumerate()
             .fold(0_u16, |mask, (i, &value)| mask | (u16::from(value == tag) << i));
-        matches |= u64::from(bits) << (16 * group);
+        matches |= u32::from(bits) << (16 * group);
     }
     matches
 }
@@ -1025,7 +1025,7 @@ const MATCH_MAX: usize = 1 << 16;
 /// The search also needs room for the lazy steps, hash loads, and skipped literals.
 pub(super) const LOOKAHEAD: usize = SEARCH_BYTES + 64;
 
-/// The literals in a row after which the parse stores and searches fewer positions.
+/// The number of consecutive literals after which the parse skips searches.
 const SPREE: usize = 64;
 
 /// A long copy keeps its matching distances until the next bytes distinguish them.
@@ -1310,9 +1310,9 @@ fn parse_with(
         } else {
             state.insert += 1;
             pos += 1;
-            // Long runs of literals store fewer positions and search fewer: such data rarely has copies.
+            // Skip searches first. Keep each position for later copies until the run persists.
             if pos > random_from {
-                let (step, span) = if pos > random_from + 4 * SPREE { (4, 16) } else { (2, 8) };
+                let (step, span) = if pos > random_from + 4 * SPREE { (4, 16) } else { (1, 8) };
                 let margin = (finder.reach(pos) - 1).max(step);
                 let jump = (pos + span).min(end - margin);
                 let run = pos;

@@ -106,7 +106,7 @@ impl InputBytes for &[u8] {
         self.get(at..).and_then(<[u8]>::first_chunk).copied().unwrap_or([0; N])
     }
 
-    #[inline]
+    #[inline(always)]
     fn matching(&self, a: usize, b: usize, limit: usize) -> usize {
         match_len(&self[a..], &self[b..], limit)
     }
@@ -141,7 +141,7 @@ impl InputBytes for Wrapped<'_> {
 }
 
 /// The bytes at the start of `x` that equal those at the start of `y`, at most `limit`.
-#[inline]
+#[inline(always)]
 fn match_len(x: &[u8], y: &[u8], limit: usize) -> usize {
     let (x, y) = (&x[..limit], &y[..limit]);
     let mut i = 0;

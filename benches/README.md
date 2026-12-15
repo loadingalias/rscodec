@@ -674,14 +674,48 @@ It used 0.1 seconds of warm-up and 0.3 seconds of measurement per row. Published
 The CSV gives each library's mean, minimum, and maximum across the eight medians, in nanoseconds per operation.
 The rival had the lowest mean among eligible libraries. [All 308 comparisons](results/e03f296.csv) · [Results and hosts](../README.md#benchmarks)
 
+## JSON and Floating-Point Comparison at `34ec4e1`
+
+The 2026-12-15 comparison covers all 116 JSON and floating-point cases from the November run.
+It uses the same Linux hosts, builds, stack steps, and timing rules. Each position ran 147 rows.
+The harness recorded the position of a local variable before it called the benchmark.
+Each build used eight distinct addresses modulo 4,096. The addresses differ by steps of 512 bytes.
+
+Rscodec won 110 comparisons, tied four, and lost two. No mean exceeded the fastest rival's mean by more than 5%.
+The JSON reader and writer and the float conversions allocated nothing.
+The four typed outputs with vectors made 2, 10, 57, and 6 allocations for the application values.
+
+| Time divided by rival time | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | ---: | ---: | ---: | ---: |
+| Read `canada.json` against sonic-rs | 1.011 | 0.982 | 0.979 | 0.970 |
+| Print random `f64` values against zmij | 1.030 | 1.014 | 0.881 | 0.882 |
+
+[All 116 comparisons](results/json-34ec4e1-scores.csv) · [All 4,704 medians and allocation counts](results/json-34ec4e1-rows.csv)
+
+## Shipped Xeon Hex Decode at `927d7db`
+
+The 2026-12-15 run used all six lengths and both classes from the November comparison.
+The driver recorded the stack address in the benchmark entry point. It measured 60 rows at each of eight positions.
+All 12 comparisons were wins. All rscodec rows had zero allocations.
+At 32 decoded bytes, the public call went from 11.35% slower than faster-hex to 9.17% faster.
+At 64 bytes it took 6.30% less time than faster-hex.
+
+The Xeon used the hex code at `927d7db` with the rest of `df43117` and the Brotli prefix table change (Git blob `9975e4b`).
+The timing tool at `df43117` accepted only its four default lengths.
+It checked 16, 32, and 64 bytes, including rejection of an invalid digit at 64 bytes.
+The tool at `b72897b` checked the remaining lengths on the same host.
+The first command returned an error for five unsupported lengths. The second command supplied those missing measurements and the 4,096-byte result.
+
+[All 12 comparisons](results/hex-927d7db-scores.csv) · [All 480 medians and allocation counts](results/hex-927d7db-rows.csv) · [Timing checks](../docs/content/base64-and-hex.md#timing-evidence)
+
 ## Measured Losses
 
 | Owner | What the measurements show |
 | --- | --- |
-| JSON reader | On Canada, a faster digit scan cut 8.7 cycles per float in isolation and about 3.5 in the full read on M1 Pro. No measured cause accounts for the entire gap to sonic-rs. On Xeon, emitting each scalar directly reduced the sparse-index gap. |
-| Hex kernels | On Xeon, the 32-byte decode kernel beat faster-hex in an earlier run. The public call lost. AVX-512 warm-up and power state remain unconfirmed explanations. On Graviton4, 256-byte encode used the same loop instructions in both builds. The cycle difference remains unexplained. |
+| JSON reader | At `34ec4e1`, sonic-rs led by time ratios of 1.011 on shipped Xeon for `canada.json` and 1.047 on native Xeon for the sparse index. |
+| Hex kernels | The shipped Xeon decoder now wins all 12 cases. The 16-byte encoder still trails const-hex. On Graviton4, 256-byte encode used the same loop instructions in both builds. The cycle difference remains unexplained. |
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
-| Float writer | Removing the second rounding path reduced random float print time in all four builds. On native Xeon, printing random values took 1.054 times as long as zmij. The remaining cause is unknown. |
+| Float writer | The random `f64` print times overlapped those of zmij on both Xeon builds at `34ec4e1`. The native time ratio fell from 1.054 to 1.014. |
 
 ## Direct Copy Of Stored Brotli Streams
 
@@ -835,6 +869,43 @@ The native 1 MiB quality-2 `mozilla` session went from 6.28% slower to 0.45% slo
 The 295 repeated-input cases per build measure the same chunk on every call. The largest remaining Xeon gaps were 8.99% on shipped 512 B `samba` and 8.36% on native 512 B `webster`.
 For repeated 4 KiB `ooffice` at quality 8, the shipped and native Xeon builds took 1.56% and 0.91% longer than `burli`.
 The Graviton4 builds took 8.23% and 9.08% less time than `burli`. The earlier shipped Graviton4 decoder took 2.94 times as long. [Distance-one match at the output limit](#brotli-copies-at-the-end-of-the-output)
+
+## Brotli Encoder Release Comparison at `1333c86`
+
+On 2026-12-15 the encoder won 1,382 of 1,392 cases, tied six, and lost four.
+No case took more than 5% longer than its rival. The four losses were one-call 1 MiB `xml` at qualities 4 and 5 on Xeon.
+The largest gap was 2.64% against mbrotli quality 6.
+
+Each of the 174 input and quality combinations ran in one call and in sessions at eight stack positions.
+The comparison used the fastest measured Rust rival that wrote no more bytes.
+At 512 B on `citm_catalog` and `ooffice`, every rival wrote more. These cases used the rival with the smallest output.
+A win required all eight medians to beat all eight rival medians. The percentage compares the two means.
+
+| Host | Build and raw timings | Wins / ties / losses in one call | Wins / ties / losses in sessions | Largest gap |
+| --- | --- | ---: | ---: | ---: |
+| Xeon 6975P-C | [shipped](results/c317-brotli-release-1333c86-xeon-shipped.csv) | 172 / 0 / 2 | 174 / 0 / 0 | +2.38% |
+| Xeon 6975P-C | [native](results/c317-brotli-release-1333c86-xeon-native.csv) | 171 / 1 / 2 | 174 / 0 / 0 | +2.64% |
+| Graviton4 | [shipped](results/c317-brotli-release-1333c86-graviton4-shipped.csv) | 170 / 4 / 0 | 173 / 1 / 0 | +0.14% |
+| Graviton4 | [native](results/c317-brotli-release-1333c86-graviton4-native.csv) | 174 / 0 / 0 | 174 / 0 / 0 | −2.66% |
+
+All 11,136 rscodec rows recorded zero allocations after setup.
+Of 101,706 streams, 11,073 changed. Rscodec, Google Brotli, mbrotli, and burli recovered every input.
+Fragmented encoding with a 63-byte output buffer gave the bytes of one call.
+Quality 4 gave the bytes of quality 5. All 174 totals stayed at or below the Google limits.
+Compared with `8c78a71`, 96 totals fell, 27 rose, and 51 stayed the same. The sum fell by 59,003 bytes.
+
+Smaller output changed the eligible rivals on `mozilla` and `sao`.
+For example, 1 MiB `mozilla` at quality 5 fell from 1,595,745 to 1,595,204 bytes.
+The mbrotli quality-6 session wrote 1,595,219 bytes. Its quality-7 session became the rival.
+No size change admitted a faster rival in the [screen of all qualities](results/c307-brotli-all-qualities-962a134.csv).
+
+Rscodec's own time increased by more than 5% in 104 comparisons with `8c78a71`, all on shipped Graviton4.
+The largest increase was 38.36% on 1 MiB `mozilla` sessions at quality 6.
+A separate check on that host alternated the old and new encoders in one process for nine rounds.
+The median time fell by 4.95% on that case and by 4.46% on one-call 1 MiB `sao` at quality 6.
+The cause of the difference between runs remains open. The release scores use the original eight positions.
+
+[All 1,392 case scores](results/c317-brotli-release-1333c86-scores.csv) · [Sizes and stream counts](results/c317-brotli-release-1333c86-sizes.csv) · [Previous release comparison](#brotli-encoder-release-comparison-at-8c78a71)
 
 ## Brotli Encoder Release Comparison at `8c78a71`
 
