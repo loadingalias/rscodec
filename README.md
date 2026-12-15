@@ -45,6 +45,28 @@ For secret data, the constant-time functions `encode_secret` and `decode_secret`
 
 ## Benchmarks
 
+A win requires all eight rscodec medians to beat all eight rival medians. Overlapping ranges tie.
+The gap compares the mean of the eight medians with the fastest eligible rival's mean.
+A positive gap means rscodec took more time. The limit is 5% per case.
+
+### Compression
+
+Each case rotates distinct input chunks. The tables include one call and sessions in both the shipped and native builds.
+Linux ran on Xeon 6975P-C and Graviton4. The macOS hosts used virtual Apple M1 processors.
+The encoder compares speed against rivals that write no more bytes. If none qualifies, it uses the smallest rival output.
+
+| Operation and measurements | System | Cases | Wins | Ties | Losses | Largest gap |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [Brotli encode](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#brotli-encoder-release-comparison-at-1333c86) | Linux | 1,392 | 1,382 | 6 | 4 | +2.64% |
+| [Brotli decode](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#brotli-release-comparison-at-d311e85) | Linux | 2,320 | 2,291 | 23 | 6 | +3.36% |
+| [Zstd decode](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#zstandard-release-comparison-at-8f2aa0c) | Linux | 1,856 | 1,785 | 63 | 8 | +4.01% |
+| [Zstd decode](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#macos) | macOS | 928 | 154 | 774 | 0 | +4.97% |
+
+All measured rscodec calls in this table used zero heap after setup.
+The release comparison for raw DEFLATE, gzip, and zlib remains open.
+
+### Base64, Hex, and JSON
+
 rscodec won 284 of 308 comparisons, tied 14, and lost 10. It won all 96 secret base64 and hex
 comparisons and all 20 typed JSON comparisons. It beat sonic-rs on `canada.json` in three of four builds.
 
@@ -53,12 +75,9 @@ The other base64 and hex results come from `e03f296` (2026-11-27).
 The JSON and floating-point results come from `34ec4e1` (2026-12-15).
 Each operation used the same input as its fastest measured rival. Secret operations competed against base64ct or base16ct.
 
-Both hosts ran Linux on AWS. The hosts were a Xeon 6975P-C (`c8i.xlarge`) and a Graviton4 (`c8g.xlarge`).
+Both Linux hosts ran on AWS. The Xeon used `c8i.xlarge`. Graviton4 used `c8g.xlarge`.
 “Shipped” uses the default target features. “Native” uses `-C target-cpu=native`.
-Each build ran at eight stack addresses with address randomization off. A win required all eight
-rscodec medians to beat all eight rival medians. Overlapping ranges tied. Ratios use the mean of each set of medians.
-
-Each entry gives wins–ties–losses.
+Each build ran at eight stack addresses with address randomization off. Each entry gives wins–ties–losses.
 
 | Operation                    | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |         Total |
 | ---------------------------- | -----------: | ----------: | ----------------: | ---------------: | ------------: |
