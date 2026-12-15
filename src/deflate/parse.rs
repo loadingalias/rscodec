@@ -1,6 +1,6 @@
 //! The match finders and parsers of the encoder. A parser turns the data of a block into sequences: a run of
 //! literals, then a match. Level 1 searches one position per hash. Levels 6 and 9 use a four-byte chain.
-//! With a broad literal alphabet and no dominant byte, a second index finds three-byte matches.
+//! When a broad alphabet makes literals expensive, a second index finds three-byte matches.
 //!
 //! Wide positions start each stream beyond the previous window. Compact positions count modulo 64 KiB.
 //! Each compact match checks the source bytes in the current window. A stream initializes only the index range it uses.
@@ -247,8 +247,6 @@ pub(super) struct Matcher {
     search_mode: SearchMode,
     /// Bits of the largest usable wide table. Zero means that the compact index occupied it.
     wide_prefix_bits: u8,
-    /// The farthest three-byte match that costs less than three literals in the sampled alphabet.
-    short_distance: u16,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -327,6 +325,22 @@ const fn better(len: u32, dist: u32, next_len: u32, next_dist: u32) -> bool {
     next_len >= len && 4 * (next_len - len).cast_signed() + bsr(dist) - bsr(next_dist) > 2
 }
 
+/// The smallest alphabet for which three independent literals need more than 22 bits.
+const BROAD: usize = 162;
+
+/// On a short stream a dominant byte makes literals cheap. On a longer stream, count only recurring symbols.
+fn prefer_triples(sample: &[u8], rest: usize) -> bool {
+    let mut counts = [0_u16; 256];
+    for &byte in sample {
+        counts[usize::from(byte)] += 1;
+    }
+    if rest < SHORT_5 {
+        counts.iter().all(|&count| 3 * usize::from(count) <= sample.len())
+    } else {
+        counts.iter().filter(|&&count| count >= 3).count() >= BROAD
+    }
+}
+
 /// The shortest match worth taking with `used` distinct literals, from libdeflate: with few distinct
 /// literals, a literal is cheap and a short match does not pay. A shallow search finds few long matches.
 fn choose_min_len(used: usize, depth: u32) -> u32 {
@@ -377,7 +391,6 @@ impl Matcher {
             (&raw mut (*dst).hash_shift).write(32 - HASH_BITS);
             (&raw mut (*dst).wide_prefix_bits).write(HASH_BITS.to_le_bytes()[0]);
             (&raw mut (*dst).search_mode).write(SearchMode::Unset);
-            (&raw mut (*dst).short_distance).write(0);
         }
     }
 
@@ -475,30 +488,23 @@ impl Matcher {
             4
         } else {
             let sample = &data[pos..pos + rest.min(4096)];
-            let mut counts = [0_u16; 256];
+            let mut used = [false; 256];
             for &byte in sample {
-                counts[usize::from(byte)] += 1;
+                used[usize::from(byte)] = true;
             }
-            let distinct = counts.iter().filter(|&&count| count != 0).count();
-            if self.search_mode == SearchMode::Unset {
-                // A frequent byte makes triples cheap even in a broad alphabet. If it occupies a third of the
-                // sample, three independent literals cost less than 19 bits on average even at maximum entropy.
-                let triples = distinct * distinct * distinct;
-                if triples > 1 << 22 && counts.iter().all(|&count| 3 * usize::from(count) <= sample.len()) {
-                    let size = 1usize << (32 - self.hash_shift);
-                    let heads = self.head.0.as_flattened_mut();
-                    heads[..size].fill(0);
-                    heads[SHORT_BASE..SHORT_BASE + size.min(WINDOW)].fill(0);
-                    // A wrapped hash can refer to an unused link in this stream.
-                    self.prev[..rest.min(WINDOW)].fill(FAR);
-                    self.wide_prefix_bits = 0;
-                    self.search_mode = SearchMode::Compact;
-                    // A fixed three-byte copy needs seven length bits and five distance bits.
-                    // Two codes cover each distance width above four.
-                    let extra = (triples - 1).ilog2() - 12;
-                    self.short_distance = 1 << (extra + 2);
-                    return;
+            let distinct = used.iter().filter(|&&present| present).count();
+            if self.search_mode == SearchMode::Unset && distinct >= BROAD && prefer_triples(sample, rest) {
+                let size = 1usize << (32 - self.hash_shift);
+                let heads = self.head.0.as_flattened_mut();
+                heads[..size].fill(0);
+                heads[SHORT_BASE..SHORT_BASE + size.min(WINDOW)].fill(0);
+                // An empty head stays out of reach for the first window. A later wrap can reach an unused link.
+                if rest > WINDOW {
+                    self.prev.fill(FAR);
                 }
+                self.wide_prefix_bits = 0;
+                self.search_mode = SearchMode::Compact;
+                return;
             }
             let min_len = choose_min_len(distinct, depth).max(4);
             if rest < SHORT_5 { min_len.min(5) } else { min_len }
@@ -827,7 +833,7 @@ impl Matcher {
                 found = hot::longest(&self.prev, data, pos, value, long_node, max, 3, nice, depth);
                 let distance = u32::from(code.wrapping_sub(short_code));
                 if found.1 == 0
-                    && (distance.wrapping_sub(1) as usize) < pos.min(usize::from(self.short_distance))
+                    && (distance.wrapping_sub(1) as usize) < pos.min(DIST_MAX)
                     && (load32(data, pos - distance as usize) ^ word) << 8 == 0
                 {
                     found = (3, distance);
