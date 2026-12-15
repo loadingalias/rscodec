@@ -3,7 +3,10 @@
 
 use core::fmt;
 
-use crate::deflate::{self, Flush, Level, Progress, Status};
+use crate::{
+    deflate::{self, Flush, Level},
+    stream::{Progress, Status},
+};
 
 /// The longest header or trailer: the 10 fixed bytes of a gzip member header.
 const FRAME_MAX: usize = 10;

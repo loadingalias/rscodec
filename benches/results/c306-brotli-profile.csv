@@ -1,0 +1,5 @@
+host,input,codec,total_samples,match_copy,prefix_lookup,prefix_table_code,command_loop,libc,other
+graviton,citm_catalog-65536-q5-w22,mbrotli,3888,138,506,641,723,537,1343
+graviton,citm_catalog-65536-q5-w22,rscodec,3879,1098,516,551,801,57,856
+xeon,citm_catalog-65536-q5-w22,mbrotli,9221,465,1009,1815,2149,1139,2644
+xeon,citm_catalog-65536-q5-w22,rscodec,9222,1854,1053,1711,2257,208,2139

@@ -21,12 +21,15 @@ default = ["std"]
 # portable kernels on Linux, and gzip decode took up to 6 times as long (C302).
 std = ["rscrypto?/std"]
 base64 = []
+# The Brotli decoder, with the 122,784-byte dictionary of RFC 7932.
+brotli = []
 hex = []
 json = []
 deflate = []
 # Each wrapper enables one rscrypto checksum: CRC-32 for gzip, Adler-32 for zlib.
 gzip = ["deflate", "dep:rscrypto", "rscrypto/crc32"]
 zlib = ["deflate", "dep:rscrypto", "rscrypto/adler32"]
+zstd = ["dep:rscrypto", "rscrypto/xxh64"]
 
 [lints]
 workspace = true
@@ -35,7 +38,7 @@ workspace = true
 rscrypto = { version = "0.13.0", default-features = false, optional = true }
 
 [dev-dependencies]
-rscodec = { path = ".", default-features = false, features = ["base64", "deflate", "gzip", "hex", "json", "zlib"] }
+rscodec = { path = ".", default-features = false, features = ["base64", "brotli", "deflate", "gzip", "hex", "json", "zlib", "zstd"] }
 criterion = { version = "=0.8.2", default-features = false }
 base16ct = "=1.0.0"
 # `simd-unsafe`, a default feature, gives the `Simd` engine.
@@ -74,11 +77,19 @@ zenflate = "=0.4.1"
 # 0.6.9 enters on 2026-12-01, after the 7-day publish-age cooldown.
 zlib-rs = "=0.6.8"
 zune-inflate = "=0.2.54"
-# The Brotli rivals of C305 (the user, 2026-12-02). Only `benches/brotli.rs` uses them.
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+# The Brotli rivals of C305 (the user, 2026-12-02): rivals in `benches/brotli.rs` and oracles in `tests/brotli.rs`.
 # brotlic binds Google's C library, a reference row that sets no gate.
 brotlic = "=0.8.4"
 burli = "=0.3.8"
 mbrotli = "=0.5.23"
+# The Zstd rivals of C304 (the user, 2026-12-12): rivals in `benches/zstd.rs`. Each decodes on one thread.
+# libzstd 1.6.0 writes the frames and is a reference row that sets no gate. Its C code stays in the benches and tests.
+rust-zstd = { version = "=0.4.2", default-features = false }
+structured-zstd = { version = "=0.4.4", default-features = false, features = ["hash", "std", "kernel-scalar", "kernel-sse", "kernel-bmi2", "kernel-avx2", "kernel-neon", "kernel-sve", "kernel-simd128"] }
+zefiro = "=1.1.0"
+zstd = { version = "=0.14.5", default-features = false }
 
 [[example]]
 name = "base64url"
@@ -118,6 +129,10 @@ harness = false
 
 [[bench]]
 name = "brotli"
+harness = false
+
+[[bench]]
+name = "zstd"
 harness = false
 
 [workspace]
@@ -236,4 +251,18 @@ overflow-checks = false
 opt-level = 3
 
 [profile.test.package.data-encoding]
+opt-level = 3
+
+# The Brotli oracles of tests/brotli.rs encode each input at qualities 10 and 11, which take minutes unoptimized.
+[profile.test.package.brotlic-sys]
+opt-level = 3
+
+[profile.test.package.burli-encode]
+opt-level = 3
+
+[profile.test.package.mbrotli]
+opt-level = 3
+
+# The Zstd oracle of tests/zstd.rs writes frames at level 19.
+[profile.test.package.zstd-sys]
 opt-level = 3

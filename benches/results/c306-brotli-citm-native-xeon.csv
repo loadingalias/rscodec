@@ -1,0 +1,4 @@
+host,build,operation,input,codec,stack_offset,stack_residue,median_ns,low_ns,mean_ns,high_ns,allocations,allocated_bytes,peak_bytes
+xeon,native,one-call,citm_catalog-512-q2-w22,burli,0,3919,3006.858466336452,3001.3416023206755,3007.063510365071,3012.9427070033025,8,7473,6449
+xeon,native,one-call,citm_catalog-512-q2-w22,mbrotli,0,3919,3540.4410158781593,3537.0035938197593,3542.74053171517,3548.739108049409,0,0,0
+xeon,native,one-call,citm_catalog-512-q2-w22,rscodec,0,3919,3155.8819324090123,3154.229728676653,3164.3377741327613,3181.4797022434045,0,0,0

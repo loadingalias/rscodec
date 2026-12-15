@@ -29,7 +29,10 @@ Level 9 can write more bytes than level 6 on some binary inputs.
 Give the whole input, `Flush::Finish`, and an output of `Encoder::bound(input.len())` bytes. One call then returns `Status::Done` and reads the input in place, with no copy.
 
 ```rust
-use rscodec::deflate::{Decoder, Encoder, Flush, Level, Status};
+use rscodec::{
+    deflate::{Decoder, Encoder, Flush, Level},
+    stream::Status,
+};
 
 fn main() -> Result<(), rscodec::deflate::Error> {
     let input = b"hello hello hello hello";
@@ -52,6 +55,7 @@ To encode the next stream, call `reset` with its level. Reuse the same workspace
 ## Encode a Body in Pieces
 
 A session gives the input in pieces, for example the chunks of a streamed response. Each call can also get a short output.
+With the same level and flush points, changing the input piece size preserves the compressed bytes, including across the 32-bit position limit.
 The encoder copies each piece into its window, so the pieces can be in different buffers. The last argument tells what the input of the call ends with:
 
 | `Flush`  | Use                                                                                                                              |
@@ -70,7 +74,10 @@ A flush takes effect when a call reads all of its input. After that, a call with
 A sync flush costs a few bytes and ends a block, so do not flush after each small piece.
 
 ```rust
-use rscodec::deflate::{Decoder, Encoder, Flush, Level, Status};
+use rscodec::{
+    deflate::{Decoder, Encoder, Flush, Level},
+    stream::Status,
+};
 
 fn main() -> Result<(), rscodec::deflate::Error> {
     // The pieces stand in for the chunks of a response.
@@ -110,7 +117,7 @@ Give the whole stream and an output that holds all of the decoded bytes. One cal
 `written` is the decoded length, and `read` ends at the last byte of the stream. Bytes after the stream stay unread.
 
 ```rust
-use rscodec::deflate::{Decoder, Status};
+use rscodec::{deflate::Decoder, stream::Status};
 
 fn main() -> Result<(), rscodec::deflate::Error> {
     // The raw stream of "a" from zlib, then 2 bytes that follow the stream.
@@ -161,7 +168,7 @@ If you keep the decoded bytes in one buffer, call `decode_at` in place of `decod
 Use a buffer of more than 32 KiB, so that `slide` can make room. To use a smaller buffer, grow it when it is full: copy it into a larger buffer, and keep `at`.
 
 ```rust
-use rscodec::deflate::{Decoder, Status};
+use rscodec::{deflate::Decoder, stream::Status};
 
 fn main() -> Result<(), rscodec::deflate::Error> {
     // The raw stream of "a" from zlib, in two pieces.
@@ -204,10 +211,10 @@ A unit is one header field, one codeword length, or one symbol with its distance
 | `CodeLengths`  | A dynamic header whose counts or codeword lengths give no valid code.           |
 | `Code`         | A codeword for literal and length 286 or 287, or for distance 30 or 31.         |
 | `Distance`     | A distance behind the start of the stream.                                      |
-| `Buffer`       | `at` is not where the last call of `decode_at` left the stream, or the stream started with `decode`. |
+| `Buffer`       | `at` is not where the last call of `decode_at` left the stream, or `decode` already read input for this stream. |
 
-After a refusal, each call returns the same error until `reset`. The output of the stream is then incomplete.
-`Buffer` is the exception: the call changes nothing, so a call with the right `at` continues the stream.
+A `Buffer` refusal preserves the stream. Continue with its original entry point and the expected offset if it uses `decode_at`.
+After any other refusal, each call returns the same error until `reset`. The output of the stream is then incomplete.
 A truncated stream returns `Status::Input` and never `Done`. If the body ends before `Done`, the body is truncated.
 
 Bytes of the output after `written` are unspecified. A call can change them.

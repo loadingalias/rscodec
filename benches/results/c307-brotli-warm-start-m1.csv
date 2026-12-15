@@ -1,0 +1,73 @@
+input,driver,codec,quality,rotation_ms
+xml,new encoder for each rotation,mbrotli,6,21.520
+xml,new encoder for each rotation,rscodec,6,25.614
+xml,new encoder for each rotation,mbrotli,6,20.725
+xml,new encoder for each rotation,rscodec,6,22.961
+xml,new encoder for each rotation,mbrotli,7,23.577
+xml,new encoder for each rotation,rscodec,5,20.205
+xml,one untimed encode first,mbrotli,6,20.537
+xml,one untimed encode first,rscodec,6,23.119
+xml,one untimed encode first,mbrotli,6,20.377
+xml,one untimed encode first,rscodec,6,22.436
+xml,one untimed encode first,mbrotli,7,22.637
+xml,one untimed encode first,rscodec,5,20.183
+xml,new encoder for each rotation,mbrotli,6,21.336
+xml,new encoder for each rotation,rscodec,6,23.959
+xml,new encoder for each rotation,mbrotli,6,20.449
+xml,new encoder for each rotation,rscodec,6,22.954
+xml,new encoder for each rotation,mbrotli,7,23.111
+xml,new encoder for each rotation,rscodec,5,20.878
+xml,one untimed encode first,mbrotli,6,20.104
+xml,one untimed encode first,rscodec,6,22.926
+xml,one untimed encode first,mbrotli,6,20.684
+xml,one untimed encode first,rscodec,6,23.847
+xml,one untimed encode first,mbrotli,7,22.396
+xml,one untimed encode first,rscodec,5,21.407
+xml,new encoder for each rotation,mbrotli,6,20.445
+xml,new encoder for each rotation,rscodec,6,22.493
+xml,new encoder for each rotation,mbrotli,6,21.177
+xml,new encoder for each rotation,rscodec,6,21.781
+xml,new encoder for each rotation,mbrotli,7,22.929
+xml,new encoder for each rotation,rscodec,5,20.158
+xml,one untimed encode first,mbrotli,6,19.787
+xml,one untimed encode first,rscodec,6,22.924
+xml,one untimed encode first,mbrotli,6,20.322
+xml,one untimed encode first,rscodec,6,23.442
+xml,one untimed encode first,mbrotli,7,21.846
+xml,one untimed encode first,rscodec,5,21.001
+samba,new encoder for each rotation,mbrotli,6,29.092
+samba,new encoder for each rotation,rscodec,6,33.851
+samba,new encoder for each rotation,mbrotli,6,29.536
+samba,new encoder for each rotation,rscodec,6,31.595
+samba,new encoder for each rotation,mbrotli,7,34.493
+samba,new encoder for each rotation,rscodec,5,28.639
+samba,one untimed encode first,mbrotli,6,27.888
+samba,one untimed encode first,rscodec,6,33.935
+samba,one untimed encode first,mbrotli,6,28.545
+samba,one untimed encode first,rscodec,6,33.807
+samba,one untimed encode first,mbrotli,7,33.151
+samba,one untimed encode first,rscodec,5,29.207
+samba,new encoder for each rotation,mbrotli,6,30.065
+samba,new encoder for each rotation,rscodec,6,32.230
+samba,new encoder for each rotation,mbrotli,6,49.494
+samba,new encoder for each rotation,rscodec,6,34.879
+samba,new encoder for each rotation,mbrotli,7,35.630
+samba,new encoder for each rotation,rscodec,5,29.410
+samba,one untimed encode first,mbrotli,6,28.150
+samba,one untimed encode first,rscodec,6,32.254
+samba,one untimed encode first,mbrotli,6,30.054
+samba,one untimed encode first,rscodec,6,35.521
+samba,one untimed encode first,mbrotli,7,34.356
+samba,one untimed encode first,rscodec,5,29.733
+samba,new encoder for each rotation,mbrotli,6,29.131
+samba,new encoder for each rotation,rscodec,6,32.967
+samba,new encoder for each rotation,mbrotli,6,28.931
+samba,new encoder for each rotation,rscodec,6,31.697
+samba,new encoder for each rotation,mbrotli,7,35.052
+samba,new encoder for each rotation,rscodec,5,28.774
+samba,one untimed encode first,mbrotli,6,29.040
+samba,one untimed encode first,rscodec,6,33.904
+samba,one untimed encode first,mbrotli,6,29.239
+samba,one untimed encode first,rscodec,6,35.494
+samba,one untimed encode first,mbrotli,7,38.721
+samba,one untimed encode first,rscodec,5,34.314

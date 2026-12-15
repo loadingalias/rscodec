@@ -2,7 +2,10 @@
 //! from zlib, or from an independent encoder: the input that it encoded. Each stream of the encoder decodes,
 //! in libdeflate and in the decoder, to its input.
 
-use rscodec::deflate::{Decoder, Encoder, Error, ErrorKind, Flush, Level, Status};
+use rscodec::{
+    deflate::{Decoder, Encoder, Error, ErrorKind, Flush, Level},
+    stream::Status,
+};
 
 /// The most calls of one session. A decoder that makes no progress fails at this limit.
 const CALLS_MAX: usize = 1 << 20;
@@ -133,11 +136,26 @@ fn a_buffer_that_does_not_continue_the_stream_is_refused_without_a_change() {
         .expect("the stream is valid");
     let mixed = decoder.decode(&stream[1..], &mut buffer).map_err(|e| e.kind());
     assert_eq!(mixed, Err(ErrorKind::Buffer));
-    let mut decoder = Decoder::new();
-    let progress = decoder.decode(&stream[..2], &mut buffer).expect("the stream is valid");
-    assert_eq!(progress.written, 1, "the decoder keeps the history of `a`");
-    let mixed = decoder.decode_at(&stream[2..], &mut buffer, 0).map_err(|e| e.kind());
-    assert_eq!(mixed, Err(ErrorKind::Buffer));
+    for cut in [1, 2] {
+        let mut decoder = Decoder::new();
+        let mut output = [0; 16];
+        let first = decoder
+            .decode(&stream[..cut], &mut output)
+            .expect("the prefix is valid");
+        assert_eq!((first.read, first.written, first.status), (cut, cut - 1, Status::Input));
+        let wrong = decoder
+            .decode_at(&stream[cut..], &mut output, 0)
+            .expect_err("the stream started with decode");
+        assert_eq!((wrong.kind(), wrong.offset()), (ErrorKind::Buffer, cut as u64));
+        let rest = decoder
+            .decode(&stream[cut..], &mut output[first.written..])
+            .expect("the refused call kept the stream");
+        assert_eq!(
+            (rest.read, first.written + rest.written, rest.status),
+            (3 - cut, 1, Status::Done)
+        );
+        assert_eq!(output[0], b'a');
+    }
 }
 
 #[test]
@@ -401,7 +419,10 @@ fn after_done_a_call_reads_and_writes_nothing() {
 #[cfg(not(any(target_env = "msvc", target_family = "wasm")))]
 mod independent {
     use super::{CALLS_MAX, decode_once, decode_session, far, random, words};
-    use rscodec::deflate::{Decoder, Error, Status};
+    use rscodec::{
+        deflate::{Decoder, Error},
+        stream::Status,
+    };
 
     /// Decodes `stream` with `decode_at` in pieces of `piece` bytes into one buffer of `size` bytes, which slides
     /// when it is full.

@@ -1,0 +1,1441 @@
+host,input,chunk_bytes,quality,calling_mode,build,output_bytes,min_ns,median_ns
+Graviton4,dickens,512,5,one call,e1d8db0,590787,55617754,56006263
+Graviton4,dickens,512,5,one call,e1d8db0 control,590787,55809616,56193994
+Graviton4,dickens,512,5,one call,estimated walk,590824,53521986,53583720
+Graviton4,dickens,512,5,session,e1d8db0,590787,55709279,56090580
+Graviton4,dickens,512,5,session,e1d8db0 control,590787,55761978,55887642
+Graviton4,dickens,512,5,session,estimated walk,590824,53251760,53504682
+Graviton4,dickens,512,6,one call,e1d8db0,590787,56556938,56760871
+Graviton4,dickens,512,6,one call,e1d8db0 control,590787,56436884,56987932
+Graviton4,dickens,512,6,one call,estimated walk,590824,53678347,53984388
+Graviton4,dickens,512,6,session,e1d8db0,590787,56428152,56625593
+Graviton4,dickens,512,6,session,e1d8db0 control,590787,56490923,56618233
+Graviton4,dickens,512,6,session,estimated walk,590824,53858644,54121741
+Graviton4,dickens,4096,5,one call,e1d8db0,468660,36619180,36783541
+Graviton4,dickens,4096,5,one call,e1d8db0 control,468660,36485898,36568446
+Graviton4,dickens,4096,5,one call,estimated walk,468658,36937059,36996816
+Graviton4,dickens,4096,5,session,e1d8db0,468660,36412955,36644890
+Graviton4,dickens,4096,5,session,e1d8db0 control,468660,36431665,36640400
+Graviton4,dickens,4096,5,session,estimated walk,468658,37004618,37041735
+Graviton4,dickens,4096,6,one call,e1d8db0,468659,37340379,37500007
+Graviton4,dickens,4096,6,one call,e1d8db0 control,468659,37255600,37381603
+Graviton4,dickens,4096,6,one call,estimated walk,468657,37278167,37376906
+Graviton4,dickens,4096,6,session,e1d8db0,468659,37634356,37851700
+Graviton4,dickens,4096,6,session,e1d8db0 control,468659,37533289,37807547
+Graviton4,dickens,4096,6,session,estimated walk,468657,37590170,37670083
+Graviton4,dickens,65536,5,one call,e1d8db0,390935,31820255,31993574
+Graviton4,dickens,65536,5,one call,e1d8db0 control,390935,31980093,32050353
+Graviton4,dickens,65536,5,one call,estimated walk,390935,32064909,32156266
+Graviton4,dickens,65536,5,session,e1d8db0,390935,32079787,32155861
+Graviton4,dickens,65536,5,session,e1d8db0 control,390935,32113342,32194001
+Graviton4,dickens,65536,5,session,estimated walk,390935,32450565,32530380
+Graviton4,dickens,65536,6,one call,e1d8db0,390760,32853824,33097156
+Graviton4,dickens,65536,6,one call,e1d8db0 control,390760,32911140,32998385
+Graviton4,dickens,65536,6,one call,estimated walk,390760,32898289,33067075
+Graviton4,dickens,65536,6,session,e1d8db0,390760,33105697,33271869
+Graviton4,dickens,65536,6,session,e1d8db0 control,390760,32884281,33361202
+Graviton4,dickens,65536,6,session,estimated walk,390760,33021596,33331283
+Graviton4,dickens,1048576,5,one call,e1d8db0,691414,49611412,49932497
+Graviton4,dickens,1048576,5,one call,e1d8db0 control,691414,50201421,50446385
+Graviton4,dickens,1048576,5,one call,estimated walk,691414,49270340,49980966
+Graviton4,dickens,1048576,5,session,e1d8db0,691414,50236099,50611429
+Graviton4,dickens,1048576,5,session,e1d8db0 control,691414,49992956,50284195
+Graviton4,dickens,1048576,5,session,estimated walk,691414,49961078,50548080
+Graviton4,dickens,1048576,6,one call,e1d8db0,684635,60641633,61523976
+Graviton4,dickens,1048576,6,one call,e1d8db0 control,684635,60146788,61196021
+Graviton4,dickens,1048576,6,one call,estimated walk,684635,59806343,61769999
+Graviton4,dickens,1048576,6,session,e1d8db0,684635,60737013,61635700
+Graviton4,dickens,1048576,6,session,e1d8db0 control,684635,60664332,62166908
+Graviton4,dickens,1048576,6,session,estimated walk,684635,61319183,61919351
+Graviton4,mozilla,512,5,one call,e1d8db0,749383,27900976,27967451
+Graviton4,mozilla,512,5,one call,e1d8db0 control,749383,27897147,28040063
+Graviton4,mozilla,512,5,one call,estimated walk,749384,27949836,28129391
+Graviton4,mozilla,512,5,session,e1d8db0,749383,27784387,27848121
+Graviton4,mozilla,512,5,session,e1d8db0 control,749383,27852475,27919132
+Graviton4,mozilla,512,5,session,estimated walk,749384,28021982,28074771
+Graviton4,mozilla,512,6,one call,e1d8db0,749383,29327588,29776606
+Graviton4,mozilla,512,6,one call,e1d8db0 control,749383,29360500,29697814
+Graviton4,mozilla,512,6,one call,estimated walk,749384,29396400,29815256
+Graviton4,mozilla,512,6,session,e1d8db0,749383,29471981,29808003
+Graviton4,mozilla,512,6,session,e1d8db0 control,749383,29222549,29596151
+Graviton4,mozilla,512,6,session,estimated walk,749384,29104583,29795694
+Graviton4,mozilla,4096,5,one call,e1d8db0,685400,15622104,15826672
+Graviton4,mozilla,4096,5,one call,e1d8db0 control,685400,15642506,15838330
+Graviton4,mozilla,4096,5,one call,estimated walk,685404,15190736,15392237
+Graviton4,mozilla,4096,5,session,e1d8db0,685400,15652458,15827136
+Graviton4,mozilla,4096,5,session,e1d8db0 control,685400,15690079,15935194
+Graviton4,mozilla,4096,5,session,estimated walk,685404,15195029,15368421
+Graviton4,mozilla,4096,6,one call,e1d8db0,685400,16074526,16611516
+Graviton4,mozilla,4096,6,one call,e1d8db0 control,685400,15946525,16754940
+Graviton4,mozilla,4096,6,one call,estimated walk,685404,15407339,16071893
+Graviton4,mozilla,4096,6,session,e1d8db0,685400,16284391,17251078
+Graviton4,mozilla,4096,6,session,e1d8db0 control,685400,16146198,16984951
+Graviton4,mozilla,4096,6,session,estimated walk,685404,16105823,16353950
+Graviton4,mozilla,65536,5,one call,e1d8db0,658659,10534675,10657893
+Graviton4,mozilla,65536,5,one call,e1d8db0 control,658659,10617292,10740796
+Graviton4,mozilla,65536,5,one call,estimated walk,658657,10609778,10703703
+Graviton4,mozilla,65536,5,session,e1d8db0,658659,10986645,11088097
+Graviton4,mozilla,65536,5,session,e1d8db0 control,658659,10975899,11174416
+Graviton4,mozilla,65536,5,session,estimated walk,658657,10879159,11099359
+Graviton4,mozilla,65536,6,one call,e1d8db0,658651,11140070,11392187
+Graviton4,mozilla,65536,6,one call,e1d8db0 control,658651,10853108,11159272
+Graviton4,mozilla,65536,6,one call,estimated walk,658649,10800786,11190319
+Graviton4,mozilla,65536,6,session,e1d8db0,658651,11210288,11900987
+Graviton4,mozilla,65536,6,session,e1d8db0 control,658651,11292494,12108342
+Graviton4,mozilla,65536,6,session,estimated walk,658649,11166467,11866782
+Graviton4,mozilla,1048576,5,one call,e1d8db0,1595630,19441219,20025142
+Graviton4,mozilla,1048576,5,one call,e1d8db0 control,1595630,19047110,19407411
+Graviton4,mozilla,1048576,5,one call,estimated walk,1595630,19044918,20141044
+Graviton4,mozilla,1048576,5,session,e1d8db0,1595630,20216537,21022088
+Graviton4,mozilla,1048576,5,session,e1d8db0 control,1595630,19809985,20996269
+Graviton4,mozilla,1048576,5,session,estimated walk,1595630,20385949,21076053
+Graviton4,mozilla,1048576,6,one call,e1d8db0,1595361,23945654,25084287
+Graviton4,mozilla,1048576,6,one call,e1d8db0 control,1595361,23622332,25309362
+Graviton4,mozilla,1048576,6,one call,estimated walk,1595361,23500670,25007904
+Graviton4,mozilla,1048576,6,session,e1d8db0,1595361,25542458,26034338
+Graviton4,mozilla,1048576,6,session,e1d8db0 control,1595361,25363489,25900483
+Graviton4,mozilla,1048576,6,session,estimated walk,1595361,25475376,26136588
+Graviton4,mr,512,5,one call,e1d8db0,439065,40256880,40900393
+Graviton4,mr,512,5,one call,e1d8db0 control,439065,40229704,40349938
+Graviton4,mr,512,5,one call,estimated walk,439063,38865574,39570805
+Graviton4,mr,512,5,session,e1d8db0,439065,40335475,40684977
+Graviton4,mr,512,5,session,e1d8db0 control,439065,40364484,40468853
+Graviton4,mr,512,5,session,estimated walk,439063,38973210,39214972
+Graviton4,mr,512,6,one call,e1d8db0,439065,41080277,41235581
+Graviton4,mr,512,6,one call,e1d8db0 control,439065,41176916,41380152
+Graviton4,mr,512,6,one call,estimated walk,439063,39709917,39867057
+Graviton4,mr,512,6,session,e1d8db0,439065,40999645,41294693
+Graviton4,mr,512,6,session,e1d8db0 control,439065,41119072,41249870
+Graviton4,mr,512,6,session,estimated walk,439063,39669490,39733660
+Graviton4,mr,4096,5,one call,e1d8db0,364715,26657628,26856157
+Graviton4,mr,4096,5,one call,e1d8db0 control,364715,26618185,26906960
+Graviton4,mr,4096,5,one call,estimated walk,364713,25454537,25645959
+Graviton4,mr,4096,5,session,e1d8db0,364715,26749355,26843869
+Graviton4,mr,4096,5,session,e1d8db0 control,364715,26750508,26828505
+Graviton4,mr,4096,5,session,estimated walk,364713,25580231,25660669
+Graviton4,mr,4096,6,one call,e1d8db0,364715,27429222,27832010
+Graviton4,mr,4096,6,one call,e1d8db0 control,364715,27244753,27851536
+Graviton4,mr,4096,6,one call,estimated walk,364713,26062332,26426000
+Graviton4,mr,4096,6,session,e1d8db0,364715,27482731,27827653
+Graviton4,mr,4096,6,session,e1d8db0 control,364715,27508053,27914098
+Graviton4,mr,4096,6,session,estimated walk,364713,26251343,26413706
+Graviton4,mr,65536,5,one call,e1d8db0,303102,20230520,20377476
+Graviton4,mr,65536,5,one call,e1d8db0 control,303102,20299882,20391198
+Graviton4,mr,65536,5,one call,estimated walk,303102,20467950,20539923
+Graviton4,mr,65536,5,session,e1d8db0,303102,20712411,20781247
+Graviton4,mr,65536,5,session,e1d8db0 control,303102,20697109,20860812
+Graviton4,mr,65536,5,session,estimated walk,303102,20784065,20905641
+Graviton4,mr,65536,6,one call,e1d8db0,303070,20682214,21003840
+Graviton4,mr,65536,6,one call,e1d8db0 control,303070,20769985,21086198
+Graviton4,mr,65536,6,one call,estimated walk,303070,20822752,21200895
+Graviton4,mr,65536,6,session,e1d8db0,303070,21151858,21323040
+Graviton4,mr,65536,6,session,e1d8db0 control,303070,21101800,21395869
+Graviton4,mr,65536,6,session,estimated walk,303070,21114631,21445182
+Graviton4,mr,1048576,5,one call,e1d8db0,604740,33024466,33165211
+Graviton4,mr,1048576,5,one call,e1d8db0 control,604740,33092523,33317886
+Graviton4,mr,1048576,5,one call,estimated walk,604740,33266076,33511201
+Graviton4,mr,1048576,5,session,e1d8db0,604740,33587299,33890175
+Graviton4,mr,1048576,5,session,e1d8db0 control,604740,33704865,34012598
+Graviton4,mr,1048576,5,session,estimated walk,604740,33851646,34159158
+Graviton4,mr,1048576,6,one call,e1d8db0,603553,39418750,40555598
+Graviton4,mr,1048576,6,one call,e1d8db0 control,603553,39513291,40459531
+Graviton4,mr,1048576,6,one call,estimated walk,603553,39665413,40624542
+Graviton4,mr,1048576,6,session,e1d8db0,603553,39836781,40690256
+Graviton4,mr,1048576,6,session,e1d8db0 control,603553,39579100,40858607
+Graviton4,mr,1048576,6,session,estimated walk,603553,39893696,40891550
+Graviton4,nci,512,5,one call,e1d8db0,236219,25739999,25854512
+Graviton4,nci,512,5,one call,e1d8db0 control,236219,25622981,25676630
+Graviton4,nci,512,5,one call,estimated walk,236219,25676862,25802855
+Graviton4,nci,512,5,session,e1d8db0,236219,25696189,25817667
+Graviton4,nci,512,5,session,e1d8db0 control,236219,25499971,25592524
+Graviton4,nci,512,5,session,estimated walk,236219,25835275,25901614
+Graviton4,nci,512,6,one call,e1d8db0,236219,26077009,26249392
+Graviton4,nci,512,6,one call,e1d8db0 control,236219,25761417,25941313
+Graviton4,nci,512,6,one call,estimated walk,236219,26137001,26278068
+Graviton4,nci,512,6,session,e1d8db0,236219,25885902,26039392
+Graviton4,nci,512,6,session,e1d8db0 control,236219,25925728,26083552
+Graviton4,nci,512,6,session,estimated walk,236219,26132942,26239013
+Graviton4,nci,4096,5,one call,e1d8db0,156481,19343659,19390728
+Graviton4,nci,4096,5,one call,e1d8db0 control,156481,19299532,19438077
+Graviton4,nci,4096,5,one call,estimated walk,156486,18140267,18199804
+Graviton4,nci,4096,5,session,e1d8db0,156481,19280792,19494109
+Graviton4,nci,4096,5,session,e1d8db0 control,156481,19377518,19516949
+Graviton4,nci,4096,5,session,estimated walk,156486,18200652,18298204
+Graviton4,nci,4096,6,one call,e1d8db0,156481,19631245,19767114
+Graviton4,nci,4096,6,one call,e1d8db0 control,156481,19656962,19795574
+Graviton4,nci,4096,6,one call,estimated walk,156486,18435310,18546411
+Graviton4,nci,4096,6,session,e1d8db0,156481,19471345,19642997
+Graviton4,nci,4096,6,session,e1d8db0 control,156481,19501345,19705332
+Graviton4,nci,4096,6,session,estimated walk,156486,18290166,18440602
+Graviton4,nci,65536,5,one call,e1d8db0,95307,13105786,13177312
+Graviton4,nci,65536,5,one call,e1d8db0 control,95307,13004881,13168499
+Graviton4,nci,65536,5,one call,estimated walk,95307,13086707,13152074
+Graviton4,nci,65536,5,session,e1d8db0,95307,13132545,13264237
+Graviton4,nci,65536,5,session,e1d8db0 control,95307,13126564,13226001
+Graviton4,nci,65536,5,session,estimated walk,95307,13157066,13279899
+Graviton4,nci,65536,6,one call,e1d8db0,95289,13310785,13408962
+Graviton4,nci,65536,6,one call,e1d8db0 control,95289,13229931,13363167
+Graviton4,nci,65536,6,one call,estimated walk,95289,13286558,13469786
+Graviton4,nci,65536,6,session,e1d8db0,95289,13362873,13496362
+Graviton4,nci,65536,6,session,e1d8db0 control,95289,13429747,13627106
+Graviton4,nci,65536,6,session,estimated walk,95289,13340190,13577612
+Graviton4,nci,1048576,5,one call,e1d8db0,163633,21505929,21552268
+Graviton4,nci,1048576,5,one call,e1d8db0 control,163633,21352660,21536134
+Graviton4,nci,1048576,5,one call,estimated walk,163633,21421553,21587591
+Graviton4,nci,1048576,5,session,e1d8db0,163633,21729725,21858987
+Graviton4,nci,1048576,5,session,e1d8db0 control,163633,21695912,21882740
+Graviton4,nci,1048576,5,session,estimated walk,163633,21810918,21974006
+Graviton4,nci,1048576,6,one call,e1d8db0,161528,25105547,25573303
+Graviton4,nci,1048576,6,one call,e1d8db0 control,161528,25239598,25513698
+Graviton4,nci,1048576,6,one call,estimated walk,161528,25168300,25696143
+Graviton4,nci,1048576,6,session,e1d8db0,161528,25397822,25861424
+Graviton4,nci,1048576,6,session,e1d8db0 control,161528,25350243,25950767
+Graviton4,nci,1048576,6,session,estimated walk,161528,25292231,26064576
+Graviton4,ooffice,512,5,one call,e1d8db0,845094,47076292,47264920
+Graviton4,ooffice,512,5,one call,e1d8db0 control,845094,47244930,47445229
+Graviton4,ooffice,512,5,one call,estimated walk,845094,47258996,47317417
+Graviton4,ooffice,512,5,session,e1d8db0,845094,47066276,47157449
+Graviton4,ooffice,512,5,session,e1d8db0 control,845094,47106626,47234288
+Graviton4,ooffice,512,5,session,estimated walk,845094,47276014,47377808
+Graviton4,ooffice,512,6,one call,e1d8db0,845094,49166198,49398970
+Graviton4,ooffice,512,6,one call,e1d8db0 control,845094,49082956,49254163
+Graviton4,ooffice,512,6,one call,estimated walk,845094,49057953,49336205
+Graviton4,ooffice,512,6,session,e1d8db0,845094,48935616,49096458
+Graviton4,ooffice,512,6,session,e1d8db0 control,845094,48851840,49232497
+Graviton4,ooffice,512,6,session,estimated walk,845094,48744347,48911403
+Graviton4,ooffice,4096,5,one call,e1d8db0,671660,35141403,35472049
+Graviton4,ooffice,4096,5,one call,e1d8db0 control,671660,35236605,35413592
+Graviton4,ooffice,4096,5,one call,estimated walk,671667,33696873,33795470
+Graviton4,ooffice,4096,5,session,e1d8db0,671660,35257414,35481334
+Graviton4,ooffice,4096,5,session,e1d8db0 control,671660,35565144,35635131
+Graviton4,ooffice,4096,5,session,estimated walk,671667,33970671,34040726
+Graviton4,ooffice,4096,6,one call,e1d8db0,671686,36568663,37250712
+Graviton4,ooffice,4096,6,one call,e1d8db0 control,671686,36763030,37315143
+Graviton4,ooffice,4096,6,one call,estimated walk,671693,35257695,35657431
+Graviton4,ooffice,4096,6,session,e1d8db0,671686,36987019,37270368
+Graviton4,ooffice,4096,6,session,e1d8db0 control,671686,36890677,37120659
+Graviton4,ooffice,4096,6,session,estimated walk,671693,35366817,35555015
+Graviton4,ooffice,65536,5,one call,e1d8db0,583244,30888337,31025969
+Graviton4,ooffice,65536,5,one call,e1d8db0 control,583244,30874883,30940464
+Graviton4,ooffice,65536,5,one call,estimated walk,583244,30981986,31149666
+Graviton4,ooffice,65536,5,session,e1d8db0,583244,31552553,31579082
+Graviton4,ooffice,65536,5,session,e1d8db0 control,583244,31261420,31310389
+Graviton4,ooffice,65536,5,session,estimated walk,583244,31355723,31501946
+Graviton4,ooffice,65536,6,one call,e1d8db0,583215,32733438,32849552
+Graviton4,ooffice,65536,6,one call,e1d8db0 control,583215,32506780,32885036
+Graviton4,ooffice,65536,6,one call,estimated walk,583215,32413356,32701536
+Graviton4,ooffice,65536,6,session,e1d8db0,583215,33277053,33406816
+Graviton4,ooffice,65536,6,session,e1d8db0 control,583215,33130848,33409429
+Graviton4,ooffice,65536,6,session,estimated walk,583215,32822179,33262786
+Graviton4,ooffice,1048576,5,one call,e1d8db0,1052908,64393383,64873563
+Graviton4,ooffice,1048576,5,one call,e1d8db0 control,1052908,64197744,64770678
+Graviton4,ooffice,1048576,5,one call,estimated walk,1052908,64392832,65045020
+Graviton4,ooffice,1048576,5,session,e1d8db0,1052908,64361219,64817408
+Graviton4,ooffice,1048576,5,session,e1d8db0 control,1052908,64702832,64986382
+Graviton4,ooffice,1048576,5,session,estimated walk,1052908,64335478,64863591
+Graviton4,ooffice,1048576,6,one call,e1d8db0,1050013,78556114,80623590
+Graviton4,ooffice,1048576,6,one call,e1d8db0 control,1050013,77686917,80606230
+Graviton4,ooffice,1048576,6,one call,estimated walk,1050013,78950290,79480715
+Graviton4,ooffice,1048576,6,session,e1d8db0,1050013,79868730,82277995
+Graviton4,ooffice,1048576,6,session,e1d8db0 control,1050013,80589880,81804905
+Graviton4,ooffice,1048576,6,session,estimated walk,1050013,78960323,81300549
+Graviton4,osdb,512,5,one call,e1d8db0,933760,39264196,39396070
+Graviton4,osdb,512,5,one call,e1d8db0 control,933760,39442082,39601219
+Graviton4,osdb,512,5,one call,estimated walk,933760,39655605,39761667
+Graviton4,osdb,512,5,session,e1d8db0,933760,39012064,39140124
+Graviton4,osdb,512,5,session,e1d8db0 control,933760,38957313,39237206
+Graviton4,osdb,512,5,session,estimated walk,933760,39293203,39489576
+Graviton4,osdb,512,6,one call,e1d8db0,933760,40596057,41015082
+Graviton4,osdb,512,6,one call,e1d8db0 control,933760,40739339,41105171
+Graviton4,osdb,512,6,one call,estimated walk,933760,40651545,40985018
+Graviton4,osdb,512,6,session,e1d8db0,933760,39954040,40808961
+Graviton4,osdb,512,6,session,e1d8db0 control,933760,40239304,40443399
+Graviton4,osdb,512,6,session,estimated walk,933760,40136345,40435950
+Graviton4,osdb,4096,5,one call,e1d8db0,744188,28378729,28575748
+Graviton4,osdb,4096,5,one call,e1d8db0 control,744188,28645209,28714283
+Graviton4,osdb,4096,5,one call,estimated walk,744204,27415746,27550476
+Graviton4,osdb,4096,5,session,e1d8db0,744188,28592280,28747613
+Graviton4,osdb,4096,5,session,e1d8db0 control,744188,28659568,28763423
+Graviton4,osdb,4096,5,session,estimated walk,744204,27687395,27771450
+Graviton4,osdb,4096,6,one call,e1d8db0,744188,29871844,30342761
+Graviton4,osdb,4096,6,one call,e1d8db0 control,744188,29977370,30225178
+Graviton4,osdb,4096,6,one call,estimated walk,744204,28914650,29090753
+Graviton4,osdb,4096,6,session,e1d8db0,744188,29440145,30253764
+Graviton4,osdb,4096,6,session,e1d8db0 control,744188,29456674,30039513
+Graviton4,osdb,4096,6,session,estimated walk,744204,28557458,28942279
+Graviton4,osdb,65536,5,one call,e1d8db0,417771,19329093,19460053
+Graviton4,osdb,65536,5,one call,e1d8db0 control,417771,19557863,19685859
+Graviton4,osdb,65536,5,one call,estimated walk,417771,19384487,19583125
+Graviton4,osdb,65536,5,session,e1d8db0,417771,19683418,19808124
+Graviton4,osdb,65536,5,session,e1d8db0 control,417771,19834040,20001642
+Graviton4,osdb,65536,5,session,estimated walk,417771,19850666,19981557
+Graviton4,osdb,65536,6,one call,e1d8db0,417739,20464365,21029791
+Graviton4,osdb,65536,6,one call,e1d8db0 control,417739,20688258,21241272
+Graviton4,osdb,65536,6,one call,estimated walk,417739,20338191,20900909
+Graviton4,osdb,65536,6,session,e1d8db0,417739,20578522,21080667
+Graviton4,osdb,65536,6,session,e1d8db0 control,417739,20595088,21056543
+Graviton4,osdb,65536,6,session,estimated walk,417739,20767922,21332464
+Graviton4,osdb,1048576,5,one call,e1d8db0,679885,45662872,46364043
+Graviton4,osdb,1048576,5,one call,e1d8db0 control,679885,45631676,47120941
+Graviton4,osdb,1048576,5,one call,estimated walk,679885,45632231,46577225
+Graviton4,osdb,1048576,5,session,e1d8db0,679885,45933560,46817999
+Graviton4,osdb,1048576,5,session,e1d8db0 control,679885,46225348,46943481
+Graviton4,osdb,1048576,5,session,estimated walk,679885,46252549,47295515
+Graviton4,osdb,1048576,6,one call,e1d8db0,673265,57740331,61500876
+Graviton4,osdb,1048576,6,one call,e1d8db0 control,673265,58417129,60417574
+Graviton4,osdb,1048576,6,one call,estimated walk,673265,56971755,59617914
+Graviton4,osdb,1048576,6,session,e1d8db0,673265,57998932,59390568
+Graviton4,osdb,1048576,6,session,e1d8db0 control,673265,57707753,58923548
+Graviton4,osdb,1048576,6,session,estimated walk,673265,58509209,59697998
+Graviton4,reymont,512,5,one call,e1d8db0,568818,46301328,46371048
+Graviton4,reymont,512,5,one call,e1d8db0 control,568818,46355328,46428022
+Graviton4,reymont,512,5,one call,estimated walk,568818,46458652,46537445
+Graviton4,reymont,512,5,session,e1d8db0,568818,46340134,46394957
+Graviton4,reymont,512,5,session,e1d8db0 control,568818,46186586,46271962
+Graviton4,reymont,512,5,session,estimated walk,568818,46477442,46564517
+Graviton4,reymont,512,6,one call,e1d8db0,568818,47217035,47334885
+Graviton4,reymont,512,6,one call,e1d8db0 control,568818,46990175,47117631
+Graviton4,reymont,512,6,one call,estimated walk,568818,47141707,47275815
+Graviton4,reymont,512,6,session,e1d8db0,568818,47097091,47284460
+Graviton4,reymont,512,6,session,e1d8db0 control,568818,46784745,47020721
+Graviton4,reymont,512,6,session,estimated walk,568818,47065420,47275614
+Graviton4,reymont,4096,5,one call,e1d8db0,395338,33844790,33910799
+Graviton4,reymont,4096,5,one call,e1d8db0 control,395338,33873595,33938493
+Graviton4,reymont,4096,5,one call,estimated walk,395348,32182179,32270285
+Graviton4,reymont,4096,5,session,e1d8db0,395338,33737594,33870012
+Graviton4,reymont,4096,5,session,e1d8db0 control,395338,33859603,33981856
+Graviton4,reymont,4096,5,session,estimated walk,395348,32378822,32423622
+Graviton4,reymont,4096,6,one call,e1d8db0,395330,34314786,34402439
+Graviton4,reymont,4096,6,one call,e1d8db0 control,395330,34269845,34376482
+Graviton4,reymont,4096,6,one call,estimated walk,395341,32559331,32700273
+Graviton4,reymont,4096,6,session,e1d8db0,395330,34151097,34208298
+Graviton4,reymont,4096,6,session,e1d8db0 control,395330,34343673,34450342
+Graviton4,reymont,4096,6,session,estimated walk,395341,32512025,32595396
+Graviton4,reymont,65536,5,one call,e1d8db0,298148,28890554,28943595
+Graviton4,reymont,65536,5,one call,e1d8db0 control,298148,28941306,29052321
+Graviton4,reymont,65536,5,one call,estimated walk,298148,28946671,29057138
+Graviton4,reymont,65536,5,session,e1d8db0,298148,29074112,29165862
+Graviton4,reymont,65536,5,session,e1d8db0 control,298148,29098147,29196939
+Graviton4,reymont,65536,5,session,estimated walk,298148,29226879,29242140
+Graviton4,reymont,65536,6,one call,e1d8db0,297896,29230883,29403298
+Graviton4,reymont,65536,6,one call,e1d8db0 control,297896,29090955,29482430
+Graviton4,reymont,65536,6,one call,estimated walk,297896,29352559,29479945
+Graviton4,reymont,65536,6,session,e1d8db0,297896,29646557,29746430
+Graviton4,reymont,65536,6,session,e1d8db0 control,297896,29502650,29772487
+Graviton4,reymont,65536,6,session,estimated walk,297896,29523176,29613166
+Graviton4,reymont,1048576,5,one call,e1d8db0,527804,43307307,43607721
+Graviton4,reymont,1048576,5,one call,e1d8db0 control,527804,43101766,43457668
+Graviton4,reymont,1048576,5,one call,estimated walk,527804,43349074,43681491
+Graviton4,reymont,1048576,5,session,e1d8db0,527804,43643149,43824102
+Graviton4,reymont,1048576,5,session,e1d8db0 control,527804,43321904,43738345
+Graviton4,reymont,1048576,5,session,estimated walk,527804,43712834,43774739
+Graviton4,reymont,1048576,6,one call,e1d8db0,517398,53005201,53484288
+Graviton4,reymont,1048576,6,one call,e1d8db0 control,517398,52640828,53855587
+Graviton4,reymont,1048576,6,one call,estimated walk,517398,52459230,53572958
+Graviton4,reymont,1048576,6,session,e1d8db0,517398,52927047,54121771
+Graviton4,reymont,1048576,6,session,e1d8db0 control,517398,53101188,54236291
+Graviton4,reymont,1048576,6,session,estimated walk,517398,52105115,54129148
+Graviton4,samba,512,5,one call,e1d8db0,530032,39091661,39213126
+Graviton4,samba,512,5,one call,e1d8db0 control,530032,39082913,39184039
+Graviton4,samba,512,5,one call,estimated walk,530036,38901287,39003755
+Graviton4,samba,512,5,session,e1d8db0,530032,39171519,39218102
+Graviton4,samba,512,5,session,e1d8db0 control,530032,38986207,39114795
+Graviton4,samba,512,5,session,estimated walk,530036,38974165,39094779
+Graviton4,samba,512,6,one call,e1d8db0,530032,40090153,40283446
+Graviton4,samba,512,6,one call,e1d8db0 control,530032,39761258,39915156
+Graviton4,samba,512,6,one call,estimated walk,530036,39839007,39922977
+Graviton4,samba,512,6,session,e1d8db0,530032,39746555,40047651
+Graviton4,samba,512,6,session,e1d8db0 control,530032,39854292,40054668
+Graviton4,samba,512,6,session,estimated walk,530036,39680706,39861576
+Graviton4,samba,4096,5,one call,e1d8db0,381055,24350407,24592828
+Graviton4,samba,4096,5,one call,e1d8db0 control,381055,24403577,24577495
+Graviton4,samba,4096,5,one call,estimated walk,381049,23016811,23219708
+Graviton4,samba,4096,5,session,e1d8db0,381055,24412709,24606720
+Graviton4,samba,4096,5,session,e1d8db0 control,381055,24431808,24622016
+Graviton4,samba,4096,5,session,estimated walk,381049,23011674,23129761
+Graviton4,samba,4096,6,one call,e1d8db0,381055,24718227,25304309
+Graviton4,samba,4096,6,one call,e1d8db0 control,381055,24807251,25036536
+Graviton4,samba,4096,6,one call,estimated walk,381049,23392466,23748805
+Graviton4,samba,4096,6,session,e1d8db0,381055,24580538,24955383
+Graviton4,samba,4096,6,session,e1d8db0 control,381055,24813488,25217260
+Graviton4,samba,4096,6,session,estimated walk,381049,23403093,23760146
+Graviton4,samba,65536,5,one call,e1d8db0,320140,18758532,18913314
+Graviton4,samba,65536,5,one call,e1d8db0 control,320140,18671333,18885556
+Graviton4,samba,65536,5,one call,estimated walk,320140,18743659,19004188
+Graviton4,samba,65536,5,session,e1d8db0,320140,18719659,18962018
+Graviton4,samba,65536,5,session,e1d8db0 control,320140,18869506,19078157
+Graviton4,samba,65536,5,session,estimated walk,320140,19012941,19228498
+Graviton4,samba,65536,6,one call,e1d8db0,320100,18885591,19954929
+Graviton4,samba,65536,6,one call,e1d8db0 control,320100,19172295,19794470
+Graviton4,samba,65536,6,one call,estimated walk,320100,18866959,19663828
+Graviton4,samba,65536,6,session,e1d8db0,320100,19616988,20497589
+Graviton4,samba,65536,6,session,e1d8db0 control,320100,19395731,20245899
+Graviton4,samba,65536,6,session,estimated walk,320100,19715898,20079845
+Graviton4,samba,1048576,5,one call,e1d8db0,513938,35164559,35506059
+Graviton4,samba,1048576,5,one call,e1d8db0 control,513938,35235717,35624357
+Graviton4,samba,1048576,5,one call,estimated walk,513938,35347622,35948649
+Graviton4,samba,1048576,5,session,e1d8db0,513938,35680073,35977294
+Graviton4,samba,1048576,5,session,e1d8db0 control,513938,35658368,36084167
+Graviton4,samba,1048576,5,session,estimated walk,513938,35883050,36071569
+Graviton4,samba,1048576,6,one call,e1d8db0,510676,42041864,42318707
+Graviton4,samba,1048576,6,one call,e1d8db0 control,510676,41508434,42395654
+Graviton4,samba,1048576,6,one call,estimated walk,510676,41686938,42339746
+Graviton4,samba,1048576,6,session,e1d8db0,510676,42606462,43333630
+Graviton4,samba,1048576,6,session,e1d8db0 control,510676,42393731,42863584
+Graviton4,samba,1048576,6,session,estimated walk,510676,42104477,42969550
+Graviton4,sao,512,5,one call,e1d8db0,1013076,41882839,42059213
+Graviton4,sao,512,5,one call,e1d8db0 control,1013076,42042704,42119098
+Graviton4,sao,512,5,one call,estimated walk,1013076,42296689,42406848
+Graviton4,sao,512,5,session,e1d8db0,1013076,41993599,42112845
+Graviton4,sao,512,5,session,e1d8db0 control,1013076,42052932,42168514
+Graviton4,sao,512,5,session,estimated walk,1013076,42210876,42420843
+Graviton4,sao,512,6,one call,e1d8db0,1013076,45018327,45268706
+Graviton4,sao,512,6,one call,e1d8db0 control,1013076,45096344,45304617
+Graviton4,sao,512,6,one call,estimated walk,1013076,45110317,45352042
+Graviton4,sao,512,6,session,e1d8db0,1013076,44679878,44982909
+Graviton4,sao,512,6,session,e1d8db0 control,1013076,44666805,44958477
+Graviton4,sao,512,6,session,estimated walk,1013076,44846649,45028020
+Graviton4,sao,4096,5,one call,e1d8db0,842983,38379703,38412388
+Graviton4,sao,4096,5,one call,e1d8db0 control,842983,38400517,38435377
+Graviton4,sao,4096,5,one call,estimated walk,842995,36993221,37062215
+Graviton4,sao,4096,5,session,e1d8db0,842983,38218616,38358949
+Graviton4,sao,4096,5,session,e1d8db0 control,842983,38274355,38329737
+Graviton4,sao,4096,5,session,estimated walk,842995,36906261,36953423
+Graviton4,sao,4096,6,one call,e1d8db0,842985,39997835,40119178
+Graviton4,sao,4096,6,one call,e1d8db0 control,842985,39958096,40303635
+Graviton4,sao,4096,6,one call,estimated walk,842997,38443557,38710033
+Graviton4,sao,4096,6,session,e1d8db0,842985,39967444,40234376
+Graviton4,sao,4096,6,session,e1d8db0 control,842985,40146369,40274659
+Graviton4,sao,4096,6,session,estimated walk,842997,38497579,38746831
+Graviton4,sao,65536,5,one call,e1d8db0,761159,32181030,32308470
+Graviton4,sao,65536,5,one call,e1d8db0 control,761159,32378751,32513010
+Graviton4,sao,65536,5,one call,estimated walk,761159,32360205,32409206
+Graviton4,sao,65536,5,session,e1d8db0,761159,32692071,32782902
+Graviton4,sao,65536,5,session,e1d8db0 control,761159,32730146,32854609
+Graviton4,sao,65536,5,session,estimated walk,761159,32746838,32776581
+Graviton4,sao,65536,6,one call,e1d8db0,761084,33762298,33863372
+Graviton4,sao,65536,6,one call,e1d8db0 control,761084,33771638,33930601
+Graviton4,sao,65536,6,one call,estimated walk,761084,33758911,33899097
+Graviton4,sao,65536,6,session,e1d8db0,761084,33945581,34090386
+Graviton4,sao,65536,6,session,e1d8db0 control,761084,34057582,34278208
+Graviton4,sao,65536,6,session,estimated walk,761084,33920951,34150493
+Graviton4,sao,1048576,5,one call,e1d8db0,1495424,62068976,62445170
+Graviton4,sao,1048576,5,one call,e1d8db0 control,1495424,62539594,62798875
+Graviton4,sao,1048576,5,one call,estimated walk,1495424,62247955,62504728
+Graviton4,sao,1048576,5,session,e1d8db0,1495424,63514734,64300237
+Graviton4,sao,1048576,5,session,e1d8db0 control,1495424,63117470,64272838
+Graviton4,sao,1048576,5,session,estimated walk,1495424,64000180,64766732
+Graviton4,sao,1048576,6,one call,e1d8db0,1494384,88598641,93401746
+Graviton4,sao,1048576,6,one call,e1d8db0 control,1494384,89933198,91237298
+Graviton4,sao,1048576,6,one call,estimated walk,1494384,88439030,91938586
+Graviton4,sao,1048576,6,session,e1d8db0,1494384,89257945,93537150
+Graviton4,sao,1048576,6,session,e1d8db0 control,1494384,89193040,94081947
+Graviton4,sao,1048576,6,session,estimated walk,1494384,89652998,92647572
+Graviton4,webster,512,5,one call,e1d8db0,578333,48835591,48907335
+Graviton4,webster,512,5,one call,e1d8db0 control,578333,48641310,48751477
+Graviton4,webster,512,5,one call,estimated walk,578334,48684881,48919303
+Graviton4,webster,512,5,session,e1d8db0,578333,48806095,49370872
+Graviton4,webster,512,5,session,e1d8db0 control,578333,48588738,49237609
+Graviton4,webster,512,5,session,estimated walk,578334,48480858,48746231
+Graviton4,webster,512,6,one call,e1d8db0,578333,49312877,49452395
+Graviton4,webster,512,6,one call,e1d8db0 control,578333,49007566,49267517
+Graviton4,webster,512,6,one call,estimated walk,578334,49004463,49170562
+Graviton4,webster,512,6,session,e1d8db0,578333,49405814,49569469
+Graviton4,webster,512,6,session,e1d8db0 control,578333,48896317,49397736
+Graviton4,webster,512,6,session,estimated walk,578334,49132114,49227758
+Graviton4,webster,4096,5,one call,e1d8db0,387702,32732567,32804311
+Graviton4,webster,4096,5,one call,e1d8db0 control,387702,32716304,32810940
+Graviton4,webster,4096,5,one call,estimated walk,387697,30889068,30965495
+Graviton4,webster,4096,5,session,e1d8db0,387702,32743495,32956074
+Graviton4,webster,4096,5,session,e1d8db0 control,387702,32607613,32721980
+Graviton4,webster,4096,5,session,estimated walk,387697,30776095,31042667
+Graviton4,webster,4096,6,one call,e1d8db0,387701,33397942,33607851
+Graviton4,webster,4096,6,one call,e1d8db0 control,387701,33354024,33555071
+Graviton4,webster,4096,6,one call,estimated walk,387696,31314954,31520084
+Graviton4,webster,4096,6,session,e1d8db0,387701,33326783,33470864
+Graviton4,webster,4096,6,session,e1d8db0 control,387701,33038887,33461655
+Graviton4,webster,4096,6,session,estimated walk,387696,31192841,31466630
+Graviton4,webster,65536,5,one call,e1d8db0,304661,25881961,26108765
+Graviton4,webster,65536,5,one call,e1d8db0 control,304661,25802355,26160099
+Graviton4,webster,65536,5,one call,estimated walk,304661,26124484,26207048
+Graviton4,webster,65536,5,session,e1d8db0,304661,26144947,26402389
+Graviton4,webster,65536,5,session,e1d8db0 control,304661,26068731,26320974
+Graviton4,webster,65536,5,session,estimated walk,304661,26252909,26457193
+Graviton4,webster,65536,6,one call,e1d8db0,304520,26698613,27038090
+Graviton4,webster,65536,6,one call,e1d8db0 control,304520,26492729,27145644
+Graviton4,webster,65536,6,one call,estimated walk,304520,26431871,26891461
+Graviton4,webster,65536,6,session,e1d8db0,304520,27294460,27479513
+Graviton4,webster,65536,6,session,e1d8db0 control,304520,27124166,27331414
+Graviton4,webster,65536,6,session,estimated walk,304520,27285507,27489325
+Graviton4,webster,1048576,5,one call,e1d8db0,540802,42863688,43122921
+Graviton4,webster,1048576,5,one call,e1d8db0 control,540802,42653461,43269514
+Graviton4,webster,1048576,5,one call,estimated walk,540802,42811791,43100684
+Graviton4,webster,1048576,5,session,e1d8db0,540802,42796558,43476409
+Graviton4,webster,1048576,5,session,e1d8db0 control,540802,42706874,43125110
+Graviton4,webster,1048576,5,session,estimated walk,540802,43472501,43650706
+Graviton4,webster,1048576,6,one call,e1d8db0,534926,51466966,52532420
+Graviton4,webster,1048576,6,one call,e1d8db0 control,534926,51189336,52209153
+Graviton4,webster,1048576,6,one call,estimated walk,534926,51598503,52372216
+Graviton4,webster,1048576,6,session,e1d8db0,534926,51104083,53031443
+Graviton4,webster,1048576,6,session,e1d8db0 control,534926,51459282,52426541
+Graviton4,webster,1048576,6,session,estimated walk,534926,51815299,52805324
+Graviton4,x-ray,512,5,one call,e1d8db0,694958,56204570,56256384
+Graviton4,x-ray,512,5,one call,e1d8db0 control,694958,56351173,56468285
+Graviton4,x-ray,512,5,one call,estimated walk,694958,56353314,56410339
+Graviton4,x-ray,512,5,session,e1d8db0,694958,56072334,56162543
+Graviton4,x-ray,512,5,session,e1d8db0 control,694958,56154644,56216642
+Graviton4,x-ray,512,5,session,estimated walk,694958,56207631,56285628
+Graviton4,x-ray,512,6,one call,e1d8db0,694958,56409934,56450441
+Graviton4,x-ray,512,6,one call,e1d8db0 control,694958,56516721,56579158
+Graviton4,x-ray,512,6,one call,estimated walk,694958,56499126,56527015
+Graviton4,x-ray,512,6,session,e1d8db0,694958,56218025,56312522
+Graviton4,x-ray,512,6,session,e1d8db0 control,694958,56371905,56429485
+Graviton4,x-ray,512,6,session,estimated walk,694958,56355715,56410428
+Graviton4,x-ray,4096,5,one call,e1d8db0,651721,20393868,20415965
+Graviton4,x-ray,4096,5,one call,e1d8db0 control,651721,20466082,20502503
+Graviton4,x-ray,4096,5,one call,estimated walk,651721,20491109,20521959
+Graviton4,x-ray,4096,5,session,e1d8db0,651721,20495846,20515539
+Graviton4,x-ray,4096,5,session,e1d8db0 control,651721,20541359,20561465
+Graviton4,x-ray,4096,5,session,estimated walk,651721,20603466,20637200
+Graviton4,x-ray,4096,6,one call,e1d8db0,651721,20403295,20414206
+Graviton4,x-ray,4096,6,one call,e1d8db0 control,651721,20453383,20479212
+Graviton4,x-ray,4096,6,one call,estimated walk,651721,20494093,20523881
+Graviton4,x-ray,4096,6,session,e1d8db0,651721,20502266,20533800
+Graviton4,x-ray,4096,6,session,e1d8db0 control,651721,20540080,20574477
+Graviton4,x-ray,4096,6,session,estimated walk,651721,20572255,20616455
+Graviton4,x-ray,65536,5,one call,e1d8db0,616504,3991844,4020783
+Graviton4,x-ray,65536,5,one call,e1d8db0 control,616504,3993248,4019493
+Graviton4,x-ray,65536,5,one call,estimated walk,616504,4035355,4046278
+Graviton4,x-ray,65536,5,session,e1d8db0,616504,4534780,4556989
+Graviton4,x-ray,65536,5,session,e1d8db0 control,616504,4535965,4559563
+Graviton4,x-ray,65536,5,session,estimated walk,616504,4571426,4583991
+Graviton4,x-ray,65536,6,one call,e1d8db0,616504,3991287,3996265
+Graviton4,x-ray,65536,6,one call,e1d8db0 control,616504,3985372,4000099
+Graviton4,x-ray,65536,6,one call,estimated walk,616504,4022525,4042058
+Graviton4,x-ray,65536,6,session,e1d8db0,616504,4532861,4555846
+Graviton4,x-ray,65536,6,session,e1d8db0 control,616504,4538840,4566094
+Graviton4,x-ray,65536,6,session,estimated walk,616504,4572562,4597328
+Graviton4,x-ray,1048576,5,one call,e1d8db0,1239170,8022370,8062144
+Graviton4,x-ray,1048576,5,one call,e1d8db0 control,1239170,7964763,7997486
+Graviton4,x-ray,1048576,5,one call,estimated walk,1239170,8055321,8071072
+Graviton4,x-ray,1048576,5,session,e1d8db0,1239170,10210704,10348341
+Graviton4,x-ray,1048576,5,session,e1d8db0 control,1239170,10158292,10281917
+Graviton4,x-ray,1048576,5,session,estimated walk,1239170,10266614,10372528
+Graviton4,x-ray,1048576,6,one call,e1d8db0,1239170,7965254,7986516
+Graviton4,x-ray,1048576,6,one call,e1d8db0 control,1239170,7951602,7981512
+Graviton4,x-ray,1048576,6,one call,estimated walk,1239170,8044460,8067303
+Graviton4,x-ray,1048576,6,session,e1d8db0,1239170,10281723,10422588
+Graviton4,x-ray,1048576,6,session,e1d8db0 control,1239170,10288053,10427836
+Graviton4,x-ray,1048576,6,session,estimated walk,1239170,10318634,10432156
+Graviton4,xml,512,5,one call,e1d8db0,435828,37887001,38116695
+Graviton4,xml,512,5,one call,e1d8db0 control,435828,37944809,38209991
+Graviton4,xml,512,5,one call,estimated walk,435828,38117794,38277110
+Graviton4,xml,512,5,session,e1d8db0,435828,38030525,38125738
+Graviton4,xml,512,5,session,e1d8db0 control,435828,37905723,38071964
+Graviton4,xml,512,5,session,estimated walk,435828,38401560,38501297
+Graviton4,xml,512,6,one call,e1d8db0,435828,38715501,39333620
+Graviton4,xml,512,6,one call,e1d8db0 control,435828,38563863,38703403
+Graviton4,xml,512,6,one call,estimated walk,435828,38754251,38867748
+Graviton4,xml,512,6,session,e1d8db0,435828,38636507,38781338
+Graviton4,xml,512,6,session,e1d8db0 control,435828,38603522,38724035
+Graviton4,xml,512,6,session,estimated walk,435828,38556802,38725048
+Graviton4,xml,4096,5,one call,e1d8db0,229610,22214934,22361572
+Graviton4,xml,4096,5,one call,e1d8db0 control,229610,22386347,22488988
+Graviton4,xml,4096,5,one call,estimated walk,229616,20745381,20917603
+Graviton4,xml,4096,5,session,e1d8db0,229610,22359931,22514218
+Graviton4,xml,4096,5,session,e1d8db0 control,229610,22387429,22531920
+Graviton4,xml,4096,5,session,estimated walk,229616,21003720,21029186
+Graviton4,xml,4096,6,one call,e1d8db0,229610,22682476,22897268
+Graviton4,xml,4096,6,one call,e1d8db0 control,229610,22861665,22891982
+Graviton4,xml,4096,6,one call,estimated walk,229616,20957552,21210489
+Graviton4,xml,4096,6,session,e1d8db0,229610,22726273,22972046
+Graviton4,xml,4096,6,session,e1d8db0 control,229610,22621934,22859489
+Graviton4,xml,4096,6,session,estimated walk,229616,21086745,21249351
+Graviton4,xml,65536,5,one call,e1d8db0,151297,14643072,14893519
+Graviton4,xml,65536,5,one call,e1d8db0 control,151297,14767399,14989550
+Graviton4,xml,65536,5,one call,estimated walk,151297,14758798,14981442
+Graviton4,xml,65536,5,session,e1d8db0,151297,14950675,15126659
+Graviton4,xml,65536,5,session,e1d8db0 control,151297,15133487,15278672
+Graviton4,xml,65536,5,session,estimated walk,151297,15193004,15244626
+Graviton4,xml,65536,6,one call,e1d8db0,151300,15282556,15503573
+Graviton4,xml,65536,6,one call,e1d8db0 control,151300,15132732,15480790
+Graviton4,xml,65536,6,one call,estimated walk,151300,15221663,15534079
+Graviton4,xml,65536,6,session,e1d8db0,151300,15506972,15841895
+Graviton4,xml,65536,6,session,e1d8db0 control,151300,15766804,15964469
+Graviton4,xml,65536,6,session,estimated walk,151300,15509178,15820788
+Graviton4,xml,1048576,5,one call,e1d8db0,256225,25258024,25922249
+Graviton4,xml,1048576,5,one call,e1d8db0 control,256225,25457653,25789523
+Graviton4,xml,1048576,5,one call,estimated walk,256225,25843016,26011470
+Graviton4,xml,1048576,5,session,e1d8db0,256225,26191968,26593702
+Graviton4,xml,1048576,5,session,e1d8db0 control,256225,26052835,26317002
+Graviton4,xml,1048576,5,session,estimated walk,256225,26157625,26595712
+Graviton4,xml,1048576,6,one call,e1d8db0,251954,30458034,31058854
+Graviton4,xml,1048576,6,one call,e1d8db0 control,251954,30185750,30476560
+Graviton4,xml,1048576,6,one call,estimated walk,251954,30102877,31058192
+Graviton4,xml,1048576,6,session,e1d8db0,251954,30268175,30940697
+Graviton4,xml,1048576,6,session,e1d8db0 control,251954,30044278,31251955
+Graviton4,xml,1048576,6,session,estimated walk,251954,30184738,31040348
+Graviton4,twitter,512,5,one call,e1d8db0,283131,26856397,26941601
+Graviton4,twitter,512,5,one call,e1d8db0 control,283131,26923113,27066085
+Graviton4,twitter,512,5,one call,estimated walk,283131,27047404,27135902
+Graviton4,twitter,512,5,session,e1d8db0,283131,26942282,27016145
+Graviton4,twitter,512,5,session,e1d8db0 control,283131,26918849,27010393
+Graviton4,twitter,512,5,session,estimated walk,283131,26873550,27051927
+Graviton4,twitter,512,6,one call,e1d8db0,283131,27409813,27567299
+Graviton4,twitter,512,6,one call,e1d8db0 control,283131,27195528,27435723
+Graviton4,twitter,512,6,one call,estimated walk,283131,27432872,27520370
+Graviton4,twitter,512,6,session,e1d8db0,283131,27306851,27509821
+Graviton4,twitter,512,6,session,e1d8db0 control,283131,27205728,27336749
+Graviton4,twitter,512,6,session,estimated walk,283131,27453857,27488198
+Graviton4,twitter,4096,5,one call,e1d8db0,193320,17424321,17487190
+Graviton4,twitter,4096,5,one call,e1d8db0 control,193320,17443616,17572836
+Graviton4,twitter,4096,5,one call,estimated walk,193315,16232339,16374456
+Graviton4,twitter,4096,5,session,e1d8db0,193320,17295330,17456065
+Graviton4,twitter,4096,5,session,e1d8db0 control,193320,17452951,17555394
+Graviton4,twitter,4096,5,session,estimated walk,193315,16151479,16365019
+Graviton4,twitter,4096,6,one call,e1d8db0,193320,17502466,17827598
+Graviton4,twitter,4096,6,one call,e1d8db0 control,193320,17674379,17793140
+Graviton4,twitter,4096,6,one call,estimated walk,193315,16529147,16643410
+Graviton4,twitter,4096,6,session,e1d8db0,193320,17743132,17866975
+Graviton4,twitter,4096,6,session,e1d8db0 control,193320,17701667,17828560
+Graviton4,twitter,4096,6,session,estimated walk,193315,16570755,16732951
+Graviton4,twitter,65536,5,one call,e1d8db0,47740,5951387,6089365
+Graviton4,twitter,65536,5,one call,e1d8db0 control,47740,6034223,6201018
+Graviton4,twitter,65536,5,one call,estimated walk,47740,5909817,6055129
+Graviton4,twitter,65536,5,session,e1d8db0,47740,6059036,6311066
+Graviton4,twitter,65536,5,session,e1d8db0 control,47740,6163364,6197881
+Graviton4,twitter,65536,5,session,estimated walk,47740,6001250,6129139
+Graviton4,twitter,65536,6,one call,e1d8db0,47735,6041351,6232977
+Graviton4,twitter,65536,6,one call,e1d8db0 control,47735,5981040,6077567
+Graviton4,twitter,65536,6,one call,estimated walk,47735,5997114,6149074
+Graviton4,twitter,65536,6,session,e1d8db0,47735,6249652,6400371
+Graviton4,twitter,65536,6,session,e1d8db0 control,47735,6077976,6348541
+Graviton4,twitter,65536,6,session,estimated walk,47735,6130735,6331934
+Graviton4,twitter,1048576,5,one call,e1d8db0,0,32,34
+Graviton4,twitter,1048576,5,one call,e1d8db0 control,0,32,33
+Graviton4,twitter,1048576,5,one call,estimated walk,0,32,33
+Graviton4,twitter,1048576,5,session,e1d8db0,0,31,32
+Graviton4,twitter,1048576,5,session,e1d8db0 control,0,31,32
+Graviton4,twitter,1048576,5,session,estimated walk,0,32,33
+Graviton4,twitter,1048576,6,one call,e1d8db0,0,31,33
+Graviton4,twitter,1048576,6,one call,e1d8db0 control,0,31,32
+Graviton4,twitter,1048576,6,one call,estimated walk,0,32,33
+Graviton4,twitter,1048576,6,session,e1d8db0,0,32,32
+Graviton4,twitter,1048576,6,session,e1d8db0 control,0,32,33
+Graviton4,twitter,1048576,6,session,estimated walk,0,32,33
+Graviton4,citm_catalog,512,5,one call,e1d8db0,217837,20392142,20423727
+Graviton4,citm_catalog,512,5,one call,e1d8db0 control,217837,20379331,20429708
+Graviton4,citm_catalog,512,5,one call,estimated walk,217837,20478108,20532343
+Graviton4,citm_catalog,512,5,session,e1d8db0,217837,20398753,20451083
+Graviton4,citm_catalog,512,5,session,e1d8db0 control,217837,20265069,20476898
+Graviton4,citm_catalog,512,5,session,estimated walk,217837,20470151,20523722
+Graviton4,citm_catalog,512,6,one call,e1d8db0,217837,20531027,20574861
+Graviton4,citm_catalog,512,6,one call,e1d8db0 control,217837,20411828,20490893
+Graviton4,citm_catalog,512,6,one call,estimated walk,217837,20483517,20529724
+Graviton4,citm_catalog,512,6,session,e1d8db0,217837,20438157,20523032
+Graviton4,citm_catalog,512,6,session,e1d8db0 control,217837,20298720,20359058
+Graviton4,citm_catalog,512,6,session,estimated walk,217837,20430671,20493123
+Graviton4,citm_catalog,4096,5,one call,e1d8db0,70648,9290123,9367147
+Graviton4,citm_catalog,4096,5,one call,e1d8db0 control,70648,9294460,9341891
+Graviton4,citm_catalog,4096,5,one call,estimated walk,70661,8818427,8883949
+Graviton4,citm_catalog,4096,5,session,e1d8db0,70648,9318324,9367333
+Graviton4,citm_catalog,4096,5,session,e1d8db0 control,70648,9371027,9397731
+Graviton4,citm_catalog,4096,5,session,estimated walk,70661,8801035,8864172
+Graviton4,citm_catalog,4096,6,one call,e1d8db0,70648,9386651,9440689
+Graviton4,citm_catalog,4096,6,one call,e1d8db0 control,70648,9446281,9499453
+Graviton4,citm_catalog,4096,6,one call,estimated walk,70661,8890864,8972778
+Graviton4,citm_catalog,4096,6,session,e1d8db0,70648,9510200,9618876
+Graviton4,citm_catalog,4096,6,session,e1d8db0 control,70648,9504370,9609266
+Graviton4,citm_catalog,4096,6,session,estimated walk,70661,8977484,9049726
+Graviton4,citm_catalog,65536,5,one call,e1d8db0,16123,4293718,4318249
+Graviton4,citm_catalog,65536,5,one call,e1d8db0 control,16123,4320222,4366716
+Graviton4,citm_catalog,65536,5,one call,estimated walk,16120,4183631,4226071
+Graviton4,citm_catalog,65536,5,session,e1d8db0,16123,4332546,4357989
+Graviton4,citm_catalog,65536,5,session,e1d8db0 control,16123,4392357,4419720
+Graviton4,citm_catalog,65536,5,session,estimated walk,16120,4226689,4261699
+Graviton4,citm_catalog,65536,6,one call,e1d8db0,16123,4507794,4532670
+Graviton4,citm_catalog,65536,6,one call,e1d8db0 control,16123,4501976,4586699
+Graviton4,citm_catalog,65536,6,one call,estimated walk,16120,4379742,4470618
+Graviton4,citm_catalog,65536,6,session,e1d8db0,16123,4593181,4646979
+Graviton4,citm_catalog,65536,6,session,e1d8db0 control,16123,4636260,4719159
+Graviton4,citm_catalog,65536,6,session,estimated walk,16120,4471730,4569478
+Graviton4,citm_catalog,1048576,5,one call,e1d8db0,7907,3924776,3969093
+Graviton4,citm_catalog,1048576,5,one call,e1d8db0 control,7907,3859277,3961765
+Graviton4,citm_catalog,1048576,5,one call,estimated walk,7907,3891558,3945417
+Graviton4,citm_catalog,1048576,5,session,e1d8db0,7907,4066639,4121810
+Graviton4,citm_catalog,1048576,5,session,e1d8db0 control,7907,4003330,4099953
+Graviton4,citm_catalog,1048576,5,session,estimated walk,7907,3970838,4054773
+Graviton4,citm_catalog,1048576,6,one call,e1d8db0,7772,4035227,4077560
+Graviton4,citm_catalog,1048576,6,one call,e1d8db0 control,7772,4025986,4078849
+Graviton4,citm_catalog,1048576,6,one call,estimated walk,7772,4052481,4103095
+Graviton4,citm_catalog,1048576,6,session,e1d8db0,7772,4190281,4260198
+Graviton4,citm_catalog,1048576,6,session,e1d8db0 control,7772,4229799,4284313
+Graviton4,citm_catalog,1048576,6,session,estimated walk,7772,4241068,4341321
+Graviton4,canada,512,5,one call,e1d8db0,366279,41793147,41845832
+Graviton4,canada,512,5,one call,e1d8db0 control,366279,41709758,41822009
+Graviton4,canada,512,5,one call,estimated walk,366279,41963231,42002996
+Graviton4,canada,512,5,session,e1d8db0,366279,41735553,41890962
+Graviton4,canada,512,5,session,e1d8db0 control,366279,41793822,41893246
+Graviton4,canada,512,5,session,estimated walk,366279,42222542,42252290
+Graviton4,canada,512,6,one call,e1d8db0,366279,42272617,42339351
+Graviton4,canada,512,6,one call,e1d8db0 control,366279,42158443,42188221
+Graviton4,canada,512,6,one call,estimated walk,366279,42180606,42295256
+Graviton4,canada,512,6,session,e1d8db0,366279,42488211,42560472
+Graviton4,canada,512,6,session,e1d8db0 control,366279,42093953,42281095
+Graviton4,canada,512,6,session,estimated walk,366279,42110572,42320785
+Graviton4,canada,4096,5,one call,e1d8db0,301280,33999290,34024529
+Graviton4,canada,4096,5,one call,e1d8db0 control,301280,34078291,34191172
+Graviton4,canada,4096,5,one call,estimated walk,301322,32507747,32588524
+Graviton4,canada,4096,5,session,e1d8db0,301280,34496598,34531129
+Graviton4,canada,4096,5,session,e1d8db0 control,301280,34605930,34646014
+Graviton4,canada,4096,5,session,estimated walk,301322,33012763,33062650
+Graviton4,canada,4096,6,one call,e1d8db0,301283,34150191,34217035
+Graviton4,canada,4096,6,one call,e1d8db0 control,301283,34230669,34279486
+Graviton4,canada,4096,6,one call,estimated walk,301323,32570734,32606667
+Graviton4,canada,4096,6,session,e1d8db0,301283,34321632,34376330
+Graviton4,canada,4096,6,session,e1d8db0 control,301283,34405482,34462713
+Graviton4,canada,4096,6,session,estimated walk,301323,32696259,32731802
+Graviton4,canada,65536,5,one call,e1d8db0,276484,26891074,26916803
+Graviton4,canada,65536,5,one call,e1d8db0 control,276484,26954311,26990470
+Graviton4,canada,65536,5,one call,estimated walk,276484,26984199,27014981
+Graviton4,canada,65536,5,session,e1d8db0,276484,27074330,27318360
+Graviton4,canada,65536,5,session,e1d8db0 control,276484,26989074,27270661
+Graviton4,canada,65536,5,session,estimated walk,276484,27229816,27741415
+Graviton4,canada,65536,6,one call,e1d8db0,276386,27012153,27038756
+Graviton4,canada,65536,6,one call,e1d8db0 control,276386,27133670,27250110
+Graviton4,canada,65536,6,one call,estimated walk,276386,26985324,27094066
+Graviton4,canada,65536,6,session,e1d8db0,276386,27286911,27335628
+Graviton4,canada,65536,6,session,e1d8db0 control,276386,27359388,27449515
+Graviton4,canada,65536,6,session,estimated walk,276386,27217916,27330025
+Graviton4,canada,1048576,5,one call,e1d8db0,477039,41793234,42096652
+Graviton4,canada,1048576,5,one call,e1d8db0 control,477039,41331519,41722339
+Graviton4,canada,1048576,5,one call,estimated walk,477039,42007144,42420416
+Graviton4,canada,1048576,5,session,e1d8db0,477039,41644345,42059028
+Graviton4,canada,1048576,5,session,e1d8db0 control,477039,41759083,42151510
+Graviton4,canada,1048576,5,session,estimated walk,477039,42080374,42368786
+Graviton4,canada,1048576,6,one call,e1d8db0,473057,48393750,49170479
+Graviton4,canada,1048576,6,one call,e1d8db0 control,473057,48374607,48852919
+Graviton4,canada,1048576,6,one call,estimated walk,473057,48270633,49006755
+Graviton4,canada,1048576,6,session,e1d8db0,473057,48493578,48946348
+Graviton4,canada,1048576,6,session,e1d8db0 control,473057,48785298,49557347
+Graviton4,canada,1048576,6,session,estimated walk,473057,48367573,49112218
+Xeon,dickens,512,5,one call,e1d8db0,590787,55949863,56212555
+Xeon,dickens,512,5,one call,e1d8db0 control,590787,56229900,56428513
+Xeon,dickens,512,5,one call,estimated walk,590824,53078184,53155857
+Xeon,dickens,512,5,session,e1d8db0,590787,55865634,55990945
+Xeon,dickens,512,5,session,e1d8db0 control,590787,56076160,56333746
+Xeon,dickens,512,5,session,estimated walk,590824,52864103,53128203
+Xeon,dickens,512,6,one call,e1d8db0,590787,57515371,57751671
+Xeon,dickens,512,6,one call,e1d8db0 control,590787,56559783,56991790
+Xeon,dickens,512,6,one call,estimated walk,590824,53498643,53720182
+Xeon,dickens,512,6,session,e1d8db0,590787,57305168,57663560
+Xeon,dickens,512,6,session,e1d8db0 control,590787,56240601,56728345
+Xeon,dickens,512,6,session,estimated walk,590824,53339703,53619358
+Xeon,dickens,4096,5,one call,e1d8db0,468660,34771405,34885810
+Xeon,dickens,4096,5,one call,e1d8db0 control,468660,34673376,34846052
+Xeon,dickens,4096,5,one call,estimated walk,468658,34567376,34709638
+Xeon,dickens,4096,5,session,e1d8db0,468660,34898811,35081402
+Xeon,dickens,4096,5,session,e1d8db0 control,468660,34907052,35013941
+Xeon,dickens,4096,5,session,estimated walk,468658,34614455,34703782
+Xeon,dickens,4096,6,one call,e1d8db0,468659,35467214,35638846
+Xeon,dickens,4096,6,one call,e1d8db0 control,468659,35268373,35433474
+Xeon,dickens,4096,6,one call,estimated walk,468657,34979519,35237675
+Xeon,dickens,4096,6,session,e1d8db0,468659,35399791,35536326
+Xeon,dickens,4096,6,session,e1d8db0 control,468659,35172042,35293393
+Xeon,dickens,4096,6,session,estimated walk,468657,35044706,35272152
+Xeon,dickens,65536,5,one call,e1d8db0,390935,29188300,29240963
+Xeon,dickens,65536,5,one call,e1d8db0 control,390935,29377471,29500419
+Xeon,dickens,65536,5,one call,estimated walk,390935,29214946,29320846
+Xeon,dickens,65536,5,session,e1d8db0,390935,29568745,29653046
+Xeon,dickens,65536,5,session,e1d8db0 control,390935,29494625,29668379
+Xeon,dickens,65536,5,session,estimated walk,390935,29488705,29533008
+Xeon,dickens,65536,6,one call,e1d8db0,390760,30050454,30262968
+Xeon,dickens,65536,6,one call,e1d8db0 control,390760,29938653,30184435
+Xeon,dickens,65536,6,one call,estimated walk,390760,30072269,30328358
+Xeon,dickens,65536,6,session,e1d8db0,390760,30291784,30452948
+Xeon,dickens,65536,6,session,e1d8db0 control,390760,30118594,30338942
+Xeon,dickens,65536,6,session,estimated walk,390760,30150140,30299843
+Xeon,dickens,1048576,5,one call,e1d8db0,691414,51027890,51660614
+Xeon,dickens,1048576,5,one call,e1d8db0 control,691414,50220183,50491844
+Xeon,dickens,1048576,5,one call,estimated walk,691414,50088626,50764080
+Xeon,dickens,1048576,5,session,e1d8db0,691414,51311087,52337810
+Xeon,dickens,1048576,5,session,e1d8db0 control,691414,50404497,50656002
+Xeon,dickens,1048576,5,session,estimated walk,691414,50348865,51584615
+Xeon,dickens,1048576,6,one call,e1d8db0,684635,62117882,62959260
+Xeon,dickens,1048576,6,one call,e1d8db0 control,684635,62129021,62581073
+Xeon,dickens,1048576,6,one call,estimated walk,684635,61896082,63054257
+Xeon,dickens,1048576,6,session,e1d8db0,684635,60906120,62521715
+Xeon,dickens,1048576,6,session,e1d8db0 control,684635,60642999,62214255
+Xeon,dickens,1048576,6,session,estimated walk,684635,60827614,61875560
+Xeon,mozilla,512,5,one call,e1d8db0,749383,25982007,26253182
+Xeon,mozilla,512,5,one call,e1d8db0 control,749383,25861149,26009543
+Xeon,mozilla,512,5,one call,estimated walk,749384,25870074,26055783
+Xeon,mozilla,512,5,session,e1d8db0,749383,26054576,26121944
+Xeon,mozilla,512,5,session,e1d8db0 control,749383,25923928,26032127
+Xeon,mozilla,512,5,session,estimated walk,749384,25947972,26018962
+Xeon,mozilla,512,6,one call,e1d8db0,749383,27130481,27278134
+Xeon,mozilla,512,6,one call,e1d8db0 control,749383,27022347,27088638
+Xeon,mozilla,512,6,one call,estimated walk,749384,27136854,27238759
+Xeon,mozilla,512,6,session,e1d8db0,749383,27167932,27287712
+Xeon,mozilla,512,6,session,e1d8db0 control,749383,26952249,27057560
+Xeon,mozilla,512,6,session,estimated walk,749384,27215003,27282011
+Xeon,mozilla,4096,5,one call,e1d8db0,685400,14648617,14720653
+Xeon,mozilla,4096,5,one call,e1d8db0 control,685400,14521379,14635643
+Xeon,mozilla,4096,5,one call,estimated walk,685404,14134151,14226123
+Xeon,mozilla,4096,5,session,e1d8db0,685400,14738945,14867987
+Xeon,mozilla,4096,5,session,e1d8db0 control,685400,14669247,14762371
+Xeon,mozilla,4096,5,session,estimated walk,685404,14187234,14275522
+Xeon,mozilla,4096,6,one call,e1d8db0,685400,15245653,15317824
+Xeon,mozilla,4096,6,one call,e1d8db0 control,685400,15148593,15217089
+Xeon,mozilla,4096,6,one call,estimated walk,685404,14748002,14830631
+Xeon,mozilla,4096,6,session,e1d8db0,685400,15376462,15434593
+Xeon,mozilla,4096,6,session,e1d8db0 control,685400,15373908,15468798
+Xeon,mozilla,4096,6,session,estimated walk,685404,15203558,15286226
+Xeon,mozilla,65536,5,one call,e1d8db0,658659,9535502,9610598
+Xeon,mozilla,65536,5,one call,e1d8db0 control,658659,9524309,9556083
+Xeon,mozilla,65536,5,one call,estimated walk,658657,9531954,9568543
+Xeon,mozilla,65536,5,session,e1d8db0,658659,9887152,9955581
+Xeon,mozilla,65536,5,session,e1d8db0 control,658659,9873217,9969031
+Xeon,mozilla,65536,5,session,estimated walk,658657,9859943,9884513
+Xeon,mozilla,65536,6,one call,e1d8db0,658651,10207355,10257542
+Xeon,mozilla,65536,6,one call,e1d8db0 control,658651,10133375,10229832
+Xeon,mozilla,65536,6,one call,estimated walk,658649,10264950,10385941
+Xeon,mozilla,65536,6,session,e1d8db0,658651,10609468,10671730
+Xeon,mozilla,65536,6,session,e1d8db0 control,658651,10548845,10632734
+Xeon,mozilla,65536,6,session,estimated walk,658649,10653939,10702621
+Xeon,mozilla,1048576,5,one call,e1d8db0,1595630,19031044,19883668
+Xeon,mozilla,1048576,5,one call,e1d8db0 control,1595630,18891038,19690231
+Xeon,mozilla,1048576,5,one call,estimated walk,1595630,19176137,19360799
+Xeon,mozilla,1048576,5,session,e1d8db0,1595630,20789711,22191723
+Xeon,mozilla,1048576,5,session,e1d8db0 control,1595630,20677043,22332256
+Xeon,mozilla,1048576,5,session,estimated walk,1595630,20601910,22179804
+Xeon,mozilla,1048576,6,one call,e1d8db0,1595361,21607032,22849104
+Xeon,mozilla,1048576,6,one call,e1d8db0 control,1595361,21764855,23539867
+Xeon,mozilla,1048576,6,one call,estimated walk,1595361,21558924,23127760
+Xeon,mozilla,1048576,6,session,e1d8db0,1595361,22655332,23453697
+Xeon,mozilla,1048576,6,session,e1d8db0 control,1595361,22465020,23859226
+Xeon,mozilla,1048576,6,session,estimated walk,1595361,22775116,23838762
+Xeon,mr,512,5,one call,e1d8db0,439065,39875274,40041492
+Xeon,mr,512,5,one call,e1d8db0 control,439065,39727631,39912896
+Xeon,mr,512,5,one call,estimated walk,439063,37705133,37925619
+Xeon,mr,512,5,session,e1d8db0,439065,39725674,39925467
+Xeon,mr,512,5,session,e1d8db0 control,439065,39695752,39963518
+Xeon,mr,512,5,session,estimated walk,439063,37750892,37860342
+Xeon,mr,512,6,one call,e1d8db0,439065,40274350,40529094
+Xeon,mr,512,6,one call,e1d8db0 control,439065,40028652,40493527
+Xeon,mr,512,6,one call,estimated walk,439063,38314933,38511790
+Xeon,mr,512,6,session,e1d8db0,439065,40284123,40485802
+Xeon,mr,512,6,session,e1d8db0 control,439065,39958136,40228279
+Xeon,mr,512,6,session,estimated walk,439063,38176472,38367607
+Xeon,mr,4096,5,one call,e1d8db0,364715,25411797,25485004
+Xeon,mr,4096,5,one call,e1d8db0 control,364715,25508476,25556290
+Xeon,mr,4096,5,one call,estimated walk,364713,23713030,23825800
+Xeon,mr,4096,5,session,e1d8db0,364715,25500063,25619650
+Xeon,mr,4096,5,session,e1d8db0 control,364715,25590639,25658422
+Xeon,mr,4096,5,session,estimated walk,364713,23739476,23994974
+Xeon,mr,4096,6,one call,e1d8db0,364715,26099029,26518616
+Xeon,mr,4096,6,one call,e1d8db0 control,364715,26052221,26502143
+Xeon,mr,4096,6,one call,estimated walk,364713,24636323,24947586
+Xeon,mr,4096,6,session,e1d8db0,364715,25848717,26482144
+Xeon,mr,4096,6,session,e1d8db0 control,364715,25965477,26315625
+Xeon,mr,4096,6,session,estimated walk,364713,24450155,24960865
+Xeon,mr,65536,5,one call,e1d8db0,303102,18923701,19038542
+Xeon,mr,65536,5,one call,e1d8db0 control,303102,18876796,19062722
+Xeon,mr,65536,5,one call,estimated walk,303102,18969214,19026653
+Xeon,mr,65536,5,session,e1d8db0,303102,19229283,19419927
+Xeon,mr,65536,5,session,e1d8db0 control,303102,19232123,19406311
+Xeon,mr,65536,5,session,estimated walk,303102,19369245,19467880
+Xeon,mr,65536,6,one call,e1d8db0,303070,19276672,19523131
+Xeon,mr,65536,6,one call,e1d8db0 control,303070,19126947,19282221
+Xeon,mr,65536,6,one call,estimated walk,303070,19161344,19299535
+Xeon,mr,65536,6,session,e1d8db0,303070,19817794,20095128
+Xeon,mr,65536,6,session,e1d8db0 control,303070,19653296,19841206
+Xeon,mr,65536,6,session,estimated walk,303070,19591323,19926896
+Xeon,mr,1048576,5,one call,e1d8db0,604740,32419726,33026204
+Xeon,mr,1048576,5,one call,e1d8db0 control,604740,31956294,32695692
+Xeon,mr,1048576,5,one call,estimated walk,604740,32260125,32611950
+Xeon,mr,1048576,5,session,e1d8db0,604740,33392524,33780893
+Xeon,mr,1048576,5,session,e1d8db0 control,604740,32856808,33562084
+Xeon,mr,1048576,5,session,estimated walk,604740,33099749,33734430
+Xeon,mr,1048576,6,one call,e1d8db0,603553,39002735,40050527
+Xeon,mr,1048576,6,one call,e1d8db0 control,603553,38728942,39940836
+Xeon,mr,1048576,6,one call,estimated walk,603553,39236251,39815366
+Xeon,mr,1048576,6,session,e1d8db0,603553,39040803,39884714
+Xeon,mr,1048576,6,session,e1d8db0 control,603553,38756291,39316331
+Xeon,mr,1048576,6,session,estimated walk,603553,39091302,39584739
+Xeon,nci,512,5,one call,e1d8db0,236219,26289049,26410302
+Xeon,nci,512,5,one call,e1d8db0 control,236219,26282689,26425793
+Xeon,nci,512,5,one call,estimated walk,236219,26292097,26453443
+Xeon,nci,512,5,session,e1d8db0,236219,26102846,26185369
+Xeon,nci,512,5,session,e1d8db0 control,236219,26116549,26248325
+Xeon,nci,512,5,session,estimated walk,236219,26147406,26279981
+Xeon,nci,512,6,one call,e1d8db0,236219,26439783,26613802
+Xeon,nci,512,6,one call,e1d8db0 control,236219,26122364,26280042
+Xeon,nci,512,6,one call,estimated walk,236219,26141532,26204410
+Xeon,nci,512,6,session,e1d8db0,236219,26426175,26577252
+Xeon,nci,512,6,session,e1d8db0 control,236219,26246287,26413204
+Xeon,nci,512,6,session,estimated walk,236219,26397901,26624905
+Xeon,nci,4096,5,one call,e1d8db0,156481,19367215,19481852
+Xeon,nci,4096,5,one call,e1d8db0 control,156481,19389594,19615784
+Xeon,nci,4096,5,one call,estimated walk,156486,17923717,18079007
+Xeon,nci,4096,5,session,e1d8db0,156481,19583361,19652008
+Xeon,nci,4096,5,session,e1d8db0 control,156481,19558423,19629762
+Xeon,nci,4096,5,session,estimated walk,156486,18136174,18241224
+Xeon,nci,4096,6,one call,e1d8db0,156481,19698212,19976390
+Xeon,nci,4096,6,one call,e1d8db0 control,156481,19595021,19751295
+Xeon,nci,4096,6,one call,estimated walk,156486,18324889,18407709
+Xeon,nci,4096,6,session,e1d8db0,156481,19637439,19973108
+Xeon,nci,4096,6,session,e1d8db0 control,156481,19630698,19902709
+Xeon,nci,4096,6,session,estimated walk,156486,18358639,18560935
+Xeon,nci,65536,5,one call,e1d8db0,95307,12788325,12872545
+Xeon,nci,65536,5,one call,e1d8db0 control,95307,12812274,12855541
+Xeon,nci,65536,5,one call,estimated walk,95307,12917797,12964174
+Xeon,nci,65536,5,session,e1d8db0,95307,12970511,13056512
+Xeon,nci,65536,5,session,e1d8db0 control,95307,12922324,12971319
+Xeon,nci,65536,5,session,estimated walk,95307,13049685,13107995
+Xeon,nci,65536,6,one call,e1d8db0,95289,12927934,13008750
+Xeon,nci,65536,6,one call,e1d8db0 control,95289,12877324,13008999
+Xeon,nci,65536,6,one call,estimated walk,95289,13025426,13100367
+Xeon,nci,65536,6,session,e1d8db0,95289,13111255,13195967
+Xeon,nci,65536,6,session,e1d8db0 control,95289,13022251,13072431
+Xeon,nci,65536,6,session,estimated walk,95289,13117419,13164687
+Xeon,nci,1048576,5,one call,e1d8db0,163633,21514855,21836461
+Xeon,nci,1048576,5,one call,e1d8db0 control,163633,21250018,21483750
+Xeon,nci,1048576,5,one call,estimated walk,163633,21464321,21624082
+Xeon,nci,1048576,5,session,e1d8db0,163633,22126936,22426959
+Xeon,nci,1048576,5,session,e1d8db0 control,163633,21750371,21855003
+Xeon,nci,1048576,5,session,estimated walk,163633,21973847,22161900
+Xeon,nci,1048576,6,one call,e1d8db0,161528,30143616,30806683
+Xeon,nci,1048576,6,one call,e1d8db0 control,161528,25344324,26405242
+Xeon,nci,1048576,6,one call,estimated walk,161528,25803226,26442835
+Xeon,nci,1048576,6,session,e1d8db0,161528,24961471,25624393
+Xeon,nci,1048576,6,session,e1d8db0 control,161528,25321083,25662045
+Xeon,nci,1048576,6,session,estimated walk,161528,25567502,25868435
+Xeon,ooffice,512,5,one call,e1d8db0,845094,45566339,45656599
+Xeon,ooffice,512,5,one call,e1d8db0 control,845094,45535781,45742421
+Xeon,ooffice,512,5,one call,estimated walk,845094,45344294,45446771
+Xeon,ooffice,512,5,session,e1d8db0,845094,45106908,45331697
+Xeon,ooffice,512,5,session,e1d8db0 control,845094,45170006,45270529
+Xeon,ooffice,512,5,session,estimated walk,845094,44988757,45059467
+Xeon,ooffice,512,6,one call,e1d8db0,845094,47953501,49503749
+Xeon,ooffice,512,6,one call,e1d8db0 control,845094,47025562,47942237
+Xeon,ooffice,512,6,one call,estimated walk,845094,47056745,47516090
+Xeon,ooffice,512,6,session,e1d8db0,845094,47384738,47902830
+Xeon,ooffice,512,6,session,e1d8db0 control,845094,47091288,47594483
+Xeon,ooffice,512,6,session,estimated walk,845094,46748924,47218558
+Xeon,ooffice,4096,5,one call,e1d8db0,671660,33628189,33714778
+Xeon,ooffice,4096,5,one call,e1d8db0 control,671660,33335492,33506208
+Xeon,ooffice,4096,5,one call,estimated walk,671667,31564339,31625080
+Xeon,ooffice,4096,5,session,e1d8db0,671660,33539635,33682566
+Xeon,ooffice,4096,5,session,e1d8db0 control,671660,33390137,33537462
+Xeon,ooffice,4096,5,session,estimated walk,671667,31616907,31746985
+Xeon,ooffice,4096,6,one call,e1d8db0,671686,34817042,35295668
+Xeon,ooffice,4096,6,one call,e1d8db0 control,671686,34740599,35091977
+Xeon,ooffice,4096,6,one call,estimated walk,671693,33139241,33324451
+Xeon,ooffice,4096,6,session,e1d8db0,671686,34827731,35165158
+Xeon,ooffice,4096,6,session,e1d8db0 control,671686,34704552,35150507
+Xeon,ooffice,4096,6,session,estimated walk,671693,32700124,33678096
+Xeon,ooffice,65536,5,one call,e1d8db0,583244,28888380,29004588
+Xeon,ooffice,65536,5,one call,e1d8db0 control,583244,28930323,29107721
+Xeon,ooffice,65536,5,one call,estimated walk,583244,28901738,29083176
+Xeon,ooffice,65536,5,session,e1d8db0,583244,28970097,29144067
+Xeon,ooffice,65536,5,session,e1d8db0 control,583244,29134492,29278368
+Xeon,ooffice,65536,5,session,estimated walk,583244,29087507,29126179
+Xeon,ooffice,65536,6,one call,e1d8db0,583215,30232715,30456424
+Xeon,ooffice,65536,6,one call,e1d8db0 control,583215,30424245,30613307
+Xeon,ooffice,65536,6,one call,estimated walk,583215,30434015,30536202
+Xeon,ooffice,65536,6,session,e1d8db0,583215,30613145,30874876
+Xeon,ooffice,65536,6,session,e1d8db0 control,583215,30727514,30884814
+Xeon,ooffice,65536,6,session,estimated walk,583215,30534233,30889075
+Xeon,ooffice,1048576,5,one call,e1d8db0,1052908,65075469,65832233
+Xeon,ooffice,1048576,5,one call,e1d8db0 control,1052908,65160991,65581756
+Xeon,ooffice,1048576,5,one call,estimated walk,1052908,64817333,65350044
+Xeon,ooffice,1048576,5,session,e1d8db0,1052908,66557174,67867574
+Xeon,ooffice,1048576,5,session,e1d8db0 control,1052908,66762879,67137578
+Xeon,ooffice,1048576,5,session,estimated walk,1052908,66734112,67260024
+Xeon,ooffice,1048576,6,one call,e1d8db0,1050013,77979772,79724438
+Xeon,ooffice,1048576,6,one call,e1d8db0 control,1050013,77743736,79478338
+Xeon,ooffice,1048576,6,one call,estimated walk,1050013,78357489,79158567
+Xeon,ooffice,1048576,6,session,e1d8db0,1050013,78176263,79470991
+Xeon,ooffice,1048576,6,session,e1d8db0 control,1050013,77897496,79289377
+Xeon,ooffice,1048576,6,session,estimated walk,1050013,78556210,79423447
+Xeon,osdb,512,5,one call,e1d8db0,933760,37846196,37930000
+Xeon,osdb,512,5,one call,e1d8db0 control,933760,37885424,38092208
+Xeon,osdb,512,5,one call,estimated walk,933760,37557553,37674916
+Xeon,osdb,512,5,session,e1d8db0,933760,37729021,37799219
+Xeon,osdb,512,5,session,e1d8db0 control,933760,37624381,37858607
+Xeon,osdb,512,5,session,estimated walk,933760,37519772,37634360
+Xeon,osdb,512,6,one call,e1d8db0,933760,39237224,39792588
+Xeon,osdb,512,6,one call,e1d8db0 control,933760,39166067,39440276
+Xeon,osdb,512,6,one call,estimated walk,933760,39050338,39507886
+Xeon,osdb,512,6,session,e1d8db0,933760,39150758,39365414
+Xeon,osdb,512,6,session,e1d8db0 control,933760,38968714,39652204
+Xeon,osdb,512,6,session,estimated walk,933760,39091170,39402214
+Xeon,osdb,4096,5,one call,e1d8db0,744188,27295444,27434987
+Xeon,osdb,4096,5,one call,e1d8db0 control,744188,27382015,27509442
+Xeon,osdb,4096,5,one call,estimated walk,744204,26026748,26200764
+Xeon,osdb,4096,5,session,e1d8db0,744188,27409667,27486392
+Xeon,osdb,4096,5,session,e1d8db0 control,744188,27299153,27546304
+Xeon,osdb,4096,5,session,estimated walk,744204,25950366,26120760
+Xeon,osdb,4096,6,one call,e1d8db0,744188,28079382,28409657
+Xeon,osdb,4096,6,one call,e1d8db0 control,744188,27911359,28022925
+Xeon,osdb,4096,6,one call,estimated walk,744204,26611325,26820912
+Xeon,osdb,4096,6,session,e1d8db0,744188,28258716,28421719
+Xeon,osdb,4096,6,session,e1d8db0 control,744188,27987663,28237284
+Xeon,osdb,4096,6,session,estimated walk,744204,26732857,27162462
+Xeon,osdb,65536,5,one call,e1d8db0,417771,17985019,18059132
+Xeon,osdb,65536,5,one call,e1d8db0 control,417771,17959216,18082193
+Xeon,osdb,65536,5,one call,estimated walk,417771,17986142,18081455
+Xeon,osdb,65536,5,session,e1d8db0,417771,18299907,18403136
+Xeon,osdb,65536,5,session,e1d8db0 control,417771,18342196,18489170
+Xeon,osdb,65536,5,session,estimated walk,417771,18432784,18515729
+Xeon,osdb,65536,6,one call,e1d8db0,417739,19315249,19432779
+Xeon,osdb,65536,6,one call,e1d8db0 control,417739,19205770,19348307
+Xeon,osdb,65536,6,one call,estimated walk,417739,19228529,19295468
+Xeon,osdb,65536,6,session,e1d8db0,417739,19789500,19829393
+Xeon,osdb,65536,6,session,e1d8db0 control,417739,19496462,19667403
+Xeon,osdb,65536,6,session,estimated walk,417739,19625924,19751456
+Xeon,osdb,1048576,5,one call,e1d8db0,679885,44930194,46117754
+Xeon,osdb,1048576,5,one call,e1d8db0 control,679885,44600073,45451154
+Xeon,osdb,1048576,5,one call,estimated walk,679885,44490297,44577440
+Xeon,osdb,1048576,5,session,e1d8db0,679885,46747678,47867218
+Xeon,osdb,1048576,5,session,e1d8db0 control,679885,45979921,46927860
+Xeon,osdb,1048576,5,session,estimated walk,679885,45817938,48314128
+Xeon,osdb,1048576,6,one call,e1d8db0,673265,56883710,58052971
+Xeon,osdb,1048576,6,one call,e1d8db0 control,673265,57050402,57925329
+Xeon,osdb,1048576,6,one call,estimated walk,673265,56275471,58208022
+Xeon,osdb,1048576,6,session,e1d8db0,673265,56331301,56788567
+Xeon,osdb,1048576,6,session,e1d8db0 control,673265,56389746,57080195
+Xeon,osdb,1048576,6,session,estimated walk,673265,56920884,58109177
+Xeon,reymont,512,5,one call,e1d8db0,568818,45462813,45722356
+Xeon,reymont,512,5,one call,e1d8db0 control,568818,45563049,45829449
+Xeon,reymont,512,5,one call,estimated walk,568818,45616592,45684967
+Xeon,reymont,512,5,session,e1d8db0,568818,45517220,45715955
+Xeon,reymont,512,5,session,e1d8db0 control,568818,45549787,45715203
+Xeon,reymont,512,5,session,estimated walk,568818,45609176,45757903
+Xeon,reymont,512,6,one call,e1d8db0,568818,46004807,46196179
+Xeon,reymont,512,6,one call,e1d8db0 control,568818,45813969,45971685
+Xeon,reymont,512,6,one call,estimated walk,568818,45876792,46048415
+Xeon,reymont,512,6,session,e1d8db0,568818,46109962,46347785
+Xeon,reymont,512,6,session,e1d8db0 control,568818,45908006,46058764
+Xeon,reymont,512,6,session,estimated walk,568818,45958483,46086725
+Xeon,reymont,4096,5,one call,e1d8db0,395338,31706287,31824768
+Xeon,reymont,4096,5,one call,e1d8db0 control,395338,31814009,31986748
+Xeon,reymont,4096,5,one call,estimated walk,395348,29778740,29983563
+Xeon,reymont,4096,5,session,e1d8db0,395338,32049692,32181979
+Xeon,reymont,4096,5,session,e1d8db0 control,395338,31977478,32090595
+Xeon,reymont,4096,5,session,estimated walk,395348,29988969,30050200
+Xeon,reymont,4096,6,one call,e1d8db0,395330,32144315,32363412
+Xeon,reymont,4096,6,one call,e1d8db0 control,395330,32103879,32409346
+Xeon,reymont,4096,6,one call,estimated walk,395341,30255178,30326615
+Xeon,reymont,4096,6,session,e1d8db0,395330,32007673,32088884
+Xeon,reymont,4096,6,session,e1d8db0 control,395330,32068744,32168746
+Xeon,reymont,4096,6,session,estimated walk,395341,29924349,30117601
+Xeon,reymont,65536,5,one call,e1d8db0,298148,26554707,26687934
+Xeon,reymont,65536,5,one call,e1d8db0 control,298148,26667036,26747140
+Xeon,reymont,65536,5,one call,estimated walk,298148,26623159,26710791
+Xeon,reymont,65536,5,session,e1d8db0,298148,26663527,26737683
+Xeon,reymont,65536,5,session,e1d8db0 control,298148,26613713,26760841
+Xeon,reymont,65536,5,session,estimated walk,298148,26650470,26714982
+Xeon,reymont,65536,6,one call,e1d8db0,297896,26961929,27082150
+Xeon,reymont,65536,6,one call,e1d8db0 control,297896,26838704,26916006
+Xeon,reymont,65536,6,one call,estimated walk,297896,26874661,26971887
+Xeon,reymont,65536,6,session,e1d8db0,297896,27210423,27249174
+Xeon,reymont,65536,6,session,e1d8db0 control,297896,27042130,27113950
+Xeon,reymont,65536,6,session,estimated walk,297896,27215646,27307142
+Xeon,reymont,1048576,5,one call,e1d8db0,527804,42748126,43037581
+Xeon,reymont,1048576,5,one call,e1d8db0 control,527804,41700822,41920017
+Xeon,reymont,1048576,5,one call,estimated walk,527804,41951178,42265439
+Xeon,reymont,1048576,5,session,e1d8db0,527804,43154622,43463879
+Xeon,reymont,1048576,5,session,e1d8db0 control,527804,42192964,42318451
+Xeon,reymont,1048576,5,session,estimated walk,527804,42319884,42430292
+Xeon,reymont,1048576,6,one call,e1d8db0,517398,50899188,51159472
+Xeon,reymont,1048576,6,one call,e1d8db0 control,517398,50608516,50992572
+Xeon,reymont,1048576,6,one call,estimated walk,517398,50931437,51478636
+Xeon,reymont,1048576,6,session,e1d8db0,517398,51211731,52576315
+Xeon,reymont,1048576,6,session,e1d8db0 control,517398,51068156,51810846
+Xeon,reymont,1048576,6,session,estimated walk,517398,51206638,52541348
+Xeon,samba,512,5,one call,e1d8db0,530032,38321473,38719131
+Xeon,samba,512,5,one call,e1d8db0 control,530032,38329447,38543712
+Xeon,samba,512,5,one call,estimated walk,530036,37998308,38274932
+Xeon,samba,512,5,session,e1d8db0,530032,38055037,38328150
+Xeon,samba,512,5,session,e1d8db0 control,530032,38336488,38671555
+Xeon,samba,512,5,session,estimated walk,530036,37821387,38064698
+Xeon,samba,512,6,one call,e1d8db0,530032,38668004,38866271
+Xeon,samba,512,6,one call,e1d8db0 control,530032,38212118,38497258
+Xeon,samba,512,6,one call,estimated walk,530036,37986563,38187729
+Xeon,samba,512,6,session,e1d8db0,530032,38643810,38729754
+Xeon,samba,512,6,session,e1d8db0 control,530032,38304162,38461868
+Xeon,samba,512,6,session,estimated walk,530036,38066691,38324055
+Xeon,samba,4096,5,one call,e1d8db0,381055,23258143,23355461
+Xeon,samba,4096,5,one call,e1d8db0 control,381055,23315227,23347982
+Xeon,samba,4096,5,one call,estimated walk,381049,21491926,21576882
+Xeon,samba,4096,5,session,e1d8db0,381055,23544535,23639128
+Xeon,samba,4096,5,session,e1d8db0 control,381055,23436274,23520164
+Xeon,samba,4096,5,session,estimated walk,381049,21652488,21790691
+Xeon,samba,4096,6,one call,e1d8db0,381055,23808839,23878303
+Xeon,samba,4096,6,one call,e1d8db0 control,381055,23684743,23806700
+Xeon,samba,4096,6,one call,estimated walk,381049,21881424,21980790
+Xeon,samba,4096,6,session,e1d8db0,381055,23872632,23944231
+Xeon,samba,4096,6,session,e1d8db0 control,381055,23756273,23799446
+Xeon,samba,4096,6,session,estimated walk,381049,22024790,22079108
+Xeon,samba,65536,5,one call,e1d8db0,320140,17473576,17502447
+Xeon,samba,65536,5,one call,e1d8db0 control,320140,17464438,17502194
+Xeon,samba,65536,5,one call,estimated walk,320140,17469348,17517552
+Xeon,samba,65536,5,session,e1d8db0,320140,17656472,17716374
+Xeon,samba,65536,5,session,e1d8db0 control,320140,17676432,17780197
+Xeon,samba,65536,5,session,estimated walk,320140,17680261,17771648
+Xeon,samba,65536,6,one call,e1d8db0,320100,18003208,18013592
+Xeon,samba,65536,6,one call,e1d8db0 control,320100,17896710,17930371
+Xeon,samba,65536,6,one call,estimated walk,320100,17815503,17888590
+Xeon,samba,65536,6,session,e1d8db0,320100,18200266,18288393
+Xeon,samba,65536,6,session,e1d8db0 control,320100,18076134,18140868
+Xeon,samba,65536,6,session,estimated walk,320100,18118728,18166594
+Xeon,samba,1048576,5,one call,e1d8db0,513938,34571213,34872638
+Xeon,samba,1048576,5,one call,e1d8db0 control,513938,33885023,34031798
+Xeon,samba,1048576,5,one call,estimated walk,513938,34017285,34142212
+Xeon,samba,1048576,5,session,e1d8db0,513938,35161404,35410320
+Xeon,samba,1048576,5,session,e1d8db0 control,513938,34454074,34915954
+Xeon,samba,1048576,5,session,estimated walk,513938,34607923,34840122
+Xeon,samba,1048576,6,one call,e1d8db0,510676,39103979,40682614
+Xeon,samba,1048576,6,one call,e1d8db0 control,510676,39371111,40647442
+Xeon,samba,1048576,6,one call,estimated walk,510676,39976393,40897765
+Xeon,samba,1048576,6,session,e1d8db0,510676,39386573,39537834
+Xeon,samba,1048576,6,session,e1d8db0 control,510676,39126598,40131224
+Xeon,samba,1048576,6,session,estimated walk,510676,39185574,39554281
+Xeon,sao,512,5,one call,e1d8db0,1013076,39761045,39864660
+Xeon,sao,512,5,one call,e1d8db0 control,1013076,39416345,39489859
+Xeon,sao,512,5,one call,estimated walk,1013076,39551259,39711153
+Xeon,sao,512,5,session,e1d8db0,1013076,39762351,39878963
+Xeon,sao,512,5,session,e1d8db0 control,1013076,39663158,39747530
+Xeon,sao,512,5,session,estimated walk,1013076,39365408,39433617
+Xeon,sao,512,6,one call,e1d8db0,1013076,42321322,42461991
+Xeon,sao,512,6,one call,e1d8db0 control,1013076,41654662,41931156
+Xeon,sao,512,6,one call,estimated walk,1013076,41866049,42120499
+Xeon,sao,512,6,session,e1d8db0,1013076,42106181,42225042
+Xeon,sao,512,6,session,e1d8db0 control,1013076,41498957,41715886
+Xeon,sao,512,6,session,estimated walk,1013076,41655721,41787687
+Xeon,sao,4096,5,one call,e1d8db0,842983,36466442,36730991
+Xeon,sao,4096,5,one call,e1d8db0 control,842983,36470627,36637841
+Xeon,sao,4096,5,one call,estimated walk,842995,34744472,34952750
+Xeon,sao,4096,5,session,e1d8db0,842983,36491456,36562108
+Xeon,sao,4096,5,session,e1d8db0 control,842983,36540147,36666850
+Xeon,sao,4096,5,session,estimated walk,842995,34590094,34671151
+Xeon,sao,4096,6,one call,e1d8db0,842985,38368374,38489193
+Xeon,sao,4096,6,one call,e1d8db0 control,842985,37967710,38153234
+Xeon,sao,4096,6,one call,estimated walk,842997,36126850,36262157
+Xeon,sao,4096,6,session,e1d8db0,842985,38504755,38568739
+Xeon,sao,4096,6,session,e1d8db0 control,842985,38225770,38279104
+Xeon,sao,4096,6,session,estimated walk,842997,36299835,36375392
+Xeon,sao,65536,5,one call,e1d8db0,761159,29345816,29432832
+Xeon,sao,65536,5,one call,e1d8db0 control,761159,29283953,29391227
+Xeon,sao,65536,5,one call,estimated walk,761159,29303964,29433152
+Xeon,sao,65536,5,session,e1d8db0,761159,29662025,29751689
+Xeon,sao,65536,5,session,e1d8db0 control,761159,29672686,29782005
+Xeon,sao,65536,5,session,estimated walk,761159,29666456,29739442
+Xeon,sao,65536,6,one call,e1d8db0,761084,30879372,31001862
+Xeon,sao,65536,6,one call,e1d8db0 control,761084,30709999,30775051
+Xeon,sao,65536,6,one call,estimated walk,761084,30686075,30741907
+Xeon,sao,65536,6,session,e1d8db0,761084,31446446,31506112
+Xeon,sao,65536,6,session,e1d8db0 control,761084,31041069,31133607
+Xeon,sao,65536,6,session,estimated walk,761084,31096952,31218519
+Xeon,sao,1048576,5,one call,e1d8db0,1495424,62585042,63162529
+Xeon,sao,1048576,5,one call,e1d8db0 control,1495424,62346532,62978876
+Xeon,sao,1048576,5,one call,estimated walk,1495424,62411970,62601288
+Xeon,sao,1048576,5,session,e1d8db0,1495424,63512519,64525036
+Xeon,sao,1048576,5,session,e1d8db0 control,1495424,63564594,64392515
+Xeon,sao,1048576,5,session,estimated walk,1495424,63148377,63381520
+Xeon,sao,1048576,6,one call,e1d8db0,1494384,75720789,79992948
+Xeon,sao,1048576,6,one call,e1d8db0 control,1494384,76080420,82065507
+Xeon,sao,1048576,6,one call,estimated walk,1494384,76970828,80855853
+Xeon,sao,1048576,6,session,e1d8db0,1494384,78098270,80584538
+Xeon,sao,1048576,6,session,e1d8db0 control,1494384,77470529,81256089
+Xeon,sao,1048576,6,session,estimated walk,1494384,77406368,81555153
+Xeon,webster,512,5,one call,e1d8db0,578333,47680918,47885757
+Xeon,webster,512,5,one call,e1d8db0 control,578333,47428209,47696803
+Xeon,webster,512,5,one call,estimated walk,578334,47368539,47498419
+Xeon,webster,512,5,session,e1d8db0,578333,47789691,52879805
+Xeon,webster,512,5,session,e1d8db0 control,578333,47805361,47913294
+Xeon,webster,512,5,session,estimated walk,578334,47578023,48214140
+Xeon,webster,512,6,one call,e1d8db0,578333,48503379,48962916
+Xeon,webster,512,6,one call,e1d8db0 control,578333,47976133,48264333
+Xeon,webster,512,6,one call,estimated walk,578334,47850366,47999468
+Xeon,webster,512,6,session,e1d8db0,578333,48435205,48825542
+Xeon,webster,512,6,session,e1d8db0 control,578333,47841655,48144766
+Xeon,webster,512,6,session,estimated walk,578334,47894856,48202003
+Xeon,webster,4096,5,one call,e1d8db0,387702,31371372,31529438
+Xeon,webster,4096,5,one call,e1d8db0 control,387702,31372836,31566922
+Xeon,webster,4096,5,one call,estimated walk,387697,28873184,29008082
+Xeon,webster,4096,5,session,e1d8db0,387702,31529564,31755992
+Xeon,webster,4096,5,session,e1d8db0 control,387702,31511715,31759598
+Xeon,webster,4096,5,session,estimated walk,387697,29047534,29194727
+Xeon,webster,4096,6,one call,e1d8db0,387701,31918639,31948570
+Xeon,webster,4096,6,one call,e1d8db0 control,387701,31624803,31666864
+Xeon,webster,4096,6,one call,estimated walk,387696,29267536,29363787
+Xeon,webster,4096,6,session,e1d8db0,387701,31987553,32184927
+Xeon,webster,4096,6,session,e1d8db0 control,387701,31662266,31736709
+Xeon,webster,4096,6,session,estimated walk,387696,29405892,29471844
+Xeon,webster,65536,5,one call,e1d8db0,304661,24011836,24043898
+Xeon,webster,65536,5,one call,e1d8db0 control,304661,24061818,24099045
+Xeon,webster,65536,5,one call,estimated walk,304661,24014275,24068523
+Xeon,webster,65536,5,session,e1d8db0,304661,24231711,24315093
+Xeon,webster,65536,5,session,e1d8db0 control,304661,24276747,24388220
+Xeon,webster,65536,5,session,estimated walk,304661,24219152,24297330
+Xeon,webster,65536,6,one call,e1d8db0,304520,24574513,24699056
+Xeon,webster,65536,6,one call,e1d8db0 control,304520,24574202,24642822
+Xeon,webster,65536,6,one call,estimated walk,304520,24648065,24713970
+Xeon,webster,65536,6,session,e1d8db0,304520,25057041,25135238
+Xeon,webster,65536,6,session,e1d8db0 control,304520,24801478,24893419
+Xeon,webster,65536,6,session,estimated walk,304520,24857993,24967340
+Xeon,webster,1048576,5,one call,e1d8db0,540802,43100344,43403750
+Xeon,webster,1048576,5,one call,e1d8db0 control,540802,42079425,42624476
+Xeon,webster,1048576,5,one call,estimated walk,540802,42290642,42626422
+Xeon,webster,1048576,5,session,e1d8db0,540802,43133785,43463994
+Xeon,webster,1048576,5,session,e1d8db0 control,540802,42213156,42615937
+Xeon,webster,1048576,5,session,estimated walk,540802,42191618,42625019
+Xeon,webster,1048576,6,one call,e1d8db0,534926,49624413,51123837
+Xeon,webster,1048576,6,one call,e1d8db0 control,534926,49046474,51771206
+Xeon,webster,1048576,6,one call,estimated walk,534926,51661096,52775336
+Xeon,webster,1048576,6,session,e1d8db0,534926,49675505,50256250
+Xeon,webster,1048576,6,session,e1d8db0 control,534926,49588975,51399560
+Xeon,webster,1048576,6,session,estimated walk,534926,50012379,51777428
+Xeon,x-ray,512,5,one call,e1d8db0,694958,56115556,56178470
+Xeon,x-ray,512,5,one call,e1d8db0 control,694958,56362911,56459495
+Xeon,x-ray,512,5,one call,estimated walk,694958,55502483,55715521
+Xeon,x-ray,512,5,session,e1d8db0,694958,55772230,55919250
+Xeon,x-ray,512,5,session,e1d8db0 control,694958,55670239,55948596
+Xeon,x-ray,512,5,session,estimated walk,694958,55183158,55303789
+Xeon,x-ray,512,6,one call,e1d8db0,694958,56154357,56545250
+Xeon,x-ray,512,6,one call,e1d8db0 control,694958,56203072,56471211
+Xeon,x-ray,512,6,one call,estimated walk,694958,55753204,55901095
+Xeon,x-ray,512,6,session,e1d8db0,694958,56238689,56482226
+Xeon,x-ray,512,6,session,e1d8db0 control,694958,55920684,56174791
+Xeon,x-ray,512,6,session,estimated walk,694958,55293892,55521954
+Xeon,x-ray,4096,5,one call,e1d8db0,651721,21263847,21298724
+Xeon,x-ray,4096,5,one call,e1d8db0 control,651721,21145845,21165887
+Xeon,x-ray,4096,5,one call,estimated walk,651721,20909622,20930498
+Xeon,x-ray,4096,5,session,e1d8db0,651721,21241749,21290376
+Xeon,x-ray,4096,5,session,e1d8db0 control,651721,21432920,21449258
+Xeon,x-ray,4096,5,session,estimated walk,651721,21037570,21099983
+Xeon,x-ray,4096,6,one call,e1d8db0,651721,21208058,21225589
+Xeon,x-ray,4096,6,one call,e1d8db0 control,651721,21148497,21196017
+Xeon,x-ray,4096,6,one call,estimated walk,651721,20938119,20993631
+Xeon,x-ray,4096,6,session,e1d8db0,651721,21271010,21314733
+Xeon,x-ray,4096,6,session,e1d8db0 control,651721,21221691,21272474
+Xeon,x-ray,4096,6,session,estimated walk,651721,21046214,21072696
+Xeon,x-ray,65536,5,one call,e1d8db0,616504,4618405,4633301
+Xeon,x-ray,65536,5,one call,e1d8db0 control,616504,4438980,4459980
+Xeon,x-ray,65536,5,one call,estimated walk,616504,4418142,4441545
+Xeon,x-ray,65536,5,session,e1d8db0,616504,5209805,5222816
+Xeon,x-ray,65536,5,session,e1d8db0 control,616504,4996063,5008549
+Xeon,x-ray,65536,5,session,estimated walk,616504,5077988,5088818
+Xeon,x-ray,65536,6,one call,e1d8db0,616504,4612380,4638268
+Xeon,x-ray,65536,6,one call,e1d8db0 control,616504,4441116,4460603
+Xeon,x-ray,65536,6,one call,estimated walk,616504,4422040,4438859
+Xeon,x-ray,65536,6,session,e1d8db0,616504,5197031,5216806
+Xeon,x-ray,65536,6,session,e1d8db0 control,616504,5092603,5107003
+Xeon,x-ray,65536,6,session,estimated walk,616504,5073276,5081169
+Xeon,x-ray,1048576,5,one call,e1d8db0,1239170,9196774,9210415
+Xeon,x-ray,1048576,5,one call,e1d8db0 control,1239170,8854567,8875685
+Xeon,x-ray,1048576,5,one call,estimated walk,1239170,8883814,8907980
+Xeon,x-ray,1048576,5,session,e1d8db0,1239170,12132746,12206487
+Xeon,x-ray,1048576,5,session,e1d8db0 control,1239170,11794895,11816276
+Xeon,x-ray,1048576,5,session,estimated walk,1239170,11896447,11968144
+Xeon,x-ray,1048576,6,one call,e1d8db0,1239170,9198459,9213548
+Xeon,x-ray,1048576,6,one call,e1d8db0 control,1239170,8867787,8884874
+Xeon,x-ray,1048576,6,one call,estimated walk,1239170,8860642,8895889
+Xeon,x-ray,1048576,6,session,e1d8db0,1239170,12418466,12473950
+Xeon,x-ray,1048576,6,session,e1d8db0 control,1239170,12050186,12099711
+Xeon,x-ray,1048576,6,session,estimated walk,1239170,11977978,12041731
+Xeon,xml,512,5,one call,e1d8db0,435828,37403676,37599266
+Xeon,xml,512,5,one call,e1d8db0 control,435828,37571166,37654759
+Xeon,xml,512,5,one call,estimated walk,435828,37508102,37621409
+Xeon,xml,512,5,session,e1d8db0,435828,37427270,37615175
+Xeon,xml,512,5,session,e1d8db0 control,435828,37532551,37672495
+Xeon,xml,512,5,session,estimated walk,435828,37475770,37512127
+Xeon,xml,512,6,one call,e1d8db0,435828,38113514,38367801
+Xeon,xml,512,6,one call,e1d8db0 control,435828,37527866,38452526
+Xeon,xml,512,6,one call,estimated walk,435828,37672257,38060356
+Xeon,xml,512,6,session,e1d8db0,435828,37859493,37947949
+Xeon,xml,512,6,session,e1d8db0 control,435828,37545796,37712493
+Xeon,xml,512,6,session,estimated walk,435828,37651755,37892201
+Xeon,xml,4096,5,one call,e1d8db0,229610,21329204,21364105
+Xeon,xml,4096,5,one call,e1d8db0 control,229610,21356557,21438137
+Xeon,xml,4096,5,one call,estimated walk,229616,19474091,19495657
+Xeon,xml,4096,5,session,e1d8db0,229610,21386495,21471111
+Xeon,xml,4096,5,session,e1d8db0 control,229610,21452206,21514029
+Xeon,xml,4096,5,session,estimated walk,229616,19597775,19722828
+Xeon,xml,4096,6,one call,e1d8db0,229610,21733731,21838051
+Xeon,xml,4096,6,one call,e1d8db0 control,229610,21680972,21737459
+Xeon,xml,4096,6,one call,estimated walk,229616,19863334,20001844
+Xeon,xml,4096,6,session,e1d8db0,229610,21785440,21940560
+Xeon,xml,4096,6,session,e1d8db0 control,229610,21650617,21762653
+Xeon,xml,4096,6,session,estimated walk,229616,19852086,19988012
+Xeon,xml,65536,5,one call,e1d8db0,151297,13819445,13880452
+Xeon,xml,65536,5,one call,e1d8db0 control,151297,13848979,13902484
+Xeon,xml,65536,5,one call,estimated walk,151297,13866482,13902857
+Xeon,xml,65536,5,session,e1d8db0,151297,14017216,14054071
+Xeon,xml,65536,5,session,e1d8db0 control,151297,14015477,14063761
+Xeon,xml,65536,5,session,estimated walk,151297,13980913,14081079
+Xeon,xml,65536,6,one call,e1d8db0,151300,14404096,14488938
+Xeon,xml,65536,6,one call,e1d8db0 control,151300,14261045,14312795
+Xeon,xml,65536,6,one call,estimated walk,151300,14227361,14279892
+Xeon,xml,65536,6,session,e1d8db0,151300,14536514,14612555
+Xeon,xml,65536,6,session,e1d8db0 control,151300,14363729,14420479
+Xeon,xml,65536,6,session,estimated walk,151300,14447066,14534094
+Xeon,xml,1048576,5,one call,e1d8db0,256225,24828146,25091839
+Xeon,xml,1048576,5,one call,e1d8db0 control,256225,24525166,24733313
+Xeon,xml,1048576,5,one call,estimated walk,256225,24482729,24704328
+Xeon,xml,1048576,5,session,e1d8db0,256225,25250566,25447306
+Xeon,xml,1048576,5,session,e1d8db0 control,256225,24709050,25009457
+Xeon,xml,1048576,5,session,estimated walk,256225,24744174,24854414
+Xeon,xml,1048576,6,one call,e1d8db0,251954,27679383,28439492
+Xeon,xml,1048576,6,one call,e1d8db0 control,251954,28176228,28804515
+Xeon,xml,1048576,6,one call,estimated walk,251954,27988817,28262889
+Xeon,xml,1048576,6,session,e1d8db0,251954,28127142,28573377
+Xeon,xml,1048576,6,session,e1d8db0 control,251954,28189431,28261962
+Xeon,xml,1048576,6,session,estimated walk,251954,28193185,28599197
+Xeon,twitter,512,5,one call,e1d8db0,283131,25679579,25700522
+Xeon,twitter,512,5,one call,e1d8db0 control,283131,25701418,25758647
+Xeon,twitter,512,5,one call,estimated walk,283131,25568303,25718239
+Xeon,twitter,512,5,session,e1d8db0,283131,25661520,25744390
+Xeon,twitter,512,5,session,e1d8db0 control,283131,25661358,25745054
+Xeon,twitter,512,5,session,estimated walk,283131,25620978,25716259
+Xeon,twitter,512,6,one call,e1d8db0,283131,25942107,26072680
+Xeon,twitter,512,6,one call,e1d8db0 control,283131,25679063,25790422
+Xeon,twitter,512,6,one call,estimated walk,283131,25639700,25768060
+Xeon,twitter,512,6,session,e1d8db0,283131,26047698,26246459
+Xeon,twitter,512,6,session,e1d8db0 control,283131,25693485,25923885
+Xeon,twitter,512,6,session,estimated walk,283131,25686933,25863052
+Xeon,twitter,4096,5,one call,e1d8db0,193320,16506970,16601996
+Xeon,twitter,4096,5,one call,e1d8db0 control,193320,16471053,16608172
+Xeon,twitter,4096,5,one call,estimated walk,193315,15089923,15198683
+Xeon,twitter,4096,5,session,e1d8db0,193320,16416049,16518310
+Xeon,twitter,4096,5,session,e1d8db0 control,193320,16473242,16563549
+Xeon,twitter,4096,5,session,estimated walk,193315,15096494,15181177
+Xeon,twitter,4096,6,one call,e1d8db0,193320,16663677,16727224
+Xeon,twitter,4096,6,one call,e1d8db0 control,193320,16575112,16681300
+Xeon,twitter,4096,6,one call,estimated walk,193315,15149626,15233968
+Xeon,twitter,4096,6,session,e1d8db0,193320,16844550,16949006
+Xeon,twitter,4096,6,session,e1d8db0 control,193320,16703636,16784161
+Xeon,twitter,4096,6,session,estimated walk,193315,15293762,15373257
+Xeon,twitter,65536,5,one call,e1d8db0,47740,5460489,5504594
+Xeon,twitter,65536,5,one call,e1d8db0 control,47740,5393904,5411556
+Xeon,twitter,65536,5,one call,estimated walk,47740,5388727,5420054
+Xeon,twitter,65536,5,session,e1d8db0,47740,5489763,5543271
+Xeon,twitter,65536,5,session,e1d8db0 control,47740,5504963,5524455
+Xeon,twitter,65536,5,session,estimated walk,47740,5958073,6004570
+Xeon,twitter,65536,6,one call,e1d8db0,47735,5632145,5677110
+Xeon,twitter,65536,6,one call,e1d8db0 control,47735,5609145,5634401
+Xeon,twitter,65536,6,one call,estimated walk,47735,5662437,5684561
+Xeon,twitter,65536,6,session,e1d8db0,47735,5776654,5820234
+Xeon,twitter,65536,6,session,e1d8db0 control,47735,5715575,5757428
+Xeon,twitter,65536,6,session,estimated walk,47735,5708163,5799630
+Xeon,twitter,1048576,5,one call,e1d8db0,0,21,22
+Xeon,twitter,1048576,5,one call,e1d8db0 control,0,20,21
+Xeon,twitter,1048576,5,one call,estimated walk,0,21,22
+Xeon,twitter,1048576,5,session,e1d8db0,0,21,22
+Xeon,twitter,1048576,5,session,e1d8db0 control,0,21,22
+Xeon,twitter,1048576,5,session,estimated walk,0,21,22
+Xeon,twitter,1048576,6,one call,e1d8db0,0,22,22
+Xeon,twitter,1048576,6,one call,e1d8db0 control,0,21,22
+Xeon,twitter,1048576,6,one call,estimated walk,0,21,22
+Xeon,twitter,1048576,6,session,e1d8db0,0,21,29
+Xeon,twitter,1048576,6,session,e1d8db0 control,0,21,22
+Xeon,twitter,1048576,6,session,estimated walk,0,21,22
+Xeon,citm_catalog,512,5,one call,e1d8db0,217837,20161030,20263303
+Xeon,citm_catalog,512,5,one call,e1d8db0 control,217837,20155145,20299211
+Xeon,citm_catalog,512,5,one call,estimated walk,217837,20147552,20211890
+Xeon,citm_catalog,512,5,session,e1d8db0,217837,20351377,20399130
+Xeon,citm_catalog,512,5,session,e1d8db0 control,217837,20305307,20356556
+Xeon,citm_catalog,512,5,session,estimated walk,217837,20268776,20368170
+Xeon,citm_catalog,512,6,one call,e1d8db0,217837,20353762,20441408
+Xeon,citm_catalog,512,6,one call,e1d8db0 control,217837,20155517,20254753
+Xeon,citm_catalog,512,6,one call,estimated walk,217837,20231878,20322889
+Xeon,citm_catalog,512,6,session,e1d8db0,217837,20317850,20356306
+Xeon,citm_catalog,512,6,session,e1d8db0 control,217837,20132531,20261192
+Xeon,citm_catalog,512,6,session,estimated walk,217837,20309895,20346166
+Xeon,citm_catalog,4096,5,one call,e1d8db0,70648,9184551,9229709
+Xeon,citm_catalog,4096,5,one call,e1d8db0 control,70648,9205425,9238977
+Xeon,citm_catalog,4096,5,one call,estimated walk,70661,8589468,8626351
+Xeon,citm_catalog,4096,5,session,e1d8db0,70648,9221698,9293524
+Xeon,citm_catalog,4096,5,session,e1d8db0 control,70648,9232767,9254112
+Xeon,citm_catalog,4096,5,session,estimated walk,70661,8632639,8651143
+Xeon,citm_catalog,4096,6,one call,e1d8db0,70648,9413766,9450351
+Xeon,citm_catalog,4096,6,one call,e1d8db0 control,70648,9403248,9463754
+Xeon,citm_catalog,4096,6,one call,estimated walk,70661,8676558,8710798
+Xeon,citm_catalog,4096,6,session,e1d8db0,70648,9403623,9470912
+Xeon,citm_catalog,4096,6,session,e1d8db0 control,70648,9469573,9508704
+Xeon,citm_catalog,4096,6,session,estimated walk,70661,8696811,8745568
+Xeon,citm_catalog,65536,5,one call,e1d8db0,16123,4167786,4188979
+Xeon,citm_catalog,65536,5,one call,e1d8db0 control,16123,4175854,4203840
+Xeon,citm_catalog,65536,5,one call,estimated walk,16120,4037017,4048799
+Xeon,citm_catalog,65536,5,session,e1d8db0,16123,4263256,4272484
+Xeon,citm_catalog,65536,5,session,e1d8db0 control,16123,4282058,4294795
+Xeon,citm_catalog,65536,5,session,estimated walk,16120,4131229,4150140
+Xeon,citm_catalog,65536,6,one call,e1d8db0,16123,4468433,4495075
+Xeon,citm_catalog,65536,6,one call,e1d8db0 control,16123,4470225,4497097
+Xeon,citm_catalog,65536,6,one call,estimated walk,16120,4339732,4358989
+Xeon,citm_catalog,65536,6,session,e1d8db0,16123,4576121,4595751
+Xeon,citm_catalog,65536,6,session,e1d8db0 control,16123,4566566,4583334
+Xeon,citm_catalog,65536,6,session,estimated walk,16120,4441692,4453415
+Xeon,citm_catalog,1048576,5,one call,e1d8db0,7907,3831922,3845533
+Xeon,citm_catalog,1048576,5,one call,e1d8db0 control,7907,3765766,3785985
+Xeon,citm_catalog,1048576,5,one call,estimated walk,7907,3714766,3733844
+Xeon,citm_catalog,1048576,5,session,e1d8db0,7907,3947585,3959434
+Xeon,citm_catalog,1048576,5,session,e1d8db0 control,7907,3838158,3849431
+Xeon,citm_catalog,1048576,5,session,estimated walk,7907,3819349,3830227
+Xeon,citm_catalog,1048576,6,one call,e1d8db0,7772,4356109,4372755
+Xeon,citm_catalog,1048576,6,one call,e1d8db0 control,7772,4477366,4508338
+Xeon,citm_catalog,1048576,6,one call,estimated walk,7772,4165508,4202033
+Xeon,citm_catalog,1048576,6,session,e1d8db0,7772,4305887,4339558
+Xeon,citm_catalog,1048576,6,session,e1d8db0 control,7772,4330770,4346043
+Xeon,citm_catalog,1048576,6,session,estimated walk,7772,4297297,4301348
+Xeon,canada,512,5,one call,e1d8db0,366279,41176422,41344674
+Xeon,canada,512,5,one call,e1d8db0 control,366279,40997685,41084080
+Xeon,canada,512,5,one call,estimated walk,366279,41051192,41142289
+Xeon,canada,512,5,session,e1d8db0,366279,41231323,41318820
+Xeon,canada,512,5,session,e1d8db0 control,366279,41123842,41241516
+Xeon,canada,512,5,session,estimated walk,366279,41013245,41173023
+Xeon,canada,512,6,one call,e1d8db0,366279,41579782,41669171
+Xeon,canada,512,6,one call,e1d8db0 control,366279,41289982,41445045
+Xeon,canada,512,6,one call,estimated walk,366279,41232797,41441824
+Xeon,canada,512,6,session,e1d8db0,366279,41582370,41705091
+Xeon,canada,512,6,session,e1d8db0 control,366279,41229183,41403747
+Xeon,canada,512,6,session,estimated walk,366279,41230883,41269605
+Xeon,canada,4096,5,one call,e1d8db0,301280,32864348,32921183
+Xeon,canada,4096,5,one call,e1d8db0 control,301280,32737314,32895973
+Xeon,canada,4096,5,one call,estimated walk,301322,30788730,30882939
+Xeon,canada,4096,5,session,e1d8db0,301280,32834513,32928467
+Xeon,canada,4096,5,session,e1d8db0 control,301280,32835267,32887372
+Xeon,canada,4096,5,session,estimated walk,301322,30758524,30821440
+Xeon,canada,4096,6,one call,e1d8db0,301283,33150276,33255755
+Xeon,canada,4096,6,one call,e1d8db0 control,301283,33089287,33163887
+Xeon,canada,4096,6,one call,estimated walk,301323,31000196,31150643
+Xeon,canada,4096,6,session,e1d8db0,301283,33196700,33306359
+Xeon,canada,4096,6,session,e1d8db0 control,301283,33077274,33169275
+Xeon,canada,4096,6,session,estimated walk,301323,31012253,31131985
+Xeon,canada,65536,5,one call,e1d8db0,276484,25247619,25343898
+Xeon,canada,65536,5,one call,e1d8db0 control,276484,25254122,25310018
+Xeon,canada,65536,5,one call,estimated walk,276484,25301499,25364551
+Xeon,canada,65536,5,session,e1d8db0,276484,25455827,25572482
+Xeon,canada,65536,5,session,e1d8db0 control,276484,25480709,25594865
+Xeon,canada,65536,5,session,estimated walk,276484,25545941,25615868
+Xeon,canada,65536,6,one call,e1d8db0,276386,25739737,26178747
+Xeon,canada,65536,6,one call,e1d8db0 control,276386,25569808,25747446
+Xeon,canada,65536,6,one call,estimated walk,276386,25576489,25672689
+Xeon,canada,65536,6,session,e1d8db0,276386,25866958,25984171
+Xeon,canada,65536,6,session,e1d8db0 control,276386,25845384,25975602
+Xeon,canada,65536,6,session,estimated walk,276386,25741718,25799209
+Xeon,canada,1048576,5,one call,e1d8db0,477039,41782911,42135357
+Xeon,canada,1048576,5,one call,e1d8db0 control,477039,40841473,41236225
+Xeon,canada,1048576,5,one call,estimated walk,477039,40908161,41108736
+Xeon,canada,1048576,5,session,e1d8db0,477039,41972581,42208141
+Xeon,canada,1048576,5,session,e1d8db0 control,477039,41052924,41167462
+Xeon,canada,1048576,5,session,estimated walk,477039,40966602,41111003
+Xeon,canada,1048576,6,one call,e1d8db0,473057,47227540,49604329
+Xeon,canada,1048576,6,one call,e1d8db0 control,473057,47320814,48860545
+Xeon,canada,1048576,6,one call,estimated walk,473057,47485806,48957773
+Xeon,canada,1048576,6,session,e1d8db0,473057,48239486,48649903
+Xeon,canada,1048576,6,session,e1d8db0 control,473057,47144559,48955454
+Xeon,canada,1048576,6,session,estimated walk,473057,47502377,49253136

@@ -345,9 +345,9 @@ mod kernel {
     #[inline(always)]
     pub(super) fn decode_chosen(class: impl Class, timing: Timing, text: &[u8], out: &mut [u8]) -> bool {
         #[cfg(target_arch = "x86_64")]
-        if short(timing) && out.len() <= DECODE_INLINE_MAX {
+        if short(timing) && (8..=DECODE_INLINE_MAX).contains(&out.len()) {
             // SAFETY: each x86_64 target has SSE2.
-            return unsafe { x86::sse2::decode(class, text, out) };
+            return unsafe { x86::sse2::decode(text, out) };
         }
         decode(class, Backend(Kernel::chosen(timing)), text, out)
     }

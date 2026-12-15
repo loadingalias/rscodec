@@ -35,7 +35,8 @@ const PERCENTILES: usize = 100;
 
 const ENOUGH: f64 = 10_000.0;
 
-const LENGTHS: [usize; 4] = [16, 32, 64, 4096];
+const BYTES_MAX: usize = 4096;
+const LENGTHS: [usize; 4] = [16, 32, 64, BYTES_MAX];
 
 const REFUSAL_BYTES: usize = 64;
 
@@ -111,6 +112,11 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
     };
     let prefix = args.get(2).map_or("", String::as_str);
     let only = number(3, "length")?;
+    let lengths = match &only {
+        None => LENGTHS.as_slice(),
+        Some(bytes @ 1..=BYTES_MAX) => core::slice::from_ref(bytes),
+        Some(bytes) => return Err(Failure::Host(format!("length {bytes} is outside 1..={BYTES_MAX}"))),
+    };
     let count = number(4, "call count")?.unwrap_or(1);
     if !(1..=1 << 20).contains(&count) {
         return Err(Failure::Host(format!("call count outside 1..=1048576: {count}")));
@@ -129,10 +135,9 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
     if args.len() > 7 {
         return Err(Failure::Host(crate::USAGE.to_owned()));
     }
-    let cases: Vec<Case> = Case::all()
+    let cases = Case::all()
         .into_iter()
-        .filter(|case| case.class == Class::Secret && case.name.starts_with(prefix))
-        .collect();
+        .filter(|case| case.class == Class::Secret && case.name.starts_with(prefix));
     let mut failures = 0_usize;
     let mut measured = 0_usize;
     rscodec::with_dit(|dit| -> Result<(), Failure> {
@@ -140,14 +145,10 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
             if buffers {
                 case.use_buffer_control();
             }
-            let mut shapes: Vec<(usize, Outcome)> = LENGTHS.iter().map(|&bytes| (bytes, Outcome::Valid)).collect();
-            if case.direction == Direction::Decode {
-                shapes.push((REFUSAL_BYTES, Outcome::Symbol));
-            }
-            for (bytes, outcome) in shapes
-                .into_iter()
-                .filter(|&(bytes, _)| only.is_none_or(|only| only == bytes))
-            {
+            let valid = lengths.iter().map(|&bytes| (bytes, Outcome::Valid));
+            let refusal = (case.direction == Direction::Decode && lengths.contains(&REFUSAL_BYTES))
+                .then_some((REFUSAL_BYTES, Outcome::Symbol));
+            for (bytes, outcome) in valid.chain(refusal) {
                 let first = measure(&case, dit, (bytes, outcome, fixed), (samples, calls), SEED)?;
                 let mut line = report(&case.name, bytes, outcome, &first);
                 let pass = if first.t > THRESHOLD {
@@ -174,9 +175,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
     })
     .map_err(|refusal| Failure::Host(refusal.to_string()))??;
     if measured == 0 {
-        return Err(Failure::Host(format!(
-            "no measurement matches case {prefix:?} and length {only:?}"
-        )));
+        return Err(Failure::Host(format!("no secret case starts with {prefix:?}")));
     }
     let mode = fixed.map_or_else(
         || "no fixed input (A/A)".to_owned(),

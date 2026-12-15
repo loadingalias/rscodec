@@ -23,6 +23,23 @@ sha256sum -c numbers.sha256    # On macOS: shasum -a 256 -c numbers.sha256
 Numeric fixtures come from <https://github.com/nigeltao/parse-number-fxx-test-data> at commit
 `55d79b184b7d8fac2e143e89dc19b766ec4e54b8` (2022-04-13), under Apache-2.0.
 
+Fetch the Brotli test vectors (3.4 MB) before testing. Each of the 45 streams `X.compressed` and `X.compressed.NN`
+decodes to the file `X`. The checksum list names each of the 67 files.
+
+```sh
+cd tests/data
+mkdir -p fetched/brotli
+base=https://raw.githubusercontent.com/google/brotli/db24a98aed38a16de78cc05ca15cdd8dc2a0d92d/tests/testdata
+for name in $(sed 's|.*fetched/brotli/||' brotli.sha256); do
+  curl -fsSL -o "fetched/brotli/$name" "$base/$name"
+done
+sha256sum -c brotli.sha256    # On macOS: shasum -a 256 -c brotli.sha256
+```
+
+The Brotli test vectors come from `tests/testdata/` of <https://github.com/google/brotli> at commit
+`db24a98aed38a16de78cc05ca15cdd8dc2a0d92d` (v1.2.1, 2026-10-21), under MIT. The list leaves out `bb.binast` and
+`random_chunks`, which have no stream.
+
 | Directory | Upstream | Version | License |
 | --- | --- | --- | --- |
 | `JSONTestSuite/` | `test_parsing/` and `LICENSE` of <https://github.com/nst/JSONTestSuite> | commit `1ef36fa01286573e846ac449e8683f8833c5b26a` (2024-11-22) | MIT, in `JSONTestSuite/LICENSE` |
@@ -37,3 +54,12 @@ The SHA-256 of each download, on 2026-11-19:
 | `legalcode.txt` (`kuhn/LICENSE`) | `9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411` |
 
 Kuhn's file has no version control, so its date and its SHA-256 identify it.
+
+## Zstandard Reference Frames
+
+The Zstandard 1.6.0 reference encoder wrote the fixtures in `zstd/`. The expected inputs come from `records` in `tests/zstd.rs`.
+Level 7 produced `records.zst`. Level 9 produced the three dictionary frames. The frame `trained-no-id.zst` used `--no-dictID`.
+The trainer used 128 sets of records, a 1,024-byte dictionary, and ID 42073. Set `i` starts at record `23 * i` and contains `12 + i % 5` records.
+The raw dictionary holds twelve records starting at record 90.
+For `window.zst`, the reference encoder used level 7, a 1 KiB window, and a checksum.
+It flushed after successive pieces of 327, 613, 881, and 67 bytes. The last piece ended the frame. All 39 blocks decode to 18,335 bytes.

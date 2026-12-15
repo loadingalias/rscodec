@@ -10,7 +10,8 @@ use core::fmt;
 use rscrypto::checksum::{Adler32, Checksum};
 
 use crate::{
-    deflate::{self, Flush, Level, Progress, Status},
+    deflate::{self, Flush, Level},
+    stream::{Progress, Status},
     wrapper::{self, Body, Check, Frame},
 };
 

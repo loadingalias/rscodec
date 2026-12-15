@@ -1,0 +1,19 @@
+operation,input,chunk_bytes,chunks,codec,quality,output_bytes,elapsed_ns,other_processes_observed
+encode,ooffice,65536,16,rscodec,5,583244,25895458,sr
+encode,ooffice,65536,16,mbrotli,7,582593,31887209,sr
+encode,ooffice,65536,16,mbrotli,8,582426,32676041,sr
+encode,ooffice,65536,16,mbrotli,6,583250,22244042,sr
+encode,osdb,65536,16,mbrotli,6,418004,25172375,none
+encode,osdb,65536,16,mbrotli,9,416512,27144500,none
+encode,osdb,65536,16,rscodec,5,417771,16499750,none
+session,osdb,65536,16,rscodec,5,417771,27312208,none
+session,osdb,65536,16,mbrotli,9,416512,26658458,none
+session,osdb,65536,16,mbrotli,6,418004,14964292,none
+session,ooffice,65536,16,mbrotli,6,583250,34961500,none
+session,ooffice,65536,16,mbrotli,8,582426,34222709,none
+session,ooffice,65536,16,mbrotli,7,582593,31110458,none
+session,ooffice,65536,16,rscodec,5,583244,25860459,none
+encode,reymont,512,2048,rscodec,5,568818,47925792,none
+encode,reymont,512,2048,mbrotli,7,568696,46703750,none
+encode,ooffice,1048576,2,mbrotli,10,983231,1006572417,clang rustc
+encode,ooffice,1048576,2,rscodec,5,1052908,72218125,clang rustc

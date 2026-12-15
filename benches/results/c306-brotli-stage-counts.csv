@@ -1,0 +1,6 @@
+input,streams,steps,done,done_buffer_has_whole_byte,stored_end,stored_empty_marker_in_slice,code_length_fields,code_length_buffer_holds_4_bits,built_tables,root_entries,tables_one_symbol,fast_command,fast_command_subtable,fast_command_no_extra,command_extra_all_buffered,fast_literal,fast_literal_subtable,fast_distance,fast_distance_subtable,distance_single_tree,slow_command,slow_literal,slow_distance,fast_explicit_zero_insert,implicit_distance,word,code_length_items,regular_length_items,no_length,distance_short_code,all_command_lookups,all_literal_lookups,all_distance_lookups
+citm_catalog-65536-q5-w22,16,406,16,0,0,0,435,435,48,49152,0,4256,0,674,4247,7099,21,3592,0,3592,33,31,43,1795,649,235,1960,1003,71,1101,4289,7130,3635
+dickens-1048576-q11-w22,2,137,2,0,0,0,867,867,90,79872,2,203846,3035,131388,203843,110538,175,202817,959,0,2,6,3,158467,1027,14114,3736,3006,321,2541,203848,110544,202820
+dickens-512-q5-w22,2048,49566,2048,0,0,0,46708,46708,6144,6291456,0,117898,0,80803,117898,378042,0,113676,0,113676,4258,17195,4467,39880,2174,68432,197216,113372,11129,6314,122156,395237,118143
+reymont-1048576-q2-w22,2,316,2,0,0,0,1326,1326,78,79872,0,248645,3193,203589,248642,109660,406,246178,962,246178,0,14,0,172158,2443,0,6783,5833,799,2349,248645,109674,246178
+sao-512-q0-w22,2048,2048,2048,0,2048,2048,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0

@@ -181,26 +181,33 @@ fn short_inputs_round_trip_and_each_noncanonical_form_refuses() {
 }
 
 #[test]
-fn each_short_text_decodes_only_if_it_is_canonical() {
+fn each_short_padded_text_decodes_only_if_it_is_canonical() {
+    check_short_text(Profile::Standard);
+}
+
+#[test]
+fn each_short_url_text_decodes_only_if_it_is_canonical() {
+    check_short_text(Profile::Url);
+}
+
+fn check_short_text(profile: Profile) {
     let calls = calls();
     let mut out = [0; 3];
-    for profile in PROFILES {
-        for len in [2, 3] {
-            for value in 0..1_u32 << (8 * len) {
-                let mut padded = [b'='; 4];
-                padded[..len].copy_from_slice(&value.to_le_bytes()[..len]);
-                let text = if profile == Profile::Standard {
-                    &padded
-                } else {
-                    &padded[..len]
-                };
-                let expected = expected_error(profile, text);
-                for &call in &calls {
-                    let decoded = decode_into(profile, call, text, &mut out);
-                    match expected {
-                        Some(error) => assert_eq!(decoded, Err(error), "{profile:?} {call:?} {text:x?}"),
-                        None => assert_eq!(oracle(profile, &out[..decoded.unwrap()]), text, "{profile:?} {call:?}"),
-                    }
+    for len in [2, 3] {
+        for value in 0..1_u32 << (8 * len) {
+            let mut padded = [b'='; 4];
+            padded[..len].copy_from_slice(&value.to_le_bytes()[..len]);
+            let text = if profile == Profile::Standard {
+                &padded
+            } else {
+                &padded[..len]
+            };
+            let expected = expected_error(profile, text);
+            for &call in &calls {
+                let decoded = decode_into(profile, call, text, &mut out);
+                match expected {
+                    Some(error) => assert_eq!(decoded, Err(error), "{profile:?} {call:?} {text:x?}"),
+                    None => assert_eq!(oracle(profile, &out[..decoded.unwrap()]), text, "{profile:?} {call:?}"),
                 }
             }
         }

@@ -1,0 +1,697 @@
+host,input,chunk_bytes,calling_mode,build,output_bytes,min_ns,median_ns
+Graviton4,dickens,512,one call,quality 4 at cb2bb20,588834,51334301,64163176
+Graviton4,dickens,512,one call,8 newest candidates,588842,50852295,55601079
+Graviton4,dickens,512,one call,4 newest candidates,588947,50744196,53934003
+Graviton4,dickens,512,session,quality 4 at cb2bb20,588834,51019549,51189523
+Graviton4,dickens,512,session,8 newest candidates,588842,50882072,51012683
+Graviton4,dickens,512,session,4 newest candidates,588947,50628732,50956904
+Graviton4,dickens,4096,one call,quality 4 at cb2bb20,467486,36033019,36095299
+Graviton4,dickens,4096,one call,8 newest candidates,468216,35487901,35662225
+Graviton4,dickens,4096,one call,4 newest candidates,469538,35405416,35470243
+Graviton4,dickens,4096,session,quality 4 at cb2bb20,467486,35796039,35888143
+Graviton4,dickens,4096,session,8 newest candidates,468216,35749305,35829714
+Graviton4,dickens,4096,session,4 newest candidates,469538,35341304,35406958
+Graviton4,dickens,65536,one call,quality 4 at cb2bb20,397077,30617776,30796801
+Graviton4,dickens,65536,one call,8 newest candidates,402186,28650594,29095609
+Graviton4,dickens,65536,one call,4 newest candidates,409550,27205501,27549468
+Graviton4,dickens,65536,session,quality 4 at cb2bb20,397077,30400931,30636709
+Graviton4,dickens,65536,session,8 newest candidates,402186,28583126,28691840
+Graviton4,dickens,65536,session,4 newest candidates,409550,26981871,27106969
+Graviton4,dickens,1048576,one call,quality 4 at cb2bb20,715267,53748343,54592554
+Graviton4,dickens,1048576,one call,8 newest candidates,729389,51153079,51478704
+Graviton4,dickens,1048576,one call,4 newest candidates,749714,48249002,48792015
+Graviton4,dickens,1048576,session,quality 4 at cb2bb20,715267,54333619,55028053
+Graviton4,dickens,1048576,session,8 newest candidates,729389,50856333,51163091
+Graviton4,dickens,1048576,session,4 newest candidates,749714,48687633,49419588
+Graviton4,mozilla,512,one call,quality 4 at cb2bb20,749840,26843726,27100825
+Graviton4,mozilla,512,one call,8 newest candidates,749929,25552256,25664553
+Graviton4,mozilla,512,one call,4 newest candidates,750132,24862086,24887292
+Graviton4,mozilla,512,session,quality 4 at cb2bb20,749840,26558324,26821956
+Graviton4,mozilla,512,session,8 newest candidates,749929,25198479,25315603
+Graviton4,mozilla,512,session,4 newest candidates,750132,24671988,24761805
+Graviton4,mozilla,4096,one call,quality 4 at cb2bb20,686423,13910145,14117575
+Graviton4,mozilla,4096,one call,8 newest candidates,686587,13620837,13683568
+Graviton4,mozilla,4096,one call,4 newest candidates,686848,12715532,12769405
+Graviton4,mozilla,4096,session,quality 4 at cb2bb20,686423,14060075,14206377
+Graviton4,mozilla,4096,session,8 newest candidates,686587,13746566,13840639
+Graviton4,mozilla,4096,session,4 newest candidates,686848,12840603,12935010
+Graviton4,mozilla,65536,one call,quality 4 at cb2bb20,659840,10397124,10491368
+Graviton4,mozilla,65536,one call,8 newest candidates,660188,9977048,10020968
+Graviton4,mozilla,65536,one call,4 newest candidates,660724,8889952,8901768
+Graviton4,mozilla,65536,session,quality 4 at cb2bb20,659840,10684806,10760357
+Graviton4,mozilla,65536,session,8 newest candidates,660188,10256087,10299594
+Graviton4,mozilla,65536,session,4 newest candidates,660724,9248048,9282942
+Graviton4,mozilla,1048576,one call,quality 4 at cb2bb20,1597331,22118428,22329572
+Graviton4,mozilla,1048576,one call,8 newest candidates,1599257,20854277,21053293
+Graviton4,mozilla,1048576,one call,4 newest candidates,1604007,19973255,20045306
+Graviton4,mozilla,1048576,session,quality 4 at cb2bb20,1597331,23003585,23061007
+Graviton4,mozilla,1048576,session,8 newest candidates,1599257,21996364,22036136
+Graviton4,mozilla,1048576,session,4 newest candidates,1604007,20802508,20973192
+Graviton4,mr,512,one call,quality 4 at cb2bb20,435788,37533230,37575523
+Graviton4,mr,512,one call,8 newest candidates,435842,37400794,37434337
+Graviton4,mr,512,one call,4 newest candidates,435897,37204804,37303955
+Graviton4,mr,512,session,quality 4 at cb2bb20,435788,37518390,37552541
+Graviton4,mr,512,session,8 newest candidates,435842,37359935,37429544
+Graviton4,mr,512,session,4 newest candidates,435897,37276518,37296551
+Graviton4,mr,4096,one call,quality 4 at cb2bb20,363267,26086417,26166984
+Graviton4,mr,4096,one call,8 newest candidates,363320,25691903,25762637
+Graviton4,mr,4096,one call,4 newest candidates,363716,24959660,25038699
+Graviton4,mr,4096,session,quality 4 at cb2bb20,363267,26032298,26100428
+Graviton4,mr,4096,session,8 newest candidates,363320,25485618,25547046
+Graviton4,mr,4096,session,4 newest candidates,363716,24919551,25006861
+Graviton4,mr,65536,one call,quality 4 at cb2bb20,304022,18140001,18180549
+Graviton4,mr,65536,one call,8 newest candidates,306149,16400415,16451867
+Graviton4,mr,65536,one call,4 newest candidates,308992,15513758,15554939
+Graviton4,mr,65536,session,quality 4 at cb2bb20,304022,18352600,18422914
+Graviton4,mr,65536,session,8 newest candidates,306149,16664426,16692219
+Graviton4,mr,65536,session,4 newest candidates,308992,15792949,15853354
+Graviton4,mr,1048576,one call,quality 4 at cb2bb20,607019,36620055,36669651
+Graviton4,mr,1048576,one call,8 newest candidates,611610,33143834,33165276
+Graviton4,mr,1048576,one call,4 newest candidates,616795,31288772,31380680
+Graviton4,mr,1048576,session,quality 4 at cb2bb20,607019,37417207,37626928
+Graviton4,mr,1048576,session,8 newest candidates,611610,33931089,34108982
+Graviton4,mr,1048576,session,4 newest candidates,616795,32039011,32206667
+Graviton4,nci,512,one call,quality 4 at cb2bb20,234378,22240452,22257375
+Graviton4,nci,512,one call,8 newest candidates,234889,22013159,22061080
+Graviton4,nci,512,one call,4 newest candidates,235379,21722118,21787743
+Graviton4,nci,512,session,quality 4 at cb2bb20,234378,22167949,22189307
+Graviton4,nci,512,session,8 newest candidates,234889,21916058,21944272
+Graviton4,nci,512,session,4 newest candidates,235379,21586951,21646664
+Graviton4,nci,4096,one call,quality 4 at cb2bb20,158689,17684816,17691575
+Graviton4,nci,4096,one call,8 newest candidates,159262,17159631,17165439
+Graviton4,nci,4096,one call,4 newest candidates,160160,16715085,16751900
+Graviton4,nci,4096,session,quality 4 at cb2bb20,158689,17313939,17339419
+Graviton4,nci,4096,session,8 newest candidates,159262,16788613,16799826
+Graviton4,nci,4096,session,4 newest candidates,160160,16336339,16382984
+Graviton4,nci,65536,one call,quality 4 at cb2bb20,99248,10985859,11013920
+Graviton4,nci,65536,one call,8 newest candidates,100827,10254103,10283479
+Graviton4,nci,65536,one call,4 newest candidates,103112,9762272,9772233
+Graviton4,nci,65536,session,quality 4 at cb2bb20,99248,11006718,11049007
+Graviton4,nci,65536,session,8 newest candidates,100827,10284537,10312251
+Graviton4,nci,65536,session,4 newest candidates,103112,9820682,9838136
+Graviton4,nci,1048576,one call,quality 4 at cb2bb20,170826,19842780,19973660
+Graviton4,nci,1048576,one call,8 newest candidates,174790,18698931,18721980
+Graviton4,nci,1048576,one call,4 newest candidates,179034,17389601,17426222
+Graviton4,nci,1048576,session,quality 4 at cb2bb20,170826,20284014,20361929
+Graviton4,nci,1048576,session,8 newest candidates,174790,19089341,19138214
+Graviton4,nci,1048576,session,4 newest candidates,179034,17718500,17773940
+Graviton4,ooffice,512,one call,quality 4 at cb2bb20,846384,47088125,47464510
+Graviton4,ooffice,512,one call,8 newest candidates,846481,45539615,45794367
+Graviton4,ooffice,512,one call,4 newest candidates,846660,44531495,44814335
+Graviton4,ooffice,512,session,quality 4 at cb2bb20,846384,46534378,47008046
+Graviton4,ooffice,512,session,8 newest candidates,846481,45089487,45451420
+Graviton4,ooffice,512,session,4 newest candidates,846660,44100081,44368315
+Graviton4,ooffice,4096,one call,quality 4 at cb2bb20,672827,38113058,38638651
+Graviton4,ooffice,4096,one call,8 newest candidates,673131,35753575,35943129
+Graviton4,ooffice,4096,one call,4 newest candidates,673860,34710335,34845017
+Graviton4,ooffice,4096,session,quality 4 at cb2bb20,672827,35491383,35932244
+Graviton4,ooffice,4096,session,8 newest candidates,673131,33595304,33837588
+Graviton4,ooffice,4096,session,4 newest candidates,673860,32546232,32652969
+Graviton4,ooffice,65536,one call,quality 4 at cb2bb20,584079,32326603,32626352
+Graviton4,ooffice,65536,one call,8 newest candidates,585311,29598730,29757428
+Graviton4,ooffice,65536,one call,4 newest candidates,587819,27639455,27900240
+Graviton4,ooffice,65536,session,quality 4 at cb2bb20,584079,32510724,32878917
+Graviton4,ooffice,65536,session,8 newest candidates,585311,29841200,30234528
+Graviton4,ooffice,65536,session,4 newest candidates,587819,28060476,28146999
+Graviton4,ooffice,1048576,one call,quality 4 at cb2bb20,1051943,68039862,68720346
+Graviton4,ooffice,1048576,one call,8 newest candidates,1063870,61818518,62334855
+Graviton4,ooffice,1048576,one call,4 newest candidates,1080790,58201852,58644008
+Graviton4,ooffice,1048576,session,quality 4 at cb2bb20,1051943,67909094,68569987
+Graviton4,ooffice,1048576,session,8 newest candidates,1063870,62368296,62814836
+Graviton4,ooffice,1048576,session,4 newest candidates,1080790,58119733,58892581
+Graviton4,osdb,512,one call,quality 4 at cb2bb20,934862,38502726,38880120
+Graviton4,osdb,512,one call,8 newest candidates,934862,38294048,38430920
+Graviton4,osdb,512,one call,4 newest candidates,934870,36739500,36916408
+Graviton4,osdb,512,session,quality 4 at cb2bb20,934862,38519724,38698598
+Graviton4,osdb,512,session,8 newest candidates,934862,38316221,38439785
+Graviton4,osdb,512,session,4 newest candidates,934870,36518086,36574119
+Graviton4,osdb,4096,one call,quality 4 at cb2bb20,748558,29648670,29703092
+Graviton4,osdb,4096,one call,8 newest candidates,748900,29214241,29431010
+Graviton4,osdb,4096,one call,4 newest candidates,749512,27149452,27232178
+Graviton4,osdb,4096,session,quality 4 at cb2bb20,748558,29209084,29622251
+Graviton4,osdb,4096,session,8 newest candidates,748900,28880871,33862215
+Graviton4,osdb,4096,session,4 newest candidates,749512,26898337,27639186
+Graviton4,osdb,65536,one call,quality 4 at cb2bb20,418223,20886539,21120182
+Graviton4,osdb,65536,one call,8 newest candidates,419253,20044526,20120030
+Graviton4,osdb,65536,one call,4 newest candidates,421890,17240535,17301111
+Graviton4,osdb,65536,session,quality 4 at cb2bb20,418223,21441607,21643060
+Graviton4,osdb,65536,session,8 newest candidates,419253,20365060,20486587
+Graviton4,osdb,65536,session,4 newest candidates,421890,17602906,17668344
+Graviton4,osdb,1048576,one call,quality 4 at cb2bb20,686898,46290174,47113332
+Graviton4,osdb,1048576,one call,8 newest candidates,693506,38835032,39049950
+Graviton4,osdb,1048576,one call,4 newest candidates,699953,34680982,34913554
+Graviton4,osdb,1048576,session,quality 4 at cb2bb20,686898,47889367,48193022
+Graviton4,osdb,1048576,session,8 newest candidates,693506,39334964,39954719
+Graviton4,osdb,1048576,session,4 newest candidates,699953,35355568,35718635
+Graviton4,reymont,512,one call,quality 4 at cb2bb20,568683,41077301,41111476
+Graviton4,reymont,512,one call,8 newest candidates,568932,40971864,41018724
+Graviton4,reymont,512,one call,4 newest candidates,570338,40616946,40635510
+Graviton4,reymont,512,session,quality 4 at cb2bb20,568683,41050125,41103882
+Graviton4,reymont,512,session,8 newest candidates,568932,40885494,40977087
+Graviton4,reymont,512,session,4 newest candidates,570338,40614030,40641667
+Graviton4,reymont,4096,one call,quality 4 at cb2bb20,395124,32405523,32433824
+Graviton4,reymont,4096,one call,8 newest candidates,396264,31383611,31413052
+Graviton4,reymont,4096,one call,4 newest candidates,400185,30189754,30239389
+Graviton4,reymont,4096,session,quality 4 at cb2bb20,395124,32302475,32370723
+Graviton4,reymont,4096,session,8 newest candidates,396264,31385558,31440655
+Graviton4,reymont,4096,session,4 newest candidates,400185,30278054,30298241
+Graviton4,reymont,65536,one call,quality 4 at cb2bb20,308535,25435182,25472961
+Graviton4,reymont,65536,one call,8 newest candidates,314796,23140276,23217708
+Graviton4,reymont,65536,one call,4 newest candidates,323651,21480387,21508084
+Graviton4,reymont,65536,session,quality 4 at cb2bb20,308535,25401571,25430080
+Graviton4,reymont,65536,session,8 newest candidates,314796,23328916,23362953
+Graviton4,reymont,65536,session,4 newest candidates,323651,21567564,21603221
+Graviton4,reymont,1048576,one call,quality 4 at cb2bb20,536789,44653298,44826227
+Graviton4,reymont,1048576,one call,8 newest candidates,551838,40910682,41019894
+Graviton4,reymont,1048576,one call,4 newest candidates,570854,37976562,38282698
+Graviton4,reymont,1048576,session,quality 4 at cb2bb20,536789,44700739,45264514
+Graviton4,reymont,1048576,session,8 newest candidates,551838,41422211,41709822
+Graviton4,reymont,1048576,session,4 newest candidates,570854,38443999,39045635
+Graviton4,samba,512,one call,quality 4 at cb2bb20,529749,36429700,36495220
+Graviton4,samba,512,one call,8 newest candidates,529769,36281593,36347706
+Graviton4,samba,512,one call,4 newest candidates,530069,35859009,35986158
+Graviton4,samba,512,session,quality 4 at cb2bb20,529749,36285130,36441937
+Graviton4,samba,512,session,8 newest candidates,529769,36429205,36489072
+Graviton4,samba,512,session,4 newest candidates,530069,35765157,35879117
+Graviton4,samba,4096,one call,quality 4 at cb2bb20,381459,23900062,24161764
+Graviton4,samba,4096,one call,8 newest candidates,381944,23552359,23612240
+Graviton4,samba,4096,one call,4 newest candidates,383655,22919758,22948125
+Graviton4,samba,4096,session,quality 4 at cb2bb20,381459,24029003,24082886
+Graviton4,samba,4096,session,8 newest candidates,381944,23619475,23662826
+Graviton4,samba,4096,session,4 newest candidates,383655,23049124,23091168
+Graviton4,samba,65536,one call,quality 4 at cb2bb20,323296,17692785,17798068
+Graviton4,samba,65536,one call,8 newest candidates,324879,16702864,16826635
+Graviton4,samba,65536,one call,4 newest candidates,328224,15903087,15926250
+Graviton4,samba,65536,session,quality 4 at cb2bb20,323296,17972866,18050125
+Graviton4,samba,65536,session,8 newest candidates,324879,16937081,17039050
+Graviton4,samba,65536,session,4 newest candidates,328224,16100842,16192460
+Graviton4,samba,1048576,one call,quality 4 at cb2bb20,520792,37308058,37765526
+Graviton4,samba,1048576,one call,8 newest candidates,528066,34258979,34501696
+Graviton4,samba,1048576,one call,4 newest candidates,539577,32659731,32957351
+Graviton4,samba,1048576,session,quality 4 at cb2bb20,520792,37701228,37878576
+Graviton4,samba,1048576,session,8 newest candidates,528066,34485108,34779689
+Graviton4,samba,1048576,session,4 newest candidates,539577,32931325,33081344
+Graviton4,sao,512,one call,quality 4 at cb2bb20,1017698,42270754,43045345
+Graviton4,sao,512,one call,8 newest candidates,1017698,38562551,38995463
+Graviton4,sao,512,one call,4 newest candidates,1017670,38058020,38332377
+Graviton4,sao,512,session,quality 4 at cb2bb20,1017698,42489309,42648151
+Graviton4,sao,512,session,8 newest candidates,1017698,38549578,38653588
+Graviton4,sao,512,session,4 newest candidates,1017670,38007807,38117597
+Graviton4,sao,4096,one call,quality 4 at cb2bb20,849515,36937610,37507259
+Graviton4,sao,4096,one call,8 newest candidates,850004,33705269,33875640
+Graviton4,sao,4096,one call,4 newest candidates,850851,33046964,33149624
+Graviton4,sao,4096,session,quality 4 at cb2bb20,849515,36705266,37199588
+Graviton4,sao,4096,session,8 newest candidates,850004,33476043,33692996
+Graviton4,sao,4096,session,4 newest candidates,850851,32991301,33231008
+Graviton4,sao,65536,one call,quality 4 at cb2bb20,763057,30644790,31349934
+Graviton4,sao,65536,one call,8 newest candidates,764819,27177609,27294976
+Graviton4,sao,65536,one call,4 newest candidates,767152,25548010,25662367
+Graviton4,sao,65536,session,quality 4 at cb2bb20,763057,31542750,31885244
+Graviton4,sao,65536,session,8 newest candidates,764819,27479285,27596184
+Graviton4,sao,65536,session,4 newest candidates,767152,25988334,26090173
+Graviton4,sao,1048576,one call,quality 4 at cb2bb20,1490830,68154765,68563182
+Graviton4,sao,1048576,one call,8 newest candidates,1497585,60979900,61333162
+Graviton4,sao,1048576,one call,4 newest candidates,1503963,56223368,56344249
+Graviton4,sao,1048576,session,quality 4 at cb2bb20,1490830,68049619,68770363
+Graviton4,sao,1048576,session,8 newest candidates,1497585,61195390,61323781
+Graviton4,sao,1048576,session,4 newest candidates,1503963,56466991,56721136
+Graviton4,webster,512,one call,quality 4 at cb2bb20,577173,45350411,45479177
+Graviton4,webster,512,one call,8 newest candidates,577186,45483008,45672132
+Graviton4,webster,512,one call,4 newest candidates,577323,45184390,45237613
+Graviton4,webster,512,session,quality 4 at cb2bb20,577173,44963693,45066150
+Graviton4,webster,512,session,8 newest candidates,577186,44962073,45047234
+Graviton4,webster,512,session,4 newest candidates,577323,45142466,45271084
+Graviton4,webster,4096,one call,quality 4 at cb2bb20,387252,32383159,32568444
+Graviton4,webster,4096,one call,8 newest candidates,388286,31988857,32196268
+Graviton4,webster,4096,one call,4 newest candidates,390795,31685932,31851704
+Graviton4,webster,4096,session,quality 4 at cb2bb20,387252,32167227,32267171
+Graviton4,webster,4096,session,8 newest candidates,388286,32134732,32209280
+Graviton4,webster,4096,session,4 newest candidates,390795,31515694,31589383
+Graviton4,webster,65536,one call,quality 4 at cb2bb20,309450,24584062,24851711
+Graviton4,webster,65536,one call,8 newest candidates,313373,23650638,23777690
+Graviton4,webster,65536,one call,4 newest candidates,319605,22380439,22460383
+Graviton4,webster,65536,session,quality 4 at cb2bb20,309450,24838855,24951595
+Graviton4,webster,65536,session,8 newest candidates,313373,23750519,23976571
+Graviton4,webster,65536,session,4 newest candidates,319605,22688913,22795411
+Graviton4,webster,1048576,one call,quality 4 at cb2bb20,552619,44330776,44777279
+Graviton4,webster,1048576,one call,8 newest candidates,563103,41360118,41810587
+Graviton4,webster,1048576,one call,4 newest candidates,580270,39602822,39936701
+Graviton4,webster,1048576,session,quality 4 at cb2bb20,552619,45331685,46144470
+Graviton4,webster,1048576,session,8 newest candidates,563103,42020744,42418683
+Graviton4,webster,1048576,session,4 newest candidates,580270,40327893,40828942
+Graviton4,x-ray,512,one call,quality 4 at cb2bb20,694831,56365234,60227103
+Graviton4,x-ray,512,one call,8 newest candidates,694831,56197055,57743949
+Graviton4,x-ray,512,one call,4 newest candidates,694832,55921422,65703459
+Graviton4,x-ray,512,session,quality 4 at cb2bb20,694831,56154272,56346541
+Graviton4,x-ray,512,session,8 newest candidates,694831,55988639,56028998
+Graviton4,x-ray,512,session,4 newest candidates,694832,55847819,55873020
+Graviton4,x-ray,4096,one call,quality 4 at cb2bb20,651731,20654839,20682138
+Graviton4,x-ray,4096,one call,8 newest candidates,651728,20417853,20432326
+Graviton4,x-ray,4096,one call,4 newest candidates,651734,20371640,20387794
+Graviton4,x-ray,4096,session,quality 4 at cb2bb20,651731,20759953,20772589
+Graviton4,x-ray,4096,session,8 newest candidates,651728,20493974,20511389
+Graviton4,x-ray,4096,session,4 newest candidates,651734,20447446,20462904
+Graviton4,x-ray,65536,one call,quality 4 at cb2bb20,616504,4194024,4226369
+Graviton4,x-ray,65536,one call,8 newest candidates,616504,3997639,3999746
+Graviton4,x-ray,65536,one call,4 newest candidates,616504,3989098,4000443
+Graviton4,x-ray,65536,session,quality 4 at cb2bb20,616504,4743410,4795777
+Graviton4,x-ray,65536,session,8 newest candidates,616504,4556432,4579094
+Graviton4,x-ray,65536,session,4 newest candidates,616504,4547977,4564703
+Graviton4,x-ray,1048576,one call,quality 4 at cb2bb20,1239170,8386874,8418975
+Graviton4,x-ray,1048576,one call,8 newest candidates,1239170,7965490,8000887
+Graviton4,x-ray,1048576,one call,4 newest candidates,1239170,7971630,7983548
+Graviton4,x-ray,1048576,session,quality 4 at cb2bb20,1239170,9566266,9584042
+Graviton4,x-ray,1048576,session,8 newest candidates,1239170,9152302,9177177
+Graviton4,x-ray,1048576,session,4 newest candidates,1239170,9167605,9202567
+Graviton4,xml,512,one call,quality 4 at cb2bb20,435689,34934646,34958329
+Graviton4,xml,512,one call,8 newest candidates,436001,34833490,34911488
+Graviton4,xml,512,one call,4 newest candidates,437042,34612512,34673436
+Graviton4,xml,512,session,quality 4 at cb2bb20,435689,35106280,35182354
+Graviton4,xml,512,session,8 newest candidates,436001,35032188,35076631
+Graviton4,xml,512,session,4 newest candidates,437042,34925227,34985850
+Graviton4,xml,4096,one call,quality 4 at cb2bb20,230698,21709940,21759492
+Graviton4,xml,4096,one call,8 newest candidates,232749,21423582,21442693
+Graviton4,xml,4096,one call,4 newest candidates,236522,21172948,21223365
+Graviton4,xml,4096,session,quality 4 at cb2bb20,230698,22544367,22593490
+Graviton4,xml,4096,session,8 newest candidates,232749,22148502,22238547
+Graviton4,xml,4096,session,4 newest candidates,236522,22054486,22096256
+Graviton4,xml,65536,one call,quality 4 at cb2bb20,155868,14069579,14126789
+Graviton4,xml,65536,one call,8 newest candidates,159687,13405698,13490659
+Graviton4,xml,65536,one call,4 newest candidates,165759,13024248,13065660
+Graviton4,xml,65536,session,quality 4 at cb2bb20,155868,14167399,14195093
+Graviton4,xml,65536,session,8 newest candidates,159687,13453232,13559938
+Graviton4,xml,65536,session,4 newest candidates,165759,13116308,13175229
+Graviton4,xml,1048576,one call,quality 4 at cb2bb20,259803,24449449,24593099
+Graviton4,xml,1048576,one call,8 newest candidates,265548,23244566,23321876
+Graviton4,xml,1048576,one call,4 newest candidates,275041,21880482,21922113
+Graviton4,xml,1048576,session,quality 4 at cb2bb20,259803,24890980,24959517
+Graviton4,xml,1048576,session,8 newest candidates,265548,23471528,23739970
+Graviton4,xml,1048576,session,4 newest candidates,275041,22257700,22299615
+Graviton4,twitter,512,one call,quality 4 at cb2bb20,289068,21991618,22024483
+Graviton4,twitter,512,one call,8 newest candidates,289155,21884933,21952430
+Graviton4,twitter,512,one call,4 newest candidates,289346,21735939,21763475
+Graviton4,twitter,512,session,quality 4 at cb2bb20,289068,22039904,22065173
+Graviton4,twitter,512,session,8 newest candidates,289155,21800811,21847255
+Graviton4,twitter,512,session,4 newest candidates,289346,21685866,21743501
+Graviton4,twitter,4096,one call,quality 4 at cb2bb20,203528,15480181,15497178
+Graviton4,twitter,4096,one call,8 newest candidates,204458,15233061,15274978
+Graviton4,twitter,4096,one call,4 newest candidates,205551,15009675,15055372
+Graviton4,twitter,4096,session,quality 4 at cb2bb20,203528,15595083,15605565
+Graviton4,twitter,4096,session,8 newest candidates,204458,15363951,15399956
+Graviton4,twitter,4096,session,4 newest candidates,205551,15010046,15067493
+Graviton4,twitter,65536,one call,quality 4 at cb2bb20,53108,5419476,5465828
+Graviton4,twitter,65536,one call,8 newest candidates,53977,5305451,5316552
+Graviton4,twitter,65536,one call,4 newest candidates,55470,5260778,5272453
+Graviton4,twitter,65536,session,quality 4 at cb2bb20,53108,5492708,5543529
+Graviton4,twitter,65536,session,8 newest candidates,53977,5343178,5366059
+Graviton4,twitter,65536,session,4 newest candidates,55470,5336476,5379837
+Graviton4,citm_catalog,512,one call,quality 4 at cb2bb20,218096,17944911,18018158
+Graviton4,citm_catalog,512,one call,8 newest candidates,218361,17568675,17604145
+Graviton4,citm_catalog,512,one call,4 newest candidates,219290,17327034,17377788
+Graviton4,citm_catalog,512,session,quality 4 at cb2bb20,218096,17903194,17956215
+Graviton4,citm_catalog,512,session,8 newest candidates,218361,17561573,17587429
+Graviton4,citm_catalog,512,session,4 newest candidates,219290,17337526,17374078
+Graviton4,citm_catalog,4096,one call,quality 4 at cb2bb20,71308,8622144,8631453
+Graviton4,citm_catalog,4096,one call,8 newest candidates,72050,8459106,8476318
+Graviton4,citm_catalog,4096,one call,4 newest candidates,73050,8326355,8337106
+Graviton4,citm_catalog,4096,session,quality 4 at cb2bb20,71308,8682954,8735199
+Graviton4,citm_catalog,4096,session,8 newest candidates,72050,8476685,8495246
+Graviton4,citm_catalog,4096,session,4 newest candidates,73050,8386285,8434882
+Graviton4,citm_catalog,65536,one call,quality 4 at cb2bb20,16794,4057254,4076937
+Graviton4,citm_catalog,65536,one call,8 newest candidates,17115,4008739,4037079
+Graviton4,citm_catalog,65536,one call,4 newest candidates,17585,3947405,3963974
+Graviton4,citm_catalog,65536,session,quality 4 at cb2bb20,16794,4118429,4170865
+Graviton4,citm_catalog,65536,session,8 newest candidates,17115,4071203,4088858
+Graviton4,citm_catalog,65536,session,4 newest candidates,17585,4041663,4063319
+Graviton4,canada,512,one call,quality 4 at cb2bb20,369810,36725951,36799506
+Graviton4,canada,512,one call,8 newest candidates,370500,35534612,35559589
+Graviton4,canada,512,one call,4 newest candidates,371375,34633097,34683782
+Graviton4,canada,512,session,quality 4 at cb2bb20,369810,36704269,36752886
+Graviton4,canada,512,session,8 newest candidates,370500,35474274,35515720
+Graviton4,canada,512,session,4 newest candidates,371375,34499556,34555261
+Graviton4,canada,4096,one call,quality 4 at cb2bb20,304271,30789528,30844898
+Graviton4,canada,4096,one call,8 newest candidates,305129,29569682,29660704
+Graviton4,canada,4096,one call,4 newest candidates,306187,28478445,28604682
+Graviton4,canada,4096,session,quality 4 at cb2bb20,304271,30981661,31078159
+Graviton4,canada,4096,session,8 newest candidates,305129,29733997,29849745
+Graviton4,canada,4096,session,4 newest candidates,306187,28676100,28712370
+Graviton4,canada,65536,one call,quality 4 at cb2bb20,278597,22719846,22837668
+Graviton4,canada,65536,one call,8 newest candidates,280209,21331097,21394601
+Graviton4,canada,65536,one call,4 newest candidates,282540,20344137,20430636
+Graviton4,canada,65536,session,quality 4 at cb2bb20,278597,22881784,23009110
+Graviton4,canada,65536,session,8 newest candidates,280209,21365345,21464785
+Graviton4,canada,65536,session,4 newest candidates,282540,20322900,20557172
+Graviton4,canada,1048576,one call,quality 4 at cb2bb20,492002,40447174,40580308
+Graviton4,canada,1048576,one call,8 newest candidates,503976,36845300,37701845
+Graviton4,canada,1048576,one call,4 newest candidates,521485,34884103,35660989
+Graviton4,canada,1048576,session,quality 4 at cb2bb20,492002,40422487,41191517
+Graviton4,canada,1048576,session,8 newest candidates,503976,37918235,38222663
+Graviton4,canada,1048576,session,4 newest candidates,521485,35406012,35906284
+Xeon,dickens,512,one call,quality 4 at cb2bb20,588834,50367007,50502862
+Xeon,dickens,512,one call,8 newest candidates,588842,50400268,50747027
+Xeon,dickens,512,one call,4 newest candidates,588947,50956869,51009479
+Xeon,dickens,512,session,quality 4 at cb2bb20,588834,50293426,50562014
+Xeon,dickens,512,session,8 newest candidates,588842,50551380,50686441
+Xeon,dickens,512,session,4 newest candidates,588947,51104823,51252812
+Xeon,dickens,4096,one call,quality 4 at cb2bb20,467486,33922950,34070060
+Xeon,dickens,4096,one call,8 newest candidates,468216,33698505,33790835
+Xeon,dickens,4096,one call,4 newest candidates,469538,33364856,33469711
+Xeon,dickens,4096,session,quality 4 at cb2bb20,467486,33981382,34068469
+Xeon,dickens,4096,session,8 newest candidates,468216,33805835,33857175
+Xeon,dickens,4096,session,4 newest candidates,469538,33554734,33615762
+Xeon,dickens,65536,one call,quality 4 at cb2bb20,397077,27942718,28032793
+Xeon,dickens,65536,one call,8 newest candidates,402186,26012428,26164588
+Xeon,dickens,65536,one call,4 newest candidates,409550,24220502,24302935
+Xeon,dickens,65536,session,quality 4 at cb2bb20,397077,28072097,28135895
+Xeon,dickens,65536,session,8 newest candidates,402186,26287922,26322788
+Xeon,dickens,65536,session,4 newest candidates,409550,24365200,24429615
+Xeon,dickens,1048576,one call,quality 4 at cb2bb20,715267,50073722,50359843
+Xeon,dickens,1048576,one call,8 newest candidates,729389,46899042,46995854
+Xeon,dickens,1048576,one call,4 newest candidates,749714,44953352,45036093
+Xeon,dickens,1048576,session,quality 4 at cb2bb20,715267,50406602,50562677
+Xeon,dickens,1048576,session,8 newest candidates,729389,46894301,47107018
+Xeon,dickens,1048576,session,4 newest candidates,749714,45155785,45326307
+Xeon,mozilla,512,one call,quality 4 at cb2bb20,749840,23700955,23804662
+Xeon,mozilla,512,one call,8 newest candidates,749929,23499496,23562615
+Xeon,mozilla,512,one call,4 newest candidates,750132,23355952,23402687
+Xeon,mozilla,512,session,quality 4 at cb2bb20,749840,23594543,23672811
+Xeon,mozilla,512,session,8 newest candidates,749929,23473087,23521924
+Xeon,mozilla,512,session,4 newest candidates,750132,23327495,23364311
+Xeon,mozilla,4096,one call,quality 4 at cb2bb20,686423,12492696,12626449
+Xeon,mozilla,4096,one call,8 newest candidates,686587,12388602,12438398
+Xeon,mozilla,4096,one call,4 newest candidates,686848,12046997,12147360
+Xeon,mozilla,4096,session,quality 4 at cb2bb20,686423,12563997,12594470
+Xeon,mozilla,4096,session,8 newest candidates,686587,12535357,12568185
+Xeon,mozilla,4096,session,4 newest candidates,686848,12112462,12133286
+Xeon,mozilla,65536,one call,quality 4 at cb2bb20,659840,8747491,8859529
+Xeon,mozilla,65536,one call,8 newest candidates,660188,8647722,8675004
+Xeon,mozilla,65536,one call,4 newest candidates,660724,8122462,8171304
+Xeon,mozilla,65536,session,quality 4 at cb2bb20,659840,9146182,9185655
+Xeon,mozilla,65536,session,8 newest candidates,660188,8994754,9010412
+Xeon,mozilla,65536,session,4 newest candidates,660724,8499102,8531069
+Xeon,mozilla,1048576,one call,quality 4 at cb2bb20,1597331,19503753,19597161
+Xeon,mozilla,1048576,one call,8 newest candidates,1599257,19274570,19302022
+Xeon,mozilla,1048576,one call,4 newest candidates,1604007,18292068,18396828
+Xeon,mozilla,1048576,session,quality 4 at cb2bb20,1597331,20536275,20620318
+Xeon,mozilla,1048576,session,8 newest candidates,1599257,20415064,20476288
+Xeon,mozilla,1048576,session,4 newest candidates,1604007,19375477,19511583
+Xeon,mr,512,one call,quality 4 at cb2bb20,435788,36204918,36329670
+Xeon,mr,512,one call,8 newest candidates,435842,36181670,36234093
+Xeon,mr,512,one call,4 newest candidates,435897,36346620,36484760
+Xeon,mr,512,session,quality 4 at cb2bb20,435788,36126960,36350055
+Xeon,mr,512,session,8 newest candidates,435842,36136971,36490814
+Xeon,mr,512,session,4 newest candidates,435897,36099933,36413650
+Xeon,mr,4096,one call,quality 4 at cb2bb20,363267,23936005,24517072
+Xeon,mr,4096,one call,8 newest candidates,363320,23368415,23779542
+Xeon,mr,4096,one call,4 newest candidates,363716,22597559,22719120
+Xeon,mr,4096,session,quality 4 at cb2bb20,363267,23957884,24276967
+Xeon,mr,4096,session,8 newest candidates,363320,23461434,24141736
+Xeon,mr,4096,session,4 newest candidates,363716,22739075,22953760
+Xeon,mr,65536,one call,quality 4 at cb2bb20,304022,16627144,16674252
+Xeon,mr,65536,one call,8 newest candidates,306149,14808365,14926817
+Xeon,mr,65536,one call,4 newest candidates,308992,13638490,13712647
+Xeon,mr,65536,session,quality 4 at cb2bb20,304022,16834086,16974685
+Xeon,mr,65536,session,8 newest candidates,306149,15044877,15107371
+Xeon,mr,65536,session,4 newest candidates,308992,13963590,14017925
+Xeon,mr,1048576,one call,quality 4 at cb2bb20,607019,34003834,34344070
+Xeon,mr,1048576,one call,8 newest candidates,611610,30255192,30318666
+Xeon,mr,1048576,one call,4 newest candidates,616795,28013906,28101940
+Xeon,mr,1048576,session,quality 4 at cb2bb20,607019,34618964,34778723
+Xeon,mr,1048576,session,8 newest candidates,611610,30769162,30834109
+Xeon,mr,1048576,session,4 newest candidates,616795,28665697,28766871
+Xeon,nci,512,one call,quality 4 at cb2bb20,234378,22194415,22278232
+Xeon,nci,512,one call,8 newest candidates,234889,21657072,21754217
+Xeon,nci,512,one call,4 newest candidates,235379,21331861,21489836
+Xeon,nci,512,session,quality 4 at cb2bb20,234378,21922465,21981605
+Xeon,nci,512,session,8 newest candidates,234889,21560436,21626762
+Xeon,nci,512,session,4 newest candidates,235379,21283224,21300023
+Xeon,nci,4096,one call,quality 4 at cb2bb20,158689,17344658,17379763
+Xeon,nci,4096,one call,8 newest candidates,159262,16748785,16776519
+Xeon,nci,4096,one call,4 newest candidates,160160,16153970,16206341
+Xeon,nci,4096,session,quality 4 at cb2bb20,158689,17568393,17703152
+Xeon,nci,4096,session,8 newest candidates,159262,17010592,17077053
+Xeon,nci,4096,session,4 newest candidates,160160,16448269,16624961
+Xeon,nci,65536,one call,quality 4 at cb2bb20,99248,10991068,11130848
+Xeon,nci,65536,one call,8 newest candidates,100827,10052279,10111540
+Xeon,nci,65536,one call,4 newest candidates,103112,9357688,9454787
+Xeon,nci,65536,session,quality 4 at cb2bb20,99248,11062197,11147323
+Xeon,nci,65536,session,8 newest candidates,100827,10194820,10249751
+Xeon,nci,65536,session,4 newest candidates,103112,9529296,9578910
+Xeon,nci,1048576,one call,quality 4 at cb2bb20,170826,19431435,19486342
+Xeon,nci,1048576,one call,8 newest candidates,174790,17790703,17816030
+Xeon,nci,1048576,one call,4 newest candidates,179034,16383131,16485258
+Xeon,nci,1048576,session,quality 4 at cb2bb20,170826,19829106,19833667
+Xeon,nci,1048576,session,8 newest candidates,174790,18109530,18161914
+Xeon,nci,1048576,session,4 newest candidates,179034,16766216,16798909
+Xeon,ooffice,512,one call,quality 4 at cb2bb20,846384,41891836,42005597
+Xeon,ooffice,512,one call,8 newest candidates,846481,41998776,42162233
+Xeon,ooffice,512,one call,4 newest candidates,846660,41961411,42067481
+Xeon,ooffice,512,session,quality 4 at cb2bb20,846384,41733497,41817180
+Xeon,ooffice,512,session,8 newest candidates,846481,42021739,42141737
+Xeon,ooffice,512,session,4 newest candidates,846660,42135273,42273294
+Xeon,ooffice,4096,one call,quality 4 at cb2bb20,672827,31353666,31371960
+Xeon,ooffice,4096,one call,8 newest candidates,673131,31185150,31303289
+Xeon,ooffice,4096,one call,4 newest candidates,673860,30749862,30834497
+Xeon,ooffice,4096,session,quality 4 at cb2bb20,672827,31409497,31515510
+Xeon,ooffice,4096,session,8 newest candidates,673131,31311477,31379864
+Xeon,ooffice,4096,session,4 newest candidates,673860,30887807,30937818
+Xeon,ooffice,65536,one call,quality 4 at cb2bb20,584079,28940447,29046790
+Xeon,ooffice,65536,one call,8 newest candidates,585311,27632687,27747444
+Xeon,ooffice,65536,one call,4 newest candidates,587819,26036942,26228635
+Xeon,ooffice,65536,session,quality 4 at cb2bb20,584079,29156639,29277688
+Xeon,ooffice,65536,session,8 newest candidates,585311,28010220,28071136
+Xeon,ooffice,65536,session,4 newest candidates,587819,26502486,26528489
+Xeon,ooffice,1048576,one call,quality 4 at cb2bb20,1051943,65334031,65894470
+Xeon,ooffice,1048576,one call,8 newest candidates,1063870,59057922,59929528
+Xeon,ooffice,1048576,one call,4 newest candidates,1080790,55269291,55452645
+Xeon,ooffice,1048576,session,quality 4 at cb2bb20,1051943,65874506,66017599
+Xeon,ooffice,1048576,session,8 newest candidates,1063870,59770233,59975622
+Xeon,ooffice,1048576,session,4 newest candidates,1080790,56078554,56303701
+Xeon,osdb,512,one call,quality 4 at cb2bb20,934862,34271600,34342988
+Xeon,osdb,512,one call,8 newest candidates,934862,35048992,35199506
+Xeon,osdb,512,one call,4 newest candidates,934870,34775041,34808715
+Xeon,osdb,512,session,quality 4 at cb2bb20,934862,34154594,34352633
+Xeon,osdb,512,session,8 newest candidates,934862,34899858,35016433
+Xeon,osdb,512,session,4 newest candidates,934870,34711527,34796054
+Xeon,osdb,4096,one call,quality 4 at cb2bb20,748558,25231269,25275371
+Xeon,osdb,4096,one call,8 newest candidates,748900,25742565,25897108
+Xeon,osdb,4096,one call,4 newest candidates,749512,25409250,25450520
+Xeon,osdb,4096,session,quality 4 at cb2bb20,748558,25355168,25465048
+Xeon,osdb,4096,session,8 newest candidates,748900,25908874,26100346
+Xeon,osdb,4096,session,4 newest candidates,749512,25377377,25490576
+Xeon,osdb,65536,one call,quality 4 at cb2bb20,418223,17859753,18009017
+Xeon,osdb,65536,one call,8 newest candidates,419253,17848387,17886841
+Xeon,osdb,65536,one call,4 newest candidates,421890,16267186,16441495
+Xeon,osdb,65536,session,quality 4 at cb2bb20,418223,18060826,18229884
+Xeon,osdb,65536,session,8 newest candidates,419253,18058935,18152335
+Xeon,osdb,65536,session,4 newest candidates,421890,16584192,16673223
+Xeon,osdb,1048576,one call,quality 4 at cb2bb20,686898,41536236,42593965
+Xeon,osdb,1048576,one call,8 newest candidates,693506,36076788,37230696
+Xeon,osdb,1048576,one call,4 newest candidates,699953,32871502,33434598
+Xeon,osdb,1048576,session,quality 4 at cb2bb20,686898,41992892,42405050
+Xeon,osdb,1048576,session,8 newest candidates,693506,36617092,37014982
+Xeon,osdb,1048576,session,4 newest candidates,699953,33196245,33450989
+Xeon,reymont,512,one call,quality 4 at cb2bb20,568683,40486005,40675048
+Xeon,reymont,512,one call,8 newest candidates,568932,40275015,40622517
+Xeon,reymont,512,one call,4 newest candidates,570338,39838287,40185085
+Xeon,reymont,512,session,quality 4 at cb2bb20,568683,40522034,40695103
+Xeon,reymont,512,session,8 newest candidates,568932,40632766,40668160
+Xeon,reymont,512,session,4 newest candidates,570338,39947657,40150997
+Xeon,reymont,4096,one call,quality 4 at cb2bb20,395124,31613804,31826649
+Xeon,reymont,4096,one call,8 newest candidates,396264,30440342,30591942
+Xeon,reymont,4096,one call,4 newest candidates,400185,28899606,29190428
+Xeon,reymont,4096,session,quality 4 at cb2bb20,395124,31532554,31731437
+Xeon,reymont,4096,session,8 newest candidates,396264,30601336,30789436
+Xeon,reymont,4096,session,4 newest candidates,400185,28950221,29138408
+Xeon,reymont,65536,one call,quality 4 at cb2bb20,308535,24193399,24226466
+Xeon,reymont,65536,one call,8 newest candidates,314796,21745606,21848989
+Xeon,reymont,65536,one call,4 newest candidates,323651,19708048,19802628
+Xeon,reymont,65536,session,quality 4 at cb2bb20,308535,24401088,24465102
+Xeon,reymont,65536,session,8 newest candidates,314796,21937646,21963181
+Xeon,reymont,65536,session,4 newest candidates,323651,19819491,19936764
+Xeon,reymont,1048576,one call,quality 4 at cb2bb20,536789,42207514,42286586
+Xeon,reymont,1048576,one call,8 newest candidates,551838,38078998,38170967
+Xeon,reymont,1048576,one call,4 newest candidates,570854,34930147,35069832
+Xeon,reymont,1048576,session,quality 4 at cb2bb20,536789,42649214,42794400
+Xeon,reymont,1048576,session,8 newest candidates,551838,38099177,38229259
+Xeon,reymont,1048576,session,4 newest candidates,570854,35140180,35349804
+Xeon,samba,512,one call,quality 4 at cb2bb20,529749,34977504,35078252
+Xeon,samba,512,one call,8 newest candidates,529769,35261613,35439083
+Xeon,samba,512,one call,4 newest candidates,530069,35173197,35328021
+Xeon,samba,512,session,quality 4 at cb2bb20,529749,35061201,35683962
+Xeon,samba,512,session,8 newest candidates,529769,35264850,35526425
+Xeon,samba,512,session,4 newest candidates,530069,35097688,35835558
+Xeon,samba,4096,one call,quality 4 at cb2bb20,381459,22578253,22702161
+Xeon,samba,4096,one call,8 newest candidates,381944,22297739,22374453
+Xeon,samba,4096,one call,4 newest candidates,383655,21894909,21946051
+Xeon,samba,4096,session,quality 4 at cb2bb20,381459,22662413,22701532
+Xeon,samba,4096,session,8 newest candidates,381944,22315543,22363880
+Xeon,samba,4096,session,4 newest candidates,383655,21917991,22016028
+Xeon,samba,65536,one call,quality 4 at cb2bb20,323296,16187503,16221741
+Xeon,samba,65536,one call,8 newest candidates,324879,15169733,15208030
+Xeon,samba,65536,one call,4 newest candidates,328224,14318293,14335721
+Xeon,samba,65536,session,quality 4 at cb2bb20,323296,16346075,16360245
+Xeon,samba,65536,session,8 newest candidates,324879,15380203,15386817
+Xeon,samba,65536,session,4 newest candidates,328224,14571166,14592337
+Xeon,samba,1048576,one call,quality 4 at cb2bb20,520792,34616322,35274875
+Xeon,samba,1048576,one call,8 newest candidates,528066,31761059,31854208
+Xeon,samba,1048576,one call,4 newest candidates,539577,30184171,30312745
+Xeon,samba,1048576,session,quality 4 at cb2bb20,520792,35116127,37946074
+Xeon,samba,1048576,session,8 newest candidates,528066,32206019,38626243
+Xeon,samba,1048576,session,4 newest candidates,539577,30596591,31196818
+Xeon,sao,512,one call,quality 4 at cb2bb20,1017698,37006070,37194279
+Xeon,sao,512,one call,8 newest candidates,1017698,36157139,36301279
+Xeon,sao,512,one call,4 newest candidates,1017670,36125957,36212475
+Xeon,sao,512,session,quality 4 at cb2bb20,1017698,36884014,36994305
+Xeon,sao,512,session,8 newest candidates,1017698,35889858,36041021
+Xeon,sao,512,session,4 newest candidates,1017670,35972890,36041443
+Xeon,sao,4096,one call,quality 4 at cb2bb20,849515,33435202,33503087
+Xeon,sao,4096,one call,8 newest candidates,850004,32426459,32549420
+Xeon,sao,4096,one call,4 newest candidates,850851,32353027,32428521
+Xeon,sao,4096,session,quality 4 at cb2bb20,849515,33506464,33673018
+Xeon,sao,4096,session,8 newest candidates,850004,32646271,32720339
+Xeon,sao,4096,session,4 newest candidates,850851,32613947,32837465
+Xeon,sao,65536,one call,quality 4 at cb2bb20,763057,27496147,27627297
+Xeon,sao,65536,one call,8 newest candidates,764819,25623651,25708239
+Xeon,sao,65536,one call,4 newest candidates,767152,24333864,24402146
+Xeon,sao,65536,session,quality 4 at cb2bb20,763057,27863681,27923452
+Xeon,sao,65536,session,8 newest candidates,764819,26029967,26179902
+Xeon,sao,65536,session,4 newest candidates,767152,24628359,24710458
+Xeon,sao,1048576,one call,quality 4 at cb2bb20,1490830,63806818,64049180
+Xeon,sao,1048576,one call,8 newest candidates,1497585,57951947,58041161
+Xeon,sao,1048576,one call,4 newest candidates,1503963,52818963,53000698
+Xeon,sao,1048576,session,quality 4 at cb2bb20,1490830,64773903,64885380
+Xeon,sao,1048576,session,8 newest candidates,1497585,58721860,58958681
+Xeon,sao,1048576,session,4 newest candidates,1503963,53898944,54139323
+Xeon,webster,512,one call,quality 4 at cb2bb20,577173,44359828,44624577
+Xeon,webster,512,one call,8 newest candidates,577186,44539540,44773263
+Xeon,webster,512,one call,4 newest candidates,577323,44959788,45150885
+Xeon,webster,512,session,quality 4 at cb2bb20,577173,44422616,44650008
+Xeon,webster,512,session,8 newest candidates,577186,44686880,45105270
+Xeon,webster,512,session,4 newest candidates,577323,45101002,45343669
+Xeon,webster,4096,one call,quality 4 at cb2bb20,387252,30865749,30989236
+Xeon,webster,4096,one call,8 newest candidates,388286,30734839,30842868
+Xeon,webster,4096,one call,4 newest candidates,390795,30411943,30510598
+Xeon,webster,4096,session,quality 4 at cb2bb20,387252,31024494,31125487
+Xeon,webster,4096,session,8 newest candidates,388286,30743826,30855572
+Xeon,webster,4096,session,4 newest candidates,390795,30473134,30508832
+Xeon,webster,65536,one call,quality 4 at cb2bb20,309450,23070915,23264433
+Xeon,webster,65536,one call,8 newest candidates,313373,21769675,21831638
+Xeon,webster,65536,one call,4 newest candidates,319605,20571430,20683139
+Xeon,webster,65536,session,quality 4 at cb2bb20,309450,23144169,23219102
+Xeon,webster,65536,session,8 newest candidates,313373,21910557,21985007
+Xeon,webster,65536,session,4 newest candidates,319605,20659152,20749358
+Xeon,webster,1048576,one call,quality 4 at cb2bb20,552619,41616006,41726718
+Xeon,webster,1048576,one call,8 newest candidates,563103,38744513,38815648
+Xeon,webster,1048576,one call,4 newest candidates,580270,37180338,37358080
+Xeon,webster,1048576,session,quality 4 at cb2bb20,552619,41981596,42054742
+Xeon,webster,1048576,session,8 newest candidates,563103,39248585,39343112
+Xeon,webster,1048576,session,4 newest candidates,580270,37601360,37704631
+Xeon,x-ray,512,one call,quality 4 at cb2bb20,694831,55913051,56064620
+Xeon,x-ray,512,one call,8 newest candidates,694831,56629777,56641691
+Xeon,x-ray,512,one call,4 newest candidates,694832,56063487,56139187
+Xeon,x-ray,512,session,quality 4 at cb2bb20,694831,55531428,55579343
+Xeon,x-ray,512,session,8 newest candidates,694831,56006086,56087233
+Xeon,x-ray,512,session,4 newest candidates,694832,55714073,55819139
+Xeon,x-ray,4096,one call,quality 4 at cb2bb20,651731,21311737,21338124
+Xeon,x-ray,4096,one call,8 newest candidates,651728,21686668,21727147
+Xeon,x-ray,4096,one call,4 newest candidates,651734,21263716,21305577
+Xeon,x-ray,4096,session,quality 4 at cb2bb20,651731,21375399,21394185
+Xeon,x-ray,4096,session,8 newest candidates,651728,21784119,21829540
+Xeon,x-ray,4096,session,4 newest candidates,651734,21487197,21525124
+Xeon,x-ray,65536,one call,quality 4 at cb2bb20,616504,4605818,4623673
+Xeon,x-ray,65536,one call,8 newest candidates,616504,4636033,4644306
+Xeon,x-ray,65536,one call,4 newest candidates,616504,4619508,4628713
+Xeon,x-ray,65536,session,quality 4 at cb2bb20,616504,5174524,5196523
+Xeon,x-ray,65536,session,8 newest candidates,616504,5208961,5220410
+Xeon,x-ray,65536,session,4 newest candidates,616504,5202951,5207928
+Xeon,x-ray,1048576,one call,quality 4 at cb2bb20,1239170,9207690,9232659
+Xeon,x-ray,1048576,one call,8 newest candidates,1239170,9267588,9311394
+Xeon,x-ray,1048576,one call,4 newest candidates,1239170,9219168,9229689
+Xeon,x-ray,1048576,session,quality 4 at cb2bb20,1239170,10508884,10547454
+Xeon,x-ray,1048576,session,8 newest candidates,1239170,10530356,10573303
+Xeon,x-ray,1048576,session,4 newest candidates,1239170,10502934,10525769
+Xeon,xml,512,one call,quality 4 at cb2bb20,435689,34937548,35279892
+Xeon,xml,512,one call,8 newest candidates,436001,35084500,35411936
+Xeon,xml,512,one call,4 newest candidates,437042,34949912,35014128
+Xeon,xml,512,session,quality 4 at cb2bb20,435689,34826888,35095386
+Xeon,xml,512,session,8 newest candidates,436001,34843774,35096843
+Xeon,xml,512,session,4 newest candidates,437042,34728805,35037042
+Xeon,xml,4096,one call,quality 4 at cb2bb20,230698,21173838,21235658
+Xeon,xml,4096,one call,8 newest candidates,232749,20911641,20948523
+Xeon,xml,4096,one call,4 newest candidates,236522,20470878,20540480
+Xeon,xml,4096,session,quality 4 at cb2bb20,230698,21516594,21548746
+Xeon,xml,4096,session,8 newest candidates,232749,20994124,20999531
+Xeon,xml,4096,session,4 newest candidates,236522,20644312,20687175
+Xeon,xml,65536,one call,quality 4 at cb2bb20,155868,13248082,13303440
+Xeon,xml,65536,one call,8 newest candidates,159687,12475427,12524342
+Xeon,xml,65536,one call,4 newest candidates,165759,11858259,11884969
+Xeon,xml,65536,session,quality 4 at cb2bb20,155868,13423688,13464181
+Xeon,xml,65536,session,8 newest candidates,159687,12601995,12622202
+Xeon,xml,65536,session,4 newest candidates,165759,12141882,12198316
+Xeon,xml,1048576,one call,quality 4 at cb2bb20,259803,23067269,23168398
+Xeon,xml,1048576,one call,8 newest candidates,265548,21658380,21697715
+Xeon,xml,1048576,one call,4 newest candidates,275041,20442878,20516783
+Xeon,xml,1048576,session,quality 4 at cb2bb20,259803,23381668,23542928
+Xeon,xml,1048576,session,8 newest candidates,265548,22229500,22260116
+Xeon,xml,1048576,session,4 newest candidates,275041,20946217,21048801
+Xeon,twitter,512,one call,quality 4 at cb2bb20,289068,21712288,21789282
+Xeon,twitter,512,one call,8 newest candidates,289155,21709246,21905686
+Xeon,twitter,512,one call,4 newest candidates,289346,21633862,21830131
+Xeon,twitter,512,session,quality 4 at cb2bb20,289068,21859806,21952282
+Xeon,twitter,512,session,8 newest candidates,289155,21852143,21921716
+Xeon,twitter,512,session,4 newest candidates,289346,21750713,21807575
+Xeon,twitter,4096,one call,quality 4 at cb2bb20,203528,14933255,15000872
+Xeon,twitter,4096,one call,8 newest candidates,204458,14801103,14869544
+Xeon,twitter,4096,one call,4 newest candidates,205551,14505487,14586306
+Xeon,twitter,4096,session,quality 4 at cb2bb20,203528,14994008,15104029
+Xeon,twitter,4096,session,8 newest candidates,204458,14917908,14964977
+Xeon,twitter,4096,session,4 newest candidates,205551,14603872,14664319
+Xeon,twitter,65536,one call,quality 4 at cb2bb20,53108,4810313,4833263
+Xeon,twitter,65536,one call,8 newest candidates,53977,4722074,4731203
+Xeon,twitter,65536,one call,4 newest candidates,55470,4616627,4635369
+Xeon,twitter,65536,session,quality 4 at cb2bb20,53108,4899899,4939020
+Xeon,twitter,65536,session,8 newest candidates,53977,4787233,4814934
+Xeon,twitter,65536,session,4 newest candidates,55470,4700066,4727181
+Xeon,citm_catalog,512,one call,quality 4 at cb2bb20,218096,18158933,18239240
+Xeon,citm_catalog,512,one call,8 newest candidates,218361,17577051,17619796
+Xeon,citm_catalog,512,one call,4 newest candidates,219290,17450781,17468717
+Xeon,citm_catalog,512,session,quality 4 at cb2bb20,218096,18023045,18070938
+Xeon,citm_catalog,512,session,8 newest candidates,218361,17543090,17558365
+Xeon,citm_catalog,512,session,4 newest candidates,219290,17321752,17369208
+Xeon,citm_catalog,4096,one call,quality 4 at cb2bb20,71308,9142094,9172228
+Xeon,citm_catalog,4096,one call,8 newest candidates,72050,8629746,8649697
+Xeon,citm_catalog,4096,one call,4 newest candidates,73050,8866645,8904864
+Xeon,citm_catalog,4096,session,quality 4 at cb2bb20,71308,8879718,8906252
+Xeon,citm_catalog,4096,session,8 newest candidates,72050,8684744,8734888
+Xeon,citm_catalog,4096,session,4 newest candidates,73050,8577394,8606042
+Xeon,citm_catalog,65536,one call,quality 4 at cb2bb20,16794,4038914,4045574
+Xeon,citm_catalog,65536,one call,8 newest candidates,17115,4361545,4382510
+Xeon,citm_catalog,65536,one call,4 newest candidates,17585,3900925,3924922
+Xeon,citm_catalog,65536,session,quality 4 at cb2bb20,16794,4238205,4256468
+Xeon,citm_catalog,65536,session,8 newest candidates,17115,4177045,4184642
+Xeon,citm_catalog,65536,session,4 newest candidates,17585,4116381,4138348
+Xeon,canada,512,one call,quality 4 at cb2bb20,369810,36547238,36681860
+Xeon,canada,512,one call,8 newest candidates,370500,35321896,35533006
+Xeon,canada,512,one call,4 newest candidates,371375,33852168,33974390
+Xeon,canada,512,session,quality 4 at cb2bb20,369810,36413306,36624951
+Xeon,canada,512,session,8 newest candidates,370500,35199605,35239834
+Xeon,canada,512,session,4 newest candidates,371375,33903300,34062127
+Xeon,canada,4096,one call,quality 4 at cb2bb20,304271,30220532,30327657
+Xeon,canada,4096,one call,8 newest candidates,305129,28860230,28948504
+Xeon,canada,4096,one call,4 newest candidates,306187,27370393,27579789
+Xeon,canada,4096,session,quality 4 at cb2bb20,304271,30176418,30218469
+Xeon,canada,4096,session,8 newest candidates,305129,29041710,29106672
+Xeon,canada,4096,session,4 newest candidates,306187,27291090,27345485
+Xeon,canada,65536,one call,quality 4 at cb2bb20,278597,21213599,21369055
+Xeon,canada,65536,one call,8 newest candidates,280209,19686246,19743864
+Xeon,canada,65536,one call,4 newest candidates,282540,18396427,18761459
+Xeon,canada,65536,session,quality 4 at cb2bb20,278597,21376243,21422756
+Xeon,canada,65536,session,8 newest candidates,280209,19939874,19984260
+Xeon,canada,65536,session,4 newest candidates,282540,18574814,18633500
+Xeon,canada,1048576,one call,quality 4 at cb2bb20,492002,38154617,38326673
+Xeon,canada,1048576,one call,8 newest candidates,503976,34780638,34877756
+Xeon,canada,1048576,one call,4 newest candidates,521485,31914392,31961650
+Xeon,canada,1048576,session,quality 4 at cb2bb20,492002,38818584,38929467
+Xeon,canada,1048576,session,8 newest candidates,503976,35001661,35358694
+Xeon,canada,1048576,session,4 newest candidates,521485,32177286,32468867

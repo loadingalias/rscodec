@@ -1,7 +1,7 @@
 //! Decodes a raw DEFLATE body that arrives in pieces, through one short output window, and refuses a body
 //! that decodes to more than its limit.
 
-use rscodec::deflate::{Decoder, Status};
+use rscodec::{deflate::Decoder, stream::Status};
 
 /// A body of 40 JSON lines, from zlib at level 9 with no header (`wbits` -15).
 const BODY: [u8; 161] = [

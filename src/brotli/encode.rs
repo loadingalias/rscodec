@@ -1,0 +1,1023 @@
+//! Brotli encoding into caller-owned buffers. See [`Encoder`].
+
+mod bits;
+mod code;
+mod emit;
+mod history;
+mod literal;
+mod meta;
+mod parse;
+mod split;
+mod store;
+
+use bits::Bits;
+use code::Scratch;
+use emit::{Data, STEP};
+use history::{InputBytes, Wrapped};
+use literal::{CHANGE_SAMPLE, Mode, SIGNAL_PREFIX, TEST_WORDS, changes_slowly, is_signal};
+use meta::{Areas, Builder, Closed, META_MAX, MODEL_SAMPLE, ModelState, areas, prefers_contexts};
+use parse::{Command, Commands, LOOKAHEAD, Lookups, Parse, Prefix, Stop, Switch, Tagged, parse};
+use store::put_uncompressed_header;
+
+use crate::stream::{Progress, Status};
+
+/// A quality of compression: a higher quality searches more and writes fewer bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum Quality {
+    /// Quality 4 writes the stream of quality 5. That parse led the rivals that write no more than Google's quality 4.
+    Q4,
+    /// Quality 5 searches 32 positions per short hash and 16 per long hash.
+    Q5,
+    /// Quality 6 searches 32 positions per hash in both tables.
+    Q6,
+}
+
+/// Why [`Encoder::new`] refuses its arguments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum SetupError {
+    /// The window has fewer than 10 or more than 24 bits.
+    Window,
+    /// The word buffer is shorter than [`Encoder::words`].
+    Words,
+    /// The byte buffer is shorter than [`Encoder::bytes`].
+    Bytes,
+}
+
+impl core::fmt::Display for SetupError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Window => "a Brotli window outside 10 to 24 bits",
+            Self::Words => "a word buffer shorter than the encoder needs",
+            Self::Bytes => "a byte buffer shorter than the encoder needs",
+        })
+    }
+}
+
+impl core::error::Error for SetupError {}
+
+/// What the input of a call ends with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Flush {
+    /// More input follows. The encoder can keep the end of the input for later calls.
+    None,
+    /// The output ends on a byte boundary with all of the input so far, so a decoder gives all of it. The meta-block
+    /// ends there, and an empty metadata block pads it to the byte boundary.
+    Sync,
+    /// The input ends the stream.
+    Finish,
+}
+
+/// The bytes after the start of a meta-block that choose its kind, and the most bytes of a meta-block of literals.
+/// Each meta-block of literals has its own codes, so it follows a change of the data within this length.
+const LITERAL_WINDOW: usize = 1 << 16;
+/// A session can hold one signal sample and the match lookahead ahead of the parser.
+const READ_AHEAD_MAX: usize = SIGNAL_PREFIX + LOOKAHEAD;
+/// The longest stream that a window of 16 bits holds: no copy reaches back more than the window less 16 bytes.
+const SHORT_STREAM_MAX: usize = (1 << 16) - 16;
+/// Local offsets move back by this many bytes before they can overflow on a 32-bit target.
+const POSITION_RANGE: usize = 1 << 29;
+/// Finder positions are the low 32 bits of a clock. Subtraction gives the age of a live entry.
+#[expect(clippy::cast_possible_truncation, reason = "the finder clock is modulo 2^32")]
+const fn clock(position: usize) -> u32 {
+    position as u32
+}
+
+const Q5_SHORT_KEYS: usize = 1 << 13;
+const Q6_SHORT_KEYS: usize = 1 << 14;
+const TAG_SHORT_SLOTS: usize = 32;
+const TAG_LONG_KEYS: usize = 1 << 16;
+
+/// The rows of the long table that a stream with this prefix uses. Text and binary data use half: their entries then
+/// take fewer cache lines, and at 1 MiB Xeon took 4.5% less time and Graviton4 2.5% less. Decimal data uses all rows:
+/// with half, 1 MiB `canada` wrote 0.02% to 0.05% more than Google's encoder.
+const fn long_rows(prefix: Prefix) -> usize {
+    match prefix {
+        Prefix::Numbers => TAG_LONG_KEYS,
+        Prefix::Words | Prefix::Binary => TAG_LONG_KEYS / 2,
+    }
+}
+
+/// Each hash row needs one cursor byte and one word per position.
+const fn table_words(keys: usize, slots: usize) -> usize {
+    keys / size_of::<u32>() + keys * slots
+}
+
+/// Gives each byte of `words`. `align_to_mut` does not promise all bytes in its middle slice, so it does not serve.
+#[expect(unsafe_code, reason = "all bytes of a caller-owned word can store tags or cursors")]
+fn word_bytes(words: &mut [u32]) -> &mut [u8] {
+    // SAFETY: the span is the initialized memory of `words`, and `u8` has alignment one. Each byte value keeps each
+    // word valid. The result borrows `words` exclusively for its lifetime.
+    unsafe { core::slice::from_raw_parts_mut(words.as_mut_ptr().cast::<u8>(), size_of_val(words)) }
+}
+
+impl Quality {
+    /// The words of the match finder.
+    const fn hash_words(self) -> usize {
+        (self.tagged_shape().0 + TAG_LONG_KEYS) / size_of::<u32>() + self.tag_bytes()
+    }
+
+    /// The number of short hash rows and the positions per long hash row.
+    const fn tagged_shape(self) -> (usize, usize) {
+        match self {
+            Self::Q4 | Self::Q5 => (Q5_SHORT_KEYS, 16),
+            Self::Q6 => (Q6_SHORT_KEYS, 32),
+        }
+    }
+
+    /// Clears the short match table, its tags, and the test words. A table that held other data would give other
+    /// copies, so two encodes of one input could differ. The long table waits for its first use.
+    fn clear_short(self, words: &mut [u32], bytes: &mut [u8]) {
+        let (short_keys, _) = self.tagged_shape();
+        let hash_words = self.hash_words();
+        words[..table_words(short_keys, TAG_SHORT_SLOTS)].fill(0);
+        words[hash_words..hash_words + TEST_WORDS].fill(0);
+        bytes[..short_keys * TAG_SHORT_SLOTS].fill(0);
+    }
+
+    const fn tag_bytes(self) -> usize {
+        let (short_keys, long_slots) = self.tagged_shape();
+        short_keys * TAG_SHORT_SLOTS + TAG_LONG_KEYS * long_slots
+    }
+}
+
+/// The most bytes of the header of a meta-block: the codes of at most 260 literal, 129 command, and 257 distance
+/// histograms, the block switch codes, and the context maps.
+const HEADER_MAX: usize = 260 * 270 + 129 * 720 + 257 * 560 + 3 * 320 + 24 * 1024;
+
+/// The window of a session with `window_bits`: the history or the open meta-block, the bytes that the parse reads
+/// ahead, and room for new input.
+const fn window_bytes(window_bits: u32) -> usize {
+    let history = 1 << window_bits;
+    (if history > META_MAX { history } else { META_MAX }) + LOOKAHEAD + (1 << 16)
+}
+
+/// Where the stream is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Open,
+    /// A call with this flush read all of its input. The flush ends before the stream takes more input.
+    Ending(Flush),
+    Done,
+}
+
+/// What the encoder does next.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    /// Parses the open meta-block.
+    Parse,
+    /// Copies the header of the closed meta-block, from this byte of the header buffer.
+    Header(usize),
+    /// Writes the commands of the closed meta-block.
+    Data,
+    /// Writes the closed meta-block as it is: its header, then its bytes from this offset.
+    Raw(Option<usize>),
+    /// Ends the closed meta-block: the padding of a flush, or the end of the stream.
+    Tail,
+    /// Writes an empty last meta-block.
+    Empty,
+    Done,
+}
+
+/// What a run needs to go on.
+enum Need {
+    Input,
+    Output,
+    Done,
+}
+
+/// The state that starts fresh for each stream.
+struct State {
+    stage: Stage,
+    phase: Phase,
+    started: bool,
+    read: u64,
+    written: u64,
+    /// The finder clock at local position zero.
+    origin: u32,
+    /// The stream position of the first byte of the window, and the bytes of the window in use.
+    base: usize,
+    filled: usize,
+    /// The physical slot of the first retained byte.
+    head: usize,
+    /// The stream position of local offset zero.
+    epoch: u64,
+    parse: Parse,
+    /// The commands of the open meta-block.
+    commands: usize,
+    builder: Builder,
+    /// The last distances before the open meta-block, which a meta-block stored as it is keeps.
+    saved_ring: [usize; 4],
+    /// The two bytes before the open meta-block.
+    p1: u8,
+    p2: u8,
+    /// The bits that wait for a whole byte, and their count.
+    acc: u64,
+    n: u32,
+    /// The window bits that the stream header gives, until the first meta-block writes it.
+    window: Option<u32>,
+    /// The end of the header in the header buffer, and the bits after its last whole byte.
+    header: (usize, u64, u32),
+    /// Bytes written for an output too short for a step, and those not yet copied to the output.
+    stage_bytes: [u8; 64],
+    staged: (usize, usize),
+    /// The meta-block closed for a flush.
+    flushed: bool,
+    lookups: [Lookups; 2],
+    /// The end of the input prefix that the long hash has indexed.
+    long_indexed: usize,
+    prefix: Option<Prefix>,
+}
+
+/// Closing a meta-block sets its description and the cursor that writes its compressed data.
+struct BlockOutput {
+    closed: Closed,
+    cursor: Data,
+    codes: Scratch,
+}
+
+/// A Brotli encoder for one stream at a time.
+///
+/// The caller lends two buffers: [`Encoder::words`] words and [`Encoder::bytes`] bytes for the quality and the
+/// window. Encoding allocates nothing. Call [`encode`](Self::encode) until it gives [`Status::Done`]. One call with
+/// the whole input, [`Flush::Finish`], and an output of [`bound`](Self::bound) bytes encodes the stream at once, and
+/// copies no input. Each split of the input and of the output gives the bytes of one call.
+pub struct Encoder<W, B> {
+    words: W,
+    bytes: B,
+    quality: Quality,
+    window_bits: u32,
+    s: State,
+    block: BlockOutput,
+    /// The long match table holds no data of the caller. Only a stream past half the switch to that table uses it,
+    /// so the first such stream clears it, and an encoder of short bodies never writes its pages.
+    long_clean: bool,
+}
+
+impl<W, B> core::fmt::Debug for Encoder<W, B> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Encoder")
+            .field("quality", &self.quality)
+            .field("window_bits", &self.window_bits)
+            .field("read", &self.s.read)
+            .field("written", &self.s.written)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<W, B> Encoder<W, B>
+where
+    W: AsMut<[u32]>,
+    B: AsMut<[u8]>,
+{
+    /// The words that an encoder at `quality` needs.
+    #[must_use]
+    pub const fn words(quality: Quality) -> usize {
+        quality.hash_words() + TEST_WORDS + meta::words()
+    }
+
+    /// The bytes that an encoder at `quality` with `window_bits` needs. A window of more than 24 bits counts as 24.
+    #[must_use]
+    pub const fn bytes(quality: Quality, window_bits: u32) -> usize {
+        quality.tag_bytes() + HEADER_MAX + window_bytes(if window_bits < 24 { window_bits } else { 24 })
+    }
+
+    /// The output bound for one finished input. Each full signal window can add a meta-block header.
+    /// A bound too large for this target gives `usize::MAX`.
+    #[must_use]
+    pub const fn bound(len: usize) -> usize {
+        len.saturating_add(6 * (len / LITERAL_WINDOW + 1) + 8)
+    }
+
+    /// An encoder at `quality` whose stream declares a window of at most `1 << window_bits` bytes. A stream of one
+    /// meta-block of at most 65,520 bytes declares a window of at most 16 bits.
+    ///
+    /// # Errors
+    ///
+    /// The window has fewer than 10 or more than 24 bits, or a buffer is shorter than [`Encoder::words`] or
+    /// [`Encoder::bytes`].
+    pub fn new(quality: Quality, window_bits: u32, mut words: W, mut bytes: B) -> Result<Self, SetupError> {
+        if !(10..=24).contains(&window_bits) {
+            return Err(SetupError::Window);
+        }
+        if words.as_mut().len() < Self::words(quality) {
+            return Err(SetupError::Words);
+        }
+        if bytes.as_mut().len() < Self::bytes(quality, window_bits) {
+            return Err(SetupError::Bytes);
+        }
+        quality.clear_short(words.as_mut(), bytes.as_mut());
+        let s = State::start(words.as_mut(), quality, window_bits, 1);
+        Ok(Self {
+            words,
+            bytes,
+            quality,
+            window_bits,
+            s,
+            block: BlockOutput {
+                closed: Closed::EMPTY,
+                cursor: Data::EMPTY,
+                codes: Scratch::NEW,
+            },
+            long_clean: false,
+        })
+    }
+
+    /// Starts another stream with the same workspace, quality, and window.
+    pub fn reset(&mut self) {
+        // The values of the next stream start above the last position of this one.
+        let origin = u32::try_from(self.s.read)
+            .ok()
+            .and_then(|end| self.s.origin.checked_add(end))
+            .filter(|&o| self.s.epoch == 0 && o < u32::MAX / 2)
+            .unwrap_or_else(|| {
+                self.quality.clear_short(self.words.as_mut(), self.bytes.as_mut());
+                self.long_clean = false;
+                1
+            });
+        self.s = State::start(self.words.as_mut(), self.quality, self.window_bits, origin);
+    }
+
+    /// Encodes `input` into `output`. `flush` tells what the input ends with.
+    ///
+    /// A call that gives [`Status::Input`] read all of its input. With [`Flush::Sync`], the output then holds all
+    /// of the input so far. A call that gives [`Status::Output`] filled the output: call again with more output, the
+    /// unread input, and the same flush. A flush takes effect when a call reads all of its input. After that, a call
+    /// with [`Flush::Finish`] reads no more input until [`Status::Done`].
+    pub fn encode(&mut self, input: &[u8], output: &mut [u8], flush: Flush) -> Progress {
+        let progress = if self.s.stage == Stage::Done {
+            Progress {
+                read: 0,
+                written: 0,
+                status: Status::Done,
+            }
+        } else if flush == Flush::Finish && !self.s.started && output.len() >= Self::bound(input.len()) {
+            self.once(input, output)
+        } else {
+            self.session(input, output, flush)
+        };
+        self.s.started = true;
+        self.s.read += progress.read as u64;
+        self.s.written += progress.written as u64;
+        progress
+    }
+
+    /// Encodes a whole stream from the caller's input, which the parse reads in place.
+    fn once(&mut self, input: &[u8], output: &mut [u8]) -> Progress {
+        self.s.stage = Stage::Ending(Flush::Finish);
+        let mut written = 0;
+        if input.len() <= POSITION_RANGE {
+            self.s.filled = input.len();
+            let need = self.run(Some(input), Some(input.len()), false, output, &mut written);
+            assert!(matches!(need, Need::Done), "an output of the bound holds the stream");
+        } else {
+            let mut seen = 0;
+            while seen < input.len() {
+                self.s.discard(self.window_bits);
+                let start = usize::try_from(self.s.epoch).expect("the input fits usize") + self.s.base;
+                let n = META_MAX.min(input.len() - seen);
+                seen += n;
+                self.s.filled = seen - start;
+                self.age_positions(n);
+                let end = (seen == input.len()).then_some(self.s.base + self.s.filled);
+                let need = self.run(Some(&input[start..seen]), end, false, output, &mut written);
+                assert!(matches!((end, need), (None, Need::Input) | (Some(_), Need::Done)));
+            }
+        }
+        self.s.stage = Stage::Done;
+        Progress {
+            read: input.len(),
+            written,
+            status: Status::Done,
+        }
+    }
+
+    fn session(&mut self, input: &[u8], output: &mut [u8], flush: Flush) -> Progress {
+        let mut read = 0;
+        let mut written = 0;
+        loop {
+            if self.drain(output, &mut written) {
+                return Progress {
+                    read,
+                    written,
+                    status: Status::Output,
+                };
+            }
+            if self.s.stage == Stage::Open && self.s.phase == Phase::Parse {
+                read += self.take(&input[read..]);
+                if read == input.len() && flush != Flush::None {
+                    self.s.stage = Stage::Ending(flush);
+                }
+            }
+            let (end, sync) = match self.s.stage {
+                Stage::Ending(Flush::Finish) => (Some(self.s.base + self.s.filled), false),
+                Stage::Ending(Flush::Sync) => (None, true),
+                _ => (None, false),
+            };
+            let need = self.run(None, end, sync, output, &mut written);
+            let status = match need {
+                Need::Output => Status::Output,
+                Need::Done => {
+                    self.s.stage = Stage::Done;
+                    Status::Done
+                }
+                Need::Input => {
+                    // A flush is complete, so the stream takes input again.
+                    if self.s.stage == Stage::Ending(Flush::Sync) {
+                        self.s.stage = Stage::Open;
+                    }
+                    if read < input.len() {
+                        continue;
+                    }
+                    Status::Input
+                }
+            };
+            return Progress { read, written, status };
+        }
+    }
+
+    /// Admits the input that the parser can use before its next decision.
+    fn take(&mut self, input: &[u8]) -> usize {
+        let window = window_bytes(self.window_bits);
+        let from = self.quality.tag_bytes() + HEADER_MAX;
+        let bytes = &mut self.bytes.as_mut()[from..from + window];
+        let s = &mut self.s;
+        let ahead = s.base + s.filled - s.parse.pos;
+        let incoming = input.len().min(READ_AHEAD_MAX - ahead);
+        if incoming > window - s.filled {
+            s.discard(self.window_bits);
+        }
+        let n = incoming.min(window - s.filled);
+        let tail = s.head + s.filled;
+        let tail = if tail >= window { tail - window } else { tail };
+        let left = n.min(window - tail);
+        bytes[tail..tail + left].copy_from_slice(&input[..left]);
+        bytes[..n - left].copy_from_slice(&input[left..n]);
+        s.filled += n;
+        self.age_positions(n);
+        n
+    }
+
+    /// Refreshes old clock values before they can look recent after 4 GiB. One position per 256
+    /// admitted bytes covers the largest long table in 512 MiB. Live entries keep their positions.
+    fn age_positions(&mut self, n: usize) {
+        const BEGIN: u64 = 1 << 30;
+        // Even a full input buffer cannot put the write clock this far ahead of a live match.
+        const EXPIRED: u32 = 1 << 26;
+        let s = &self.s;
+        let local = s.base + s.filled;
+        let end = s.epoch + local as u64;
+        if end <= BEGIN {
+            return;
+        }
+        let first = (end - n as u64).max(BEGIN) >> 8;
+        let last = end >> 8;
+        let hash = &mut self.words.as_mut()[..self.quality.hash_words()];
+        let (short_keys, _) = self.quality.tagged_shape();
+        let positions = &mut hash[table_words(short_keys, TAG_SHORT_SLOTS) + TAG_LONG_KEYS / size_of::<u32>()..];
+        let now = s.origin.wrapping_add(clock(local));
+        let count = positions.len() as u64;
+        for tick in first..last {
+            let index = usize::try_from(tick % count).expect("an index in the position table");
+            let entry = &mut positions[index];
+            if now.wrapping_sub(*entry) > EXPIRED {
+                *entry = now.wrapping_sub(EXPIRED);
+            }
+        }
+    }
+
+    /// Copies the staged bytes to the output. Gives whether the output is full with bytes still staged.
+    fn drain(&mut self, output: &mut [u8], written: &mut usize) -> bool {
+        let s = &mut self.s;
+        let (from, to) = s.staged;
+        let n = (to - from).min(output.len() - *written);
+        output[*written..*written + n].copy_from_slice(&s.stage_bytes[from..from + n]);
+        *written += n;
+        s.staged = (from + n, to);
+        from + n < to
+    }
+
+    /// Parses, closes, and writes meta-blocks of `input`, or of the window, until it needs more input or more
+    /// output, or the stream ends at `end`. `sync` ends the open meta-block at the end of the data.
+    fn run(
+        &mut self,
+        input: Option<&[u8]>,
+        end: Option<usize>,
+        sync: bool,
+        output: &mut [u8],
+        written: &mut usize,
+    ) -> Need {
+        let quality = self.quality;
+        let (hash, rest) = self.words.as_mut().split_at_mut(quality.hash_words());
+        let (test, rest) = rest.split_at_mut(TEST_WORDS);
+        let mut areas = areas(rest);
+        let bytes = self.bytes.as_mut();
+        let (tags, rest) = bytes.split_at_mut(quality.tag_bytes());
+        let (header, window) = rest.split_at_mut(HEADER_MAX);
+        let s = &mut self.s;
+        let long_clean = &mut self.long_clean;
+        let (first, second) = match input {
+            Some(input) => (input, &[][..]),
+            None => {
+                let capacity = window_bytes(self.window_bits);
+                let left = s.filled.min(capacity - s.head);
+                (&window[s.head..s.head + left], &window[..s.filled - left])
+            }
+        };
+        let base = s.base;
+        if base == 0
+            && s.prefix.is_none()
+            && (first.len() >= CHANGE_SAMPLE || !first.is_empty() && (end.is_some() || sync))
+        {
+            s.prefix = Some(Prefix::classify(&first[..CHANGE_SAMPLE.min(first.len())]));
+        }
+        let prefix = s.prefix.unwrap_or(Prefix::Binary);
+        let origin = s.origin.wrapping_add(clock(base));
+        let window = (1 << self.window_bits) - 16;
+        let block = &mut self.block;
+        macro_rules! run {
+            ($finder:ident, $data:expr) => {
+                s.run(
+                    &mut $finder,
+                    &mut areas,
+                    $data,
+                    header,
+                    test,
+                    end,
+                    sync,
+                    window,
+                    block,
+                    output,
+                    written,
+                )
+            };
+            ($finder:ident) => {
+                if second.is_empty() {
+                    run!($finder, first)
+                } else {
+                    run!($finder, Wrapped(first, second))
+                }
+            };
+            (switch $keys:ident, $slots:literal, $threshold:expr) => {{
+                let switch_at: usize = $threshold;
+                let (short, long) = hash.split_at_mut(table_words($keys, TAG_SHORT_SLOTS));
+                let (short_tags, long_tags) = tags.split_at_mut($keys * TAG_SHORT_SLOTS);
+                // The long table takes positions from half the switch on, and only data of this call can reach them.
+                if !*long_clean && base + first.len() + second.len() > switch_at / 2 {
+                    long.fill(0);
+                    long_tags.fill(0);
+                    *long_clean = true;
+                }
+                let mut finder = Switch {
+                    short: Tagged::<$keys, TAG_SHORT_SLOTS, 4>::new(
+                        short,
+                        short_tags,
+                        origin,
+                        s.lookups[0],
+                        prefix,
+                        $keys,
+                    ),
+                    long: Tagged::<TAG_LONG_KEYS, $slots, 5>::new(
+                        long,
+                        long_tags,
+                        origin,
+                        s.lookups[1],
+                        prefix,
+                        long_rows(prefix),
+                    ),
+                    from: switch_at.saturating_sub(base),
+                    history: window,
+                    indexed: s.long_indexed.saturating_sub(base),
+                };
+                if input.is_none() && base == 0 && finder.indexed < finder.from {
+                    // Two stores per new byte from halfway through the prefix finish the table at the switch.
+                    let half = switch_at / 2;
+                    let to = first.len().saturating_sub(half).min(half) * 2;
+                    finder.index_to(first, to.min(first.len().saturating_sub(7)));
+                }
+                let need = run!(finder);
+                s.lookups = [finder.short.lookups, finder.long.lookups];
+                s.long_indexed = (base + finder.indexed).min(switch_at);
+                need
+            }};
+        }
+        match quality {
+            Quality::Q4 | Quality::Q5 => run!(switch Q5_SHORT_KEYS, 16, 1 << 17),
+            Quality::Q6 => run!(switch Q6_SHORT_KEYS, 32, 1 << 17),
+        }
+    }
+}
+
+/// The window size of the stream header, RFC 7932 Section 9.1, as bits and their count.
+fn window_header(window_bits: u32) -> (u64, u32) {
+    let window_bits = u64::from(window_bits);
+    match window_bits {
+        16 => (0, 1),
+        17 => (1, 7),
+        18.. => (((window_bits - 17) << 1) | 1, 4),
+        _ => (((window_bits - 8) << 4) | 1, 7),
+    }
+}
+
+impl State {
+    fn start(words: &mut [u32], quality: Quality, window_bits: u32, origin: u32) -> Self {
+        let words = &mut words[quality.hash_words() + TEST_WORDS..];
+        Self {
+            stage: Stage::Open,
+            phase: Phase::Parse,
+            started: false,
+            read: 0,
+            written: 0,
+            origin,
+            base: 0,
+            filled: 0,
+            head: 0,
+            epoch: 0,
+            parse: Parse::START,
+            commands: 0,
+            builder: Builder::new(&mut areas(words), 0, 0, 0),
+            saved_ring: Parse::START.ring,
+            p1: 0,
+            p2: 0,
+            acc: 0,
+            n: 0,
+            window: Some(window_bits),
+            header: (0, 0, 0),
+            stage_bytes: [0; 64],
+            staged: (0, 0),
+            flushed: false,
+            lookups: [Lookups::EMPTY; 2],
+            long_indexed: 0,
+            prefix: None,
+        }
+    }
+
+    /// Releases consumed slots and keeps the copy window and the two bytes before the open block.
+    fn discard(&mut self, window_bits: u32) {
+        let history = self.parse.pos.saturating_sub((1 << window_bits) - 16);
+        let keep = history.min(self.builder.start.saturating_sub(2)).max(self.base);
+        let shift = keep - self.base;
+        self.base = keep;
+        self.filled -= shift;
+        self.head = (self.head + shift) % window_bytes(window_bits);
+        if self.base >= 2 * POSITION_RANGE {
+            self.base -= POSITION_RANGE;
+            self.epoch += POSITION_RANGE as u64;
+            self.origin = self.origin.wrapping_add(clock(POSITION_RANGE));
+            self.parse.rebase(POSITION_RANGE);
+            self.builder.rebase(POSITION_RANGE);
+            // Only the long finder runs after this point. The previous block has finished writing.
+            self.long_indexed = 0;
+        }
+    }
+
+    /// A writer at the output, or at the stage when the output has no room for a step.
+    fn writer<'o>(&'o mut self, output: &'o mut [u8], written: usize) -> Bits<'o> {
+        if output.len() - written >= STEP {
+            Bits::new(output, written, self.acc, self.n)
+        } else {
+            Bits::new(&mut self.stage_bytes, 0, self.acc, self.n)
+        }
+    }
+
+    /// Keeps the bits of `w` that wait for a whole byte, and counts its bytes as written or staged.
+    fn keep(&mut self, w: (usize, u64, u32), staged: bool, written: &mut usize) {
+        let (pos, acc, n) = w;
+        self.acc = acc;
+        self.n = n;
+        if staged {
+            self.staged = (0, pos);
+        } else {
+            *written = pos;
+        }
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "the parts of one call")]
+    fn run(
+        &mut self,
+        finder: &mut impl parse::Finder,
+        areas: &mut Areas<'_>,
+        data: impl InputBytes,
+        header: &mut [u8],
+        test: &mut [u32],
+        end: Option<usize>,
+        sync: bool,
+        window: usize,
+        block: &mut BlockOutput,
+        output: &mut [u8],
+        written: &mut usize,
+    ) -> Need {
+        let base = self.base;
+        let buffered = base + data.len();
+        loop {
+            if self.staged.0 < self.staged.1 {
+                let (from, to) = self.staged;
+                let n = (to - from).min(output.len() - *written);
+                output[*written..*written + n].copy_from_slice(&self.stage_bytes[from..from + n]);
+                *written += n;
+                self.staged = (from + n, to);
+                if from + n < to {
+                    return Need::Output;
+                }
+            }
+            match self.phase {
+                Phase::Parse => {
+                    let start = self.builder.start;
+                    let mut meta_end = start + META_MAX;
+                    if let Some(end) = end {
+                        meta_end = meta_end.min(end);
+                    }
+                    if sync {
+                        meta_end = meta_end.min(buffered);
+                    }
+                    // A meta-block of literals holds one window. A parse stops at each window to test the bytes
+                    // after it, and ends where they are a signal. A window ends at a fixed offset from the position
+                    // that the parse stops at, or at the end of the stream, so each split of the input gives the
+                    // same choices.
+                    let pos = self.parse.pos;
+                    let window_end = (pos + LITERAL_WINDOW).min(meta_end);
+                    if let Some(mode) = self.builder.mode() {
+                        if mode == Mode::Signed {
+                            meta_end = (start + LITERAL_WINDOW).min(meta_end);
+                        }
+                    } else if !self.parse.extending() && pos >= self.builder.next_check && pos < meta_end {
+                        let check_model =
+                            self.builder.model_state == ModelState::Plain && window_end - pos >= MODEL_SAMPLE;
+                        if check_model && pos + MODEL_SAMPLE > buffered {
+                            return Need::Input;
+                        }
+                        if !self.builder.slow {
+                            let change_end = (pos + CHANGE_SAMPLE).min(window_end);
+                            if change_end > buffered {
+                                return Need::Input;
+                            }
+                            self.builder.slow =
+                                changes_slowly(data.sample(pos - base, change_end - pos, &mut [0; CHANGE_SAMPLE]));
+                        }
+                        let signal = if self.builder.slow {
+                            let sample_end = (pos + SIGNAL_PREFIX).min(window_end);
+                            if sample_end > buffered {
+                                return Need::Input;
+                            }
+                            let before = |n: usize| if pos >= n { data.byte(pos - n - base) } else { 0 };
+                            is_signal(
+                                data.sample(pos - base, sample_end - pos, &mut [0; SIGNAL_PREFIX]),
+                                before(1),
+                                before(2),
+                                test,
+                            )
+                        } else {
+                            false
+                        };
+                        self.builder.slow = false;
+                        if signal {
+                            if pos == start {
+                                self.builder = Builder::literal(start, self.p1, self.p2, Mode::Signed);
+                                meta_end = window_end;
+                            } else {
+                                meta_end = pos;
+                            }
+                        } else if check_model
+                            && prefers_contexts(
+                                areas,
+                                data,
+                                pos - base,
+                                (data.byte(pos - base - 1), data.byte(pos - base - 2)),
+                            )
+                        {
+                            meta_end = pos;
+                        } else {
+                            self.builder.next_check = pos + LITERAL_WINDOW;
+                            // A deferred model of 13 contexts replays the block only where the last 4 KiB predict
+                            // that it pays. On binary data the replay took most of the time of the literal splitters.
+                            // The data starts at or before the block, so the sample and its two bytes before lie in it.
+                            let sample = (pos - start > MODEL_SAMPLE + 2).then(|| pos - base - MODEL_SAMPLE);
+                            if self.builder.model_state == ModelState::Deferred
+                                && sample.is_some_and(|at| {
+                                    !prefers_contexts(areas, data, at, (data.byte(at - 1), data.byte(at - 2)))
+                                })
+                            {
+                                self.builder.model_state = ModelState::Plain;
+                            } else if pos > start {
+                                self.builder.decide(areas, META_MAX.saturating_sub(pos - start));
+                            }
+                        }
+                    }
+                    let known = meta_end <= buffered;
+                    if known && meta_end == start {
+                        // No input since the last meta-block.
+                        if end.is_some() {
+                            self.phase = Phase::Empty;
+                            continue;
+                        }
+                        if sync && self.n != 0 && !self.flushed {
+                            self.flushed = true;
+                            self.phase = Phase::Tail;
+                            continue;
+                        }
+                        return Need::Input;
+                    }
+                    let frontier = if known {
+                        meta_end
+                    } else {
+                        buffered.saturating_sub(LOOKAHEAD)
+                    };
+                    let frontier = frontier.min(self.builder.next_check.max(self.parse.pos));
+                    let mut commands = Commands {
+                        list: areas.commands,
+                        len: self.commands,
+                    };
+                    let stop = if self.builder.mode().is_some() {
+                        // A meta-block of literals takes the bytes up to the frontier as literals, with no search.
+                        let to = buffered.min(meta_end);
+                        self.parse.insert += to - self.parse.pos;
+                        self.parse.pos = to;
+                        if known { Stop::End } else { Stop::Frontier }
+                    } else if self.parse.extending() || self.parse.pos < frontier || known {
+                        parse(
+                            finder,
+                            data,
+                            base,
+                            frontier.max(self.parse.pos),
+                            meta_end,
+                            window,
+                            &mut self.parse,
+                            &mut commands,
+                        )
+                    } else {
+                        Stop::Frontier
+                    };
+                    let close = match stop {
+                        Stop::End if known => {
+                            let last = end == Some(meta_end);
+                            if !last && meta_end == buffered && !sync {
+                                // A meta-block of the longest length is the last one only if the stream ends there.
+                                None
+                            } else {
+                                self.parse.insert += meta_end - self.parse.pos;
+                                self.parse.pos = meta_end;
+                                Some((meta_end, last))
+                            }
+                        }
+                        Stop::Full => Some((self.parse.pos, false)),
+                        _ => None,
+                    };
+                    if let Some(insert) = close.and(Some(self.parse.insert)).filter(|&i| i > 0) {
+                        commands.push(Command::insert_only(insert));
+                        self.parse.insert = 0;
+                    }
+                    self.commands = commands.len;
+                    self.builder.feed(
+                        areas,
+                        data,
+                        base,
+                        self.commands,
+                        self.parse.pos.min(meta_end),
+                        self.parse.insert,
+                    );
+                    let Some((close_at, last)) = close else {
+                        if !self.parse.extending()
+                            && self.parse.pos >= self.builder.next_check
+                            && self.parse.pos < meta_end
+                        {
+                            // The parse stopped to test the next window.
+                            continue;
+                        }
+                        return Need::Input;
+                    };
+                    self.put_window(last && close_at <= SHORT_STREAM_MAX);
+                    let mut w = Bits::new(header, 0, self.acc, self.n);
+                    let mark = w.mark();
+                    block.closed =
+                        self.builder
+                            .close(areas, data, base, close_at, last, &mut w, self.n, &mut block.codes);
+                    if block.closed.compressed {
+                        let (pos, acc, n) = w.parts();
+                        self.header = (pos, acc, n);
+                        block.cursor = Data::new(&block.closed, self.p1, self.p2);
+                        self.phase = Phase::Header(0);
+                    } else {
+                        w.reset(mark);
+                        // The decoder keeps its last distances over a meta-block stored as it is.
+                        self.parse.ring = self.saved_ring;
+                        self.phase = Phase::Raw(None);
+                    }
+                    self.flushed = sync && close_at == buffered;
+                }
+                Phase::Header(from) => {
+                    let to = self.header.0;
+                    let n = (to - from).min(output.len() - *written);
+                    output[*written..*written + n].copy_from_slice(&header[from..from + n]);
+                    *written += n;
+                    if from + n < to {
+                        self.phase = Phase::Header(from + n);
+                        return Need::Output;
+                    }
+                    (_, self.acc, self.n) = self.header;
+                    self.phase = Phase::Data;
+                }
+                Phase::Data => {
+                    let staged = output.len() - *written < STEP;
+                    let view = block.closed.view(areas);
+                    let mut w = self.writer(output, *written);
+                    let done = block.cursor.emit(&view, data, base, &block.closed, &mut w);
+                    let parts = w.parts();
+                    self.keep(parts, staged, written);
+                    if done {
+                        self.phase = Phase::Tail;
+                    } else if !staged {
+                        // The output has room for less than a step: the next steps go to the stage.
+                        continue;
+                    }
+                }
+                Phase::Raw(at) => {
+                    let closed = &block.closed;
+                    match at {
+                        None => {
+                            let staged = output.len() - *written < STEP;
+                            let mut w = self.writer(output, *written);
+                            put_uncompressed_header(&mut w, closed.len);
+                            let parts = w.parts();
+                            self.keep(parts, staged, written);
+                            self.phase = Phase::Raw(Some(0));
+                        }
+                        Some(offset) => {
+                            let from = closed.start + offset - base;
+                            let n = (closed.len - offset).min(output.len() - *written);
+                            data.copy_to(from, &mut output[*written..*written + n]);
+                            *written += n;
+                            if offset + n < closed.len {
+                                self.phase = Phase::Raw(Some(offset + n));
+                                return Need::Output;
+                            }
+                            self.phase = Phase::Tail;
+                        }
+                    }
+                }
+                Phase::Tail | Phase::Empty => {
+                    let empty = self.phase == Phase::Empty;
+                    // Only an empty stream comes here before its first meta-block.
+                    self.put_window(true);
+                    let last = empty || block.closed.last;
+                    let staged = output.len() - *written < STEP;
+                    let raw = !empty && !block.closed.compressed;
+                    let pad = self.flushed && !last && self.n != 0;
+                    let mut w = self.writer(output, *written);
+                    if last && (raw || empty) {
+                        // ISLAST and ISEMPTY.
+                        w.put(2, 0b11);
+                    } else if pad {
+                        // An empty metadata block: ISLAST 0, MNIBBLES 0, a reserved bit, and MSKIPBYTES 0.
+                        w.put(6, 0b0110);
+                    }
+                    if last || pad {
+                        w.align();
+                    }
+                    let parts = w.parts();
+                    self.keep(parts, staged, written);
+                    if last {
+                        self.phase = Phase::Done;
+                        continue;
+                    }
+                    self.next_meta_block(areas, data);
+                    self.phase = Phase::Parse;
+                }
+                Phase::Done => {
+                    return if self.staged.0 < self.staged.1 {
+                        Need::Output
+                    } else {
+                        Need::Done
+                    };
+                }
+            }
+        }
+    }
+
+    /// Gives the stream header to the first bits of the stream. A stream of one meta-block that fits a window of 16
+    /// bits declares that window where the caller allows more: the header takes 1 bit, not 4 or 7, and a decoder
+    /// needs less memory. The encoder knows this before it writes the header, in one call and in a session.
+    fn put_window(&mut self, short: bool) {
+        if let Some(bits) = self.window.take() {
+            (self.acc, self.n) = window_header(if short { bits.min(16) } else { bits });
+        }
+    }
+
+    /// Starts the meta-block after the closed one.
+    fn next_meta_block(&mut self, areas: &mut Areas<'_>, data: impl InputBytes) {
+        let start = self.parse.pos;
+        let at = |pos: usize| {
+            if pos >= self.base {
+                data.byte(pos - self.base)
+            } else {
+                0
+            }
+        };
+        self.p1 = if start >= 1 { at(start - 1) } else { 0 };
+        self.p2 = if start >= 2 { at(start - 2) } else { 0 };
+        self.commands = 0;
+        self.saved_ring = self.parse.ring;
+        self.parse.meta_block();
+        self.builder = Builder::new(areas, start, self.p1, self.p2);
+    }
+}

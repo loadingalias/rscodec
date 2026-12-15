@@ -1,0 +1,9 @@
+host,build,operation,input,experiment,decoder,calls,cycles,instructions,branches,branch_misses,counter_running_pct
+xeon,native,one-call,citm_catalog-512-q2-w22,decoder_profile,burli,2097152,24674574648,110744902485,20271180406,55496402,100.00
+xeon,native,one-call,citm_catalog-512-q2-w22,decoder_profile,rscodec,2097152,25530090643,131505602343,26083016228,90187540,100.00
+xeon,native,one-call,citm_catalog-512-q2-w22,call_site_width,rscodec,2097152,24480350110,131219756823,26026336407,70276947,100.00
+xeon,native,one-call,citm_catalog-512-q2-w22,call_site_width,trial,2097152,25780519248,139262245737,27621060435,72875836,100.00
+xeon,native,one-call,citm_catalog-512-q2-w22,compile_time_width,rscodec,2097152,24058373103,129315808155,25648704359,69453487,100.00
+xeon,native,one-call,citm_catalog-512-q2-w22,compile_time_width,trial,2097152,25472238220,126527390465,24146753259,113653037,100.00
+xeon,native,one-call,citm_catalog-512-q2-w22,subtable_slice,rscodec,2097152,24064830710,128581605077,25503070870,69450550,100.00
+xeon,native,one-call,citm_catalog-512-q2-w22,subtable_slice,trial,2097152,25513327556,130583642850,26285174495,72055058,100.00

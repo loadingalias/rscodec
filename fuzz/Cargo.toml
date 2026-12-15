@@ -8,18 +8,53 @@ license = "Apache-2.0"
 [package.metadata]
 cargo-fuzz = true
 
+[features]
+default = ["json"]
+json = ["rscodec/json", "dep:serde_json", "dep:cc"]
+
 [dependencies]
+# Google's Brotli library is the independent decoder of the Brotli targets.
+brotlic = "=0.8.4"
 libfuzzer-sys = "=0.4.13"
-rscodec = { path = "..", features = ["json"] }
+rscodec = { path = "..", features = ["brotli", "zstd"] }
 # Compare correctly rounded floats and check overflow syntax before converting the number.
-serde_json = { version = "=1.0.154", features = ["float_roundtrip", "raw_value"] }
+serde_json = { optional = true, version = "=1.0.154", features = ["float_roundtrip", "raw_value"] }
+
+# libzstd is the independent decoder of `zstd_decode` and writes the frames of `zstd_frames`. `experimental` gives the
+# literal compression mode.
+zstd = { version = "=0.14.5", default-features = false, features = ["experimental"] }
 
 [build-dependencies]
-cc = "=1.11.1"
+cc = { optional = true, version = "=1.11.1" }
 
 [[bin]]
 name = "read"
 path = "fuzz_targets/read.rs"
+required-features = ["json"]
+doc = false
+bench = false
+
+[[bin]]
+name = "brotli_decode"
+path = "fuzz_targets/brotli_decode.rs"
+doc = false
+bench = false
+
+[[bin]]
+name = "brotli_encode"
+path = "fuzz_targets/brotli_encode.rs"
+doc = false
+bench = false
+
+[[bin]]
+name = "zstd_decode"
+path = "fuzz_targets/zstd_decode.rs"
+doc = false
+bench = false
+
+[[bin]]
+name = "zstd_frames"
+path = "fuzz_targets/zstd_frames.rs"
 doc = false
 bench = false
 
