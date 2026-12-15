@@ -863,6 +863,43 @@ The 295 repeated-input cases per build measure the same chunk on every call. The
 For repeated 4 KiB `ooffice` at quality 8, the shipped and native Xeon builds took 1.56% and 0.91% longer than `burli`.
 The Graviton4 builds took 8.23% and 9.08% less time than `burli`. The earlier shipped Graviton4 decoder took 2.94 times as long. [Distance-one match at the output limit](#brotli-copies-at-the-end-of-the-output)
 
+## Brotli Encoder Release Comparison at `1333c86`
+
+On 2026-12-15 the encoder won 1,382 of 1,392 cases, tied six, and lost four.
+No case took more than 5% longer than its rival. The four losses were one-call 1 MiB `xml` at qualities 4 and 5 on Xeon.
+The largest gap was 2.64% against mbrotli quality 6.
+
+Each of the 174 input and quality combinations ran in one call and in sessions at eight stack positions.
+The comparison used the fastest measured Rust rival that wrote no more bytes.
+At 512 B on `citm_catalog` and `ooffice`, every rival wrote more. These cases used the rival with the smallest output.
+A win required all eight medians to beat all eight rival medians. The percentage compares the two means.
+
+| Host | Build and raw timings | Wins / ties / losses in one call | Wins / ties / losses in sessions | Largest gap |
+| --- | --- | ---: | ---: | ---: |
+| Xeon 6975P-C | [shipped](results/c317-brotli-release-1333c86-xeon-shipped.csv) | 172 / 0 / 2 | 174 / 0 / 0 | +2.38% |
+| Xeon 6975P-C | [native](results/c317-brotli-release-1333c86-xeon-native.csv) | 171 / 1 / 2 | 174 / 0 / 0 | +2.64% |
+| Graviton4 | [shipped](results/c317-brotli-release-1333c86-graviton4-shipped.csv) | 170 / 4 / 0 | 173 / 1 / 0 | +0.14% |
+| Graviton4 | [native](results/c317-brotli-release-1333c86-graviton4-native.csv) | 174 / 0 / 0 | 174 / 0 / 0 | −2.66% |
+
+All 11,136 rscodec rows recorded zero allocations after setup.
+Of 101,706 streams, 11,073 changed. Rscodec, Google Brotli, mbrotli, and burli recovered every input.
+Fragmented encoding with a 63-byte output buffer gave the bytes of one call.
+Quality 4 gave the bytes of quality 5. All 174 totals stayed at or below the Google limits.
+Compared with `8c78a71`, 96 totals fell, 27 rose, and 51 stayed the same. The sum fell by 59,003 bytes.
+
+Smaller output changed the eligible rivals on `mozilla` and `sao`.
+For example, 1 MiB `mozilla` at quality 5 fell from 1,595,745 to 1,595,204 bytes.
+The mbrotli quality-6 session wrote 1,595,219 bytes. Its quality-7 session became the rival.
+No size change admitted a faster rival in the [screen of all qualities](results/c307-brotli-all-qualities-962a134.csv).
+
+Rscodec's own time increased by more than 5% in 104 comparisons with `8c78a71`, all on shipped Graviton4.
+The largest increase was 38.36% on 1 MiB `mozilla` sessions at quality 6.
+A separate check on that host alternated the old and new encoders in one process for nine rounds.
+The median time fell by 4.95% on that case and by 4.46% on one-call 1 MiB `sao` at quality 6.
+The cause of the difference between runs remains open. The release scores use the original eight positions.
+
+[All 1,392 case scores](results/c317-brotli-release-1333c86-scores.csv) · [Sizes and stream counts](results/c317-brotli-release-1333c86-sizes.csv) · [Previous release comparison](#brotli-encoder-release-comparison-at-8c78a71)
+
 ## Brotli Encoder Release Comparison at `8c78a71`
 
 The encoder ran the release method on Xeon 6975P-C and Graviton4, in the shipped build and with `-C target-cpu=native`.

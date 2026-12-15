@@ -48,9 +48,9 @@ The encoder uses portable Rust. On x86-64 and AArch64, it prefetches the table r
 
 | Target | Encoder evidence |
 | --- | --- |
-| macOS AArch64 | At `8c78a71`, M1 Pro passed the encoder tests with and without `std`, and two sessions past 4 GiB. |
+| macOS AArch64 | At `1333c86`, M1 Pro passed the encoder tests with and without `std`, and two sessions past 4 GiB. |
 | WebAssembly | In [CI at `716e524`](https://github.com/loadingalias/rscodec/actions/runs/48845354492), Wasmtime passed the 16 encoder tests on `wasm32-wasip1` with SIMD128 enabled and disabled. |
-| Linux x86-64 | At `8c78a71`, Xeon 6975P-C gave each stream of the release comparison its planned size, in the shipped and native builds. In CI at `716e524`, the 17 encoder tests passed with and without `std`. |
-| Linux AArch64 | At `8c78a71`, Graviton4 gave each stream of the release comparison its planned size, in the shipped and native builds. At `1ce9557`, it passed the 17 encoder tests with and without `std`. |
+| Linux x86-64 | At `1333c86`, Xeon 6975P-C gave each stream of the release comparison its planned size, in the shipped and native builds. In CI at `716e524`, the 17 encoder tests passed with and without `std`. |
+| Linux AArch64 | At `1333c86`, Graviton4 gave each stream of the release comparison its planned size, in the shipped and native builds. At `1ce9557`, it passed the 17 encoder tests with and without `std`. |
 
-At `8c78a71`, the shipped and native builds won 1,318 of 1,392 cases on both hosts. 17 cases took more than 5% longer than their rival. [Encoder comparison](../../benches/README.md#brotli-encoder-release-comparison-at-8c78a71)
+At `1333c86`, the shipped and native builds won 1,382 of 1,392 cases. No gap exceeded 5%. [Encoder comparison](../../benches/README.md#brotli-encoder-release-comparison-at-1333c86)
