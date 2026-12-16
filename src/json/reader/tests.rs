@@ -915,7 +915,12 @@ fn keys_compare_after_unescape() {
             }
         }
     }
-    for distinct in [r#"{"alg":1,"alh":2}"#, r#"{"a":1,"aa":2}"#, r#"{"é":1,"e":2}"#] {
+    for distinct in [
+        r#"{"alg":1,"alh":2}"#,
+        r#"{"a":1,"aa":2}"#,
+        r#"{"é":1,"e":2}"#,
+        r#"{"read_time":1,"r\u0065al_time":2}"#,
+    ] {
         assert_eq!(
             check(distinct.as_bytes(), &WIDE, Profile::Rfc8259, 4),
             Ok(()),

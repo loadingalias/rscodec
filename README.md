@@ -67,11 +67,18 @@ The release comparison for raw DEFLATE, gzip, and zlib remains open.
 
 ### Base64, Hex, and JSON
 
+#### JSON Small Objects
+
+The [native Linux comparison](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#json-small-objects) measured eight stack positions per operation.
+On Graviton4, typed JOSE reads took 14.2% less time than flexon. Both returned the same application values.
+On Xeon, the sparse-index visit tied sonic-rs. The mean time was 0.76% higher.
+rscodec visited tokens with zero heap allocations. sonic-rs built trees with 3,384 allocations per pass.
+
 #### JSON Keys After the Last Escape
 
-A [focused native check](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#json-keys-after-the-last-escape) measured the new reader at one stack position per host.
+A [focused native check](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#json-keys-after-the-last-escape) measured `4614f31` at one stack position per host.
 On long escaped keys with a shared prefix, throughput reached 5.78× the rate at `846b525` on Xeon and 6.53× on Graviton4.
-It beat the fastest tested rival in each of eight strict checks. The Xeon sparse index still took 8.0% longer than sonic-rs.
+It beat the fastest tested rival in each of eight strict checks.
 
 #### JSON at `4fdac36`
 

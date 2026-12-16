@@ -114,17 +114,6 @@ impl Key {
 }
 
 #[inline(always)]
-fn fold(bytes: &[u8]) -> u32 {
-    match bytes {
-        [] => 0,
-        [first, ..] => {
-            let len = bytes.len();
-            u32::from(*first) << 16 | u32::from(bytes[len / 2]) << 8 | u32::from(bytes[len - 1])
-        }
-    }
-}
-
-#[inline(always)]
 const fn mix([first, middle, last]: [[u8; 4]; 3]) -> u32 {
     u32::from_le_bytes(first) ^ u32::from_le_bytes(middle).rotate_left(11) ^ u32::from_le_bytes(last).rotate_left(22)
 }
@@ -132,22 +121,23 @@ const fn mix([first, middle, last]: [[u8; 4]; 3]) -> u32 {
 #[inline(always)]
 fn sample(key: &[u8]) -> u32 {
     let len = key.len();
-    let word = |start: usize| {
-        key.get(start..)
-            .and_then(<[u8]>::first_chunk)
-            .copied()
-            .unwrap_or_default()
-    };
-    match key.first_chunk() {
-        Some(&first) => mix([first, word(len / 2 - 2), word(len - 4)]),
-        None => fold(key),
+    if len <= 12 {
+        return match key {
+            [.., a, b, c, d] => u32::from_le_bytes([*a, *b, *c, *d]),
+            [a, b, c] => u32::from_le_bytes([*a, *b, *c, 0]),
+            [a, b] => u32::from(u16::from_le_bytes([*a, *b])),
+            [a] => u32::from(*a),
+            [] => 0,
+        };
     }
+    let word = |at: usize| key[at..].first_chunk().copied().expect("four bytes in each sample");
+    mix([word(0), word(len / 2 - 2), word(len - 4)])
 }
 
 // Copy only the parts of each decoded run that intersect a sample window.
 fn sample_escaped(mut raw: &[u8], decoded: usize) -> u32 {
     let mut words = [[0; 4]; 3];
-    // When the samples cover the whole key, decode once into the same twelve bytes.
+    // Decode short keys into the same twelve bytes before sampling the suffix.
     if let Some(key) = words.as_flattened_mut().get_mut(..decoded) {
         for (out, byte) in key.iter_mut().zip(string::bytes(raw)) {
             *out = byte;

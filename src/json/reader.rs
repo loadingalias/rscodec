@@ -442,9 +442,15 @@ impl<'a, 's> Reader<'a, 's> {
     }
 
     #[inline(always)]
-    fn expect(&mut self, kind: Kind) -> Result<usize, Error> {
+    fn expect(&mut self, expected: Kind) -> Result<usize, Error> {
+        if self.state == State::Value
+            && let Some(at) = self.peek()?
+            && kind(self.cursor.input()[at]) == Some(expected)
+        {
+            return Ok(at);
+        }
         match self.next_value()? {
-            (at, found) if found == kind => Ok(at),
+            (at, found) if found == expected => Ok(at),
             (at, _) => Err(Error::new(ErrorKind::Type, at)),
         }
     }

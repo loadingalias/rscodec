@@ -19,7 +19,9 @@ rscodec = { version = "0.1.0", features = ["json"] }
 
 The reader branches on input and uses public-data timing, except for a [secret string](#read-a-secret-string). Pass one document, its limits, a profile, scratch slots, and a closure to `json::read`.
 Use `reader.value().members()?` for an object or `.elements()?` for an array. Call `next()?` to read each item.
-Read a value with `str`, `number`, `bool`, or `null`. Use `kind` to inspect its type.
+When you know the field type, call `str`, `number`, `bool`, or `null` directly.
+For example, `value.str()` reports `ErrorKind::Type` at the start of a non-string value.
+If you accept several types, bind `mut value` and inspect `value.kind()?` before you read it.
 
 The reader validates skipped values and the remaining input when the closure succeeds.
 Returning early with `Ok` still rejects a duplicate key or trailing garbage. A caller error stops the read.
