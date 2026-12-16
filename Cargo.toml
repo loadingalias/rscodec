@@ -35,7 +35,7 @@ zstd = ["dep:rscrypto", "rscrypto/xxh64"]
 workspace = true
 
 [dependencies]
-rscrypto = { version = "0.13.0", default-features = false, optional = true }
+rscrypto = { version = "0.15.0", default-features = false, optional = true }
 
 [dev-dependencies]
 rscodec = { path = ".", default-features = false, features = ["base64", "brotli", "deflate", "gzip", "hex", "json", "zlib", "zstd"] }
