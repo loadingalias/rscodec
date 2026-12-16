@@ -19,7 +19,8 @@ With the default feature, `std`, rscrypto selects the fastest checksum kernel fo
 HTTP `deflate` is zlib, not raw DEFLATE. The zlib decoder refuses a raw DEFLATE stream with `ErrorKind::Header`.
 
 Each encoder holds about 650 KiB. With `std`, pass `Box::new_uninit()` to `Encoder::in_box` to construct it directly in your allocation.
-This fits a 2 MiB worker stack. Each decoder holds about 44 KiB.
+This fits a 2 MiB worker stack. `Box::new(Encoder::new(level))` can first build the encoder on the stack.
+If you use `Encoder::new`, allow space for the encoder and temporary values in your build. Each decoder holds about 44 KiB.
 Neither type allocates. Each call returns the `Progress` and the `Status` of `rscodec::stream`, so the loops of the [DEFLATE guide](deflate.md) also drive gzip and zlib.
 Both formats have public-data timing. The DEFLATE guide tells what that means for a body that mixes a secret with data that an attacker controls.
 

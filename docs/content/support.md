@@ -22,7 +22,14 @@ The Linux hosts last ran the `deflate` tests at `a9c187f`, before the main loop 
 At `f90bdad`, Xeon 6975P-C, on the BMI2 copies, and Graviton4 encoded the rotating chunks of the DEFLATE benchmarks at levels 1, 6, and 9, in one call and in 4 KiB pieces, and libdeflate decoded each stream to its input. M1 Pro ran the `deflate` tests at `f90bdad`.
 At `a0461e1`, Xeon and Graviton4 each ran the [level 6 and 9 comparison](../../benches/README.md#deflate-direct-reads-at-a0461e1) in both builds.
 Libdeflate decoded all 4,158 one-call raw streams per build. M1 Pro also checked fragmented calls and sync flushes.
-Only M1 Pro ran the `gzip` and `zlib` tests.
+
+M1 Pro ran the `gzip` and `zlib` tests with and without `std`.
+The x86-64 tests passed under Rosetta with and without AVX2 and BMI2.
+Wasmtime 51.0.0 ran seven [wrapper tests](../../tests/wrappers.rs) on `wasm32-wasip1` with and without SIMD128.
+Both WebAssembly builds passed these tests with and without `std`.
+The split test constructs each encoder by value on a 1 MiB WebAssembly stack. Stack use depends on the build.
+
+With `std`, use [direct construction in a box](gzip-and-zlib.md#encode-in-one-call) to keep the workspace off the stack.
 The lockfile selects rscrypto 0.15.0. The `gzip` feature uses CRC-32 and `zlib` uses Adler-32.
 With `std`, rscrypto selects the kernel for the CPU at run time. Without `std`, it uses only the target features of the build.
 
