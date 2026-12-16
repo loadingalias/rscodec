@@ -676,6 +676,93 @@ It used 0.1 seconds of warm-up and 0.3 seconds of measurement per row. Published
 The CSV gives each library's mean, minimum, and maximum across the eight medians, in nanoseconds per operation.
 The rival had the lowest mean among eligible libraries. [All 308 comparisons](results/e03f296.csv) · [Results and hosts](../README.md#benchmarks)
 
+## Check the JSON Comparisons
+
+Fetch and [verify the three large documents](data/README.md#fetched-files). Run the correctness checks without timing.
+
+```sh
+cargo test --locked --bench json -- '^json-'
+```
+
+At `48d75bd`, all 159 rows passed on macOS AArch64 and in each of the four Linux builds.
+The [benchmark](json.rs) uses 760 documents in ten classes and four generated objects.
+
+| Operation | Cases per build and host | Rows | What the harness checks |
+| --- | ---: | ---: | --- |
+| Token visit and tree reads | 10 | 60 | rscodec visits tokens. The harness reconstructs the tree outside the timer and compares each library's result with serde_json. |
+| Typed read | 5 | 25 | Each library returns the same [application fields](typed/mod.rs) for the 22 authentication documents. |
+| Write | 10 | 50 | Each writer starts with a prepared tree. serde_json reads the compact output and checks its value. |
+| Strict keys | 4 | 24 | All six readers accept three objects with unique keys. In [`repeat`](typed/strict.rs), a literal key repeats an escaped key. rscodec reports `Duplicate` at byte 272,385. |
+
+## JSON Comparison at `48d75bd`
+
+rscodec won 108 of 116 cases (93.1%) on 2026-12-16. The target was at least 105 wins.
+The largest time gap was +3.80%, within the 5% limit. The [earlier reader](#json-comparison-at-4fdac36) won 94 cases and exceeded the limit in 14.
+
+[All 116 scores with heap comparisons](results/json-48d75bd-scores.csv) · [All 5,088 medians and heap measurements](results/json-48d75bd-rows.csv) · [Reader migration](../docs/content/json.md#migrate-a-json-reader)
+
+| Wins–ties–losses | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Token visit against tree reads | 9–1–0 | 9–0–1 | 8–2–0 | 9–0–1 | 35–3–2 |
+| Typed read | 5–0–0 | 5–0–0 | 5–0–0 | 4–1–0 | 19–1–0 |
+| Write | 9–1–0 | 10–0–0 | 10–0–0 | 9–1–0 | 38–2–0 |
+| Strict keys | 4–0–0 | 4–0–0 | 4–0–0 | 4–0–0 | 16–0–0 |
+| All JSON | 27–2–0 | 28–0–1 | 27–2–0 | 26–2–1 | 108–6–2 |
+
+### Losses and Ties
+
+Each time is the mean of eight medians for one input class. The fastest eligible rival has the lowest mean in that case.
+The time ratio divides the rscodec mean by the rival mean. The gap is the percentage change from the rival mean.
+A positive gap means rscodec took more time.
+A win requires the highest rscodec median to beat the lowest rival median. Overlapping ranges tie.
+
+| Result | Linux build | Operation and input | rscodec | Fastest rival | Rival time | Gap |
+| --- | --- | --- | ---: | --- | ---: | ---: |
+| Loss | Xeon native | Visit `b1-sparse-index` | 1,096.40 µs | sonic-rs tree | 1,056.30 µs | +3.80% |
+| Loss | Graviton4 native | Visit `b2-rustc-diagnostics` | 401.77 µs | sonic-rs tree | 392.54 µs | +2.35% |
+| Tie | Graviton4 shipped | Visit `b2-rustc-diagnostics` | 395.50 µs | sonic-rs tree | 392.08 µs | +0.87% |
+| Tie | Xeon shipped | Visit `canada` | 2,162.82 µs | sonic-rs tree | 2,153.14 µs | +0.45% |
+| Tie | Xeon shipped | Write `citm_catalog` | 483.77 µs | flexon | 483.17 µs | +0.13% |
+| Tie | Graviton4 native | Write `canada` | 2,533.58 µs | flexon | 2,567.46 µs | −1.32% |
+| Tie | Graviton4 shipped | Visit `citm_catalog` | 846.95 µs | sonic-rs tree | 859.27 µs | −1.43% |
+| Tie | Graviton4 native | Typed `a2-jose-header` | 893.69 ns | flexon | 1,017.47 ns | −12.17% |
+
+The native Graviton4 JOSE read took 1,063.94 ns at stack offset 2,560 and 868.79–870.49 ns at the other seven positions.
+The flexon range was 1,016.03–1,020.48 ns. All positions count, including the slowest.
+The [two earlier native cases](#json-small-objects) used a separate run. No case ran again to change its score.
+
+### Storage and Work
+
+The [heap counter](common/mod.rs) measures one call after setup. It excludes retained buffers and prepared trees.
+rscodec used fewer allocations than the fastest rival in 62 cases and less peak heap in 58. Each other comparison was equal for that measure.
+
+| Operation | Caller storage for rscodec | rscodec allocations / peak bytes | Fastest rival allocations / peak bytes |
+| --- | --- | ---: | ---: |
+| Token visit against tree reads | 4,096 slots and 1 MiB for strings | 0 / 0 | 12–3,384 / 819–24,453,219 |
+| Typed read | 64 slots | 0–57 / 0–2,880 | 0–61 / 0–51,810 |
+| Write | Output slice per class | 0 / 0 | 0 / 0 |
+| Strict keys | 1,026 slots (16,416 bytes) | 0 / 0 | 1–2,049 / 51,208–831,252 |
+
+The token visitor decodes strings and converts numbers. Its rivals build trees. Only typed reads compare the same application fields.
+Typed results include application allocations for lists and owned strings. The codec itself uses caller storage.
+The strict checks use the [same four objects and rival implementations](#json-comparison-at-4fdac36) as the earlier comparison.
+Each strict rival builds a `HashSet` per call. rscodec checks decoded keys in the caller's slots.
+On the three long-key inputs, the mean time ratios ranged from 0.474 to 0.633. The [comparison bound](../docs/content/json.md#set-the-limits) still applies.
+
+### Linux Measurement Method
+
+Each build used [the locked dependencies](../Cargo.lock) and `nightly-2026-11-02`. The shipped build used default target features.
+The native build added `-C target-cpu=native`. Each ran on CPU 3 of a separate Xeon 6975P-C (`c8i.xlarge`) or Graviton4 (`c8g.xlarge`).
+Each host verified the [input hashes](data/corpora.sha256) and ran the [correctness checks](#check-the-json-comparisons) before timing.
+
+rscodec used `Rfc8259` for all reads. The rivals were serde_json 1.0.154, sonic-rs 0.5.11, simd-json 0.19.0 and flexon 0.4.9.
+jiter 0.19.0 also competed in tree reads and strict checks. The simd-json reads include copying input into a reusable buffer.
+
+Each of eight processes ran all 159 rows with address randomization off. Environment padding moved the initial stack address by 512 bytes per process.
+The rows record that address modulo 4,096. Each process used a separate Criterion output directory.
+The [JSON benchmark](json.rs) used the filter `^json-` and `--sample-size 10 --warm-up-time 0.1 --measurement-time 0.3 --nresamples 1000 --noplot`.
+The ten samples reproduced each recorded median. The comparison excludes the separate floating-point groups.
+
 ## JSON Small Objects
 
 For keys of up to 12 decoded bytes, the reader samples the last four bytes or the whole key if shorter.
@@ -868,7 +955,7 @@ The first command returned an error for five unsupported lengths. The second com
 
 | Owner | What the measurements show |
 | --- | --- |
-| JSON reader | The [native Xeon sparse-index visit](#json-small-objects) tied sonic-rs. Its mean time was 0.76% higher. [Earlier comparison](#json-comparison-at-4fdac36) |
+| JSON reader | [Two native token visits](#json-comparison-at-48d75bd) took longer than sonic-rs tree reads. The gaps were 3.80% on Xeon for the sparse index and 2.35% on Graviton4 for diagnostics. The timings leave the causes open. |
 | Hex kernels | The shipped Xeon decoder now wins all 12 cases. The 16-byte encoder still trails const-hex. On Graviton4, 256-byte encode used the same loop instructions in both builds. The cycle difference remains unexplained. |
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
 | Float writer | The random `f64` print times overlapped those of zmij on both Xeon builds at `34ec4e1`. The native time ratio fell from 1.054 to 1.014. |

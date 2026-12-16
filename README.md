@@ -69,29 +69,25 @@ The full release comparison for raw DEFLATE, gzip, and zlib remains open.
 
 ### Base64, Hex, and JSON
 
-#### JSON Small Objects
+#### JSON at `48d75bd`
 
-The [native Linux comparison](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#json-small-objects) measured eight stack positions per operation.
-On Graviton4, typed JOSE reads took 14.2% less time than flexon. Both returned the same application values.
-On Xeon, the sparse-index visit tied sonic-rs. The mean time was 0.76% higher.
-rscodec visited tokens with zero heap allocations. sonic-rs built trees with 3,384 allocations per pass.
+The [Linux comparison](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#json-comparison-at-48d75bd) measured the unreleased reader and writer on Xeon and Graviton4.
+rscodec won 108 of 116 cases (93.1%), tied six and lost two. No mean exceeded the fastest rival's mean by more than 5%.
 
-#### JSON Keys After the Last Escape
+| Operation | Wins | Ties | Losses |
+| --- | ---: | ---: | ---: |
+| Visit tokens against tree construction | 35 | 3 | 2 |
+| Read the same typed fields | 19 | 1 | 0 |
+| Write compact JSON | 38 | 2 | 0 |
+| Check decoded keys for duplicates | 16 | 0 | 0 |
 
-A [focused native check](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#json-keys-after-the-last-escape) measured `4614f31` at one stack position per host.
-On long escaped keys with a shared prefix, throughput reached 5.78× the rate at `846b525` on Xeon and 6.53× on Graviton4.
-It beat the fastest tested rival in each of eight strict checks.
+Both losses were to sonic-rs in native builds. The Cargo sparse-index visit took 3.80% more time on Xeon.
+The compiler diagnostics visit took 2.35% more time on Graviton4.
+rscodec allocated nothing during either visit. The sonic-rs trees took 3,384 and 1,029 allocations per input class, respectively.
 
-#### JSON at `4fdac36`
-
-On 2026-12-16, rscodec won 90 of the 100 repeated JSON comparisons, tied five and lost five.
-The native Xeon sparse-index read and native Graviton4 typed JOSE read exceeded the fastest rival's time by 6.4% and 6.7%.
-The general read compares a token visit with tree construction.
-
-In 16 additional checks of decoded key uniqueness, rscodec won four, tied one and lost 11.
-It won all four short-key cases. Long escaped keys with a shared prefix took up to 4.10 times the fastest rival's time.
-The strict reader reused 16,416 bytes of caller storage and allocated nothing during the call.
-[All 116 JSON comparisons and memory costs](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#json-comparison-at-4fdac36)
+Before [migrating a reader](https://github.com/loadingalias/rscodec/blob/main/docs/content/json.md#migrate-a-json-reader), check how your application handles duplicate keys.
+Both profiles reject repeated decoded keys, even in skipped objects. Only the strict comparisons require every rival to do this.
+[All 116 time and heap comparisons](https://github.com/loadingalias/rscodec/blob/main/benches/results/json-48d75bd-scores.csv)
 
 #### Results Through 2026-12-15
 

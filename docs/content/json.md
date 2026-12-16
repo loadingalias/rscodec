@@ -7,13 +7,24 @@ rscodec = { version = "0.1.0", features = ["json"] }
 
 ## Migrate a JSON Reader
 
+Check the duplicate policy first. Both [profiles](#select-the-profile) reject repeated decoded keys, including keys in skipped objects.
+Keep the existing reader if callers need every occurrence or depend on the last value.
+The [Linux measurements](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#json-comparison-at-48d75bd) cover the source at `48d75bd`.
+The [bound on duplicate comparisons](#set-the-limits) came after release 0.1.0.
+
 1. Frame each document before parsing. For JSON Lines, pass one record at a time.
-2. Use [typed reads](#read-a-document) for known fields or [tokens](#read-the-tokens) to keep input order.
-3. Check the duplicate policy. Both [profiles](#select-the-profile) reject `{"x":1,"\u0078":2}`, even inside a skipped object.
-   A reader that keeps the last value or returns both keys accepts different input.
-4. Keep [number text](#read-numbers) with `Number::as_str()` when the spelling or scale matters.
-   The writer cannot replay arbitrary number text or raw JSON.
-5. Set [limits](#set-the-limits) and reuse [scratch](#size-the-scratch) across documents. Commit results only after the complete read succeeds.
+2. Use [typed reads](#read-a-document) for known fields or [tokens](#read-the-tokens) for input order. Neither reader builds a tree.
+3. Set all six [limits](#set-the-limits). Reuse the [slots](#size-the-scratch) and string buffer across documents.
+4. Compare application values, error kinds and byte offsets with the existing reader. Include the cases below.
+5. Commit results only after the full read succeeds. A late error can invalidate earlier callbacks.
+
+| Input or requirement | What to check |
+| --- | --- |
+| `{"x":1,"\u0078":2}` | `Duplicate` at byte 7, the opening quote of the second key. |
+| `{"a":{"x":1,"x":2}}` | `Duplicate` at byte 12, even if the decoder skips the inner object. |
+| Exact decimals | Use `Rfc8259` and [check the number type](#read-numbers). For `1.50`, `as_str()` preserves the spelling and `to_decimal()` gives 150 × 10⁻². `to_i64()` returns `Type`. |
+| Public SHA-256 digest | [Decode into 32 bytes](#decode-a-public-digest) and check the returned length. Accept escaped lowercase digits. Reject uppercase digits, invalid digits and incorrect lengths. |
+| Signed input | Keep the original bytes for signature verification. The [writer](#write-a-document) cannot replay arbitrary number text or raw JSON. |
 
 ## Read a Document
 
