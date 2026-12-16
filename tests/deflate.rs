@@ -380,6 +380,32 @@ fn a_reused_encoder_gives_the_bytes_of_a_new_one() {
 }
 
 #[test]
+fn a_prefix_across_a_sync_flush_keeps_the_same_match_after_an_input_split() {
+    // ABC at zero goes out of reach. ABCD straddles the flush. XAB competes with the second ABCD.
+    let mut input: Vec<_> = (0..=u8::MAX).map(|x| x.wrapping_mul(37)).cycle().take(32_768).collect();
+    input[..4].copy_from_slice(b"ABC!");
+    input.extend_from_slice(b"ABCD!XAB?XABCDE");
+    input.resize(32_769 + 16_384, 0);
+    let (head, tail) = input.split_at(32_769);
+
+    for level in [Level::L6, Level::L9] {
+        let mut encoder = boxed_encoder(level);
+        let mut encode = |piece| {
+            encoder.reset(level);
+            let mut out = vec![0; 65_536];
+            let p = encoder.encode(head, &mut out, Flush::Sync);
+            assert_eq!((p.read, p.status), (head.len(), Status::Input));
+            out.truncate(p.written);
+            out.extend(encode_session(&mut encoder, tail, piece, 257));
+            out
+        };
+        let once = encode(tail.len());
+        assert!(encode(1) == once, "{level:?}");
+        assert!(decode_once(&once, input.len()).unwrap() == input);
+    }
+}
+
+#[test]
 fn a_sync_flush_gives_a_decoder_all_of_the_input_so_far() {
     let input = words(50_000, 17);
     for level in LEVELS {
