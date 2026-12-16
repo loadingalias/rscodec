@@ -3534,6 +3534,31 @@ Only native Graviton4, 64 KiB `citm_catalog` at level 6, missed the limit.
 Its mean was 110.24 µs against 101.22 µs for sirocco level 7, a gap of 8.91%.
 The two encoders wrote 32,151 and 31,787 bytes across 16 chunks, respectively.
 
+### DEFLATE Wide Index Updates on Graviton4
+
+The wide parser reads four overlapping words from seven bytes inside a match.
+The direct version reads offsets 0, 1, 2, and 3 explicitly. It writes in position order to preserve the chain when hashes collide.
+The fixed version uses the same constant shift for the full table and reads one position at a time.
+
+On 2026-12-16 each version ran once at one stack position on CPU 3 of a separate Graviton4 `c8g.xlarge`.
+Each native build used the same Criterion settings as the prefix window check.
+The [42 rows](results/c312-deflate-wide-graviton4-native.csv) cover sixteen 64 KiB `citm_catalog` chunks.
+Each gap compares the median time per chunk with the fastest eligible Rust rival in the same process.
+
+| Version | Level 6 | Gap to sirocco 7 | Level 9 | Gap to zlib-rs 6 |
+| --- | ---: | ---: | ---: | ---: |
+| Array at `f6ff792` | 164.12 µs | +62.56% | 185.06 µs | +25.62% |
+| Fixed shift | 103.02 µs | +2.01% | 125.20 µs | −14.79% |
+| Direct reads | 92.06 µs | −8.83% | 113.79 µs | −22.73% |
+
+Every version wrote 32,151 bytes at level 6 and 28,385 at level 9. Each used zero heap after setup.
+Sirocco 7 wrote 31,787 bytes. Sirocco 9 wrote 11 bytes more than rscodec level 9, so it did not qualify.
+The direct reads met the time limit in this check. The eight-position comparison above still applies only to its listed revisions.
+
+On M1 Pro, both alternatives reproduced all 4,158 raw streams from `f6ff792`. Libdeflate decoded each stream. Fragmented calls matched one call.
+Each version passed 300 boundary checks on `sao` after a narrow header and on `citm_catalog`.
+The gzip and zlib payloads matched raw DEFLATE at both levels, including across sync flushes.
+
 ## Compact DEFLATE Match Positions
 
 The prototype stores binary match positions in 16 bits. Each 32 KiB of input updates the active positions.

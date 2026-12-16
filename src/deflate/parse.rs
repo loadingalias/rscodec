@@ -775,23 +775,26 @@ impl Matcher {
     #[inline(always)]
     fn insert_span(&mut self, data: &[u8], from: usize, to: usize, shift: u32) {
         let mut value = self.value(from);
-        let mut hashes = data[from..to + 3]
-            .array_windows::<4>()
-            .map(|seq| hash(u32::from_le_bytes(*seq), shift));
         let mut put = |h| {
             self.prev[value as usize & (WINDOW - 1)] = link(value, self.head.wide(h));
             self.head.set_wide(h, value);
             value = value.wrapping_add(1);
         };
-        // Hash four positions independently. Insert in order because two can share a chain.
-        while hashes.len() >= 4 {
-            let group = [(); 4].map(|()| hashes.next().expect("four hashes remain"));
-            for h in group {
-                put(h);
-            }
+        // Four overlapping words span seven bytes. Keep the writes in order when hashes collide.
+        let mut bytes = &data[from..to + 3];
+        while let Some(group) = bytes.first_chunk::<7>() {
+            let a = hash(load32(group, 0), shift);
+            let b = hash(load32(group, 1), shift);
+            let c = hash(load32(group, 2), shift);
+            let d = hash(load32(group, 3), shift);
+            put(a);
+            put(b);
+            put(c);
+            put(d);
+            bytes = &bytes[4..];
         }
-        for h in hashes {
-            put(h);
+        for seq in bytes.array_windows::<4>() {
+            put(hash(u32::from_le_bytes(*seq), shift));
         }
     }
 

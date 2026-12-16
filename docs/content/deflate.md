@@ -55,9 +55,8 @@ To encode the next stream, call `reset` with its level. Reuse the same workspace
 ## Reproduce Compressed Bytes
 
 For a fixed encoder revision, input, level, and flush points, the input and output buffer sizes do not change the compressed bytes.
-At levels 6 and 9, this unreleased encoder can take a three-byte match or a longer match one byte later.
-It now takes the longer match even when it has a greater distance.
-Raw DEFLATE, gzip, and zlib can give different bytes from revisions `a0bfc84` and `833fe0e` for the same input.
+At levels 6 and 9, this unreleased encoder prefers a longer match one byte later over a three-byte match.
+This can change raw DEFLATE, gzip, and zlib bytes for the same input compared with revisions `a404e07` and `833fe0e`.
 
 To reproduce stored bytes, keep the encoder revision, level, and flush points with the original input.
 After an upgrade, compute each strong HTTP entity tag from the new encoded representation.
@@ -118,7 +117,7 @@ fn main() -> Result<(), rscodec::deflate::Error> {
 }
 ```
 
-The stream depends only on the input, the level, and the flush points. Each split of the input and each output size give the same bytes. Without a sync flush, they are the bytes of one call, so two encodes of one body at one level give equal bytes.
+Without a sync flush, the session produces the same bytes as one call with `Flush::Finish`.
 The work of a call is linear in the lengths of its input and output.
 
 ## Decode in One Call
