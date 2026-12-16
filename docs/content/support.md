@@ -3,40 +3,72 @@
 rscodec 0.1.0 requires Rust 1.101. The tested toolchain is `nightly-2026-11-02`.
 The lib uses no unstable Rust features. Before v1.0, minor releases can change (likely, will change) the API.
 
-`base64`, `brotli`, `deflate`, `hex`, and `json` are independent. `gzip` and `zlib` each turn on `deflate`. The default enables only `std`.
+`base64`, `brotli`, `deflate`, `hex`, `json`, and `zstd` are independent codec features. `gzip` and `zlib` each turn on `deflate`. The default enables only `std`.
 With default features disabled, the library uses only `core`. All codecs use caller-owned storage.
 
-| Target        | Run evidence                                                                                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Linux x86_64  | Xeon 6975P-C ran the portable and supported x86 kernels with and without `std` at `ea85a8e`, including AVX2 and AVX-512. Its default build also passed the secret-path checks. |
-| Linux AArch64 | Graviton4 ran base64, hex, and JSON with and without `std` at `ea85a8e`. Its default and native builds also passed the secret-path checks.                                     |
-| macOS AArch64 | M1 Pro ran the default and core-only test suites. The JSON reader also had differential fuzz runs on the Neon kernel.                                                          |
-| Windows x64   | Native tests at `7074899` passed with and without `std`, including the JSON number-run test and doctests.                                                                      |
-| Windows ARM64 | Cobalt 100 ran the tests with and without `std` at `ea85a8e`, with the DIT probe. A Windows CPU without DIT has no run evidence.                                               |
-| WebAssembly   | Wasmtime ran the WASI tests with SIMD128 enabled and disabled in [CI at `51b7280`](https://github.com/loadingalias/rscodec/actions/runs/46100650431).                          |
-
-The table lists the targets with run evidence. The `deflate` encoder is portable code. The decoder is portable code apart from two kernels.
-On little-endian AArch64, an assembly kernel decodes the main loop of each block with a dynamic code. Fixed-code blocks use the portable loop.
-On x86_64 with BMI2 and SSSE3, an assembly kernel decodes the main loop of each block. On x86_64, a CPU with BMI2 runs a copy of the encoder loops compiled for BMI2.
-A CPU with BMI2 and SSSE3 also runs the decoder loops in such a copy. Without `std`, the decoder copy and the x86_64 kernel need a build that enables BMI2 and SSSE3.
-At `8b31609`, M1 Pro passed the `deflate` and wrapper tests with the AArch64 kernel. Graviton4 decoded the chunks of 13 benchmark rotations with it.
-At `80ef37c`, Graviton4 passed all tests with and without `std`. The DEFLATE fuzz target compared the kernel with the checked loops on 3,239,923 inputs, with no failure.
-AddressSanitizer does not check the memory accesses inside the kernel, and Miri cannot run it. [Fuzz run](../../fuzz/README.md#raw-deflate)
-At `13d59c3`, the x86_64 kernel also decodes fixed-code blocks. Xeon 6975P-C passed all tests with and without `std` with it.
-The DEFLATE fuzz target compared that kernel with the checked loops on 2,724,831 inputs, with no failure. At `7dea0c4`, the kernel for dynamic codes alone passed the same checks.
-At `38bc624`, M1 Pro ran the `deflate` tests. Xeon 6975P-C, on the BMI2 copy, and Graviton4 decoded each input of the DEFLATE benchmarks to its bytes, in one call and with `decode_at`.
-The Linux hosts last ran the `deflate` tests at `a9c187f`, before the main loop without bounds checks.
-At `f90bdad`, Xeon 6975P-C, on the BMI2 copies, and Graviton4 encoded the rotating chunks of the DEFLATE benchmarks at levels 1, 6, and 9, in one call and in 4 KiB pieces, and libdeflate decoded each stream to its input. M1 Pro ran the `deflate` tests at `f90bdad`.
-M1 Pro ran the `gzip` and `zlib` tests with rscrypto 0.14.0.
-That release is the first with the CRC-32 and Adler-32 changes that the wrapper measurements use.
-With `std`, rscrypto selects the kernel for the CPU at run time. Without `std`, it uses the target features of the build.
-
-On Linux x86-64, the experimental DEFLATE decoder matched its checked loops on 630,219 fuzz inputs under AddressSanitizer. Miri also passed the Rust checks of all 18 DEFLATE integration tests on decoder `d339b62`. [Run scope and fuzz seeds](../../fuzz/README.md#raw-deflate)
-
-On the small raw, gzip, and zlib inputs, seven of 18 Xeon cases exceeded 5%. All 18 Graviton4 cases stayed within 5%. [Eight-position comparison](../../benches/README.md#small-deflate-streams-on-linux)
+| Target        | Run evidence                                                                                                                                                                                                                                                    |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Linux x86_64  | Xeon 6975P-C ran the portable and supported x86 kernels with and without `std` at `ea85a8e`, including AVX2 and AVX-512. Its default build also passed the secret-path checks. At `c4a07d2`, the JSON reader had a differential fuzz run on the AVX-512 kernel. |
+| Linux AArch64 | Graviton4 ran base64, hex, and JSON with and without `std` at `ea85a8e`. Its default and native builds also passed the secret-path checks. At `c4a07d2`, the JSON reader had a differential fuzz run on the Neon kernel with polynomial multiply.               |
+| macOS AArch64 | M1 Pro ran the default and core-only test suites. The JSON reader also had differential fuzz runs on the Neon kernel.                                                                                                                                           |
+| Windows x64   | Native tests at `7074899` passed with and without `std`, including the JSON number-run test and doctests.                                                                                                                                                       |
+| Windows ARM64 | Cobalt 100 ran the tests with and without `std` at `ea85a8e`, with the DIT probe. A Windows CPU without DIT has no run evidence.                                                                                                                                |
+| WebAssembly   | Wasmtime ran the WASI tests with SIMD128 enabled and disabled in [CI at `51b7280`](https://github.com/loadingalias/rscodec/actions/runs/46100650431).                                                                                                           |
 
 The JSON reader selects SWAR (word-at-a-time scalar code), AVX2, AVX-512, Neon, Neon w/ polynomial multiply, or SIMD128.
 The base64 and hex guide lists the kernels and hardware limits for secret data. [Base64 and hex](base64-and-hex.md#timing-evidence)
+
+## DEFLATE, gzip, and zlib
+
+The decoder uses an assembly loop for dynamic codes on little-endian AArch64. Fixed codes use the Rust loop.
+On x86-64 with BMI2 and SSSE3, the decoder uses assembly for both kinds of codes.
+The encoder uses Rust and selects a BMI2 loop on x86-64 CPUs with BMI2.
+Without `std`, the x86-64 loops require the corresponding target features at build time.
+
+| Target | Decoder evidence |
+| --- | --- |
+| macOS AArch64 | At `8b31609`, M1 Pro passed the DEFLATE and wrapper tests with the dynamic loop. |
+| Linux AArch64 | At `80ef37c`, Graviton4 passed the tests with and without `std`. The fuzz target compared 3,239,923 inputs with the checked loops. |
+| Linux x86-64 | At `13d59c3`, Xeon 6975P-C passed the tests with and without `std`. The fuzz target compared 2,724,831 inputs with the checked loops. |
+
+Neither run found a difference. AddressSanitizer cannot check memory accesses inside the assembly loops. Miri cannot run these loops.
+At `d339b62`, Miri passed the Rust checks of all 18 DEFLATE integration tests on Linux x86-64.
+The earlier Rust decoder matched its checked loops on 630,219 fuzz inputs. [Run scope and seeds](../../fuzz/README.md#raw-deflate)
+
+At `8365be2`, seven of 18 small raw, gzip, and zlib cases exceeded the 5% limit on Xeon.
+All 18 met the limit on Graviton4. These results precede both assembly loops. [Eight-position comparison](../../benches/README.md#small-deflate-streams-on-linux)
+
+At `f90bdad`, Xeon and Graviton4 encoded rotating chunks at levels 1, 6, and 9 in one call and in 4 KiB pieces.
+Libdeflate decoded every stream to its input. M1 Pro passed the DEFLATE tests.
+At `a0461e1`, Xeon and Graviton4 each ran the [level 6 and 9 comparison](../../benches/README.md#deflate-direct-reads-at-a0461e1) in both builds.
+Libdeflate decoded all 4,158 one-call raw streams per build. M1 Pro also checked fragmented calls and sync flushes.
+
+M1 Pro ran the `gzip` and `zlib` tests with and without `std`.
+The x86-64 tests passed under Rosetta with and without AVX2 and BMI2.
+Wasmtime 51.0.0 ran seven [wrapper tests](../../tests/wrappers.rs) on `wasm32-wasip1` with and without SIMD128.
+Both WebAssembly builds passed these tests with and without `std`.
+The split test constructs each encoder by value on a 1 MiB WebAssembly stack. Stack use depends on the build.
+
+With `std`, use [direct construction in a box](gzip-and-zlib.md#encode-in-one-call) to keep the workspace off the stack.
+The lockfile selects rscrypto 0.15.0. The `gzip` feature uses CRC-32 and `zlib` uses Adler-32.
+With `std`, rscrypto selects the kernel for the CPU at run time. Without `std`, it uses only the target features of the build.
+
+## Zstandard Archive Decoder
+
+The `zstd` leaf uses rscrypto's `xxh64` leaf for its checksum. It works with or without `std`. [Archive guide](zstd.md)
+The decoder is portable Rust with assembly kernels for its sequence loop and its four-stream Huffman loops.
+The kernels run on AArch64 and on x86-64 CPUs with BMI2. Without `std`, an x86-64 build uses them only when it enables BMI2.
+
+| Target | Decoder evidence |
+| --- | --- |
+| macOS AArch64 | At `8f2aa0c`, M1 Pro passed all 19 Zstd tests with and without `std`. They cover both dictionary formats, one-byte buffers, and work limits for raw blocks and checksums. |
+| macOS x86-64 under Rosetta | At `8f2aa0c`, all 19 Zstd tests passed with and without `ROSETTA_ADVERTISE_AVX=1`. These runs check correctness only. |
+| Linux x86-64 | At `8f2aa0c`, Xeon 6975P-C passed all 19 tests on the BMI2 kernels and, without `std`, on the portable code. Two fuzz targets compared 5,951,567 frames and 82,695 generated bodies with libzstd 1.6.0. |
+| Linux AArch64 | At `8f2aa0c`, Graviton4 passed all 19 tests with and without `std`. The same fuzz targets checked 7,150,034 frames and 212,826 generated bodies. |
+
+On Linux, both builds met the 5% limit against the fastest Rust rival in all 1,856 cells.
+On macOS 15.8.3, both virtual Apple M1 runners passed the 19 tests and met the same limit in all 928 cells.
+The archive decoder used no heap after setup in all 22,272 measured rscodec rows. HTTP encoding remains open. [Zstandard release comparison](../../benches/README.md#zstandard-release-comparison-at-8f2aa0c)
 
 ## Brotli Decoder
 
@@ -48,12 +80,12 @@ Without `std`, the build target selects that loop. [Decoder guide](brotli.md)
 | --- | --- |
 | macOS AArch64 | M1 Pro passed all 18 Brotli tests with and without `std`, including the work limit on a stored stream. |
 | macOS x86-64 under Rosetta | At `999711f`, all 135 decodes of the 45 Google vectors matched the expected bytes. Progress matched `d035b60` across 163,695 calls. |
-| Linux x86-64 | Xeon 6975P-C matched 37,914 fragmented calls on 45 Google vectors and 6,570 stored-stream boundary checks. At `d311e85`, all 18 Brotli tests passed with and without `std`. |
-| Linux AArch64 | At `d311e85`, Graviton4 passed all 18 Brotli tests with and without `std`. |
+| Linux x86-64 | Xeon 6975P-C matched 37,914 fragmented calls on 45 Google vectors and 6,570 stored-stream boundary checks. On 2026-12-15, all 18 Brotli tests passed with and without `std`. |
+| Linux AArch64 | On 2026-12-15, Graviton4 passed all 18 Brotli tests with and without `std`. |
 | Windows x64 | Xeon passed the 14 Brotli tests at `92f4224` and decoded the rotating benchmark streams in one call and in sessions. |
 
-At `d311e85`, the shipped and native Xeon builds won 566 and 567 of the 580 rotating cases. Both Graviton4 builds won 579.
-Every rotating mean stayed within the 5% limit. On repeated inputs, six shipped and four native Xeon cases exceeded 5%. Both Graviton4 builds won all 295 repeated cases. [Full comparison and raw measurements](../../benches/README.md#brotli-release-comparison-at-d311e85)
+On 2026-12-15, the decoder won 2,316 of 2,320 rotating cases, including all 1,160 sessions.
+All 2,320 rotating cases and 1,180 repeated inputs met the 5% limit. [Full comparison and raw measurements](../../benches/README.md#brotli-decoder-with-inlined-table-writes)
 
 ## Brotli Encoder
 
@@ -61,9 +93,9 @@ The encoder uses portable Rust. On x86-64 and AArch64, it prefetches the table r
 
 | Target | Encoder evidence |
 | --- | --- |
-| macOS AArch64 | At `8c78a71`, M1 Pro passed the encoder tests with and without `std`, and two sessions past 4 GiB. |
+| macOS AArch64 | At `1333c86`, M1 Pro passed the encoder tests with and without `std`, and two sessions past 4 GiB. |
 | WebAssembly | In [CI at `716e524`](https://github.com/loadingalias/rscodec/actions/runs/48845354492), Wasmtime passed the 16 encoder tests on `wasm32-wasip1` with SIMD128 enabled and disabled. |
-| Linux x86-64 | At `8c78a71`, Xeon 6975P-C gave each stream of the release comparison its planned size, in the shipped and native builds. In CI at `716e524`, the 17 encoder tests passed with and without `std`. |
-| Linux AArch64 | At `8c78a71`, Graviton4 gave each stream of the release comparison its planned size, in the shipped and native builds. At `1ce9557`, it passed the 17 encoder tests with and without `std`. |
+| Linux x86-64 | At `1333c86`, Xeon 6975P-C gave each stream of the release comparison its planned size, in the shipped and native builds. In CI at `716e524`, the 17 encoder tests passed with and without `std`. |
+| Linux AArch64 | At `1333c86`, Graviton4 gave each stream of the release comparison its planned size, in the shipped and native builds. At `1ce9557`, it passed the 17 encoder tests with and without `std`. |
 
-At `8c78a71`, the shipped and native builds won 1,318 of 1,392 cases on both hosts. 17 cases took more than 5% longer than their rival. [Encoder comparison](../../benches/README.md#brotli-encoder-release-comparison-at-8c78a71)
+At `1333c86`, the shipped and native builds won 1,382 of 1,392 cases. No gap exceeded 5%. [Encoder comparison](../../benches/README.md#brotli-encoder-release-comparison-at-1333c86)

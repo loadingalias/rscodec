@@ -721,6 +721,10 @@ impl Builder {
 
     /// Chooses the maps after the first window or starts counting the deferred model.
     pub(super) fn decide(&mut self, areas: &mut Areas<'_>, later: usize) {
+        // After the first window, require a larger saving to pay for another distance tree.
+        for splitter in &mut self.distance {
+            splitter.threshold = bits(160);
+        }
         self.race_distances(areas, later);
         if self.model_state == ModelState::Deferred {
             self.literal[2] = Splitter::new(&mut areas.literal[2], CONTEXTS[2], 256, 512, bits(400));
@@ -1103,6 +1107,9 @@ impl Builder {
             }
             let area = &mut areas.distance[k];
             let count = self.distance[k].finish(area);
+            if self.distance_running == 1 << k {
+                return (*params, Source::Candidate(k), self.distance_extra[k]);
+            }
             let split = self.distance[k].split(area);
             let bits = distance_bits(
                 &split,

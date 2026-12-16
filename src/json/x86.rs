@@ -4,7 +4,7 @@ use super::{
     block::{self, Block, Carry, Classes},
     simd,
 };
-use crate::vector::x86::{any_byte, load_masked, load16, load32};
+use crate::vector::x86::{any_byte, load_masked, load16, load32, load64};
 
 #[inline(never)]
 /// # Safety
@@ -54,7 +54,10 @@ pub(super) fn avx2<const SECRET: bool>(input: &[u8], start: usize, carry: Carry)
 #[target_feature(enable = "avx512bw,avx512vl,avx512vbmi2,pclmulqdq,bmi1,bmi2")]
 pub(super) fn avx512<const SECRET: bool>(input: &[u8], start: usize, carry: Carry) -> Block {
     let (bytes, before) = (&input[start..], block::before(input, start));
-    let input = load_masked(bytes, _mm512_set1_epi8(b' '.cast_signed()));
+    let input = match bytes.first_chunk() {
+        Some(bytes) => load64::<0, 64>(bytes),
+        None => load_masked(bytes, _mm512_set1_epi8(b' '.cast_signed())),
+    };
     let table = |table: &[u8; 16]| _mm512_broadcast_i32x4(load16::<0, 16>(table));
     let set = |byte: u8| _mm512_set1_epi8(byte.cast_signed());
     let control = _mm512_cmplt_epu8_mask(input, set(0x20));

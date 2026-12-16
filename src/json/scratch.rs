@@ -1,6 +1,4 @@
-use core::cmp::Ordering;
-
-use super::string;
+use super::{reader, string};
 
 /// Reader storage. Lend one slot per open container and per key of each open object.
 /// An object with eight scalar members needs nine slots. Initialize each slot with [`Slot::EMPTY`].
@@ -73,30 +71,17 @@ pub(super) struct Key(Slot);
 
 impl Key {
     #[inline(always)]
-    pub(super) fn new(at: u32, raw: &[u8], len: u32, decoded: u32) -> Self {
-        let sample = if len == decoded {
+    pub(super) fn new(at: u32, key: string::Str<'_>) -> Self {
+        let raw = key.raw().as_bytes();
+        let sample = if raw.len() == key.len() {
             sample(raw)
         } else {
-            let decoded = decoded as usize;
-            let mut words = [[0; 4]; 3];
-            let starts = [0, (decoded / 2).saturating_sub(2), decoded.saturating_sub(4)];
-            for (index, byte) in string::bytes(raw).enumerate() {
-                for (word, start) in words.iter_mut().zip(starts) {
-                    if let Some(slot) = index.checked_sub(start).and_then(|offset| word.get_mut(offset)) {
-                        *slot = byte;
-                    }
-                }
-            }
-            if decoded < 4 {
-                fold(&words[0][..decoded])
-            } else {
-                mix(words)
-            }
+            sample_escaped(raw, key.len())
         };
         Self(Slot {
-            fingerprint: u64::from(decoded) << 32 | u64::from(sample),
+            fingerprint: u64::from(reader::index(key.len())) << 32 | u64::from(sample),
             at,
-            len,
+            len: reader::index(raw.len()),
         })
     }
 
@@ -106,19 +91,9 @@ impl Key {
     }
 
     #[inline(always)]
-    pub(super) const fn load(slot: Slot) -> Self {
-        Self(slot)
-    }
-
-    #[inline(always)]
     fn raw(self, input: &[u8]) -> &[u8] {
         let start = self.0.at as usize + 1;
         &input[start..start + self.0.len as usize]
-    }
-
-    #[inline(always)]
-    const fn plain(self) -> bool {
-        self.0.fingerprint >> 32 == self.0.len as u64
     }
 
     #[inline(always)]
@@ -135,36 +110,7 @@ impl Key {
 
     #[cold]
     fn same_bytes(self, other: Self, input: &[u8]) -> bool {
-        if self.plain() && other.plain() {
-            self.raw(input) == other.raw(input)
-        } else {
-            string::bytes(self.raw(input)).eq(string::bytes(other.raw(input)))
-        }
-    }
-
-    fn order(self, other: Self, input: &[u8]) -> Ordering {
-        let bytes = if self.plain() && other.plain() {
-            self.raw(input).cmp(other.raw(input))
-        } else {
-            string::bytes(self.raw(input)).cmp(string::bytes(other.raw(input)))
-        };
-        bytes.then(self.0.at.cmp(&other.0.at))
-    }
-
-    #[inline(always)]
-    pub(super) const fn at(self) -> usize {
-        self.0.at as usize
-    }
-}
-
-#[inline(always)]
-fn fold(bytes: &[u8]) -> u32 {
-    match bytes {
-        [] => 0,
-        [first, ..] => {
-            let len = bytes.len();
-            u32::from(*first) << 16 | u32::from(bytes[len / 2]) << 8 | u32::from(bytes[len - 1])
-        }
+        string::equal(self.raw(input), other.raw(input), (self.0.fingerprint >> 32) as usize)
     }
 }
 
@@ -176,16 +122,58 @@ const fn mix([first, middle, last]: [[u8; 4]; 3]) -> u32 {
 #[inline(always)]
 fn sample(key: &[u8]) -> u32 {
     let len = key.len();
-    let word = |start: usize| {
-        key.get(start..)
-            .and_then(<[u8]>::first_chunk)
-            .copied()
-            .unwrap_or_default()
-    };
-    match key.first_chunk() {
-        Some(&first) => mix([first, word(len / 2 - 2), word(len - 4)]),
-        None => fold(key),
+    if len <= 12 {
+        return match key {
+            [.., a, b, c, d] => u32::from_le_bytes([*a, *b, *c, *d]),
+            [a, b, c] => u32::from_le_bytes([*a, *b, *c, 0]),
+            [a, b] => u32::from(u16::from_le_bytes([*a, *b])),
+            [a] => u32::from(*a),
+            [] => 0,
+        };
     }
+    let word = |at: usize| key[at..].first_chunk().copied().expect("four bytes in each sample");
+    mix([word(0), word(len / 2 - 2), word(len - 4)])
+}
+
+// Copy only the parts of each decoded run that intersect a sample window.
+fn sample_escaped(mut raw: &[u8], decoded: usize) -> u32 {
+    let mut words = [[0; 4]; 3];
+    // Decode short keys into the same twelve bytes before sampling the suffix.
+    if let Some(key) = words.as_flattened_mut().get_mut(..decoded) {
+        for (out, byte) in key.iter_mut().zip(string::bytes(raw)) {
+            *out = byte;
+        }
+        return sample(key);
+    }
+    let starts = [0, decoded / 2 - 2, decoded - 4];
+    let mut pos: usize = 0;
+    let mut take = |bytes: &[u8]| {
+        for (word, start) in words.iter_mut().zip(starts) {
+            if let Some(src) = bytes.get(start.saturating_sub(pos)..)
+                && let Some(dst) = word.get_mut(pos.saturating_sub(start)..)
+            {
+                let n = src.len().min(dst.len());
+                dst[..n].copy_from_slice(&src[..n]);
+            }
+        }
+        pos += bytes.len();
+    };
+    let mut excess = raw.len() - decoded;
+    while excess != 0 {
+        let at = raw
+            .iter()
+            .position(|&byte| byte == b'\\')
+            .expect("each escape shortens the key");
+        if at != 0 {
+            take(&raw[..at]);
+        }
+        let (ch, used) = string::unescape(&raw[at + 1..]);
+        take(ch.encode_utf8(&mut [0; 4]).as_bytes());
+        excess -= 1 + used - ch.len_utf8();
+        raw = &raw[at + 1 + used..];
+    }
+    take(raw);
+    mix(words)
 }
 
 pub(super) fn first_duplicate(keys: &mut [Slot], input: &[u8]) -> Option<usize> {
@@ -198,9 +186,9 @@ pub(super) fn first_duplicate(keys: &mut [Slot], input: &[u8]) -> Option<usize> 
             if collisions > COLLISIONS_MAX {
                 return sorted_first_duplicate(keys, input);
             }
-            let key = Key::load(slot);
-            if key.in_keys(&keys[..index], input) {
-                return Some(key.at());
+            // Count early collisions against the budget, but never compare a pair twice here.
+            if index >= reader::LINEAR_KEYS_MAX as usize && Key(slot).in_keys(&keys[..index], input) {
+                return Some(slot.at as usize);
             }
         }
         seen[word] |= bit;
@@ -222,18 +210,108 @@ fn bucket(fingerprint: u64) -> (usize, u64) {
 
 fn sorted_first_duplicate(keys: &mut [Slot], input: &[u8]) -> Option<usize> {
     keys.sort_unstable_by_key(|slot| slot.fingerprint);
-    let mut first: Option<usize> = None;
-    for run in keys
-        .chunk_by_mut(|a, b| a.fingerprint == b.fingerprint)
-        .filter(|run| run.len() > 1)
-    {
-        run.sort_unstable_by(|a, b| Key::load(*a).order(Key::load(*b), input));
-        for [a, b] in run.array_windows() {
-            if Key::load(*a).same_bytes(Key::load(*b), input) {
-                let at = Key::load(*b).at();
-                first = Some(first.map_or(at, |first| first.min(at)));
+    let mut first = u32::MAX;
+    for run in keys.chunk_by_mut(|a, b| a.fingerprint == b.fingerprint) {
+        match run {
+            [_] => {}
+            [a, b] => {
+                if Key(*a).same_bytes(Key(*b), input) {
+                    first = first.min(a.at.max(b.at));
+                }
+            }
+            _ => {
+                let remaining = (run[0].fingerprint >> 32) as usize;
+                for key in &mut *run {
+                    key.fingerprint = 0;
+                }
+                partition(run, input, Digit::Scalar, remaining, &mut first);
             }
         }
     }
-    first
+    (first != u32::MAX).then_some(first as usize)
+}
+
+#[derive(Clone, Copy)]
+enum Digit {
+    Word,
+    Scalar,
+}
+
+// Each escape shortens the raw key. Once the lengths agree, the remaining bytes are literal.
+// Take four bytes from each end so long common prefixes and suffixes do not hide the other end.
+fn word(slot: &mut Slot, input: &[u8], remaining: usize) {
+    let raw = Key(*slot).raw(input);
+    let bytes = &raw[raw.len() - remaining..];
+    let mut word = [0; 8];
+    if remaining > 8 {
+        word[..4].copy_from_slice(&bytes[..4]);
+        word[4..].copy_from_slice(&bytes[remaining - 4..]);
+        slot.len -= 4;
+    } else {
+        word[..remaining].copy_from_slice(bytes);
+    }
+    slot.fingerprint = u64::from_le_bytes(word);
+}
+
+// Until then, the high half holds the raw cursor and the low half holds the decoded scalar.
+fn scalar(slot: &mut Slot, input: &[u8]) {
+    let raw = Key(*slot).raw(input);
+    let pos = (slot.fingerprint >> 32) as usize;
+    let (ch, used) = string::scalar(&raw[pos..]);
+    slot.fingerprint = ((pos + used) as u64) << 32 | u64::from(ch);
+}
+
+fn partition(mut keys: &mut [Slot], input: &[u8], mut digit: Digit, mut remaining: usize, first: &mut u32) {
+    while keys.len() > 1 {
+        if remaining == 0 {
+            let (_, second, _) = keys.select_nth_unstable_by_key(1, |key| key.at);
+            *first = (*first).min(second.at);
+            return;
+        }
+        if matches!(digit, Digit::Scalar)
+            && keys
+                .iter()
+                .all(|key| key.len as usize - (key.fingerprint >> 32) as usize == remaining)
+        {
+            digit = Digit::Word;
+        }
+        let mask = match digit {
+            Digit::Word => {
+                for slot in &mut *keys {
+                    word(slot, input, remaining);
+                }
+                u64::MAX
+            }
+            Digit::Scalar => {
+                for slot in &mut *keys {
+                    scalar(slot, input);
+                }
+                u64::from(u32::MAX)
+            }
+        };
+        let value = |slot: &Slot| slot.fingerprint & mask;
+        let left = |slot: &Slot| match digit {
+            Digit::Word => remaining.saturating_sub(8),
+            Digit::Scalar => remaining - string::utf8_len(value(slot)),
+        };
+        if keys[1..].iter().all(|key| value(key) == value(&keys[0])) {
+            remaining = left(&keys[0]);
+            continue;
+        }
+        keys.sort_unstable_by_key(value);
+        // Recurse only on groups of at most half the size. At most one group is larger.
+        let half = keys.len() / 2;
+        let mut rest = &mut [][..];
+        for group in keys.chunk_by_mut(|a, b| value(a) == value(b)) {
+            if group.len() > half {
+                rest = group;
+            } else if group.len() > 1 {
+                partition(group, input, digit, left(&group[0]), first);
+            }
+        }
+        if let Some(key) = rest.first() {
+            remaining = left(key);
+        }
+        keys = rest;
+    }
 }

@@ -32,7 +32,7 @@ pub enum Level {
     L1,
     /// Level 6, zlib's default.
     L6,
-    /// Level 9, the smallest output of the three.
+    /// Level 9, the deepest match search.
     L9,
 }
 

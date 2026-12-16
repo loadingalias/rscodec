@@ -24,7 +24,7 @@ Each call of either type returns a `Progress`: the bytes that it read, the bytes
 ## Encode in One Call
 
 Choose `Level::L1`, `Level::L6`, or `Level::L9`. The levels are on the scale of zlib: level 1 is the fastest, and level 9 searches the most.
-In each of the 58 benchmark inputs, level 9 wrote the fewest bytes.
+Level 9 can write more bytes than level 6 on some binary inputs.
 
 Give the whole input, `Flush::Finish`, and an output of `Encoder::bound(input.len())` bytes. One call then returns `Status::Done` and reads the input in place, with no copy.
 
@@ -50,12 +50,21 @@ fn main() -> Result<(), rscodec::deflate::Error> {
 }
 ```
 
-To encode the next stream, call `reset` with its level. A reset clears no table, so a short stream costs little.
+To encode the next stream, call `reset` with its level. Reuse the same workspace across levels. A new stream initializes only the index range it uses.
+
+## Reproduce Compressed Bytes
+
+For a fixed encoder revision, input, level, and flush points, the input and output buffer sizes do not change the compressed bytes.
+At levels 6 and 9, this unreleased encoder prefers a longer match one byte later over a three-byte match.
+This can change raw DEFLATE, gzip, and zlib bytes for the same input compared with revisions `a404e07` and `833fe0e`.
+
+To reproduce stored bytes, keep the encoder revision, level, and flush points with the original input.
+After an upgrade, compute each strong HTTP entity tag from the new encoded representation.
 
 ## Encode a Body in Pieces
 
 A session gives the input in pieces, for example the chunks of a streamed response. Each call can also get a short output.
-With the same level and flush points, changing the input piece size preserves the compressed bytes, including across the 32-bit position limit.
+The same [byte guarantee](#reproduce-compressed-bytes) applies across the 32-bit position limit.
 The encoder copies each piece into its window, so the pieces can be in different buffers. The last argument tells what the input of the call ends with:
 
 | `Flush`  | Use                                                                                                                              |
@@ -108,7 +117,7 @@ fn main() -> Result<(), rscodec::deflate::Error> {
 }
 ```
 
-The stream depends only on the input, the level, and the flush points. Each split of the input and each output size give the same bytes. Without a sync flush, they are the bytes of one call, so two encodes of one body at one level give equal bytes.
+Without a sync flush, the session produces the same bytes as one call with `Flush::Finish`.
 The work of a call is linear in the lengths of its input and output.
 
 ## Decode in One Call

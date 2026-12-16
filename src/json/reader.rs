@@ -12,7 +12,7 @@ use super::{
     string::{self, Str},
 };
 
-const LINEAR_KEYS_MAX: u32 = 16;
+pub(super) const LINEAR_KEYS_MAX: u32 = 16;
 
 /// A token of the input, which [`visit`](super::visit) gives. Each borrows the input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -442,9 +442,15 @@ impl<'a, 's> Reader<'a, 's> {
     }
 
     #[inline(always)]
-    fn expect(&mut self, kind: Kind) -> Result<usize, Error> {
+    fn expect(&mut self, expected: Kind) -> Result<usize, Error> {
+        if self.state == State::Value
+            && let Some(at) = self.peek()?
+            && kind(self.cursor.input()[at]) == Some(expected)
+        {
+            return Ok(at);
+        }
         match self.next_value()? {
-            (at, found) if found == kind => Ok(at),
+            (at, found) if found == expected => Ok(at),
             (at, _) => Err(Error::new(ErrorKind::Type, at)),
         }
     }
@@ -508,10 +514,16 @@ impl<'a, 's> Reader<'a, 's> {
 
     #[inline(always)]
     fn close(&mut self) -> Result<Token<'a>, Error> {
-        let base = self.frame.base as usize;
-        let token = if self.frame.container == Container::Object {
-            if self.frame.count > LINEAR_KEYS_MAX
-                && let Some(duplicate) = scratch::first_duplicate(&mut self.slots[base..self.top], self.cursor.input())
+        // Pop before the destructive duplicate check. On error, only ancestors still need a check.
+        let frame = self.frame;
+        let base = frame.base as usize;
+        let top = self.top;
+        self.top = base - 1;
+        self.frame = Frame::load(self.slots[self.top]);
+        self.depth -= 1;
+        let token = if frame.container == Container::Object {
+            if frame.count > LINEAR_KEYS_MAX
+                && let Some(duplicate) = scratch::first_duplicate(&mut self.slots[base..top], self.cursor.input())
             {
                 return Err(Error::new(ErrorKind::Duplicate, duplicate));
             }
@@ -519,9 +531,6 @@ impl<'a, 's> Reader<'a, 's> {
         } else {
             Token::ArrayEnd
         };
-        self.top = base - 1;
-        self.frame = Frame::load(self.slots[self.top]);
-        self.depth -= 1;
         self.state = State::After;
         self.cursor.take();
         Ok(token)
@@ -538,17 +547,17 @@ impl<'a, 's> Reader<'a, 's> {
         let key = self.string(at)?;
         self.frame.count += 1;
         let input = self.cursor.input();
-        let raw = key.raw().as_bytes();
-        let new = Key::new(index(at), raw, index(raw.len()), index(key.len()));
+        let new = Key::new(index(at), key);
+        self.slots[self.top] = new.save();
         if self.frame.count <= LINEAR_KEYS_MAX {
             let bit = new.bit();
+            let keys = self.frame.keys;
+            self.frame.keys |= bit;
             let base = self.frame.base as usize;
-            if self.frame.keys & bit != 0 && new.in_keys(&self.slots[base..self.top], input) {
+            if keys & bit != 0 && new.in_keys(&self.slots[base..self.top], input) {
                 return Err(Error::new(ErrorKind::Duplicate, at));
             }
-            self.frame.keys |= bit;
         }
-        self.slots[self.top] = new.save();
         self.top += 1;
         match self.cursor.next() {
             Ok(Some(colon)) if input[colon] == b':' => {}
@@ -565,17 +574,17 @@ impl<'a, 's> Reader<'a, 's> {
         self.cursor.take();
         let input = self.cursor.input();
         let start = open + 1;
-        let limit = start.saturating_add(self.limits.string_bytes_max as usize);
+        let max = self.limits.string_bytes_max as usize;
         let ijson = self.profile == Profile::IJson;
         if let Ok(Some(at)) = self.cursor.peek()
             && input[at] == b'"'
-            && at <= limit
+            && at - start <= max
             && (!ijson || string::first_noncharacter(&input[start..at]).is_none())
         {
             self.cursor.take();
             return Ok(Str::new(text(input, start, at), at - start));
         }
-        let (cursor, string) = escaped(self.cursor, start, limit, ijson);
+        let (cursor, string) = escaped(self.cursor, start, start.saturating_add(max), ijson);
         self.cursor = cursor;
         string
     }
@@ -795,7 +804,7 @@ fn escaped_string<'a>(cursor: &mut Cursor<'a>, start: usize, limit: usize, ijson
                         if ijson && string::noncharacter(value) {
                             return Err(past(Error::new(ErrorKind::Noncharacter, escape)));
                         }
-                        shrink += 6 - string::utf8_len(value);
+                        shrink += 6 - string::utf8_len(u64::from(value));
                     }
                 }
                 from = escape + 6;
