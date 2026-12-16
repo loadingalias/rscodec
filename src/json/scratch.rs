@@ -71,16 +71,17 @@ pub(super) struct Key(Slot);
 
 impl Key {
     #[inline(always)]
-    pub(super) fn new(at: u32, raw: &[u8], len: u32, decoded: u32) -> Self {
-        let sample = if len == decoded {
+    pub(super) fn new(at: u32, key: string::Str<'_>) -> Self {
+        let raw = key.raw().as_bytes();
+        let sample = if raw.len() == key.len() {
             sample(raw)
         } else {
-            sample_escaped(raw, decoded as usize)
+            sample_escaped(raw, key.len())
         };
         Self(Slot {
-            fingerprint: u64::from(decoded) << 32 | u64::from(sample),
+            fingerprint: u64::from(reader::index(key.len())) << 32 | u64::from(sample),
             at,
-            len,
+            len: reader::index(raw.len()),
         })
     }
 

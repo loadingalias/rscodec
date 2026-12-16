@@ -547,17 +547,17 @@ impl<'a, 's> Reader<'a, 's> {
         let key = self.string(at)?;
         self.frame.count += 1;
         let input = self.cursor.input();
-        let raw = key.raw().as_bytes();
-        let new = Key::new(index(at), raw, index(raw.len()), index(key.len()));
+        let new = Key::new(index(at), key);
+        self.slots[self.top] = new.save();
         if self.frame.count <= LINEAR_KEYS_MAX {
             let bit = new.bit();
+            let keys = self.frame.keys;
+            self.frame.keys |= bit;
             let base = self.frame.base as usize;
-            if self.frame.keys & bit != 0 && new.in_keys(&self.slots[base..self.top], input) {
+            if keys & bit != 0 && new.in_keys(&self.slots[base..self.top], input) {
                 return Err(Error::new(ErrorKind::Duplicate, at));
             }
-            self.frame.keys |= bit;
         }
-        self.slots[self.top] = new.save();
         self.top += 1;
         match self.cursor.next() {
             Ok(Some(colon)) if input[colon] == b':' => {}
@@ -574,17 +574,17 @@ impl<'a, 's> Reader<'a, 's> {
         self.cursor.take();
         let input = self.cursor.input();
         let start = open + 1;
-        let limit = start.saturating_add(self.limits.string_bytes_max as usize);
+        let max = self.limits.string_bytes_max as usize;
         let ijson = self.profile == Profile::IJson;
         if let Ok(Some(at)) = self.cursor.peek()
             && input[at] == b'"'
-            && at <= limit
+            && at - start <= max
             && (!ijson || string::first_noncharacter(&input[start..at]).is_none())
         {
             self.cursor.take();
             return Ok(Str::new(text(input, start, at), at - start));
         }
-        let (cursor, string) = escaped(self.cursor, start, limit, ijson);
+        let (cursor, string) = escaped(self.cursor, start, start.saturating_add(max), ijson);
         self.cursor = cursor;
         string
     }

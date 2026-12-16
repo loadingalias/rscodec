@@ -774,7 +774,7 @@ It retired more instructions per cycle and missed fewer branches. One rotation c
 | sonic-rs tree read | 4,162,445 | 20,666,389 | 4.96 | 7,288 | 3,384 |
 
 The [key reader](../src/json/reader.rs#L540) accounted for 14,658 of 40,720 rscodec cycle samples (36.00%).
-Of these, 4,661 mapped to selecting, testing and setting the [filter bit](../src/json/scratch.rs#L99). That is 11.45% of all visit samples.
+Of these, 4,661 mapped to selecting, testing and setting the [filter bit](../src/json/scratch.rs#L100). That is 11.45% of all visit samples.
 Only 12 mapped to the loop that checks earlier fingerprints. Of 86,029 keys, 182 hit a set bit. No two fingerprints matched within an object.
 The largest object had 11 keys. None needed the large-object check.
 
@@ -792,6 +792,26 @@ Linux `perf stat` counted user-mode events throughout each loop. The CSV gives t
 The kernel reduced the sampling rate during profiling. Neither recording lost samples.
 Each key count includes all cycle samples with the named function in the inline stack. The filter and probe counts are parts of that count.
 The profiled times include instrumentation overhead. Use the [eight-position comparison](#losses-and-ties) for timing.
+
+### Plain Keys on M1 Pro
+
+The [key reader](../src/json/reader.rs#L540) now saves the fingerprint before testing the filter.
+The search ends before the new slot. Only an exact match with an earlier decoded key gives `Duplicate`.
+The reader checks the length of a plain string directly. Only the fallback needs an absolute byte limit.
+
+| Reader | M1 Pro instructions per process | M1 Pro ns per rotation | x86 instructions on the common path | Of these, stack accesses |
+| --- | ---: | ---: | ---: | ---: |
+| `8789374` | 3,213,920,580 | 1,234,777 | 88 | 23 |
+| Pass the validated string to the key constructor and defer the absolute limit | 3,161,620,153 | 1,164,255 | 79 | 25 |
+| Also save the slot and update the filter before the search | 3,087,152,279 | 1,166,216 | 79 | 22 |
+
+One process per reader visited all 533 [Cargo documents](data/json/b1-sparse-index) in input order with the [benchmark callback](json.rs).
+Each process warmed up for 64 rotations and timed the next 64. The last reader retired 3.94% fewer instructions than the first.
+The counts from `/usr/bin/time -l` include setup and warm-up. One batch gives only a direction for time.
+All builds used one code generation unit, optimization level 3, overflow checks and line tables.
+The Mac used `target-cpu=native`. The x86 columns count assembly instructions for `target-cpu=graniterapids` without running the code.
+They cover the path from the member limit through the colon for a plain key of 4 to 12 bytes with a clear filter bit.
+These builds use a smaller driver than the Linux profile. The [Linux results](#json-comparison-at-48d75bd) still describe the earlier reader.
 
 ## JSON Small Objects
 
