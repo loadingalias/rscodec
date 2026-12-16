@@ -51,19 +51,21 @@ A positive gap means rscodec took more time. The limit is 5% per case.
 
 ### Compression
 
-Each case rotates distinct input chunks. The tables include one call and sessions in both the shipped and native builds.
+Each case rotates distinct input chunks in the shipped and native builds.
+Brotli and Zstd include one call and sessions. Raw DEFLATE covers one-call encoding at levels 6 and 9.
 Linux ran on Xeon 6975P-C and Graviton4. The macOS hosts used virtual Apple M1 processors.
 The encoder compares speed against rivals that write no more bytes. If none qualifies, it uses the smallest rival output.
 
 | Operation and measurements | System | Cases | Wins | Ties | Losses | Largest gap |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [Raw DEFLATE encode, levels 6 and 9](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#deflate-direct-reads-at-a0461e1) | Linux | 176 | 164 | 4 | 8 | +3.54% |
 | [Brotli encode](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#brotli-encoder-release-comparison-at-1333c86) | Linux | 1,392 | 1,382 | 6 | 4 | +2.64% |
 | [Brotli decode](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#brotli-decoder-with-inlined-table-writes) | Linux | 2,320 | 2,316 | 2 | 2 | +2.42% |
 | [Zstd decode](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#zstandard-release-comparison-at-8f2aa0c) | Linux | 1,856 | 1,785 | 63 | 8 | +4.01% |
 | [Zstd decode](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#macos) | macOS | 928 | 154 | 774 | 0 | +4.97% |
 
 All measured rscodec calls in this table used zero heap after setup.
-The release comparison for raw DEFLATE, gzip, and zlib remains open.
+The full release comparison for raw DEFLATE, gzip, and zlib remains open.
 
 ### Base64, Hex, and JSON
 

@@ -20,6 +20,8 @@ On x86_64, a CPU with BMI2 runs a copy of their loops compiled for BMI2. Without
 At `38bc624`, M1 Pro ran the `deflate` tests. Xeon 6975P-C, on the BMI2 copy, and Graviton4 decoded each input of the DEFLATE benchmarks to its bytes, in one call and with `decode_at`.
 The Linux hosts last ran the `deflate` tests at `a9c187f`, before the main loop without bounds checks.
 At `f90bdad`, Xeon 6975P-C, on the BMI2 copies, and Graviton4 encoded the rotating chunks of the DEFLATE benchmarks at levels 1, 6, and 9, in one call and in 4 KiB pieces, and libdeflate decoded each stream to its input. M1 Pro ran the `deflate` tests at `f90bdad`.
+At `a0461e1`, Xeon and Graviton4 each ran the [level 6 and 9 comparison](../../benches/README.md#deflate-direct-reads-at-a0461e1) in both builds.
+Libdeflate decoded all 4,158 one-call raw streams per build. M1 Pro also checked fragmented calls and sync flushes.
 Only M1 Pro ran the `gzip` and `zlib` tests.
 The lockfile selects rscrypto 0.15.0. The `gzip` feature uses CRC-32 and `zlib` uses Adler-32.
 With `std`, rscrypto selects the kernel for the CPU at run time. Without `std`, it uses only the target features of the build.

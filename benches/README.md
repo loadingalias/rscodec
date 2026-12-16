@@ -3494,10 +3494,11 @@ If all rivals wrote more, it uses the smallest output. Libdeflate level 2 sets a
 | [Bounded lookahead](results/c312-deflate-encode-982f2b6-scores.csv) | 99 / 18 / 59 | 40 | +85.48% | [shipped](results/c312-deflate-encode-982f2b6-xeon-shipped.csv) · [native](results/c312-deflate-encode-982f2b6-xeon-native.csv) | [shipped](results/c312-deflate-encode-982f2b6-graviton4-shipped.csv) · [native](results/c312-deflate-encode-982f2b6-graviton4-native.csv) |
 | [Second chain search](results/c312-deflate-encode-4a9cf15-scores.csv) | 74 / 5 / 97 | 56 | +43.49% | [shipped](results/c312-deflate-encode-4a9cf15-xeon-shipped.csv) · [native](results/c312-deflate-encode-4a9cf15-xeon-native.csv) | [shipped](results/c312-deflate-encode-4a9cf15-graviton4-shipped.csv) · [native](results/c312-deflate-encode-4a9cf15-graviton4-native.csv) |
 | [Prefix window check](results/c312-deflate-encode-52fea41-scores.csv) | 163 / 4 / 9 | 1 | +8.91% | [shipped](results/c312-deflate-encode-52fea41-xeon-shipped.csv) · [native](results/c312-deflate-encode-52fea41-xeon-native.csv) | [shipped](results/c312-deflate-encode-52fea41-graviton4-shipped.csv) · [native](results/c312-deflate-encode-52fea41-graviton4-native.csv) |
+| [Direct reads](results/c312-deflate-encode-a0461e1-scores.csv) | 164 / 4 / 8 | 0 | +3.54% | [shipped](results/c312-deflate-encode-a0461e1-xeon-shipped.csv) · [native](results/c312-deflate-encode-a0461e1-xeon-native.csv) | [shipped](results/c312-deflate-encode-a0461e1-graviton4-shipped.csv) · [native](results/c312-deflate-encode-a0461e1-graviton4-native.csv) |
 
 The first native Xeon run at `982f2b6` repeated a stack address at position five. The check stopped the run before it saved that position.
 The first four positions kept their results. A second Xeon ran the missing four with address randomization disabled.
-All 4,224 rscodec rows across the three comparisons had zero allocations after setup.
+All 5,632 rscodec rows across the four comparisons had zero allocations after setup.
 
 At `4a9cf15` a second search checked for a better match one byte later.
 The parser also counted each byte in the initial sample to identify inputs with one frequent byte.
@@ -3553,11 +3554,34 @@ Each gap compares the median time per chunk with the fastest eligible Rust rival
 
 Every version wrote 32,151 bytes at level 6 and 28,385 at level 9. Each used zero heap after setup.
 Sirocco 7 wrote 31,787 bytes. Sirocco 9 wrote 11 bytes more than rscodec level 9, so it did not qualify.
-The direct reads met the time limit in this check. The eight-position comparison above still applies only to its listed revisions.
+The [eight-position comparison](#deflate-direct-reads-at-a0461e1) covers the direct reads on both hosts.
 
 On M1 Pro, both alternatives reproduced all 4,158 raw streams from `f6ff792`. Libdeflate decoded each stream. Fragmented calls matched one call.
 Each version passed 300 boundary checks on `sao` after a narrow header and on `citm_catalog`.
 The gzip and zlib payloads matched raw DEFLATE at both levels, including across sync flushes.
+
+### DEFLATE Direct Reads at `a0461e1`
+
+On 2026-12-16 each of the four builds used the [prefix window settings](#deflate-prefix-window-check) at eight stack positions.
+All [44 size totals](results/c312-deflate-encode-52fea41-sizes-m1.csv) stayed unchanged. Libdeflate decoded all 4,158 rscodec streams per build.
+All 1,408 timed rscodec rows used zero heap after setup.
+
+The 120 binary cases gave 111 wins, four ties, and five losses. Text kept all 52 prior wins and added one.
+On native Graviton4, level 6 took 92.02 µs per 64 KiB `citm_catalog` chunk against 101.00 µs for sirocco 7.
+The gap changed from +8.91% at `52fea41` to −8.89%. The two encoders wrote 32,151 and 31,787 bytes across 16 chunks.
+On shipped Xeon, 4 KiB `dickens` at level 6 moved from a tie to a loss.
+On native Xeon, 64 KiB `ooffice` at level 9 moved from a win to a tie.
+
+| Host | Build | Input | Chunk | Level | Fastest eligible rival | Gap |
+| --- | --- | --- | ---: | ---: | --- | ---: |
+| Graviton4 | shipped | `mr` | 4 KiB | 9 | sirocco 9 | +3.54% |
+| Graviton4 | shipped | `mr` | 64 KiB | 9 | sirocco 9 | +3.13% |
+| Xeon | native | `dickens` | 4 KiB | 6 | sirocco 7 | +3.10% |
+| Graviton4 | native | `mr` | 4 KiB | 9 | sirocco 9 | +2.93% |
+| Xeon | native | `mr` | 4 KiB | 9 | sirocco 9 | +2.25% |
+| Graviton4 | shipped | `dickens` | 1 MiB | 9 | sirocco 9 | +0.94% |
+| Graviton4 | shipped | `sao` | 4 KiB | 9 | zenflate-effort 11 | +0.84% |
+| Xeon | shipped | `dickens` | 4 KiB | 6 | sirocco 7 | +0.76% |
 
 ## Compact DEFLATE Match Positions
 
