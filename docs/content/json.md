@@ -149,7 +149,9 @@ Set all six fields of `Limits` for the documents you accept.
 | `number_digits_max`           | Digits across the integer, fraction, and exponent                       |
 
 In the unreleased reader, duplicate checks compare each decoded key byte at most 16 times, even when many keys share a long prefix.
-This count excludes validation, fingerprint calculation, and sorting numeric values. The checks use the same scratch slots.
+This count excludes validation, fingerprint calculation, and sorting numeric values.
+The reader compares literal bytes in blocks after the last escape. It needs no extra slots or decoded key buffer.
+A `Duplicate` error identifies the opening quote of the first repeated key, even if another error follows.
 
 ## Size the Scratch
 

@@ -676,6 +676,45 @@ It used 0.1 seconds of warm-up and 0.3 seconds of measurement per row. Published
 The CSV gives each library's mean, minimum, and maximum across the eight medians, in nanoseconds per operation.
 The rival had the lowest mean among eligible libraries. [All 308 comparisons](results/e03f296.csv) · [Results and hosts](../README.md#benchmarks)
 
+## JSON Keys After the Last Escape
+
+The reader now uses the remaining decoded length to stop searching for escapes.
+After the last escape, direct comparison checks the remaining slices.
+In a collision group, the reader compares four literal bytes from each end in one step.
+It checks the last eight or fewer bytes together. Every step consumes different bytes.
+The reader keeps the [same comparison bound and scratch requirement](../docs/content/json.md#set-the-limits).
+
+On 2026-12-16, each Linux host ran one focused check on CPU 3 with `-C target-cpu=native` and address randomization off.
+The Xeon 6975P-C used `c8i.xlarge` and Graviton4 used `c8g.xlarge`.
+These measurements give direction at one stack position. The [eight-position results below](#json-comparison-at-4fdac36) apply to the earlier reader.
+
+Speedup divides the time at `846b525` by the new time. The paired driver used `std,json`, optimization level 3 and overflow checks.
+It warmed each reader once and timed one batch per input. The paired CSV gives the iterations and nanoseconds per operation.
+The time ratio divides the new Criterion median by the fastest rival median. Smaller ratios are better.
+The [JSON benchmark](json.rs) used 10 samples, 0.1 seconds of warm-up and 0.3 seconds of measurement per row.
+The [strict checks](typed/strict.rs) compare decoded keys on the [same four objects](#json-comparison-at-4fdac36).
+
+| Input | Xeon speedup | Graviton4 speedup | Xeon time ratio | Graviton4 time ratio |
+| --- | ---: | ---: | ---: | ---: |
+| `wide` | 1.01× | 1.01× | 0.737 (flexon) | 0.840 (flexon) |
+| `early` | 1.96× | 1.97× | 0.620 (simd-json) | 0.581 (simd-json) |
+| `late` | 5.78× | 6.53× | 0.667 (simd-json) | 0.603 (simd-json) |
+| `repeat` | 5.76× | 6.49× | 0.668 (simd-json) | 0.602 (simd-json) |
+| `b1-sparse-index` | 1.00× | 1.01× | 1.080 (sonic-rs) | 0.968 (sonic-rs) |
+| `a2-jose-header` | 1.00× | 1.00× | 0.888 (flexon) | 1.030 (flexon) |
+
+The new reader took less time in all eight strict comparisons, with zero allocations and the same 16,416 bytes of scratch.
+The two additional controls in the paired CSV use the [literal and fully escaped prefixes](#json-duplicate-key-checks).
+Literal keys improved by 2.24× on Xeon and 2.21× on Graviton4. Fully escaped prefixes still need scalar checks.
+
+The sparse-index operation visits tokens in rscodec and builds a tree in sonic-rs. The typed JOSE operation returns the same application values.
+All 86,029 sparse-index keys and all 25 JOSE keys were literal. The largest objects had 11 and five keys, respectively.
+Both workloads stay on the direct path for the first 16 keys.
+Neither operation changed by more than 1% in the paired run. The Xeon sparse-index time still exceeded the fastest rival's time by 8.0%.
+The Graviton4 JOSE time exceeded it by 3.0%. The 5% target remains open on Xeon.
+
+[Paired reader times](results/json-c229-paired.csv) · [All 70 Criterion medians and heap measurements](results/json-c229-focused.csv)
+
 ## JSON Comparison at `4fdac36`
 
 rscodec won 90 of the 100 repeated cases, tied five and lost five. Two losses exceeded 5%.
@@ -726,7 +765,7 @@ The token visitor reserved 4,096 slots and a 1 MiB string buffer. The typed read
 Typed application values made 0 to 57 allocations per input class, with a peak of 2,880 bytes.
 
 The long keys in `late` share 248 decoded bytes before the four digits. They also have identical samples.
-The [collision handler](../src/json/scratch.rs) advances one decoded character per pass if any key in the group contains an escape.
+At `4fdac36`, the collision handler advanced one character per pass if any key in the group contained an escape.
 On native Xeon, moving the digits from the start to the end raised the mean from 187 to 623 µs.
 The simd-json mean stayed near 152 µs. Its range overlapped rscodec on `early`, so that case tied despite the difference in means.
 
@@ -800,7 +839,7 @@ The first command returned an error for five unsupported lengths. The second com
 
 | Owner | What the measurements show |
 | --- | --- |
-| JSON reader | At `4fdac36`, the largest gaps were 4.10× on long escaped keys, 6.7% on typed JOSE and 6.4% on the sparse index. [All losses and ties](#json-comparison-at-4fdac36) |
+| JSON reader | The [focused check](#json-keys-after-the-last-escape) left an 8.0% gap on the Xeon sparse index and 3.0% on Graviton4 typed JOSE. [Earlier comparison](#json-comparison-at-4fdac36) |
 | Hex kernels | The shipped Xeon decoder now wins all 12 cases. The 16-byte encoder still trails const-hex. On Graviton4, 256-byte encode used the same loop instructions in both builds. The cycle difference remains unexplained. |
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
 | Float writer | The random `f64` print times overlapped those of zmij on both Xeon builds at `34ec4e1`. The native time ratio fell from 1.054 to 1.014. |

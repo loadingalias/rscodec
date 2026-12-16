@@ -96,11 +96,6 @@ impl Key {
     }
 
     #[inline(always)]
-    const fn plain(self) -> bool {
-        self.0.fingerprint >> 32 == self.0.len as u64
-    }
-
-    #[inline(always)]
     pub(super) const fn bit(self) -> u64 {
         let mixed = self.0.fingerprint.wrapping_mul(0x9e37_79b9_7f4a_7c15);
         1 << (2 + ((mixed as u128 * 62) >> 64) as u64)
@@ -114,11 +109,7 @@ impl Key {
 
     #[cold]
     fn same_bytes(self, other: Self, input: &[u8]) -> bool {
-        if self.plain() && other.plain() {
-            self.raw(input) == other.raw(input)
-        } else {
-            string::bytes(self.raw(input)).eq(string::bytes(other.raw(input)))
-        }
+        string::equal(self.raw(input), other.raw(input), (self.0.fingerprint >> 32) as usize)
     }
 }
 
@@ -176,10 +167,18 @@ fn sample_escaped(mut raw: &[u8], decoded: usize) -> u32 {
         }
         pos += bytes.len();
     };
-    while let Some(at) = raw.iter().position(|&byte| byte == b'\\') {
-        take(&raw[..at]);
+    let mut excess = raw.len() - decoded;
+    while excess != 0 {
+        let at = raw
+            .iter()
+            .position(|&byte| byte == b'\\')
+            .expect("each escape shortens the key");
+        if at != 0 {
+            take(&raw[..at]);
+        }
         let (ch, used) = string::unescape(&raw[at + 1..]);
         take(ch.encode_utf8(&mut [0; 4]).as_bytes());
+        excess -= 1 + used - ch.len_utf8();
         raw = &raw[at + 1 + used..];
     }
     take(raw);
@@ -230,15 +229,11 @@ fn sorted_first_duplicate(keys: &mut [Slot], input: &[u8]) -> Option<usize> {
                 }
             }
             _ => {
-                let digit = if run.iter().all(|&key| Key(key).plain()) {
-                    Digit::Word
-                } else {
-                    Digit::Scalar
-                };
+                let remaining = (run[0].fingerprint >> 32) as usize;
                 for key in &mut *run {
                     key.fingerprint = 0;
                 }
-                partition(run, input, digit, &mut first);
+                partition(run, input, Digit::Scalar, remaining, &mut first);
             }
         }
     }
@@ -251,44 +246,65 @@ enum Digit {
     Scalar,
 }
 
-// After grouping, the high half holds a raw byte cursor and the low half holds the current digit.
-// Plain keys advance by four bytes. Mixed spellings advance by one decoded scalar.
-fn advance(slot: &mut Slot, input: &[u8], digit: Digit) {
+// Each escape shortens the raw key. Once the lengths agree, the remaining bytes are literal.
+// Take four bytes from each end so long common prefixes and suffixes do not hide the other end.
+fn word(slot: &mut Slot, input: &[u8], remaining: usize) {
     let raw = Key(*slot).raw(input);
-    let pos = (slot.fingerprint >> 32) as usize;
-    let (digit, used) = if let Digit::Word = digit {
-        match raw[pos..].first_chunk() {
-            Some(&word) => (u32::from_be_bytes(word), 4),
-            None => (u32::from(raw[pos]), 1),
-        }
-    } else if raw[pos] == b'\\' {
-        let (ch, len) = string::unescape(&raw[pos + 1..]);
-        (u32::from(ch), len + 1)
-    } else if raw[pos].is_ascii() {
-        (u32::from(raw[pos]), 1)
+    let bytes = &raw[raw.len() - remaining..];
+    let mut word = [0; 8];
+    if remaining > 8 {
+        word[..4].copy_from_slice(&bytes[..4]);
+        word[4..].copy_from_slice(&bytes[remaining - 4..]);
+        slot.len -= 4;
     } else {
-        let ch = reader::text(raw, 0, raw.len())
-            .get(pos..)
-            .and_then(|rest| rest.chars().next())
-            .expect("a digit remains");
-        (u32::from(ch), ch.len_utf8())
-    };
-    slot.fingerprint = ((pos + used) as u64) << 32 | u64::from(digit);
+        word[..remaining].copy_from_slice(bytes);
+    }
+    slot.fingerprint = u64::from_le_bytes(word);
 }
 
-fn partition(mut keys: &mut [Slot], input: &[u8], digit: Digit, first: &mut u32) {
-    let value = |slot: &Slot| slot.fingerprint & u64::from(u32::MAX);
+// Until then, the high half holds the raw cursor and the low half holds the decoded scalar.
+fn scalar(slot: &mut Slot, input: &[u8]) {
+    let raw = Key(*slot).raw(input);
+    let pos = (slot.fingerprint >> 32) as usize;
+    let (ch, used) = string::scalar(&raw[pos..]);
+    slot.fingerprint = ((pos + used) as u64) << 32 | u64::from(ch);
+}
+
+fn partition(mut keys: &mut [Slot], input: &[u8], mut digit: Digit, mut remaining: usize, first: &mut u32) {
     while keys.len() > 1 {
-        // Equal decoded lengths and equal prefixes imply that all keys end together.
-        if keys[0].fingerprint >> 32 == u64::from(keys[0].len) {
+        if remaining == 0 {
             let (_, second, _) = keys.select_nth_unstable_by_key(1, |key| key.at);
             *first = (*first).min(second.at);
             return;
         }
-        for slot in &mut *keys {
-            advance(slot, input, digit);
+        if matches!(digit, Digit::Scalar)
+            && keys
+                .iter()
+                .all(|key| key.len as usize - (key.fingerprint >> 32) as usize == remaining)
+        {
+            digit = Digit::Word;
         }
+        let mask = match digit {
+            Digit::Word => {
+                for slot in &mut *keys {
+                    word(slot, input, remaining);
+                }
+                u64::MAX
+            }
+            Digit::Scalar => {
+                for slot in &mut *keys {
+                    scalar(slot, input);
+                }
+                u64::from(u32::MAX)
+            }
+        };
+        let value = |slot: &Slot| slot.fingerprint & mask;
+        let left = |slot: &Slot| match digit {
+            Digit::Word => remaining.saturating_sub(8),
+            Digit::Scalar => remaining - string::utf8_len(value(slot)),
+        };
         if keys[1..].iter().all(|key| value(key) == value(&keys[0])) {
+            remaining = left(&keys[0]);
             continue;
         }
         keys.sort_unstable_by_key(value);
@@ -299,8 +315,11 @@ fn partition(mut keys: &mut [Slot], input: &[u8], digit: Digit, first: &mut u32)
             if group.len() > half {
                 rest = group;
             } else if group.len() > 1 {
-                partition(group, input, digit, first);
+                partition(group, input, digit, left(&group[0]), first);
             }
+        }
+        if let Some(key) = rest.first() {
+            remaining = left(key);
         }
         keys = rest;
     }

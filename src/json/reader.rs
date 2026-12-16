@@ -798,7 +798,7 @@ fn escaped_string<'a>(cursor: &mut Cursor<'a>, start: usize, limit: usize, ijson
                         if ijson && string::noncharacter(value) {
                             return Err(past(Error::new(ErrorKind::Noncharacter, escape)));
                         }
-                        shrink += 6 - string::utf8_len(value);
+                        shrink += 6 - string::utf8_len(u64::from(value));
                     }
                 }
                 from = escape + 6;

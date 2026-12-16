@@ -844,6 +844,28 @@ fn colliding_keys_report_the_first_decoded_repeat_in_source_order() {
 }
 
 #[test]
+fn colliding_keys_keep_each_byte_after_the_last_escape() {
+    // The first unequal scalar has different UTF-8 widths. Each group must retain its own length.
+    for n in 16..24 {
+        let mut keys = Vec::new();
+        for prefix in [r"\u0061aaa", r"\u00e9aa", r"\ud83d\ude00"] {
+            for at in 0..n {
+                keys.push(format!("head{prefix}{}y{}tail", "x".repeat(at), "x".repeat(n - at - 1)));
+            }
+        }
+        let document = object_of(&keys, "");
+        let duplicate = object_of(&keys, &format!(r#","head😀y{}tail":0"#, "x".repeat(n - 1)));
+        for profile in PROFILES {
+            assert_eq!(check(document.as_bytes(), &WIDE, profile, keys.len() + 1), Ok(()));
+            assert_eq!(
+                check(duplicate.as_bytes(), &WIDE, profile, keys.len() + 2),
+                error(ErrorKind::Duplicate, document.len())
+            );
+        }
+    }
+}
+
+#[test]
 fn keys_compare_after_unescape() {
     let pairs = [
         (r#""alg""#, r#""\u0061lg""#),

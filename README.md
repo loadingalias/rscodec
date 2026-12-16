@@ -67,6 +67,12 @@ The release comparison for raw DEFLATE, gzip, and zlib remains open.
 
 ### Base64, Hex, and JSON
 
+#### JSON Keys After the Last Escape
+
+A [focused native check](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#json-keys-after-the-last-escape) measured the new reader at one stack position per host.
+On long escaped keys with a shared prefix, throughput reached 5.78× the rate at `846b525` on Xeon and 6.53× on Graviton4.
+It beat the fastest tested rival in each of eight strict checks. The Xeon sparse index still took 8.0% longer than sonic-rs.
+
 #### JSON at `4fdac36`
 
 On 2026-12-16, rscodec won 90 of the 100 repeated JSON comparisons, tied five and lost five.
