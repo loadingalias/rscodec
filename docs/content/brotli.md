@@ -1,7 +1,7 @@
 # Brotli Streams
 
 The `brotli` feature decodes and encodes RFC 7932 streams with window bits from 10 to 24. The decoder and the encoder use caller-owned storage and allocate nothing.
-Use the source checkout for this feature. The shipped and native decoder builds passed the Linux speed comparison on Xeon and Graviton4. [Decoder comparison](../../benches/README.md#brotli-release-comparison-at-d311e85)
+Use the source checkout for this feature. The shipped and native decoder builds passed the Linux speed comparison on Xeon and Graviton4. [Decoder comparison](../../benches/README.md#brotli-decoder-with-inlined-table-writes)
 
 Use Rust 1.101 or later in the sibling Cargo project. Add the local checkout as a path dependency.
 

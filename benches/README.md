@@ -870,6 +870,25 @@ The 295 repeated-input cases per build measure the same chunk on every call. The
 For repeated 4 KiB `ooffice` at quality 8, the shipped and native Xeon builds took 1.56% and 0.91% longer than `burli`.
 The Graviton4 builds took 8.23% and 9.08% less time than `burli`. The earlier shipped Graviton4 decoder took 2.94 times as long. [Distance-one match at the output limit](#brotli-copies-at-the-end-of-the-output)
 
+## Brotli Decoder With Inlined Table Writes
+
+On 2026-12-15, the decoder won 2,316 of 2,320 rotating cases, tied two, and lost two.
+It won all 1,160 sessions. Both losses came from one-call 1 MiB `nci` at quality 11 on Xeon.
+All 1,180 repeated inputs also met the 5% limit. Ten exceeded it in the [previous comparison](#brotli-release-comparison-at-d311e85).
+
+| Host | Build and raw timings | Rotating wins / ties / losses | Largest rotating gap | Repeated wins / ties / losses | Largest repeated gap |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C | [shipped](results/c306-brotli-release-20261215-xeon-shipped.csv) | 578 / 1 / 1 | +2.42% | 268 / 14 / 13 | +4.11% |
+| Xeon 6975P-C | [native](results/c306-brotli-release-20261215-xeon-native.csv) | 579 / 0 / 1 | +0.94% | 278 / 7 / 10 | +3.55% |
+| Graviton4 | [shipped](results/c306-brotli-release-20261215-graviton4-shipped.csv) | 580 / 0 / 0 | −1.10% | 295 / 0 / 0 | −2.47% |
+| Graviton4 | [native](results/c306-brotli-release-20261215-graviton4-native.csv) | 579 / 1 / 0 | −0.75% | 295 / 0 / 0 | −2.18% |
+
+The runs used `df43117` with one source change in [prefix.rs](../src/brotli/prefix.rs) (Git blob `9975e4be17188f0eef5275417483f3bf6583207d`).
+The decoder takes the root table slice once, visits symbol runs directly, and inlines the function that fills the entries.
+Each build ran rscodec, `mbrotli`, and `burli` on the same streams at eight stack positions. The order reversed at alternate positions.
+The gap compares the mean of eight medians with the lower rival mean. All 28,000 rscodec rows recorded zero allocations after setup.
+[All 3,500 case scores](results/c306-brotli-release-20261215-scores.csv)
+
 ## Brotli Encoder Release Comparison at `1333c86`
 
 On 2026-12-15 the encoder won 1,382 of 1,392 cases, tied six, and lost four.

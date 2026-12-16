@@ -20,7 +20,9 @@ On x86_64, a CPU with BMI2 runs a copy of their loops compiled for BMI2. Without
 At `38bc624`, M1 Pro ran the `deflate` tests. Xeon 6975P-C, on the BMI2 copy, and Graviton4 decoded each input of the DEFLATE benchmarks to its bytes, in one call and with `decode_at`.
 The Linux hosts last ran the `deflate` tests at `a9c187f`, before the main loop without bounds checks.
 At `f90bdad`, Xeon 6975P-C, on the BMI2 copies, and Graviton4 encoded the rotating chunks of the DEFLATE benchmarks at levels 1, 6, and 9, in one call and in 4 KiB pieces, and libdeflate decoded each stream to its input. M1 Pro ran the `deflate` tests at `f90bdad`.
-Only M1 Pro ran the `gzip` and `zlib` tests. Their checksums come from rscrypto 0.13.0. With `std`, rscrypto selects the kernel for the CPU at run time. Without `std`, it uses only the target features of the build.
+Only M1 Pro ran the `gzip` and `zlib` tests.
+The lockfile selects rscrypto 0.15.0. The `gzip` feature uses CRC-32 and `zlib` uses Adler-32.
+With `std`, rscrypto selects the kernel for the CPU at run time. Without `std`, it uses only the target features of the build.
 
 The JSON reader selects SWAR (word-at-a-time scalar code), AVX2, AVX-512, Neon, Neon w/ polynomial multiply, or SIMD128.
 The base64 and hex guide lists the kernels and hardware limits for secret data. [Base64 and hex](base64-and-hex.md#timing-evidence)
@@ -52,12 +54,12 @@ Without `std`, the build target selects that loop. [Decoder guide](brotli.md)
 | --- | --- |
 | macOS AArch64 | M1 Pro passed all 18 Brotli tests with and without `std`, including the work limit on a stored stream. |
 | macOS x86-64 under Rosetta | At `999711f`, all 135 decodes of the 45 Google vectors matched the expected bytes. Progress matched `d035b60` across 163,695 calls. |
-| Linux x86-64 | Xeon 6975P-C matched 37,914 fragmented calls on 45 Google vectors and 6,570 stored-stream boundary checks. At `d311e85`, all 18 Brotli tests passed with and without `std`. |
-| Linux AArch64 | At `d311e85`, Graviton4 passed all 18 Brotli tests with and without `std`. |
+| Linux x86-64 | Xeon 6975P-C matched 37,914 fragmented calls on 45 Google vectors and 6,570 stored-stream boundary checks. On 2026-12-15, all 18 Brotli tests passed with and without `std`. |
+| Linux AArch64 | On 2026-12-15, Graviton4 passed all 18 Brotli tests with and without `std`. |
 | Windows x64 | Xeon passed the 14 Brotli tests at `92f4224` and decoded the rotating benchmark streams in one call and in sessions. |
 
-At `d311e85`, the shipped and native Xeon builds won 566 and 567 of the 580 rotating cases. Both Graviton4 builds won 579.
-Every rotating mean stayed within the 5% limit. On repeated inputs, six shipped and four native Xeon cases exceeded 5%. Both Graviton4 builds won all 295 repeated cases. [Full comparison and raw measurements](../../benches/README.md#brotli-release-comparison-at-d311e85)
+On 2026-12-15, the decoder won 2,316 of 2,320 rotating cases, including all 1,160 sessions.
+All 2,320 rotating cases and 1,180 repeated inputs met the 5% limit. [Full comparison and raw measurements](../../benches/README.md#brotli-decoder-with-inlined-table-writes)
 
 ## Brotli Encoder
 
