@@ -765,12 +765,33 @@ impl Matcher {
         if from >= to {
             return;
         }
+        if self.hash_shift == 32 - HASH_BITS {
+            self.insert_span(data, from, to, 32 - HASH_BITS);
+        } else {
+            self.insert_span(data, from, to, self.hash_shift);
+        }
+    }
+
+    #[inline(always)]
+    fn insert_span(&mut self, data: &[u8], from: usize, to: usize, shift: u32) {
         let mut value = self.value(from);
-        for seq in data[from..to + 3].array_windows::<4>() {
-            let h = hash(u32::from_le_bytes(*seq), self.hash_shift);
+        let mut hashes = data[from..to + 3]
+            .array_windows::<4>()
+            .map(|seq| hash(u32::from_le_bytes(*seq), shift));
+        let mut put = |h| {
             self.prev[value as usize & (WINDOW - 1)] = link(value, self.head.wide(h));
             self.head.set_wide(h, value);
             value = value.wrapping_add(1);
+        };
+        // Hash four positions independently. Insert in order because two can share a chain.
+        while hashes.len() >= 4 {
+            let group = [(); 4].map(|()| hashes.next().expect("four hashes remain"));
+            for h in group {
+                put(h);
+            }
+        }
+        for h in hashes {
+            put(h);
         }
     }
 
