@@ -1,0 +1,13 @@
+target,build,operation,codec,input,median_ns
+x86_64,native,json-strict,flexon,wide,34442.42617924529
+x86_64,native,json-strict,jiter,wide,74589.36203522506
+x86_64,native,json-strict,rscodec,wide,24537.884684684686
+x86_64,native,json-strict,serde_json,wide,40302.18648621249
+x86_64,native,json-strict,simd-json,wide,40002.579350490196
+x86_64,native,json-strict,sonic-rs,wide,33781.64280845263
+aarch64,native,json-strict,flexon,wide,37534.83313356164
+aarch64,native,json-strict,jiter,wide,88574.21981566821
+aarch64,native,json-strict,rscodec,wide,30973.785310734464
+aarch64,native,json-strict,serde_json,wide,43929.1984
+aarch64,native,json-strict,simd-json,wide,45167.34671389217
+aarch64,native,json-strict,sonic-rs,wide,40116.97748161765

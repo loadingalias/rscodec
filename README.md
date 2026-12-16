@@ -37,7 +37,7 @@ For secret data, the constant-time functions `encode_secret` and `decode_secret`
 [Timing evidence and limits](https://github.com/loadingalias/rscodec/blob/main/docs/content/base64-and-hex.md#timing-evidence)
 
 [Base64 and hex guide](https://github.com/loadingalias/rscodec/blob/main/docs/content/base64-and-hex.md) ·
-[JSON guide](https://github.com/loadingalias/rscodec/blob/main/docs/content/json.md) ·
+[Migrate a JSON reader](https://github.com/loadingalias/rscodec/blob/main/docs/content/json.md#migrate-a-json-reader) ·
 [DEFLATE guide](https://github.com/loadingalias/rscodec/blob/main/docs/content/deflate.md) ·
 [gzip and zlib guide](https://github.com/loadingalias/rscodec/blob/main/docs/content/gzip-and-zlib.md) ·
 [Runnable examples](https://github.com/loadingalias/rscodec/tree/main/examples) ·
@@ -67,8 +67,34 @@ The release comparison for raw DEFLATE, gzip, and zlib remains open.
 
 ### Base64, Hex, and JSON
 
-rscodec won 284 of 308 comparisons, tied 14, and lost 10. It won all 96 secret base64 and hex
-comparisons and all 20 typed JSON comparisons. It beat sonic-rs on `canada.json` in three of four builds.
+#### JSON Small Objects
+
+The [native Linux comparison](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#json-small-objects) measured eight stack positions per operation.
+On Graviton4, typed JOSE reads took 14.2% less time than flexon. Both returned the same application values.
+On Xeon, the sparse-index visit tied sonic-rs. The mean time was 0.76% higher.
+rscodec visited tokens with zero heap allocations. sonic-rs built trees with 3,384 allocations per pass.
+
+#### JSON Keys After the Last Escape
+
+A [focused native check](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#json-keys-after-the-last-escape) measured `4614f31` at one stack position per host.
+On long escaped keys with a shared prefix, throughput reached 5.78× the rate at `846b525` on Xeon and 6.53× on Graviton4.
+It beat the fastest tested rival in each of eight strict checks.
+
+#### JSON at `4fdac36`
+
+On 2026-12-16, rscodec won 90 of the 100 repeated JSON comparisons, tied five and lost five.
+The native Xeon sparse-index read and native Graviton4 typed JOSE read exceeded the fastest rival's time by 6.4% and 6.7%.
+The general read compares a token visit with tree construction.
+
+In 16 additional checks of decoded key uniqueness, rscodec won four, tied one and lost 11.
+It won all four short-key cases. Long escaped keys with a shared prefix took up to 4.10 times the fastest rival's time.
+The strict reader reused 16,416 bytes of caller storage and allocated nothing during the call.
+[All 116 JSON comparisons and memory costs](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#json-comparison-at-4fdac36)
+
+#### Results Through 2026-12-15
+
+Through 2026-12-15, rscodec won 284 of 308 comparisons, tied 14 and lost 10.
+It won all 96 secret base64 and hex comparisons.
 
 The shipped Xeon hex decoder at `927d7db` won all 12 comparisons on 2026-12-15.
 The other base64 and hex results come from `e03f296` (2026-11-27).

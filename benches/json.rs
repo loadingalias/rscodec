@@ -774,5 +774,5 @@ fn read_f64(criterion: &mut Criterion) {
 }
 
 fn main() {
-    common::run(&[read, typed, write, print_f64, read_f64]);
+    common::run(&[read, typed, write, typed::strict::bench, print_f64, read_f64]);
 }
