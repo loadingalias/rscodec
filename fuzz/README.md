@@ -59,6 +59,18 @@ cp ../benches/data/json/a*/*.json corpus/read/
 Use at most ten minutes on a workstation. A failure saves its input under `artifacts/`.
 In fork mode, send SIGTERM to the parent to stop early.
 
+On Linux, run the same build for the host triple. On x86-64 Linux, the `cc` crate also builds simdjson and the shim with AddressSanitizer.
+At `c4a07d2`, cargo-fuzz 0.13.2 built the target with AddressSanitizer on two hosts with 4 vCPUs.
+Each host ran each of the 1,975 non-empty seeds in full, then 600 s with `-fork=4`. No input failed, ran out of memory, or timed out:
+
+| Host                    | Reader kernel                 |      Runs | Corpus |
+| ----------------------- | ----------------------------- | --------: | -----: |
+| Xeon 6975P-C            | AVX-512                       | 2,613,958 |  3,774 |
+| Graviton4 (Neoverse-V2) | Neon with polynomial multiply | 5,004,698 |  4,022 |
+
+The first Linux run, at `5c984b8`, stopped in the shim at the first array or object on both hosts.
+Each loop of the shim read a temporary `simdjson_result` after its end. At `c4a07d2`, each loop reads a named value.
+
 To minimize a corpus, build the target on each architecture you tested. Run each binary once against the same initially empty output directory.
 
 ```sh
