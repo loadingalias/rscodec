@@ -763,6 +763,36 @@ The rows record that address modulo 4,096. Each process used a separate Criterio
 The [JSON benchmark](json.rs) used the filter `^json-` and `--sample-size 10 --warm-up-time 0.1 --measurement-time 0.3 --nresamples 1000 --noplot`.
 The ten samples reproduced each recorded median. The comparison excludes the separate floating-point groups.
 
+### Native Xeon Sparse Index Profile
+
+The [3.80% loss](#losses-and-ties) stands. In a separate profile, rscodec executed 8.07% more instructions than sonic-rs and used 2.93% more cycles.
+It retired more instructions per cycle and missed fewer branches. One rotation covers all 533 [Cargo records](data/json/b1-sparse-index), or 1,703,649 bytes.
+
+| Operation per rotation | Cycles | Instructions | Instructions per cycle | Branch misses | Allocations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| rscodec token visit | 4,284,504 | 22,334,866 | 5.21 | 5,158 | 0 |
+| sonic-rs tree read | 4,162,445 | 20,666,389 | 4.96 | 7,288 | 3,384 |
+
+The [key reader](../src/json/reader.rs#L540) accounted for 14,658 of 40,720 rscodec cycle samples (36.00%).
+Of these, 4,661 mapped to selecting, testing and setting the [filter bit](../src/json/scratch.rs#L99). That is 11.45% of all visit samples.
+Only 12 mapped to the loop that checks earlier fingerprints. Of 86,029 keys, 182 hit a set bit. No two fingerprints matched within an object.
+The largest object had 11 keys. None needed the large-object check.
+
+One path handled 45,781 keys after the first key of an object. Each had 4 to 12 bytes, with both quotes and the colon in one 64-byte block.
+The compiled path from the member limit check through the colon check had 85 instructions. Of these, 25 accessed the stack.
+This count describes the instructions in that build. It does not measure cache misses.
+
+The sonic-rs `parse_key_scalar` function accounted for 10,250 of 39,074 cycle samples (26.23%).
+The two key readers do different work. The samples locate costs but cannot attribute the full gap to one instruction or check.
+
+The [counters and sample counts](results/json-c2afe92-sparse-profile.csv) come from one native Xeon 6975P-C at `c2afe92` with line tables.
+The [benchmark](json.rs) used the same reader code and inputs as `48d75bd`.
+After the value and heap checks, a temporary outer loop ran each row 2,048 times on CPU 3 at one fixed stack position.
+Linux `perf stat` counted user-mode events throughout each loop. The CSV gives totals for time and counters, and heap use per rotation.
+The kernel reduced the sampling rate during profiling. Neither recording lost samples.
+Each key count includes all cycle samples with the named function in the inline stack. The filter and probe counts are parts of that count.
+The profiled times include instrumentation overhead. Use the [eight-position comparison](#losses-and-ties) for timing.
+
 ## JSON Small Objects
 
 For keys of up to 12 decoded bytes, the reader samples the last four bytes or the whole key if shorter.
@@ -955,7 +985,7 @@ The first command returned an error for five unsupported lengths. The second com
 
 | Owner | What the measurements show |
 | --- | --- |
-| JSON reader | [Two native token visits](#json-comparison-at-48d75bd) took longer than sonic-rs tree reads. The gaps were 3.80% on Xeon for the sparse index and 2.35% on Graviton4 for diagnostics. The timings leave the causes open. |
+| JSON reader | [Two native token visits](#json-comparison-at-48d75bd) took longer than sonic-rs tree reads. The [Xeon sparse index profile](#native-xeon-sparse-index-profile) found extra instructions and few filter collisions after a 3.80% loss. The 2.35% Graviton4 diagnostics gap remains unexplained. |
 | Hex kernels | The shipped Xeon decoder now wins all 12 cases. The 16-byte encoder still trails const-hex. On Graviton4, 256-byte encode used the same loop instructions in both builds. The cycle difference remains unexplained. |
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
 | Float writer | The random `f64` print times overlapped those of zmij on both Xeon builds at `34ec4e1`. The native time ratio fell from 1.054 to 1.014. |
