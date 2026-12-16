@@ -1,3 +1,5 @@
+pub(crate) mod strict;
+
 use std::{borrow::Cow, fmt};
 
 use rscodec::json::{self, ErrorKind, Kind, Limits, Profile, Slot, Str, Value};
@@ -15,7 +17,7 @@ const LIMITS: Limits = Limits {
     number_digits_max: 32,
 };
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Hash, PartialEq, Eq)]
 pub(crate) struct Text<'a>(Cow<'a, str>);
 
 impl<'de: 'a, 'a> Deserialize<'de> for Text<'a> {

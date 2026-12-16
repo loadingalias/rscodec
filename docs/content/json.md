@@ -5,6 +5,16 @@
 rscodec = { version = "0.1.0", features = ["json"] }
 ```
 
+## Migrate a JSON Reader
+
+1. Frame each document before parsing. For JSON Lines, pass one record at a time.
+2. Use [typed reads](#read-a-document) for known fields or [tokens](#read-the-tokens) to keep input order.
+3. Check the duplicate policy. Both [profiles](#select-the-profile) reject `{"x":1,"\u0078":2}`, even inside a skipped object.
+   A reader that keeps the last value or returns both keys accepts different input.
+4. Keep [number text](#read-numbers) with `Number::as_str()` when the spelling or scale matters.
+   The writer cannot replay arbitrary number text or raw JSON.
+5. Set [limits](#set-the-limits) and reuse [scratch](#size-the-scratch) across documents. Commit results only after the complete read succeeds.
+
 ## Read a Document
 
 The reader branches on input and uses public-data timing, except for a [secret string](#read-a-secret-string). Pass one document, its limits, a profile, scratch slots, and a closure to `json::read`.
@@ -20,6 +30,25 @@ Key comparison decodes escapes, so `"\u0061lg"` matches `"alg"`.
 ```sh
 cargo run --locked --example jose_header --features json
 ```
+
+## Decode a Public Digest
+
+Enable `json` and `hex`. Pass `value.str()?` from a typed read to this function.
+It accepts `sha256:` and exactly 64 lowercase hex digits. Treat `None` as an invalid descriptor.
+
+```rust
+use rscodec::{hex, json};
+
+fn sha256(text: json::Str<'_>) -> Option<[u8; 32]> {
+    let mut buf = [0; 71];
+    let digits = text.decode(&mut buf).ok()?.strip_prefix("sha256:")?;
+    let mut bytes = [0; 32];
+    (hex::decode(digits.as_bytes(), &mut bytes).ok()?.len() == 32).then_some(bytes)
+}
+```
+
+Plain text borrows the input. Escaped text uses the 71-byte buffer.
+Check the returned length because [hex decoding](base64-and-hex.md) also accepts shorter values.
 
 ## Read a Secret String
 
