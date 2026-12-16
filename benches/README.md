@@ -674,6 +674,31 @@ It used 0.1 seconds of warm-up and 0.3 seconds of measurement per row. Published
 The CSV gives each library's mean, minimum, and maximum across the eight medians, in nanoseconds per operation.
 The rival had the lowest mean among eligible libraries. [All 308 comparisons](results/e03f296.csv) · [Results and hosts](../README.md#benchmarks)
 
+## JSON Duplicate Key Checks
+
+The 2026-12-16 [focused measurements](results/json-duplicate-keys.csv) compare `8043130` with the [bounded reader](../src/json/scratch.rs).
+Each row used `json::visit`, 4,096 slots, one warm-up pass and one timed batch of at least 12 MiB.
+The builds used `nightly-2026-11-02`, `std,json`, optimization level 3 and overflow checks.
+Separate Linux instances of each type pinned the process to CPU 3. These single samples give direction only.
+
+| Input | Decoded bytes compared before | After | Xeon throughput ratio | Graviton4 throughput ratio |
+| --- | ---: | ---: | ---: | ---: |
+| Early difference | 57,620 | 5,240 | 3.69× | 5.70× |
+| Late difference | 5,957,874 | 318,170 | 11.63× | 17.48× |
+| Late difference with duplicate | 7,046,252 | 318,430 | 13.53× | 20.17× |
+
+These compact `IJson` objects contain 1,024 distinct keys with value `0`.
+Each key starts with `\u0061` and ends with `tail`. The middle contains 247 copies of `a` and four lowercase hexadecimal digits.
+The digits encode `(509 × i) mod 1024` for zero-based index `i`. They precede the run in `early` and follow it in `late`.
+`repeat` appends key 510 with literal `a` instead of the escape. Both readers report `Duplicate` at byte 272,385.
+Separate LLVM coverage runs counted bytes on both sides of comparisons and decoded digits, excluding fingerprint sampling.
+
+`plain` and `dense` use the late order with all 248 prefix bytes literal or escaped, respectively.
+`twins` uses `aaaaNNNNaaaaMMMMaaaa` with four decimal digits each for `i` and `7i mod 10000`.
+`shuffled` uses the same permutation as `late`. `wide` uses `key` and four hexadecimal digits for `i`.
+`small` uses `key0` through `key15`. `escaped` spells the `e` as `\u0065`.
+Only `sparse` uses `Rfc8259` and the [sparse index](data/json/b1-sparse-index). Throughput there fell 0.4% on Xeon and 1.8% on Graviton4.
+
 ## JSON and Floating-Point Comparison at `34ec4e1`
 
 The 2026-12-15 comparison covers all 116 JSON and floating-point cases from the November run.

@@ -192,7 +192,7 @@ pub(super) fn bytes(raw: &[u8]) -> impl Iterator<Item = u8> {
 }
 
 #[inline]
-fn unescape(after: &[u8]) -> (char, usize) {
+pub(super) fn unescape(after: &[u8]) -> (char, usize) {
     let (value, len) = match after.split_first() {
         Some((b'u', digits)) => match hex4(digits) {
             Ok(high @ 0xd800..0xdc00) => {

@@ -12,7 +12,7 @@ use super::{
     string::{self, Str},
 };
 
-const LINEAR_KEYS_MAX: u32 = 16;
+pub(super) const LINEAR_KEYS_MAX: u32 = 16;
 
 /// A token of the input, which [`visit`](super::visit) gives. Each borrows the input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -508,10 +508,16 @@ impl<'a, 's> Reader<'a, 's> {
 
     #[inline(always)]
     fn close(&mut self) -> Result<Token<'a>, Error> {
-        let base = self.frame.base as usize;
-        let token = if self.frame.container == Container::Object {
-            if self.frame.count > LINEAR_KEYS_MAX
-                && let Some(duplicate) = scratch::first_duplicate(&mut self.slots[base..self.top], self.cursor.input())
+        // Pop before the destructive duplicate check. On error, only ancestors still need a check.
+        let frame = self.frame;
+        let base = frame.base as usize;
+        let top = self.top;
+        self.top = base - 1;
+        self.frame = Frame::load(self.slots[self.top]);
+        self.depth -= 1;
+        let token = if frame.container == Container::Object {
+            if frame.count > LINEAR_KEYS_MAX
+                && let Some(duplicate) = scratch::first_duplicate(&mut self.slots[base..top], self.cursor.input())
             {
                 return Err(Error::new(ErrorKind::Duplicate, duplicate));
             }
@@ -519,9 +525,6 @@ impl<'a, 's> Reader<'a, 's> {
         } else {
             Token::ArrayEnd
         };
-        self.top = base - 1;
-        self.frame = Frame::load(self.slots[self.top]);
-        self.depth -= 1;
         self.state = State::After;
         self.cursor.take();
         Ok(token)

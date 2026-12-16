@@ -1,6 +1,4 @@
-use core::cmp::Ordering;
-
-use super::string;
+use super::{reader, string};
 
 /// Reader storage. Lend one slot per open container and per key of each open object.
 /// An object with eight scalar members needs nine slots. Initialize each slot with [`Slot::EMPTY`].
@@ -77,21 +75,7 @@ impl Key {
         let sample = if len == decoded {
             sample(raw)
         } else {
-            let decoded = decoded as usize;
-            let mut words = [[0; 4]; 3];
-            let starts = [0, (decoded / 2).saturating_sub(2), decoded.saturating_sub(4)];
-            for (index, byte) in string::bytes(raw).enumerate() {
-                for (word, start) in words.iter_mut().zip(starts) {
-                    if let Some(slot) = index.checked_sub(start).and_then(|offset| word.get_mut(offset)) {
-                        *slot = byte;
-                    }
-                }
-            }
-            if decoded < 4 {
-                fold(&words[0][..decoded])
-            } else {
-                mix(words)
-            }
+            sample_escaped(raw, decoded as usize)
         };
         Self(Slot {
             fingerprint: u64::from(decoded) << 32 | u64::from(sample),
@@ -103,11 +87,6 @@ impl Key {
     #[inline(always)]
     pub(super) const fn save(self) -> Slot {
         self.0
-    }
-
-    #[inline(always)]
-    pub(super) const fn load(slot: Slot) -> Self {
-        Self(slot)
     }
 
     #[inline(always)]
@@ -140,20 +119,6 @@ impl Key {
         } else {
             string::bytes(self.raw(input)).eq(string::bytes(other.raw(input)))
         }
-    }
-
-    fn order(self, other: Self, input: &[u8]) -> Ordering {
-        let bytes = if self.plain() && other.plain() {
-            self.raw(input).cmp(other.raw(input))
-        } else {
-            string::bytes(self.raw(input)).cmp(string::bytes(other.raw(input)))
-        };
-        bytes.then(self.0.at.cmp(&other.0.at))
-    }
-
-    #[inline(always)]
-    pub(super) const fn at(self) -> usize {
-        self.0.at as usize
     }
 }
 
@@ -188,6 +153,39 @@ fn sample(key: &[u8]) -> u32 {
     }
 }
 
+// Copy only the parts of each decoded run that intersect a sample window.
+fn sample_escaped(mut raw: &[u8], decoded: usize) -> u32 {
+    let mut words = [[0; 4]; 3];
+    // When the samples cover the whole key, decode once into the same twelve bytes.
+    if let Some(key) = words.as_flattened_mut().get_mut(..decoded) {
+        for (out, byte) in key.iter_mut().zip(string::bytes(raw)) {
+            *out = byte;
+        }
+        return sample(key);
+    }
+    let starts = [0, decoded / 2 - 2, decoded - 4];
+    let mut pos: usize = 0;
+    let mut take = |bytes: &[u8]| {
+        for (word, start) in words.iter_mut().zip(starts) {
+            if let Some(src) = bytes.get(start.saturating_sub(pos)..)
+                && let Some(dst) = word.get_mut(pos.saturating_sub(start)..)
+            {
+                let n = src.len().min(dst.len());
+                dst[..n].copy_from_slice(&src[..n]);
+            }
+        }
+        pos += bytes.len();
+    };
+    while let Some(at) = raw.iter().position(|&byte| byte == b'\\') {
+        take(&raw[..at]);
+        let (ch, used) = string::unescape(&raw[at + 1..]);
+        take(ch.encode_utf8(&mut [0; 4]).as_bytes());
+        raw = &raw[at + 1 + used..];
+    }
+    take(raw);
+    mix(words)
+}
+
 pub(super) fn first_duplicate(keys: &mut [Slot], input: &[u8]) -> Option<usize> {
     let mut seen = [0_u64; BUCKETS / 64];
     let mut collisions = 0;
@@ -198,9 +196,9 @@ pub(super) fn first_duplicate(keys: &mut [Slot], input: &[u8]) -> Option<usize> 
             if collisions > COLLISIONS_MAX {
                 return sorted_first_duplicate(keys, input);
             }
-            let key = Key::load(slot);
-            if key.in_keys(&keys[..index], input) {
-                return Some(key.at());
+            // Count early collisions against the budget, but never compare a pair twice here.
+            if index >= reader::LINEAR_KEYS_MAX as usize && Key(slot).in_keys(&keys[..index], input) {
+                return Some(slot.at as usize);
             }
         }
         seen[word] |= bit;
@@ -222,18 +220,88 @@ fn bucket(fingerprint: u64) -> (usize, u64) {
 
 fn sorted_first_duplicate(keys: &mut [Slot], input: &[u8]) -> Option<usize> {
     keys.sort_unstable_by_key(|slot| slot.fingerprint);
-    let mut first: Option<usize> = None;
-    for run in keys
-        .chunk_by_mut(|a, b| a.fingerprint == b.fingerprint)
-        .filter(|run| run.len() > 1)
-    {
-        run.sort_unstable_by(|a, b| Key::load(*a).order(Key::load(*b), input));
-        for [a, b] in run.array_windows() {
-            if Key::load(*a).same_bytes(Key::load(*b), input) {
-                let at = Key::load(*b).at();
-                first = Some(first.map_or(at, |first| first.min(at)));
+    let mut first = u32::MAX;
+    for run in keys.chunk_by_mut(|a, b| a.fingerprint == b.fingerprint) {
+        match run {
+            [_] => {}
+            [a, b] => {
+                if Key(*a).same_bytes(Key(*b), input) {
+                    first = first.min(a.at.max(b.at));
+                }
+            }
+            _ => {
+                let digit = if run.iter().all(|&key| Key(key).plain()) {
+                    Digit::Word
+                } else {
+                    Digit::Scalar
+                };
+                for key in &mut *run {
+                    key.fingerprint = 0;
+                }
+                partition(run, input, digit, &mut first);
             }
         }
     }
-    first
+    (first != u32::MAX).then_some(first as usize)
+}
+
+#[derive(Clone, Copy)]
+enum Digit {
+    Word,
+    Scalar,
+}
+
+// After grouping, the high half holds a raw byte cursor and the low half holds the current digit.
+// Plain keys advance by four bytes. Mixed spellings advance by one decoded scalar.
+fn advance(slot: &mut Slot, input: &[u8], digit: Digit) {
+    let raw = Key(*slot).raw(input);
+    let pos = (slot.fingerprint >> 32) as usize;
+    let (digit, used) = if let Digit::Word = digit {
+        match raw[pos..].first_chunk() {
+            Some(&word) => (u32::from_be_bytes(word), 4),
+            None => (u32::from(raw[pos]), 1),
+        }
+    } else if raw[pos] == b'\\' {
+        let (ch, len) = string::unescape(&raw[pos + 1..]);
+        (u32::from(ch), len + 1)
+    } else if raw[pos].is_ascii() {
+        (u32::from(raw[pos]), 1)
+    } else {
+        let ch = reader::text(raw, 0, raw.len())
+            .get(pos..)
+            .and_then(|rest| rest.chars().next())
+            .expect("a digit remains");
+        (u32::from(ch), ch.len_utf8())
+    };
+    slot.fingerprint = ((pos + used) as u64) << 32 | u64::from(digit);
+}
+
+fn partition(mut keys: &mut [Slot], input: &[u8], digit: Digit, first: &mut u32) {
+    let value = |slot: &Slot| slot.fingerprint & u64::from(u32::MAX);
+    while keys.len() > 1 {
+        // Equal decoded lengths and equal prefixes imply that all keys end together.
+        if keys[0].fingerprint >> 32 == u64::from(keys[0].len) {
+            let (_, second, _) = keys.select_nth_unstable_by_key(1, |key| key.at);
+            *first = (*first).min(second.at);
+            return;
+        }
+        for slot in &mut *keys {
+            advance(slot, input, digit);
+        }
+        if keys[1..].iter().all(|key| value(key) == value(&keys[0])) {
+            continue;
+        }
+        keys.sort_unstable_by_key(value);
+        // Recurse only on groups of at most half the size. At most one group is larger.
+        let half = keys.len() / 2;
+        let mut rest = &mut [][..];
+        for group in keys.chunk_by_mut(|a, b| value(a) == value(b)) {
+            if group.len() > half {
+                rest = group;
+            } else if group.len() > 1 {
+                partition(group, input, digit, first);
+            }
+        }
+        keys = rest;
+    }
 }
