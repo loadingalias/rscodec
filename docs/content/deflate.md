@@ -52,10 +52,20 @@ fn main() -> Result<(), rscodec::deflate::Error> {
 
 To encode the next stream, call `reset` with its level. Reuse the same workspace across levels. A new stream initializes only the index range it uses.
 
+## Reproduce Compressed Bytes
+
+For a fixed encoder revision, input, level, and flush points, the input and output buffer sizes do not change the compressed bytes.
+This unreleased encoder can use three-byte matches at levels 6 and 9.
+Its output can differ from revision `a0bfc84` for the same input.
+The change also applies to the DEFLATE stream inside gzip and zlib.
+
+To reproduce stored bytes, keep the encoder revision, level, and flush points with the original input.
+After an upgrade, compute each strong HTTP entity tag from the new encoded representation.
+
 ## Encode a Body in Pieces
 
 A session gives the input in pieces, for example the chunks of a streamed response. Each call can also get a short output.
-With the same level and flush points, changing the input piece size preserves the compressed bytes, including across the 32-bit position limit.
+The same [byte guarantee](#reproduce-compressed-bytes) applies across the 32-bit position limit.
 The encoder copies each piece into its window, so the pieces can be in different buffers. The last argument tells what the input of the call ends with:
 
 | `Flush`  | Use                                                                                                                              |

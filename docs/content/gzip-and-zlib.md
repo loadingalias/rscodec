@@ -25,6 +25,9 @@ Both formats have public-data timing. The DEFLATE guide tells what that means fo
 
 ## Encode in One Call
 
+An encoder upgrade can change the bytes of a gzip member or zlib stream at levels 6 and 9.
+See [Reproduce Compressed Bytes](deflate.md#reproduce-compressed-bytes).
+
 Give the whole input, `Flush::Finish`, and an output of `Encoder::bound(input.len())` bytes. One call then returns `Status::Done`.
 
 ```rust

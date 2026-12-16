@@ -3275,6 +3275,37 @@ Looking up the next position on demand reduced instructions on `x-ray` by about 
 Loading only the four-byte entry early also used more cycles at both levels. Both trials reproduced the existing encoder’s bytes on the binary and text controls.
 The production parser keeps both early loads. [Paired counters against the existing parser](results/c312-deflate-next-position-counters-m1.csv)
 
+## Reuse Of DEFLATE Match Searches
+
+The compact parser uses a fixed hash width for each index size. It loads the next entries after a literal or a copy.
+In the first 32 KiB, an empty three-byte entry rules out a four-byte match. Later, zero can name a real position.
+When the next match wins, the parser keeps its full length and distance for the next iteration.
+A parser call can end between those positions. The next call then searches again.
+
+The Mac compared each stream with `8dde2b9`. All 4,158 streams kept their bytes, including with fragmented input and output.
+Libdeflate decoded each one to the original input. All 44 size totals met the libdeflate level 2 limit.
+Another 114 cases covered index sizes, window boundaries, and sync flushes. The encoder still occupied 670,008 bytes.
+
+LLVM source counters gave the following work per level 9 rotation on the Mac.
+A visit checks one candidate in reach. Byte pairs include the four-byte tests, overlapping comparisons, and the last mismatching word.
+The two values in each column give `8dde2b9` and the candidate. These averages do not change the worst-case search limits.
+
+| Input | Chain searches | Candidate visits | Byte pairs per input byte |
+| --- | ---: | ---: | ---: |
+| `sao` 4 KiB | 847,462 → 267,779 | 458,496 → 359,125 | 3.22 → 2.71 |
+| `sao` 64 KiB | 772,564 → 556,190 | 3,017,279 → 2,734,825 | 14.81 → 13.26 |
+| `ooffice` 1 MiB | 1,125,161 → 1,094,124 | 3,717,396 → 3,544,907 | 9.63 → 9.09 |
+
+The [focused Linux comparison](results/c312-deflate-search-reuse.csv) used one process per input, one stack position, and 4,096-byte buffer alignment.
+Each encoder ran one warm rotation and one timed rotation on CPU 3. The times include every chunk in the rotation.
+The build used the pinned nightly at optimization level 3 with overflow checks and the default target CPU.
+The reference was `8dde2b9`. The binary cases used the zenflate 0.4.1 effort from the earlier size-qualified comparison.
+The text control compared only the two rscodec revisions.
+
+On Xeon 6975P-C and Graviton4, the candidate took 9.9% to 15.3% less time than the reference on 4 KiB `osdb` and `x-ray`.
+On 1 MiB `ooffice`, it still took 12.16% and 5.38% more time than zenflate effort 11, respectively.
+This development check does not establish a result across eight stack positions.
+
 ## DEFLATE Levels 6 and 9 on Linux
 
 On 2026-12-15 each encoder ran 30 binary rotations and 14 text controls in one call on Xeon 6975P-C and Graviton4.

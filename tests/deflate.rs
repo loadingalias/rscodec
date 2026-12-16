@@ -315,6 +315,25 @@ fn each_output_size_gives_the_bytes_of_one_call() {
 }
 
 #[test]
+fn a_full_length_match_after_a_literal_keeps_its_last_byte_across_input_splits() {
+    // At byte 4096 a three-byte copy competes with a 258-byte copy one byte later.
+    let mut input = random(4096, 23);
+    input.copy_within(0..2, 4065);
+    input[4067] = !input[2];
+    input.push(input[4064]);
+    input.extend_from_within(..258);
+    input.resize(16_384, 0);
+
+    for level in [Level::L6, Level::L9] {
+        let once = encode_once(level, &input);
+        // A one-byte feed stops the parser between the two positions.
+        let fragmented = encode_session(&mut boxed_encoder(level), &input, 1, 257);
+        assert!(fragmented == once, "{level:?}");
+        assert!(decode_once(&fragmented, input.len()).unwrap() == input);
+    }
+}
+
+#[test]
 fn a_longer_match_outside_the_window_cannot_change_a_fragmented_encode() {
     // Short local repeats also have a longer prefix more than one window back.
     let mut period = random(64_001, 99);

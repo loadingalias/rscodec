@@ -765,7 +765,13 @@ impl Matcher {
     #[inline(always)]
     fn lazy(&mut self, data: &[u8], limit: usize, end: Option<usize>, chain: Chain) -> bool {
         if self.search_mode == SearchMode::Compact {
-            return self.compact(data, limit, end, chain);
+            return if self.hash_shift == 32 - HASH_BITS {
+                self.compact::<HASH_BITS>(data, limit, end, chain)
+            } else {
+                // Only a stream of at least SHORT_4 bytes selects compact positions. Its small index has the full 14 bits.
+                assert_eq!(self.hash_shift, 32 - HASH_BITS_SMALL);
+                self.compact::<HASH_BITS_SMALL>(data, limit, end, chain)
+            };
         }
         let bulk = limit.min(data.len().saturating_sub(LAZY_MARGIN));
         self.lazy_run::<false>(data, bulk, end, chain) || self.lazy_run::<true>(data, limit, end, chain)
@@ -779,19 +785,28 @@ impl Matcher {
     }
 
     #[inline(always)]
-    fn compact_heads(&self, word: u32) -> (usize, u16, usize, u16) {
-        let long = hash(word, self.hash_shift);
-        let short = SHORT_BASE + hash(word << 8, self.hash_shift.max(33 - HASH_BITS));
+    fn compact_heads<const BITS: u32>(&self, word: u32) -> (usize, u16, usize, u16) {
+        let long = hash(word, 32 - BITS);
+        let short = SHORT_BASE + hash(word << 8, 32 - BITS.min(HASH_BITS - 1));
         let heads = self.head.0.as_flattened();
         (long, heads[long], short, heads[short])
     }
 
+    /// The loop reads these heads only when four bytes remain at this position.
     #[inline(always)]
-    fn insert_compact(&mut self, data: &[u8], from: usize, to: usize) {
+    fn compact_at<const BITS: u32>(&self, data: &[u8], pos: usize) -> (usize, u16, usize, u16) {
+        data[pos..]
+            .first_chunk()
+            .map(|bytes| self.compact_heads::<BITS>(u32::from_le_bytes(*bytes)))
+            .unwrap_or_default()
+    }
+
+    #[inline(always)]
+    fn insert_compact<const BITS: u32>(&mut self, data: &[u8], from: usize, to: usize) {
         let end = to.saturating_add(3).min(data.len());
         let mut code = Self::compact_position(self.stream.wrapping_add(from as u64));
         for bytes in data[from..end].array_windows::<4>() {
-            let (long, _, short, _) = self.compact_heads(u32::from_le_bytes(*bytes));
+            let (long, _, short, _) = self.compact_heads::<BITS>(u32::from_le_bytes(*bytes));
             let heads = self.head.0.as_flattened_mut();
             self.prev[usize::from(code) & (WINDOW - 1)] = code.wrapping_sub(heads[long]);
             heads[short] = code;
@@ -802,35 +817,37 @@ impl Matcher {
 
     /// A shallow chain checks both positions. A three-byte match competes with the next four-byte chain.
     #[inline(never)]
-    fn compact(&mut self, data: &[u8], limit: usize, end: Option<usize>, chain: Chain) -> bool {
+    fn compact<const BITS: u32>(&mut self, data: &[u8], limit: usize, end: Option<usize>, chain: Chain) -> bool {
         let depth = if chain.depth <= 16 { 8 } else { 12 };
         let nice = chain.nice;
         let start = self.block.start;
         let mut pos = self.pos;
         let (mut n, mut lits, mut items) = (self.block.seqs, self.block.lits, self.block.split.new_count);
-        let mut ahead = None;
+        let mut ahead = self.compact_at::<BITS>(data, pos);
+        let mut cached = (0, 0);
         while pos < limit {
-            let mut found = (0, 0);
+            let mut found = core::mem::take(&mut cached);
             if let Some(bytes) = data[pos..].first_chunk::<4>() {
                 let word = u32::from_le_bytes(*bytes);
                 let absolute = self.stream.wrapping_add(pos as u64);
                 #[expect(clippy::cast_possible_truncation, reason = "chain positions count modulo 2^32")]
                 let value = absolute as u32;
                 let code = Self::compact_position(absolute);
-                let (long_slot, long_code, short_slot, short_code) =
-                    ahead.take().unwrap_or_else(|| self.compact_heads(word));
+                let (long_slot, long_code, short_slot, short_code) = ahead;
                 let heads = self.head.0.as_flattened_mut();
                 heads[short_slot] = code;
                 heads[long_slot] = code;
                 let back = code.wrapping_sub(long_code);
                 self.prev[value as usize & (WINDOW - 1)] = back;
                 let long_node = value.wrapping_sub(u32::from(back));
-                ahead = data[pos + 1..]
-                    .first_chunk()
-                    .map(|bytes| self.compact_heads(u32::from_le_bytes(*bytes)));
+                ahead = self.compact_at::<BITS>(data, pos + 1);
                 #[expect(clippy::cast_possible_truncation, reason = "a match is at most 258 bytes")]
                 let max = (data.len() - pos).min(MATCH_MAX) as u32;
-                found = hot::longest(&self.prev, data, pos, value, long_node, max, 3, nice, depth);
+                // Each four-byte insertion also sets the three-byte head.
+                // In the first window, an empty three-byte head rules out every longer match.
+                if found.1 == 0 && (short_code != 0 || absolute >= WINDOW as u64) {
+                    found = hot::longest(&self.prev, data, pos, value, long_node, max, 3, nice, depth);
+                }
                 let distance = u32::from(code.wrapping_sub(short_code));
                 if found.1 == 0
                     && (distance.wrapping_sub(1) as usize) < pos.min(DIST_MAX)
@@ -839,24 +856,27 @@ impl Matcher {
                     found = (3, distance);
                 }
                 // The next head already includes the current position. Reuse it if this match gives way.
-                if found.1 != 0
-                    && found.0 < nice
-                    && let Some((_, next_code, _, _)) = ahead
-                {
+                if found.1 != 0 && found.0 < nice && max > 4 {
+                    let next_code = ahead.1;
                     let distance = u32::from(code.wrapping_add(1).wrapping_sub(next_code));
                     let next = value.wrapping_add(1);
+                    // A winning lookahead becomes the next match. It can still span all 258 bytes.
+                    #[expect(clippy::cast_possible_truncation, reason = "a match is at most 258 bytes")]
+                    let next_max = (data.len() - pos - 1).min(MATCH_MAX) as u32;
                     let (length, distance) = hot::longest(
                         &self.prev,
                         data,
                         pos + 1,
                         next,
                         next.wrapping_sub(distance),
-                        max - 1,
+                        next_max,
                         (found.0 - 1).max(3),
                         nice,
                         depth,
                     );
                     if distance != 0 && better(found.0, found.1, length, distance) {
+                        // The next search would visit the same chain. Its lower minimum cannot improve this match.
+                        cached = (length, distance);
                         found = (0, 0);
                     }
                 }
@@ -867,7 +887,6 @@ impl Matcher {
                 bump(&mut lits);
                 pos += 1;
             } else {
-                ahead = None;
                 #[expect(
                     clippy::cast_possible_truncation,
                     reason = "the length is at most 258 and the distance fits the window"
@@ -885,8 +904,9 @@ impl Matcher {
                 bump(&mut self.block.dist[dist_slot(dist)]);
                 let next = pos + len as usize;
                 let keep = depth as usize * dist as usize + 3;
-                self.insert_compact(data, (pos + 1).max(next.saturating_sub(keep)), next);
+                self.insert_compact::<BITS>(data, (pos + 1).max(next.saturating_sub(keep)), next);
                 pos = next;
+                ahead = self.compact_at::<BITS>(data, pos);
             }
             bump(&mut items);
             let span = pos - start;
