@@ -21,8 +21,8 @@ use super::super::{
 #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
 use super::{Exit, kernel};
 use super::{
-    Fast, LL, LL_CODES, Literals, ML, ML_CODES, OF, OF_CODES, Output, Result, SHORT_SHARE, Tables, WILD, exact, repeat,
-    wild,
+    Fast, LL, LL_CODES, Literals, ML, ML_CODES, OF, OF_CODES, Output, Result, Room, SHORT_SHARE, Tables, WILD, exact,
+    repeat, wild,
 };
 use crate::stream::{Progress, Status};
 
@@ -480,6 +480,218 @@ fn measured<const STRAIGHT: bool>(
     unsafe { kernel::copies::<STRAIGHT>(cursor, sequences, entry, window, bounds) }
 }
 
+/// The checksum of staged frames on the threads that the caller chooses.
+#[expect(
+    unsafe_code,
+    reason = "a thread reads the output that stage 3 has left, while `busy` gives it the state"
+)]
+mod check {
+    use core::cell::UnsafeCell;
+    use core::hash::Hasher as _;
+    use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
+    use core::{fmt, hint, ptr, slice};
+
+    use rscrypto::{FastHash, Xxh64, Xxh64Hasher};
+
+    use super::super::Room;
+    use super::{Dictionary, Frame, Limits};
+
+    /// The checksum of staged frames on the threads that the caller chooses.
+    ///
+    /// Stage 3 computes the checksum of a frame on the thread of the copies. A caller with a thread to spare
+    /// decodes the frame in [`frame`](Self::frame). Then each call of [`hash`](Self::hash), on any thread, hashes
+    /// output that stage 3 has left, and [`Frame::finish`] hashes only the rest. One value serves one frame at a
+    /// time, and a thread pool keeps one for its frames.
+    pub struct Check {
+        /// A thread reads or changes `state`.
+        busy: AtomicBool,
+        /// The address of the output of the frame, and the output position that stage 3 writes no byte before.
+        root: AtomicPtr<u8>,
+        done: AtomicUsize,
+        state: UnsafeCell<State>,
+    }
+
+    struct State {
+        /// A frame is in `frame`.
+        attached: bool,
+        /// The output bytes in `hash`.
+        hashed: usize,
+        hash: Option<Xxh64Hasher>,
+    }
+
+    // SAFETY: `busy` gives the state to one thread at a time.
+    unsafe impl Sync for Check {}
+
+    impl fmt::Debug for Check {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.debug_struct("Check")
+                .field("done", &self.done)
+                .finish_non_exhaustive()
+        }
+    }
+
+    impl Default for Check {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
+    /// The state of a check, for the thread that set `busy`.
+    struct Held<'c>(&'c Check);
+
+    impl Held<'_> {
+        fn state(&mut self) -> &mut State {
+            // SAFETY: this thread set `busy`, and it clears it when this value drops.
+            unsafe { &mut *self.0.state.get() }
+        }
+
+        /// No frame has output for a reader.
+        fn clear(&mut self) {
+            self.0.done.store(0, Ordering::Release);
+            let state = self.state();
+            (state.hashed, state.hash) = (0, None);
+        }
+    }
+
+    impl Drop for Held<'_> {
+        fn drop(&mut self) {
+            self.0.busy.store(false, Ordering::Release);
+        }
+    }
+
+    /// Ends the frame of a check when `Check::frame` returns or unwinds.
+    struct Attached<'c>(&'c Check);
+
+    impl Drop for Attached<'_> {
+        fn drop(&mut self) {
+            let mut held = self.0.hold();
+            held.clear();
+            held.state().attached = false;
+        }
+    }
+
+    impl Check {
+        /// A check with no frame.
+        #[must_use]
+        pub const fn new() -> Self {
+            Self {
+                busy: AtomicBool::new(false),
+                root: AtomicPtr::new(ptr::null_mut()),
+                done: AtomicUsize::new(0),
+                state: UnsafeCell::new(State {
+                    attached: false,
+                    hashed: 0,
+                    hash: None,
+                }),
+            }
+        }
+
+        fn take(&self) -> Option<Held<'_>> {
+            // The value that clears `busy` exists only after this thread set it.
+            self.busy
+                .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+                .is_ok()
+                .then(|| Held(self))
+        }
+
+        /// Waits for the state. A thread holds it only while it hashes or changes a few words.
+        fn hold(&self) -> Held<'_> {
+            loop {
+                if let Some(held) = self.take() {
+                    return held;
+                }
+                hint::spin_loop();
+            }
+        }
+
+        /// Runs `decode` with the frame at the start of `input`, as [`Frame::new`] makes it. While `decode` runs,
+        /// stage 3 of the frame computes no checksum: the calls of [`hash`](Self::hash) do, and
+        /// [`Frame::finish`] hashes the rest. The frame gives each result that it gives without this value.
+        ///
+        /// A frame with no checksum, and a frame that starts while this value has another one, hashes in stage 3.
+        pub fn frame<'a, 'o, R>(
+            &'o self,
+            input: &'a [u8],
+            output: &'o mut [u8],
+            dictionary: Dictionary<'o>,
+            limits: Limits,
+            decode: impl for<'s> FnOnce(Frame<'a, 's>) -> R,
+        ) -> R {
+            let mut frame = Frame::new(input, output, dictionary, limits);
+            let attached = frame.hashes() && {
+                let mut held = self.hold();
+                let state = held.state();
+                let free = !state.attached;
+                if free {
+                    state.attached = true;
+                    self.root.store(frame.out.buf.parts().0.as_ptr(), Ordering::Release);
+                }
+                free
+            };
+            let _attached = attached.then(|| {
+                frame.check = Some(self);
+                Attached(self)
+            });
+            decode(frame)
+        }
+
+        /// Hashes the output that stage 3 has left, but not its last `behind` bytes, which stage 3 can still read
+        /// as match sources. Gives false when it hashed nothing: no frame has that much output, or another thread
+        /// hashes.
+        pub fn hash(&self, behind: usize) -> bool {
+            let Some(mut held) = self.take() else {
+                return false;
+            };
+            let done = self.done.load(Ordering::Acquire).saturating_sub(behind);
+            let state = held.state();
+            let more = state.hashed < done;
+            if more {
+                // SAFETY: `done` is not zero, so a frame is in `frame`, which borrows its output until it clears
+                // `done` with the state held. `root` is the address of that output, and `done` is a position in
+                // it. Stage 3 writes no byte before `done` after it stores it.
+                let bytes = unsafe {
+                    let root = self.root.load(Ordering::Acquire).cast_const();
+                    slice::from_raw_parts(root.add(state.hashed), done - state.hashed)
+                };
+                state.hash.get_or_insert_with(Xxh64Hasher::new).write(bytes);
+                state.hashed = done;
+            }
+            more
+        }
+
+        /// Stage 3 writes no byte before `done` from now on.
+        pub(super) fn publish(&self, done: usize) {
+            self.done.store(done, Ordering::Release);
+        }
+
+        /// The checksum of the first `end` bytes of the output. No thread reads the output after this call.
+        pub(super) fn digest(&self, room: &Room<'_>, end: usize) -> u64 {
+            let mut held = self.hold();
+            let state = held.state();
+            let digest = match state.hash.take() {
+                Some(mut hash) => {
+                    hash.write(room.range(state.hashed..end));
+                    hash.finish()
+                }
+                None => Xxh64::hash_with_seed(0, room.range(0..end)),
+            };
+            held.clear();
+            digest
+        }
+
+        /// The whole output of a frame for the one-thread decoder, after the last read of its check.
+        pub(super) fn whole<'o>(check: Option<&Self>, room: Room<'o>) -> &'o mut [u8] {
+            if let Some(check) = check {
+                check.hold().clear();
+            }
+            // SAFETY: a frame without a check has no reader. Else `done` is zero now, and only stage 3 of this
+            // frame stores it. So no thread reads the output from now on.
+            unsafe { room.into_slice() }
+        }
+    }
+}
+pub use check::Check;
+
 /// Stage 1 and stage 3 of one frame, on the thread that owns the output.
 ///
 /// Call [`plan`](Self::plan) for each job that is free, [`Job::decode`] for each planned job on any thread, and
@@ -504,7 +716,11 @@ pub struct Frame<'a, 'o> {
     serial: bool,
     checksum: bool,
     content: Option<u64>,
+    /// The checksum of the blocks before the last one, when stage 3 computes it, or the value that computes it.
     hash: Option<Xxh64Hasher>,
+    check: Option<&'o Check>,
+    /// A block before the last one ran.
+    parts: bool,
     work: Work,
     repeats: [usize; 3],
     tree: Option<Tree<'a>>,
@@ -564,7 +780,7 @@ impl<'a, 'o> Frame<'a, 'o> {
             input,
             out: Output {
                 limit: output.len(),
-                buf: output,
+                buf: Room::new(output),
                 prior: 0,
                 ring: 0,
                 pos: 0,
@@ -584,6 +800,8 @@ impl<'a, 'o> Frame<'a, 'o> {
             checksum,
             content,
             hash: None,
+            check: None,
+            parts: false,
             work,
             repeats: [1, 4, 8],
             tree: None,
@@ -744,16 +962,24 @@ impl<'a, 'o> Frame<'a, 'o> {
                     self.copies::<false>(sequences, &mut literals, &decoded)?;
                 }
                 let end = self.out.end(literals.len(), &mut self.work)?;
-                literals.copy(&mut self.out.buf[self.out.pos..end])?;
+                literals.copy(self.out.buf.range_mut(self.out.pos..end))?;
                 self.out.pos = end;
             }
             _ => return Err(ErrorKind::Data),
         }
         if !plan.last && self.checksum {
             self.work.charge(self.out.pos - self.out.start)?;
-            self.hash
-                .get_or_insert_with(Xxh64Hasher::new)
-                .write(&self.out.buf[self.out.start..self.out.pos]);
+            self.parts = true;
+            match self.check {
+                Some(check) => {
+                    self.out.buf.keep(self.out.pos);
+                    check.publish(self.out.pos);
+                }
+                None => self
+                    .hash
+                    .get_or_insert_with(Xxh64Hasher::new)
+                    .write(self.out.buf.range(self.out.start..self.out.pos)),
+            }
         }
         Ok(())
     }
@@ -784,7 +1010,7 @@ impl<'a, 'o> Frame<'a, 'o> {
         };
         let mut rest = sequences.iter();
         while !rest.as_slice().is_empty() {
-            let Some(mut cursor) = wild::Cursor::new(out.buf, fast.end, out.pos, lits, at) else {
+            let Some(mut cursor) = wild::Cursor::new(&mut out.buf, fast.end, out.pos, lits, at) else {
                 break;
             };
             let mut pending = None;
@@ -828,7 +1054,7 @@ impl<'a, 'o> Frame<'a, 'o> {
             }
             let end = out.end(sequence.literals as usize + sequence.length as usize, work)?;
             let after_literals = end - sequence.length as usize;
-            literals.copy(&mut out.buf[out.pos..after_literals])?;
+            literals.copy(out.buf.range_mut(out.pos..after_literals))?;
             out.pos = after_literals;
             out.copy(distance, end)?;
         }
@@ -858,9 +1084,15 @@ impl<'a, 'o> Frame<'a, 'o> {
             return Ok(progress);
         }
         worker.held = [0; 4];
+        let output = Check::whole(self.check, self.out.buf);
         worker
             .decoder
-            .decode(self.input, self.out.buf, job.literals, self.dictionary, self.limits)
+            .decode(self.input, output, job.literals, self.dictionary, self.limits)
+    }
+
+    /// The stages take the frame, and it has a checksum.
+    fn hashes(&self) -> bool {
+        self.checksum && !self.serial
     }
 
     fn close(&mut self) -> Result<Progress> {
@@ -871,14 +1103,15 @@ impl<'a, 'o> Frame<'a, 'o> {
         let mut rest = &self.input[self.at..];
         if self.checksum {
             let expected = take(&mut rest, 4)?;
-            let from = if self.hash.is_some() { out.start } else { 0 };
+            let from = if self.parts { out.start } else { 0 };
             self.work.charge(4 + (out.pos - from))?;
-            let digest = match self.hash.take() {
-                Some(mut hash) => {
-                    hash.write(&out.buf[from..out.pos]);
+            let digest = match (self.check, self.hash.take()) {
+                (Some(check), _) => check.digest(&out.buf, out.pos),
+                (None, Some(mut hash)) => {
+                    hash.write(out.buf.range(from..out.pos));
                     hash.finish()
                 }
-                None => Xxh64::hash_with_seed(0, &out.buf[..out.pos]),
+                (None, None) => Xxh64::hash_with_seed(0, out.buf.range(0..out.pos)),
             };
             if digest.to_le_bytes()[..4] != *expected {
                 return Err(ErrorKind::Checksum);

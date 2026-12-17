@@ -1,6 +1,6 @@
 use super::{
     Block, Decoder, Dictionary, Error, ErrorKind, FrameHeader, Limits, Work,
-    block::{Output, WILD},
+    block::{Output, Room, WILD},
     le, padded,
 };
 use crate::stream::{Progress, Status};
@@ -375,8 +375,8 @@ impl Session<'_> {
             .unwrap_or(usize::MAX)
             .min(arena.len());
         let mut out = Output {
-            buf: arena,
             limit,
+            buf: Room::new(arena),
             pos: self.cursor,
             start: self.cursor,
             maximum: self.block_max,
@@ -393,7 +393,7 @@ impl Session<'_> {
             &mut out,
             work,
         )?;
-        let bytes = &out.buf[self.cursor..out.pos];
+        let bytes = out.buf.range(self.cursor..out.pos);
         self.produced += bytes.len() as u64;
         if block.last && self.declared.is_some_and(|n| n != self.produced) {
             return Err(ErrorKind::ContentSize);

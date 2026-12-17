@@ -132,7 +132,7 @@ impl Tables {
             }
         }
         let end = out.end(literals.len(), work)?;
-        literals.copy(&mut out.buf[out.pos..end])?;
+        literals.copy(out.buf.range_mut(out.pos..end))?;
         out.pos = end;
         Ok(())
     }
@@ -193,7 +193,7 @@ impl Tables {
         // The fixed-width path, while the output and the literals have its room. Each end of that room is final for
         // the block.
         while left != 0 {
-            let Some(mut cursor) = wild::Cursor::new(out.buf, fast.end, out.pos, lits, at) else {
+            let Some(mut cursor) = wild::Cursor::new(&mut out.buf, fast.end, out.pos, lits, at) else {
                 break;
             };
             let mut pending = None;
@@ -237,7 +237,7 @@ impl Tables {
             let (n, length, distance) = decode!();
             let end = out.end(n as usize + length as usize, work)?;
             let after_literals = end - length as usize;
-            literals.copy(&mut out.buf[out.pos..after_literals])?;
+            literals.copy(out.buf.range_mut(out.pos..after_literals))?;
             out.pos = after_literals;
             out.copy(distance, end)?;
         }
@@ -389,7 +389,7 @@ fn exact(
     fast.charge(out.pos, work)?;
     let end = out.end(n + length, work)?;
     let after_literals = end - length;
-    literals.copy(&mut out.buf[out.pos..after_literals])?;
+    literals.copy(out.buf.range_mut(out.pos..after_literals))?;
     out.pos = after_literals;
     out.copy(distance, end)?;
     Ok((literals.position().unwrap_or(at), Fast::new(out, work)))
@@ -445,7 +445,7 @@ impl Fast {
     reason = "each copy checks that its last step stays inside its slices before the first step"
 )]
 mod wild {
-    use super::WILD;
+    use super::{Room, WILD};
     use core::marker::PhantomData;
     use core::ptr;
 
@@ -464,7 +464,7 @@ mod wild {
     impl<'a> Cursor<'a> {
         /// Gives `None` unless `op <= limit`, `buf` has `WILD` bytes after `limit`, and `lits` has `WILD` bytes after
         /// `at`. Without those bytes no sequence can take this path.
-        pub(super) fn new(buf: &'a mut [u8], limit: usize, op: usize, lits: &'a [u8], at: usize) -> Option<Self> {
+        pub(super) fn new(buf: &'a mut Room<'_>, limit: usize, op: usize, lits: &'a [u8], at: usize) -> Option<Self> {
             let fits = op <= limit
                 && buf.len().checked_sub(limit).is_some_and(|room| room >= WILD)
                 && lits.len().checked_sub(at).is_some_and(|room| room >= WILD);
@@ -718,8 +718,126 @@ const fn lengths<const N: usize>(mut base: u32, extra: &[u8]) -> [(u32, u8); N] 
     table
 }
 
+/// The output of a decoder as an address and a length. A slice gives each use the whole output, and then no other
+/// thread can read the part that stage 3 of a frame has left. Each method gives a slice of the bytes that it names.
+#[expect(
+    unsafe_code,
+    reason = "each slice lies inside the output, and a slice for a write starts at the floor or after it"
+)]
+mod room {
+    use core::marker::PhantomData;
+    use core::ops::Range;
+    use core::ptr::NonNull;
+    use core::slice;
+
+    pub(in super::super) struct Room<'a> {
+        root: NonNull<u8>,
+        len: usize,
+        /// The first byte that this value can write. A `stage::Check` reads the bytes before it on another thread.
+        floor: usize,
+        output: PhantomData<&'a mut [u8]>,
+    }
+
+    // SAFETY: a room is a mutable slice with a floor.
+    unsafe impl Send for Room<'_> {}
+    // SAFETY: as above.
+    unsafe impl Sync for Room<'_> {}
+
+    impl<'a> Room<'a> {
+        pub(in super::super) fn new(output: &'a mut [u8]) -> Self {
+            Self {
+                len: output.len(),
+                root: NonNull::from_mut(output).cast(),
+                floor: 0,
+                output: PhantomData,
+            }
+        }
+
+        pub(in super::super) const fn len(&self) -> usize {
+            self.len
+        }
+
+        /// The address and the length of the output, for a reader of the bytes before the floor.
+        pub(in super::super) const fn parts(&self) -> (NonNull<u8>, usize) {
+            (self.root, self.len)
+        }
+
+        /// The address of the output, for a kernel that writes no byte before the floor.
+        pub(in super::super) const fn as_mut_ptr(&mut self) -> *mut u8 {
+            self.root.as_ptr()
+        }
+
+        /// Raises the floor: this value writes no byte before `floor` from now on.
+        pub(in super::super) fn keep(&mut self, floor: usize) {
+            self.floor = self.floor.max(floor.min(self.len));
+        }
+
+        /// The length of a range that lies inside the output.
+        fn inside(&self, range: &Range<usize>) -> usize {
+            assert!(range.end <= self.len);
+            range
+                .end
+                .checked_sub(range.start)
+                .expect("a range has its start before its end")
+        }
+
+        /// The bytes of `range`, to read.
+        pub(in super::super) fn range(&self, range: Range<usize>) -> &[u8] {
+            let len = self.inside(&range);
+            // SAFETY: the range lies inside the output. A reader on another thread also only reads.
+            unsafe { slice::from_raw_parts(self.root.as_ptr().add(range.start), len) }
+        }
+
+        /// The bytes of `range`, to write.
+        pub(in super::super) fn range_mut(&mut self, range: Range<usize>) -> &mut [u8] {
+            let len = self.inside(&range);
+            assert!(self.floor <= range.start);
+            // SAFETY: the range lies inside the output, at the floor or after it, where only this value has access.
+            unsafe { slice::from_raw_parts_mut(self.root.as_ptr().add(range.start), len) }
+        }
+
+        /// The bytes before `mid`, to read, and the bytes from `mid` on, to write.
+        pub(in super::super) fn split_at(&mut self, mid: usize) -> (&[u8], &mut [u8]) {
+            assert!(self.floor <= mid && mid <= self.len);
+            // SAFETY: the two ranges lie inside the output and do not overlap. The second starts at the floor or
+            // after it, where only this value has access. A reader on another thread also only reads the first.
+            unsafe {
+                (
+                    slice::from_raw_parts(self.root.as_ptr(), mid),
+                    slice::from_raw_parts_mut(self.root.as_ptr().add(mid), self.len - mid),
+                )
+            }
+        }
+
+        /// Copies the bytes of `from` to `to`, as `<[u8]>::copy_within` does.
+        pub(in super::super) fn copy_within(&mut self, from: Range<usize>, to: usize) {
+            let len = self.inside(&from);
+            assert!(self.floor <= to);
+            assert!(to <= self.len - len);
+            // SAFETY: both ranges lie inside the output, and the copy writes at the floor or after it.
+            unsafe {
+                self.root
+                    .as_ptr()
+                    .add(from.start)
+                    .copy_to(self.root.as_ptr().add(to), len);
+            }
+        }
+
+        /// The whole output again.
+        ///
+        /// # Safety
+        ///
+        /// No other thread reads the output from now on.
+        pub(in super::super) unsafe fn into_slice(self) -> &'a mut [u8] {
+            // SAFETY: `new` took this slice, and the caller holds that no reader is left.
+            unsafe { slice::from_raw_parts_mut(self.root.as_ptr(), self.len) }
+        }
+    }
+}
+pub(super) use room::Room;
+
 pub(super) struct Output<'a> {
-    pub(super) buf: &'a mut [u8],
+    pub(super) buf: Room<'a>,
     pub(super) limit: usize,
     // Frame output before buffer index zero. A one-call destination always starts at zero.
     pub(super) prior: u64,
@@ -753,14 +871,14 @@ impl Output<'_> {
             return Ok(());
         }
         let end = self.end(bytes.len(), work)?;
-        copy_bytes(bytes, &mut self.buf[self.pos..end]);
+        copy_bytes(bytes, self.buf.range_mut(self.pos..end));
         self.pos = end;
         Ok(())
     }
 
     pub(super) fn fill(&mut self, value: u8, n: usize, work: &mut Work) -> Result<()> {
         let end = self.end(n, work)?;
-        self.buf[self.pos..end].fill(value);
+        self.buf.range_mut(self.pos..end).fill(value);
         self.pos = end;
         Ok(())
     }
@@ -775,7 +893,9 @@ impl Output<'_> {
                 }
                 let from = self.dictionary.len() - back;
                 let count = (end - self.pos).min(back);
-                self.buf[self.pos..self.pos + count].copy_from_slice(&self.dictionary[from..from + count]);
+                self.buf
+                    .range_mut(self.pos..self.pos + count)
+                    .copy_from_slice(&self.dictionary[from..from + count]);
                 self.pos += count;
             } else if distance as u64 > self.window {
                 return Err(ErrorKind::Data);
@@ -795,14 +915,14 @@ impl Output<'_> {
         }
         let from = self.pos - distance;
         if distance == 1 {
-            let byte = self.buf[from];
-            self.buf[self.pos..end].fill(byte);
+            let (history, rest) = self.buf.split_at(self.pos);
+            rest[..end - self.pos].fill(history[from]);
             self.pos = end;
             return Ok(());
         }
         while self.pos < end {
             let count = (self.pos - from).min(end - self.pos);
-            let (history, rest) = self.buf.split_at_mut(self.pos);
+            let (history, rest) = self.buf.split_at(self.pos);
             copy_bytes(&history[from..from + count], &mut rest[..count]);
             self.pos += count;
         }

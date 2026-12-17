@@ -5,11 +5,11 @@ mod block;
 mod entropy;
 mod session;
 #[cfg(target_has_atomic = "64")]
-pub use block::stage::{Frame, Job, Sequence, Worker};
+pub use block::stage::{Check, Frame, Job, Sequence, Worker};
 pub use session::Session;
 
 use crate::stream::{Progress, Status};
-use block::{Output, Tables};
+use block::{Output, Room, Tables};
 use core::fmt;
 use core::hash::Hasher as _;
 use rscrypto::{FastHash, Xxh64, Xxh64Hasher};
@@ -392,7 +392,7 @@ impl Decoder {
         let history = self.history(dictionary, dictionary_id, &mut work).map_err(at_header)?;
         let mut out = Output {
             limit: output.len(),
-            buf: output,
+            buf: Room::new(output),
             prior: 0,
             ring: 0,
             pos: 0,
@@ -423,7 +423,7 @@ impl Decoder {
             if checksum {
                 work.charge(out.pos - out.start).map_err(here)?;
                 hash.get_or_insert_with(Xxh64Hasher::new)
-                    .write(&out.buf[out.start..out.pos]);
+                    .write(out.buf.range(out.start..out.pos));
             }
         }
         let offset = (input.len() - rest.len()) as u64;
@@ -440,10 +440,10 @@ impl Decoder {
                 .map_err(|kind| Error { kind, offset })?;
             let digest = match hash {
                 Some(mut hash) => {
-                    hash.write(&out.buf[from..out.pos]);
+                    hash.write(out.buf.range(from..out.pos));
                     hash.finish()
                 }
-                None => Xxh64::hash_with_seed(0, &out.buf[..out.pos]),
+                None => Xxh64::hash_with_seed(0, out.buf.range(0..out.pos)),
             };
             if digest.to_le_bytes()[..4] != *expected {
                 return Err(Error {

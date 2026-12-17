@@ -2,7 +2,8 @@
 //!
 //! The thread that calls [`Pool::decode`] reads the block headers and runs the copies, in order. Each thread that
 //! calls [`Pool::serve`] decodes the literals and the sequences of the blocks that wait, and the caller does the
-//! same while its next block is not ready. A pool serves each frame of one input buffer, one frame at a time.
+//! same while its next block is not ready. A thread with no block computes the checksum of the output that the
+//! copies have left. A pool serves each frame of one input buffer, one frame at a time.
 
 use core::hint;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
@@ -10,7 +11,7 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use rscodec::stream::Progress;
-use rscodec::zstd::{Dictionary, Error, Frame, Job, Limits, Sequence, Worker};
+use rscodec::zstd::{Check, Dictionary, Error, Job, Limits, Sequence, Worker};
 
 /// The jobs in flight for each thread, and the threads that count. More jobs give stage 3 colder sequences.
 const JOBS_PER_THREAD: usize = 6;
@@ -18,6 +19,9 @@ const JOB_THREADS_MAX: usize = 4;
 
 /// The turns that a thread waits for a job before it sleeps or gives its turn to the system.
 const SPINS: u32 = 4096;
+
+/// The output that the caller leaves to the other threads for the checksum, before it hashes older output itself.
+const BEHIND: usize = 1 << 19;
 
 /// The jobs of a pool for a count of threads.
 pub(crate) fn jobs(threads: usize) -> usize {
@@ -38,6 +42,8 @@ pub(crate) struct Pool<'a> {
     asleep: Mutex<()>,
     wake: Condvar,
     closed: AtomicBool,
+    /// The checksum of the frame, for each thread that has no block.
+    check: Check,
     /// The thread that decodes a frame: its tables for stage 2, and the count of its frames.
     caller: Mutex<(Worker, u64)>,
 }
@@ -62,6 +68,7 @@ impl<'a> Pool<'a> {
             asleep: Mutex::new(()),
             wake: Condvar::new(),
             closed: AtomicBool::new(false),
+            check: Check::new(),
             caller: Mutex::new((Worker::new(), 0)),
         }
     }
@@ -86,7 +93,7 @@ impl<'a> Pool<'a> {
         let mut worker = Worker::new();
         let mut idle = 0;
         while !self.closed.load(SeqCst) {
-            if self.take(&mut worker) {
+            if self.take(&mut worker) || self.check.hash(0) {
                 idle = 0;
             } else if idle < SPINS {
                 idle += 1;
@@ -123,52 +130,55 @@ impl<'a> Pool<'a> {
         let mut caller = lock(&self.caller);
         let (worker, frames) = &mut *caller;
         let jobs = self.jobs.len();
-        let mut stages = Frame::new(frame, output, Dictionary::None, limits);
-        let (mut planned, mut executed) = (0, 0);
         *frames += 1;
         let count = *frames << 32;
         self.planned.store(count, SeqCst);
         self.taken.store(count, SeqCst);
-        loop {
-            // Stage 1: each free job takes the next block.
-            while planned - executed < jobs && stages.plan(&mut lock(&self.jobs[planned % jobs])) {
-                self.decoded[planned % jobs].store(false, SeqCst);
-                planned += 1;
-                self.planned.store(count | planned as u64, SeqCst);
-                if self.sleepers.load(SeqCst) != 0 {
-                    drop(lock(&self.asleep));
-                    self.wake.notify_one();
+        self.check.frame(frame, output, Dictionary::None, limits, |mut stages| {
+            let (mut planned, mut executed) = (0, 0);
+            loop {
+                // Stage 1: each free job takes the next block.
+                while planned - executed < jobs && stages.plan(&mut lock(&self.jobs[planned % jobs])) {
+                    self.decoded[planned % jobs].store(false, SeqCst);
+                    planned += 1;
+                    self.planned.store(count | planned as u64, SeqCst);
+                    if self.sleepers.load(SeqCst) != 0 {
+                        drop(lock(&self.asleep));
+                        self.wake.notify_one();
+                    }
                 }
+                if executed == planned {
+                    break;
+                }
+                // Stage 3: the oldest block. While it is not decoded, this thread decodes a block that waits.
+                let job = executed % jobs;
+                let mut idle = 0;
+                while !self.decoded[job].load(SeqCst) {
+                    if self.take(worker) {
+                        idle = 0;
+                    } else if idle < SPINS {
+                        idle += 1;
+                        hint::spin_loop();
+                    } else {
+                        thread::yield_now();
+                    }
+                }
+                if !stages.execute(&mut lock(&self.jobs[job])) {
+                    break;
+                }
+                executed += 1;
+                // The other threads have blocks to decode: this thread hashes the output that they left.
+                self.check.hash(BEHIND);
             }
-            if executed == planned {
-                break;
-            }
-            // Stage 3: the oldest block. While it is not decoded, this thread decodes a block that waits.
-            let job = executed % jobs;
-            let mut idle = 0;
-            while !self.decoded[job].load(SeqCst) {
-                if self.take(worker) {
-                    idle = 0;
-                } else if idle < SPINS {
-                    idle += 1;
-                    hint::spin_loop();
-                } else {
+            // A stop leaves blocks in flight. No thread takes another one, and each one that a thread took ends.
+            let taken = (self.taken.swap(count | planned as u64, SeqCst) & 0xffff_ffff) as usize;
+            for block in executed..taken.min(planned) {
+                while !self.decoded[block % jobs].load(SeqCst) {
                     thread::yield_now();
                 }
             }
-            if !stages.execute(&mut lock(&self.jobs[job])) {
-                break;
-            }
-            executed += 1;
-        }
-        // A stop leaves blocks in flight. No thread takes another one, and each one that a thread took ends.
-        let taken = (self.taken.swap(count | planned as u64, SeqCst) & 0xffff_ffff) as usize;
-        for block in executed..taken.min(planned) {
-            while !self.decoded[block % jobs].load(SeqCst) {
-                thread::yield_now();
-            }
-        }
-        // No thread uses a job now. The result is that of the one-thread decoder.
-        stages.finish(worker, &mut lock(&self.jobs[0]))
+            // No thread uses a job now. The result is that of the one-thread decoder.
+            stages.finish(worker, &mut lock(&self.jobs[0]))
+        })
     }
 }

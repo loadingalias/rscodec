@@ -2,8 +2,10 @@
 
 #![cfg(feature = "zstd")]
 
+use core::sync::atomic::{AtomicBool, Ordering};
+
 use rscodec::stream::{Progress, Status};
-use rscodec::zstd::{Decoder, Dictionary, Error, ErrorKind, Frame, FrameHeader, Job, Limits, Sequence, Worker};
+use rscodec::zstd::{Check, Decoder, Dictionary, Error, ErrorKind, Frame, FrameHeader, Job, Limits, Sequence, Worker};
 
 const LIMITS: Limits = Limits {
     window_bytes_max: 8 << 20,
@@ -699,6 +701,8 @@ struct Stages {
     sequences: usize,
     jobs: usize,
     workers: Vec<Worker>,
+    /// A second thread computes the checksum of the frame.
+    checked: bool,
     /// The blocks that stage 3 ran in the last decode.
     executed: usize,
 }
@@ -712,6 +716,7 @@ impl Stages {
             sequences: header.map_or((1 << 17) / 3, FrameHeader::sequences_max),
             jobs,
             workers: (0..workers).map(|_| Worker::new()).collect(),
+            checked: false,
             executed: 0,
         }
     }
@@ -732,22 +737,48 @@ impl Stages {
             .zip(&mut sequences)
             .map(|(literals, sequences)| Job::new(literals, sequences))
             .collect();
-        let mut stages = Frame::new(frame, output, dictionary, limits);
-        let (mut planned, mut executed) = (0, 0);
-        loop {
-            while planned - executed < self.jobs && stages.plan(&mut jobs[planned % self.jobs]) {
-                let worker = planned % self.workers.len();
-                jobs[planned % self.jobs].decode(&mut self.workers[worker]);
-                planned += 1;
-            }
-            if executed == planned || !stages.execute(&mut jobs[executed % self.jobs]) {
-                break;
-            }
-            executed += 1;
-        }
+        let workers = &mut self.workers;
+        let (executed, result) = if self.checked {
+            // The second thread hashes while the frame has output for it.
+            let (check, ended) = (Check::new(), AtomicBool::new(false));
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    while !ended.load(Ordering::Relaxed) {
+                        check.hash(0);
+                    }
+                });
+                let run = check.frame(frame, output, dictionary, limits, |stages| {
+                    drive(stages, &mut jobs, workers)
+                });
+                ended.store(true, Ordering::Relaxed);
+                run
+            })
+        } else {
+            drive(Frame::new(frame, output, dictionary, limits), &mut jobs, workers)
+        };
         self.executed = executed;
-        stages.finish(&mut self.workers[0], &mut jobs[0])
+        result
     }
+}
+
+/// The three stages of one frame on this thread, and the blocks that stage 3 ran.
+fn drive<'a>(
+    mut stages: Frame<'a, '_>,
+    jobs: &mut [Job<'a>],
+    workers: &mut [Worker],
+) -> (usize, Result<Progress, Error>) {
+    let (mut planned, mut executed) = (0, 0);
+    loop {
+        while planned - executed < jobs.len() && stages.plan(&mut jobs[planned % jobs.len()]) {
+            jobs[planned % jobs.len()].decode(&mut workers[planned % workers.len()]);
+            planned += 1;
+        }
+        if executed == planned || !stages.execute(&mut jobs[executed % jobs.len()]) {
+            break;
+        }
+        executed += 1;
+    }
+    (executed, stages.finish(&mut workers[0], &mut jobs[0]))
 }
 
 /// The frames of the staged tests: each Brotli test file and all of them as one input of several blocks, at
@@ -946,6 +977,36 @@ fn the_stages_give_the_result_of_one_call_for_each_kind_of_dictionary() {
 }
 
 #[cfg(not(target_family = "wasm"))]
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn a_frame_with_its_checksum_on_a_second_thread_gives_the_result_of_one_call() {
+    let frames = reference_frames();
+    for (frame, input) in &frames {
+        let mut stages = Stages {
+            checked: true,
+            ..Stages::of(frame, 3, 2)
+        };
+        let mut compare = |frame: &[u8], limits: Limits| {
+            let expected = one_call(frame, input.len(), Dictionary::None, limits);
+            let actual = staged(&mut stages, frame, input.len(), Dictionary::None, limits);
+            assert!(actual == expected, "the stages and one call differ");
+        };
+        compare(frame, UNBOUNDED);
+        // A wrong checksum, a frame that ends in its last block, and a work limit that stops the frame.
+        let mut damaged = frame.clone();
+        *damaged.last_mut().expect("a frame has bytes") ^= 1;
+        compare(&damaged, UNBOUNDED);
+        compare(&frame[..frame.len() - 5], UNBOUNDED);
+        compare(
+            frame,
+            Limits {
+                work_max: input.len() as u64 / 2,
+                ..LIMITS
+            },
+        );
+    }
+}
+
 #[test]
 fn a_frame_that_gets_the_job_of_another_frame_gives_the_result_of_one_call() {
     // Two frames of one size, each one block with no checksum. The first block of each has the same position.
