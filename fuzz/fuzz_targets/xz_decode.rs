@@ -1,6 +1,7 @@
-//! Decodes each input as an XZ stream in two ways: one call, which runs the symbol kernel where the target has one,
-//! and a session of 7-byte pieces and 1-byte outputs. A kernel needs 21 input bytes, so the session decodes nearly each
-//! symbol in the portable loop. Both ways must give the same bytes and the same end.
+//! Decodes each input as an XZ stream in two ways: one call, and a session of 7-byte pieces and 1-byte outputs. Both
+//! ways must give the same bytes and the same end. The decoder keeps up to 21 input bytes between calls, so the symbol
+//! kernel of the target decodes nearly each symbol in both ways: the session moves each call boundary.
+//! `src/xz/lzma/tests.rs` compares each kernel with the portable loop.
 
 #![no_main]
 

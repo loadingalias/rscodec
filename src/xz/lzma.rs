@@ -16,6 +16,12 @@ cfg_select! {
     _ => {}
 }
 
+#[cfg(all(
+    test,
+    any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64")
+))]
+mod tests;
+
 /// A complete LZMA symbol can read at most 21 range-coder bytes.
 pub(super) const LOOKAHEAD: usize = 21;
 
@@ -431,6 +437,89 @@ impl Lzma {
         end: usize,
         literals: &mut [u16],
     ) -> Result<usize, ErrorKind> {
+        cfg_select! {
+            any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64") => {
+                let read = self.kernel(data, bytes, end, literals)?;
+                Ok(read + self.portable(&data[read..], at_chunk_end, bytes, end, literals)?)
+            }
+            _ => self.portable(data, at_chunk_end, bytes, end, literals),
+        }
+    }
+
+    /// Copies the bytes of a match that the last output could not hold. Gives the byte before the position, which is
+    /// the literal context. A dictionary of no bytes gives zero.
+    fn resume(&mut self, bytes: &mut [u8], end: usize) -> u8 {
+        let size = bytes.len();
+        if self.pending > 0 {
+            let take = self.pending.min(end - self.at);
+            copy(bytes, size, self.at, self.reps[0] + 1, take);
+            self.at += take;
+            self.pending -= take;
+        }
+        match (self.at, self.full) {
+            (0, false) => 0,
+            _ => bytes[back(self.at, 1, size)],
+        }
+    }
+
+    /// Decodes with the kernel while each symbol has its input and room for a byte, and saves the state for the
+    /// portable loop. The kernel returns the length of a copy whose distance needs the check and the ring copy of that
+    /// loop, or which passes the room. Gives the count of the input bytes read.
+    #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+    fn kernel(&mut self, data: &[u8], bytes: &mut [u8], end: usize, literals: &mut [u16]) -> Result<usize, ErrorKind> {
+        let previous = self.resume(bytes, end);
+        let (size, full) = (bytes.len(), self.full);
+        let (literals, _) = literals.as_chunks_mut::<LITERAL_CONTEXT_WORDS>();
+        if self.state >= STATES || self.reps.iter().any(|&rep| rep >= size) || literals.len() < (self.lp + 1) << self.lc
+        {
+            return Ok(0);
+        }
+        let mut range = Range {
+            data,
+            at: 0,
+            range: self.range,
+            code: self.code,
+        };
+        let mut s = Symbols {
+            at: self.at,
+            end,
+            state: self.state,
+            reps: self.reps,
+            previous,
+            lc: self.lc as usize,
+            lp: self.lp,
+            pb: self.pb,
+            position_base: self.position_base,
+        };
+        while data.len() - range.at >= LOOKAHEAD && s.at < end {
+            let length = symbols(&mut range, &mut self.model, literals, bytes, &mut s);
+            if length == 0 {
+                break;
+            }
+            if s.reps[0] >= if full { size } else { s.at } {
+                return Err(ErrorKind::Data);
+            }
+            let take = length.min(end - s.at);
+            copy(bytes, size, s.at, s.reps[0] + 1, take);
+            s.at += take;
+            self.pending = length - take;
+            s.previous = bytes[s.at - 1];
+        }
+        (self.at, self.state, self.reps) = (s.at, s.state, s.reps);
+        (self.range, self.code) = (range.range, range.code);
+        Ok(range.at)
+    }
+
+    /// The portable symbol loop: the reference of each kernel. Gives the count of the input bytes read.
+    fn portable(
+        &mut self,
+        data: &[u8],
+        at_chunk_end: bool,
+        bytes: &mut [u8],
+        end: usize,
+        literals: &mut [u16],
+    ) -> Result<usize, ErrorKind> {
+        let mut previous = self.resume(bytes, end);
         let mut range = Range {
             data,
             at: 0,
@@ -443,50 +532,6 @@ impl Lzma {
         let mut at = self.at;
         let mut state = self.state;
         let [mut rep0, mut rep1, mut rep2, mut rep3] = self.reps;
-        if self.pending > 0 {
-            let take = self.pending.min(end - at);
-            copy(bytes, size, at, rep0 + 1, take);
-            at += take;
-            self.pending -= take;
-        }
-        // The byte before `at`: the literal context. A dictionary of no bytes gives zero.
-        let mut previous = match (at, full) {
-            (0, false) => 0,
-            _ => bytes[back(at, 1, size)],
-        };
-        // The kernel decodes while each symbol has its input and room for a byte. It returns the length of a copy whose
-        // distance needs the check and the ring copy of the loop below, or which passes the room.
-        #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
-        if state < STATES && [rep0, rep1, rep2, rep3].iter().all(|&rep| rep < size) && literals.len() >= (lp + 1) << lc
-        {
-            let mut s = Symbols {
-                at,
-                end,
-                state,
-                reps: [rep0, rep1, rep2, rep3],
-                previous,
-                lc: lc as usize,
-                lp,
-                pb,
-                position_base: self.position_base,
-            };
-            while data.len() - range.at >= LOOKAHEAD && s.at < end {
-                let length = symbols(&mut range, model, literals, bytes, &mut s);
-                if length == 0 {
-                    break;
-                }
-                if s.reps[0] >= if full { size } else { s.at } {
-                    return Err(ErrorKind::Data);
-                }
-                let take = length.min(end - s.at);
-                copy(bytes, size, s.at, s.reps[0] + 1, take);
-                s.at += take;
-                self.pending = length - take;
-                s.previous = bytes[s.at - 1];
-            }
-            (at, state, [rep0, rep1, rep2, rep3], previous) = (s.at, s.state, s.reps, s.previous);
-        }
-
         while at < end {
             if range.at > data.len() {
                 return Err(ErrorKind::Data);

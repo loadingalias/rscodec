@@ -379,7 +379,6 @@ fn valid_crcs_do_not_admit_an_index_or_footer_for_different_blocks() {
 }
 
 /// Words, then binary words, a long run, and a copy at more than 64 KiB: each kind of symbol and distance.
-#[cfg(not(target_family = "wasm"))]
 fn mixed() -> Vec<u8> {
     const WORDS: &str =
         "the probability of a literal range coder match distance window stream block check decoder and tree";
@@ -404,10 +403,11 @@ fn mixed() -> Vec<u8> {
     plain
 }
 
+/// The mixed bytes as XZ streams, each with its name and the size of its ring. lzma-turbo encodes each property set
+/// at preset 6.
 #[cfg(not(target_family = "wasm"))]
-#[test]
-fn each_literal_property_and_ring_size_reproduces_an_independent_stream_in_any_pieces() {
-    let plain = mixed();
+fn mixed_streams(plain: &[u8]) -> Vec<(String, Vec<u8>, usize)> {
+    let mut streams = Vec::new();
     for (lc, lp, pb) in [(3, 0, 2), (0, 0, 0), (4, 0, 4), (0, 4, 0), (1, 3, 1), (2, 2, 3)] {
         // A ring of 4 KiB wraps many times. A ring larger than the input holds the copy at more than 64 KiB.
         for window in [4096, 1 << 18] {
@@ -416,19 +416,49 @@ fn each_literal_property_and_ring_size_reproduces_an_independent_stream_in_any_p
                 .with_dict_size(window)
                 .with_lclppb(lc, lp, pb);
             let stream = lzma_turbo::encode_xz(
-                &plain,
+                plain,
                 &props,
                 lzma_turbo::xz::CheckType::Crc64,
                 lzma_turbo::BLOCK_SIZE_SOLID,
             )
             .unwrap();
-            let window = usize::try_from(window).unwrap();
-            for (source, destination) in [(stream.len(), plain.len()), (1, 1), (21, 300), (4096, 4096)] {
-                assert!(
-                    run(&stream, source, destination, window).unwrap() == plain,
-                    "lc={lc} lp={lp} pb={pb} window={window} pieces={source},{destination}"
-                );
-            }
+            streams.push((
+                format!("lc={lc} lp={lp} pb={pb}"),
+                stream,
+                usize::try_from(window).unwrap(),
+            ));
+        }
+    }
+    streams
+}
+
+/// WebAssembly has no encoder, and only the portable loop. It decodes the two stored streams that lzma-turbo wrote
+/// for `lc=1 lp=3 pb=1`.
+#[cfg(target_family = "wasm")]
+fn mixed_streams(_: &[u8]) -> Vec<(String, Vec<u8>, usize)> {
+    vec![
+        (
+            "stored lc=1 lp=3 pb=1".into(),
+            include_bytes!("data/xz/mixed-4k.xz").to_vec(),
+            4096,
+        ),
+        (
+            "stored lc=1 lp=3 pb=1".into(),
+            include_bytes!("data/xz/mixed-256k.xz").to_vec(),
+            1 << 18,
+        ),
+    ]
+}
+
+#[test]
+fn each_literal_property_and_ring_size_reproduces_an_independent_stream_in_any_pieces() {
+    let plain = mixed();
+    for (name, stream, window) in mixed_streams(&plain) {
+        for (source, destination) in [(stream.len(), plain.len()), (1, 1), (21, 300), (4096, 4096)] {
+            assert!(
+                run(&stream, source, destination, window).unwrap() == plain,
+                "{name} window={window} pieces={source},{destination}"
+            );
         }
     }
 }

@@ -57,7 +57,7 @@ Kuhn's file has no version control, so its date and its SHA-256 identify it.
 
 ## XZ Fixtures
 
-XZ Utils 5.8.5 encoded the fixtures in `xz/` with a 4 KiB LZMA2 dictionary. The test constructs the original bytes. [XZ tests](../xz.rs)
+XZ Utils 5.8.5 encoded the fixtures in `xz/` with a 4 KiB LZMA2 dictionary, unless the table names another source. The test constructs the original bytes. [XZ tests](../xz.rs)
 
 | Fixture | XZ Utils options or source |
 | --- | --- |
@@ -68,6 +68,7 @@ XZ Utils 5.8.5 encoded the fixtures in `xz/` with a 4 KiB LZMA2 dictionary. The 
 | `filters.xz` | The stored input with `--x86` before `--lzma2=dict=4KiB`. |
 | `resets.xz` | Subrosa's `chunks.xz` uses independent XZ Utils 5.8.4 chunks and an 8 MiB dictionary. It exercises every LZMA2 reset mode. |
 | `literal-contexts.xz` | liblzma 5.8.5 encoded one CRC-32 block at preset 6 and a 4 KiB dictionary. A sync flush after 256 `A` bytes changed `lc` from 3 to 4. The second chunk repeats the bytes 0, 17, …, 255 sixteen times. |
+| `mixed-4k.xz`, `mixed-256k.xz` | lzma-turbo 0.12.2 encoded the 167,539 bytes of `mixed` in the test at preset 6, with `lc=1`, `lp=3`, `pb=1`, CRC-64/XZ, and a dictionary of 4 KiB or 256 KiB. Only the WebAssembly test reads them, because it has no encoder. |
 
 For `resets.xz`, `xz -dc` produced 112,882 bytes. Their SHA-256 is `2a2f127d646be806b7c2e73c8f8e50be31246fe8b9a54342bd79ab48a977fc02`.
 
