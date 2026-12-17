@@ -277,7 +277,9 @@ impl<'a> Job<'a> {
         // The work of a table that an earlier block described is not the work of this block.
         let mut spare = Work(u64::MAX);
         let kind = plan.body.first().ok_or(ErrorKind::Data)? & 3;
-        if kind == 3 && held[0] != plan.tree_id {
+        // Zero is the identity of no description, and also what a worker with no table holds. A block that repeats
+        // a tree or a table that no block described needs the refusal of the match below.
+        if kind == 3 && (plan.tree_id == 0 || held[0] != plan.tree_id) {
             let tree = plan.tree.ok_or(ErrorKind::Data)?;
             held[0] = 0;
             tables.huff.load(&mut { tree.section }, &mut spare, tree.double)?;
@@ -386,7 +388,7 @@ impl<'a> Job<'a> {
             held[which + 1] = 0;
             table.select(mode, input, standard, codes, work)?;
             held[which + 1] = id;
-        } else if held[which + 1] != id {
+        } else if id == 0 || held[which + 1] != id {
             held[which + 1] = 0;
             let mut spare = Work(u64::MAX);
             match plan.tables[which] {
@@ -643,7 +645,8 @@ mod check {
         /// hashes.
         pub fn hash(&self, behind: usize) -> bool {
             // A thread with nothing to hash only reads, so it does not take the line of `busy` from a thread with
-            // work.
+            // work. With an exchange on each idle turn, 1 MiB frames on 4 threads took up to 4.5 times as long on
+            // Graviton4.
             let ready = self.done.load(Ordering::Relaxed).saturating_sub(behind);
             if ready <= self.hashed.load(Ordering::Relaxed) || self.busy.load(Ordering::Relaxed) {
                 return false;

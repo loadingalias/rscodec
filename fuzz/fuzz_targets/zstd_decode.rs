@@ -1,5 +1,5 @@
-//! Decodes each input as a Zstandard frame in three ways: one call, a session of short pieces and outputs, and the
-//! three stages of a frame. Each way must end in the same way and give the same bytes. libzstd must accept each
+//! Decodes each input as a Zstandard frame in four ways: one call, a session of short pieces and outputs, the
+//! three stages of a frame, and the stages with a `Check`. Each way must end in the same way and give the same bytes. libzstd must accept each
 //! frame that this crate accepts, at the same byte with the same bytes. The README gives each rule.
 
 #![no_main]
@@ -7,7 +7,7 @@
 use libfuzzer_sys::fuzz_target;
 use rscodec::{
     stream::{Progress, Status},
-    zstd::{Decoder, Dictionary, Error, ErrorKind, Frame, FrameHeader, Job, Limits, Sequence, Worker},
+    zstd::{Check, Decoder, Dictionary, Error, ErrorKind, Frame, FrameHeader, Job, Limits, Sequence, Worker},
 };
 
 /// The longest frame of a run.
@@ -24,6 +24,8 @@ const PIECE: usize = 7;
 const SLICE: usize = 13;
 /// More calls than a decode needs: each call with input or room reads or writes a byte, or ends the decode.
 const CALLS_MAX: usize = 1 << 18;
+/// The checksum of the stages in the fourth way. Each frame takes it after the frame before it.
+static CHECK: Check = Check::new();
 
 /// How a decode of this crate ends: the bytes read and written, or the cause of the refusal. Each way reads up to
 /// an error in other calls, so only the cause compares.
@@ -45,12 +47,14 @@ fuzz_target!(|frame: &[u8]| {
     let (other, other_end) = session(frame);
     assert_eq!(other_end, end, "the session ends as one call does");
     assert!(other == out, "the session gives the bytes of one call");
-    let (other, other_result) = stages(frame);
-    assert_eq!(
-        other_result, result,
-        "the stages end as one call does, at the same offset"
-    );
-    assert!(other == out, "the stages give the bytes of one call");
+    for check in [None, Some(&CHECK)] {
+        let (other, other_result) = stages(frame, check);
+        assert_eq!(
+            other_result, result,
+            "the stages end as one call does, at the same offset"
+        );
+        assert!(other == out, "the stages give the bytes of one call");
+    }
 
     let theirs = reference(frame);
     match (end, theirs) {
@@ -86,7 +90,8 @@ fn once(frame: &[u8]) -> (Vec<u8>, Result<Progress, Error>) {
 
 /// The three stages of the frame on this thread, with the output of `once`. Two jobs are in flight, and each
 /// block takes the other of two workers, so a block that repeats a table finds another table in its worker.
-fn stages(frame: &[u8]) -> (Vec<u8>, Result<Progress, Error>) {
+/// With `check`, this thread hashes the output after each block, and `finish` hashes the rest.
+fn stages(frame: &[u8], check: Option<&'static Check>) -> (Vec<u8>, Result<Progress, Error>) {
     let header = FrameHeader::read(frame, LIMITS.window_bytes_max);
     let mut out = vec![0; OUTPUT_MAX];
     let mut workspaces = [(); 2].map(|()| {
@@ -101,7 +106,27 @@ fn stages(frame: &[u8]) -> (Vec<u8>, Result<Progress, Error>) {
         Job::new(&mut second.0, &mut second.1),
     ];
     let mut workers = [Worker::new(), Worker::new()];
-    let mut stages = Frame::new(frame, &mut out, Dictionary::None, LIMITS);
+    let result = match check {
+        Some(check) => check.frame(frame, &mut out, Dictionary::None, LIMITS, |stages| {
+            drive(stages, &mut jobs, &mut workers, Some(check))
+        }),
+        None => drive(
+            Frame::new(frame, &mut out, Dictionary::None, LIMITS),
+            &mut jobs,
+            &mut workers,
+            None,
+        ),
+    };
+    out.truncate(result.map_or(0, |done| done.written));
+    (out, result)
+}
+
+fn drive<'a>(
+    mut stages: Frame<'a, '_>,
+    jobs: &mut [Job<'a>; 2],
+    workers: &mut [Worker; 2],
+    check: Option<&Check>,
+) -> Result<Progress, Error> {
     let (mut planned, mut executed) = (0, 0);
     loop {
         while planned - executed < 2 && stages.plan(&mut jobs[planned % 2]) {
@@ -112,12 +137,13 @@ fn stages(frame: &[u8]) -> (Vec<u8>, Result<Progress, Error>) {
             break;
         }
         executed += 1;
+        if let Some(check) = check {
+            check.hash(0);
+        }
     }
-    let [worker, _] = &mut workers;
-    let [job, _] = &mut jobs;
-    let result = stages.finish(worker, job);
-    out.truncate(result.map_or(0, |done| done.written));
-    (out, result)
+    let [worker, _] = workers;
+    let [job, _] = jobs;
+    stages.finish(worker, job)
 }
 
 /// A session of `PIECE`-byte input pieces and `SLICE`-byte outputs, with the output limit of `once`. Each call gets

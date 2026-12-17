@@ -694,15 +694,16 @@ unsafe fn run<const STRAIGHT: bool, const CHECKED: bool>(
             "   sub {t2}, {t3}, {t2}",
             "   subs {val}, {t1}, {t2}",
             "   b.ls 83f",
-            // The checks of the window and of the match source, which a block does not make for a symbol.
+            // The checks of the window and of the match source, which a block does not make for a symbol. Their
+            // exit `82:` is in `literal_paths!` above: `82f` would name a label of a later kernel.
             "   ldp {t1}, {t3}, [{frame}, #{WINDOW}]",
             "   cmp {val}, {t1}",
-            "   b.hi 82f",
+            "   b.hi 82b",
             "   add {t2}, {op}, {n}",
             "   sub {t2}, {t2}, {val}",
             "   cmp {t2}, {t3}",
             "   b.ge 15b",
-            "   b 82f",
+            "   b 82b",
             "83:",
             "   mov {c0}, #3",
             "99:",

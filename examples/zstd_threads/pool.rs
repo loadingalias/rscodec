@@ -21,6 +21,7 @@ const JOB_THREADS_MAX: usize = 4;
 const SPINS: u32 = 4096;
 
 /// The output that the caller leaves to the other threads for the checksum, before it hashes older output itself.
+/// On Graviton4 and Xeon, this rule gave 4 threads less time than threads that hash only while they wait.
 const BEHIND: usize = 1 << 19;
 
 /// The jobs of a pool for a count of threads.
@@ -167,7 +168,7 @@ impl<'a> Pool<'a> {
                     break;
                 }
                 executed += 1;
-                // The other threads have blocks to decode: this thread hashes the output that they left.
+                // This thread hashes the output that the other threads left, but not the last `BEHIND` bytes.
                 self.check.hash(BEHIND);
             }
             // A stop leaves blocks in flight. No thread takes another one, and each one that a thread took ends.

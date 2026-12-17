@@ -864,6 +864,20 @@ fn the_stages_give_the_bytes_of_the_reference_input_with_each_count_of_jobs_and_
 }
 
 #[cfg(not(target_family = "wasm"))]
+/// The compressed block of `a_repeat_offset_of_zero_returns_an_error` without the 1024 bytes before it: its first
+/// match takes a repeat offset of the frame start, which reaches before the output. Stage 3 resolves that offset.
+#[test]
+fn the_stages_refuse_a_repeat_offset_before_the_output_as_one_call_does() {
+    let frame = [
+        0x28, 0xb5, 0x2f, 0xfd, 0, 0, 0x35, 1, 0, 0, 0x10, 0, 0x38, 0, 0x70, 0, 0xe0, 0, 0xc0, 1, 0x80, 3, 0, 7, 0,
+        0x0e, 0, 0x1c, 0, 0x38, 0, 0x70, 0, 0xe0, 0, 0xc0, 1, 0x80, 3, 0, 7, 0, 0x0e, 0, 0xc0, 5, 2,
+    ];
+    let expected = one_call(&frame, 1072, Dictionary::None, LIMITS);
+    assert_eq!(expected.0.map_err(|error| error.kind), Err(ErrorKind::Data));
+    let actual = staged(&mut Stages::of(&frame, 2, 1), &frame, 1072, Dictionary::None, LIMITS);
+    assert!(actual == expected, "the stages and one call differ");
+}
+
 #[test]
 fn the_stages_give_the_refusal_of_one_call_for_each_damaged_frame() {
     let frames = reference_frames();
@@ -965,6 +979,8 @@ fn the_stages_give_the_result_of_one_call_for_each_kind_of_dictionary() {
         (WITH_ID, Dictionary::Formatted(TRAINED)),
         (NO_ID, Dictionary::Formatted(TRAINED)),
         (WITH_ID, Dictionary::None),
+        // The header names no dictionary, and the first block repeats tables that only the dictionary gives.
+        (NO_ID, Dictionary::None),
         (RAW, Dictionary::Raw(&raw)),
         (RAW, Dictionary::Raw(&raw[..7])),
         (RAW, Dictionary::None),
