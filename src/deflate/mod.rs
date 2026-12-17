@@ -1118,9 +1118,11 @@ mod main {
     use core::arch::asm;
 
     use super::{
-        Codes, DIST_MAIN_CONSUME_MAX, Decoder, ErrorKind, FAST_INPUT, Flow, LINK, LITERAL, LITLEN_BITS, MATCH_MAX,
-        OVERRUN, REPEAT, Reader, Refusal, SPECIAL, consume, literal, low, value,
+        Codes, Decoder, ErrorKind, FAST_INPUT, Flow, LITLEN_BITS, MATCH_MAX, OVERRUN, Reader, Refusal, consume, low,
+        value,
     };
+    #[cfg(not(all(target_arch = "aarch64", target_endian = "little")))]
+    use super::{DIST_MAIN_CONSUME_MAX, LINK, LITERAL, REPEAT, SPECIAL, literal};
 
     /// The output of one iteration: two literals, the longest match, and the overrun of its last pass.
     pub(super) const ROOM: usize = 2 + MATCH_MAX + OVERRUN - 1;
@@ -1189,6 +1191,7 @@ mod main {
             }};
         }
         // An iteration starts at `op <= out_end`, so it can write `ROOM` bytes from `op`.
+        #[cfg(not(all(target_arch = "aarch64", target_endian = "little")))]
         macro_rules! store {
             ($at:expr, $entry:expr) => {
                 // SAFETY: the byte at `op + $at` is among the `ROOM` bytes of the iteration.
@@ -1246,230 +1249,291 @@ mod main {
                 }
             };
         }
-        let stop = 'main: loop {
-            // The kernel replaces the loop for a dynamic code: it runs in the first pass and ends the loop.
-            #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
-            if !FIXED_CODES {
-                let stop = loop {
-                    let (exit, len, dist, len_entry, dist_entry): (usize, usize, usize, u32, u32);
-                    // SAFETY: the kernel is the loop below for a dynamic code, with the same accesses. An
-                    // iteration starts with `ip <= in_end` and `op <= out_end`, and it refills at most twice, so
-                    // each read of 8 bytes ends in the input and each store lies in the `ROOM` bytes from `op`.
-                    // A main-table index is masked below the length of its table. A subtable index lies in its
-                    // table, because `table::build` refuses a code whose subtables pass the end of the table. A
-                    // copy reads from `op - dist`, which the distance check keeps at or after `base`.
-                    unsafe {
-                        asm!(
-                            "   .p2align 6",
-                            // An iteration needs `ip <= in_end` and `op <= out_end`.
-                            "2:",
-                            "   cmp {ip}, {in_end}",
-                            "   ccmp {op}, {out_end}, #2, ls",
-                            "   b.hi 90f",
-                            "   tbz {entry:w}, #12, 30f",
-                            // Up to three literals, each looked up before its store.
-                            "   lsr {buf}, {buf}, {entry:x}",
-                            "   sub {n:w}, {n:w}, {entry:w}",
-                            "   lsr {t0:w}, {entry:w}, #16",
-                            "   and {t1}, {buf}, #0x7ff",
-                            "   ldr {entry:w}, [{litlen}, {t1}, lsl #2]",
-                            "   strb {t0:w}, [{op}]",
-                            "   tbnz {entry:w}, #12, 3f",
-                            "   add {op}, {op}, #1",
-                            "   b 30f",
-                            "3:",
-                            "   lsr {buf}, {buf}, {entry:x}",
-                            "   sub {n:w}, {n:w}, {entry:w}",
-                            "   lsr {t0:w}, {entry:w}, #16",
-                            "   and {t1}, {buf}, #0x7ff",
-                            "   ldr {entry:w}, [{litlen}, {t1}, lsl #2]",
-                            "   strb {t0:w}, [{op}, #1]",
-                            "   tbnz {entry:w}, #12, 4f",
-                            "   add {op}, {op}, #2",
-                            "   b 30f",
-                            "4:",
-                            "   lsr {buf}, {buf}, {entry:x}",
-                            "   sub {n:w}, {n:w}, {entry:w}",
-                            "   lsr {t0:w}, {entry:w}, #16",
-                            "   and {t1}, {buf}, #0x7ff",
-                            "   ldr {entry:w}, [{litlen}, {t1}, lsl #2]",
-                            "   strb {t0:w}, [{op}, #2]",
-                            "   add {op}, {op}, #3",
-                            kernel_refill!(),
-                            "   b 2b",
-                            // A link, the end of the block, and a symbol that no stream holds share one test.
-                            "30:",
-                            "   tst {entry:w}, #0xc000",
-                            "   b.ne 7f",
-                            // A length: its extra bits come from the bits before the consume.
-                            "20:",
-                            "   lsl {t0}, {ones}, {entry:x}",
-                            "   bic {t0}, {buf}, {t0}",
-                            "   lsr {buf}, {buf}, {entry:x}",
-                            "   sub {n:w}, {n:w}, {entry:w}",
-                            "   and {t1}, {buf}, #0xff",
-                            "   ldr {dist_entry:w}, [{dist_table}, {t1}, lsl #2]",
-                            "   lsr {t1:w}, {entry:w}, #8",
-                            "   lsr {t0}, {t0}, {t1}",
-                            "   add {len:w}, {t0:w}, {entry:w}, lsr #16",
-                            "   mov {len_entry:w}, {entry:w}",
-                            "   tbnz {dist_entry:w}, #14, 9f",
-                            // Refill unless the distance and the next lookup fit: fewer than 32 valid bits.
-                            "   tst {n:w}, #0xe0",
-                            "   b.ne 21f",
-                            kernel_refill!(),
-                            // A distance. A symbol that no stream holds decodes to distance 0.
-                            "21:",
-                            "   lsl {t0}, {ones}, {dist_entry:x}",
-                            "   bic {t0}, {buf}, {t0}",
-                            "   lsr {buf}, {buf}, {dist_entry:x}",
-                            "   sub {n:w}, {n:w}, {dist_entry:w}",
-                            "   and {t1}, {buf}, #0x7ff",
-                            "   ldr {entry:w}, [{litlen}, {t1}, lsl #2]",
-                            "   lsr {t1:w}, {dist_entry:w}, #8",
-                            "   lsr {t0}, {t0}, {t1}",
-                            "   add {dist:w}, {t0:w}, {dist_entry:w}, lsr #16",
-                            kernel_refill!(),
-                            // One check refuses distance 0 and finds a source behind the start of the call.
-                            "   sub {t0}, {op}, {base}",
-                            "   sub {t1}, {t0}, {dist}",
-                            "   cmp {t1}, {t0}",
-                            "   b.hs 92f",
-                            "   sub {src}, {op}, {dist}",
-                            "   add {end}, {op}, {len}",
-                            "   cmp {dist}, #16",
-                            "   b.lo 6f",
-                            // Each chunk reads only bytes that earlier chunks wrote, because the distance is at
-                            // least 16. A pass writes up to 47 bytes past the match.
-                            "5:",
-                            "   ldr q0, [{src}]",
-                            "   str q0, [{op}]",
-                            "   ldr q0, [{src}, #16]",
-                            "   str q0, [{op}, #16]",
-                            "   ldr q0, [{src}, #32]",
-                            "   str q0, [{op}, #32]",
-                            "   add {src}, {src}, #48",
-                            "   add {op}, {op}, #48",
-                            "   cmp {op}, {end}",
-                            "   b.lo 5b",
-                            "   mov {op}, {end}",
-                            "   b 2b",
-                            // A distance below 16: one 16-byte pattern of its first bytes at each multiple of
-                            // the distance. Row 0 of `SPREAD` holds the step of each distance.
-                            "6:",
-                            "   ldr q0, [{src}]",
-                            "   add {t0}, {spread}, {dist}, lsl #4",
-                            "   ldr q1, [{t0}]",
-                            "   ldrb {t1:w}, [{spread}, {dist}]",
-                            "   tbl v0.16b, {{v0.16b}}, v1.16b",
-                            "   add {t0}, {t1}, {t1}, lsl #1",
-                            "   add {src}, {t1}, {t1}",
-                            "13:",
-                            "   str q0, [{op}]",
-                            "   str q0, [{op}, {t1}]",
-                            "   str q0, [{op}, {src}]",
-                            "   add {op}, {op}, {t0}",
-                            "   cmp {op}, {end}",
-                            "   b.lo 13b",
-                            "   mov {op}, {end}",
-                            "   b 2b",
-                            // A link: the subtable entry holds the whole codeword, so the lookup consumes
-                            // nothing. The end of the block and a symbol that no stream holds exit unconsumed.
-                            "7:",
-                            "   tbz {entry:w}, #14, 91f",
-                            "   lsr {t0}, {buf}, {entry:x}",
-                            "   lsr {t1:w}, {entry:w}, #8",
-                            "   lsl {t1}, {ones}, {t1}",
-                            "   bic {t0}, {t0}, {t1}",
-                            "   add {t0:w}, {t0:w}, {entry:w}, lsr #16",
-                            "   ldr {entry:w}, [{litlen}, {t0}, lsl #2]",
-                            "   tbz {entry:w}, #12, 8f",
-                            "   lsr {buf}, {buf}, {entry:x}",
-                            "   sub {n:w}, {n:w}, {entry:w}",
-                            "   lsr {t0:w}, {entry:w}, #16",
-                            "   and {t1}, {buf}, #0x7ff",
-                            "   ldr {entry:w}, [{litlen}, {t1}, lsl #2]",
-                            "   strb {t0:w}, [{op}]",
-                            "   add {op}, {op}, #1",
-                            kernel_refill!(),
-                            "   b 2b",
-                            "8:",
-                            "   tbnz {entry:w}, #15, 91f",
-                            "   b 20b",
-                            // A distance link refills first, as the loop below does.
-                            "9:",
-                            kernel_refill!(),
-                            "   lsr {t0}, {buf}, {dist_entry:x}",
-                            "   lsr {t1:w}, {dist_entry:w}, #8",
-                            "   lsl {t1}, {ones}, {t1}",
-                            "   bic {t0}, {t0}, {t1}",
-                            "   add {t0:w}, {t0:w}, {dist_entry:w}, lsr #16",
-                            "   ldr {dist_entry:w}, [{dist_table}, {t0}, lsl #2]",
-                            "   b 21b",
-                            "90:",
-                            "   mov {exit}, #0",
-                            "   b 99f",
-                            "91:",
-                            "   mov {exit}, #1",
-                            "   b 99f",
-                            "92:",
-                            "   mov {exit}, #2",
-                            "99:",
-                            buf = inout(reg) b.buf,
-                            n = inout(reg) b.n,
-                            ip = inout(reg) ip,
-                            op = inout(reg) op,
-                            entry = inout(reg) entry,
-                            in_end = in(reg) in_end,
-                            out_end = in(reg) out_end,
-                            base = in(reg) base,
-                            litlen = in(reg) litlen.as_ptr(),
-                            dist_table = in(reg) dist_table.as_ptr(),
-                            spread = in(reg) super::SPREAD.as_ptr(),
-                            ones = in(reg) u64::MAX,
-                            exit = out(reg) exit,
-                            len = out(reg) len,
-                            dist = out(reg) dist,
-                            len_entry = out(reg) len_entry,
-                            dist_entry = out(reg) dist_entry,
-                            t0 = out(reg) _,
-                            t1 = out(reg) _,
-                            t2 = out(reg) _,
-                            t3 = out(reg) _,
-                            src = out(reg) _,
-                            end = out(reg) _,
-                            out("v0") _,
-                            out("v1") _,
-                            options(nostack),
-                        );
-                    }
-                    kernel_exit!(exit, len, dist, (consume(len_entry) + consume(dist_entry)) as usize);
+        // The kernel of AArch64 is the whole main loop.
+        #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+        let stop = {
+            // After one literal of a fixed code, the four eight-bit literals of `fixed_literals` in one read.
+            macro_rules! aarch64_group {
+                () => {
+                    concat!(
+                        "   tbz {next:w}, #12, 33f
+                            lsr {t0:w}, {buf:w}, #1
+                            and {t1:w}, {buf:w}, {t0:w}
+                            orr {t0:w}, {buf:w}, {t0:w}
+                            orr {t0:w}, {t0:w}, {t1:w}, lsr #2
+                            orn {t0:w}, {t1:w}, {t0:w}
+                            tst {t0:w}, #0x01010101
+                            b.ne 33f
+                            rbit {t0:w}, {buf:w}
+                            rev {t0:w}, {t0:w}
+                            mov {t1:w}, #0x30303030
+                            sub {t0:w}, {t0:w}, {t1:w}
+                            str {t0:w}, [{op}], #4
+                            lsr {buf}, {buf}, #32
+                            sub {n:w}, {n:w}, #32
+                            and {t1}, {buf}, #0x7ff
+                            ldr {entry:w}, [{litlen}, {t1}, lsl #2]
+",
+                        kernel_refill!(),
+                        "
+                            b 2b
+                        33:"
+                    )
                 };
-                break 'main stop;
             }
-            // The kernel of x86-64. It keeps the values that it reads least in `Context`.
+            // One step consumes an entry before the test of its kind, and looks up both entries that can follow
+            // it: the next literal or length, and the distance of a length. So neither lookup waits for the
+            // branch on the kind, and after a wrong prediction the entry of the right path is there. `saved`
+            // keeps the bits before the consume, for the extra bits of a length and for a link.
+            macro_rules! aarch64_step {
+                ($entry:literal, $next:literal) => {
+                    concat!(
+                        "   mov {saved}, {buf}
+                        lsr {buf}, {buf}, {",
+                        $entry,
+                        ":x}
+                        sub {n:w}, {n:w}, {",
+                        $entry,
+                        ":w}
+                        and {t1}, {buf}, #0x7ff
+                        ldr {",
+                        $next,
+                        ":w}, [{litlen}, {t1}, lsl #2]
+                        and {t1}, {buf}, #0xff
+                        ldr {dist_entry:w}, [{dist_table}, {t1}, lsl #2]"
+                    )
+                };
+            }
+            macro_rules! aarch64_store {
+                ($entry:literal) => {
+                    concat!(
+                        "   lsr {t0:w}, {",
+                        $entry,
+                        ":w}, #16
+                        strb {t0:w}, [{op}], #1"
+                    )
+                };
+            }
+            // The kernel has one head, at 2. Each literal falls into the next step, and a length reaches the
+            // match at 30 with one jump.
+            macro_rules! aarch64_kernel {
+                ($exit:ident, $len:ident, $dist:ident, $len_entry:ident, $dist_entry:ident $(, $group:expr)*) => {
+                    asm!(
+                        "   b 2f",
+                        "   .p2align 6",
+                        // A length in the second entry.
+                        "31:",
+                        "   mov {entry:w}, {next:w}",
+                        // A link, the end of the block, and a symbol that no stream holds share one test.
+                        "30:",
+                        "   tst {entry:w}, #0xc000",
+                        "   b.ne 7f",
+                        // A length: its extra bits come from the bits before the consume.
+                        "20:",
+                        "   lsl {t0}, {ones}, {entry:x}",
+                        "   bic {t0}, {saved}, {t0}",
+                        "   lsr {t1:w}, {entry:w}, #8",
+                        "   lsr {t0}, {t0}, {t1}",
+                        "   add {len:w}, {t0:w}, {entry:w}, lsr #16",
+                        "   mov {len_entry:w}, {entry:w}",
+                        "   tbnz {dist_entry:w}, #14, 9f",
+                        // Refill unless the distance and the next lookup fit: fewer than 32 valid bits.
+                        "   tst {n:w}, #0xe0",
+                        "   b.ne 21f",
+                        kernel_refill!(),
+                        // A distance. A symbol that no stream holds decodes to distance 0.
+                        "21:",
+                        "   lsl {t0}, {ones}, {dist_entry:x}",
+                        "   bic {t0}, {buf}, {t0}",
+                        "   lsr {buf}, {buf}, {dist_entry:x}",
+                        "   sub {n:w}, {n:w}, {dist_entry:w}",
+                        "   and {t1}, {buf}, #0x7ff",
+                        "   ldr {entry:w}, [{litlen}, {t1}, lsl #2]",
+                        "   lsr {t1:w}, {dist_entry:w}, #8",
+                        "   lsr {t0}, {t0}, {t1}",
+                        "   add {dist:w}, {t0:w}, {dist_entry:w}, lsr #16",
+                        kernel_refill!(),
+                        // A source behind the start of the call leaves the kernel. Distance 0 passes this check
+                        // and leaves at 6, with the distances below 16.
+                        "   sub {t0}, {op}, {base}",
+                        "   cmp {t0}, {dist}",
+                        "   b.lo 92f",
+                        "   sub {src}, {op}, {dist}",
+                        "   add {end}, {op}, {len}",
+                        "   cmp {dist}, #16",
+                        "   b.lo 6f",
+                        // Each chunk reads only bytes that earlier chunks wrote, because the distance is at
+                        // least 16. A pass writes up to 47 bytes past the match.
+                        "5:",
+                        "   ldr q0, [{src}]",
+                        "   str q0, [{op}]",
+                        "   ldr q0, [{src}, #16]",
+                        "   str q0, [{op}, #16]",
+                        "   ldr q0, [{src}, #32]",
+                        "   str q0, [{op}, #32]",
+                        "   add {src}, {src}, #48",
+                        "   add {op}, {op}, #48",
+                        "   cmp {op}, {end}",
+                        "   b.lo 5b",
+                        "   mov {op}, {end}",
+                        // The head: an iteration needs `ip <= in_end` and `op <= out_end`.
+                        "2:",
+                        "   cmp {ip}, {in_end}",
+                        "   ccmp {op}, {out_end}, #2, ls",
+                        "   b.hi 90f",
+                        // Up to three literals.
+                        aarch64_step!("entry", "next"),
+                        "   tbz {entry:w}, #12, 30b",
+                        aarch64_store!("entry"),
+                        $($group,)*
+                        aarch64_step!("next", "entry"),
+                        "   tbz {next:w}, #12, 31b",
+                        aarch64_store!("next"),
+                        aarch64_step!("entry", "next"),
+                        "   tbz {entry:w}, #12, 30b",
+                        aarch64_store!("entry"),
+                        "   mov {entry:w}, {next:w}",
+                        kernel_refill!(),
+                        "   b 2b",
+                        // A distance below 16: one 16-byte pattern of its first bytes at each multiple of
+                        // the distance. Row 0 of `SPREAD` holds the step of each distance.
+                        "6:",
+                        "   cbz {dist}, 92f",
+                        "   ldr q0, [{src}]",
+                        "   add {t0}, {spread}, {dist}, lsl #4",
+                        "   ldr q1, [{t0}]",
+                        "   ldrb {t1:w}, [{spread}, {dist}]",
+                        "   tbl v0.16b, {{v0.16b}}, v1.16b",
+                        "   add {t0}, {t1}, {t1}, lsl #1",
+                        "   add {src}, {t1}, {t1}",
+                        "13:",
+                        "   str q0, [{op}]",
+                        "   str q0, [{op}, {t1}]",
+                        "   str q0, [{op}, {src}]",
+                        "   add {op}, {op}, {t0}",
+                        "   cmp {op}, {end}",
+                        "   b.lo 13b",
+                        "   mov {op}, {end}",
+                        "   b 2b",
+                        // A link, the end of the block, or a symbol that no stream holds: first undo the consume
+                        // of the step. The end and the symbol exit unconsumed. A subtable entry holds the whole
+                        // codeword.
+                        "7:",
+                        "   mov {buf}, {saved}",
+                        "   add {n:w}, {n:w}, {entry:w}",
+                        "   tbz {entry:w}, #14, 91f",
+                        "   lsr {t0}, {buf}, {entry:x}",
+                        "   lsr {t1:w}, {entry:w}, #8",
+                        "   lsl {t1}, {ones}, {t1}",
+                        "   bic {t0}, {t0}, {t1}",
+                        "   add {t0:w}, {t0:w}, {entry:w}, lsr #16",
+                        "   ldr {entry:w}, [{litlen}, {t0}, lsl #2]",
+                        "   tbz {entry:w}, #12, 8f",
+                        "   lsr {buf}, {buf}, {entry:x}",
+                        "   sub {n:w}, {n:w}, {entry:w}",
+                        "   lsr {t0:w}, {entry:w}, #16",
+                        "   and {t1}, {buf}, #0x7ff",
+                        "   ldr {entry:w}, [{litlen}, {t1}, lsl #2]",
+                        "   strb {t0:w}, [{op}], #1",
+                        kernel_refill!(),
+                        "   b 2b",
+                        // A length with a long codeword: consume it and look up its distance, as a step does.
+                        "8:",
+                        "   tbnz {entry:w}, #15, 91f",
+                        "   mov {saved}, {buf}",
+                        "   lsr {buf}, {buf}, {entry:x}",
+                        "   sub {n:w}, {n:w}, {entry:w}",
+                        "   and {t1}, {buf}, #0xff",
+                        "   ldr {dist_entry:w}, [{dist_table}, {t1}, lsl #2]",
+                        "   b 20b",
+                        // A distance link refills first, as the loop below does.
+                        "9:",
+                        kernel_refill!(),
+                        "   lsr {t0}, {buf}, {dist_entry:x}",
+                        "   lsr {t1:w}, {dist_entry:w}, #8",
+                        "   lsl {t1}, {ones}, {t1}",
+                        "   bic {t0}, {t0}, {t1}",
+                        "   add {t0:w}, {t0:w}, {dist_entry:w}, lsr #16",
+                        "   ldr {dist_entry:w}, [{dist_table}, {t0}, lsl #2]",
+                        "   b 21b",
+                        "90:",
+                        "   mov {exit}, #0",
+                        "   b 99f",
+                        "91:",
+                        "   mov {exit}, #1",
+                        "   b 99f",
+                        "92:",
+                        "   mov {exit}, #2",
+                        "99:",
+                        buf = inout(reg) b.buf,
+                        n = inout(reg) b.n,
+                        ip = inout(reg) ip,
+                        op = inout(reg) op,
+                        entry = inout(reg) entry,
+                        next = out(reg) _,
+                        saved = out(reg) _,
+                        in_end = in(reg) in_end,
+                        out_end = in(reg) out_end,
+                        base = in(reg) base,
+                        litlen = in(reg) litlen.as_ptr(),
+                        dist_table = in(reg) dist_table.as_ptr(),
+                        spread = in(reg) super::SPREAD.as_ptr(),
+                        ones = in(reg) u64::MAX,
+                        exit = out(reg) $exit,
+                        len = out(reg) $len,
+                        dist = out(reg) $dist,
+                        len_entry = out(reg) $len_entry,
+                        dist_entry = out(reg) $dist_entry,
+                        t0 = out(reg) _,
+                        t1 = out(reg) _,
+                        t2 = out(reg) _,
+                        t3 = out(reg) _,
+                        src = out(reg) _,
+                        end = out(reg) _,
+                        out("v0") _,
+                        out("v1") _,
+                        options(nostack),
+                    );
+                };
+            }
+            loop {
+                let (exit, len, dist, len_entry, dist_entry): (usize, usize, usize, u32, u32);
+                // SAFETY: an iteration starts with `ip <= in_end` and `op <= out_end`, and it refills at most
+                // twice, so each read of 8 bytes ends in the input and each store lies in the `ROOM` bytes from
+                // `op`. A main-table index is masked below the length of its table. A subtable index lies in
+                // its table, because `table::build` refuses a code whose subtables pass the end of the table.
+                // A copy reads from `op - dist`, which the distance check keeps at or after `base`.
+                unsafe {
+                    if FIXED_CODES {
+                        aarch64_kernel!(exit, len, dist, len_entry, dist_entry, aarch64_group!());
+                    } else {
+                        aarch64_kernel!(exit, len, dist, len_entry, dist_entry);
+                    }
+                }
+                kernel_exit!(exit, len, dist, (consume(len_entry) + consume(dist_entry)) as usize);
+            }
+        };
+        #[cfg(not(all(target_arch = "aarch64", target_endian = "little")))]
+        let stop = 'main: loop {
+            // The kernel of x86-64 replaces the loop on a CPU with BMI2: it runs in the first pass and ends the loop.
+            // It keeps the values that it reads least in `Context`.
             #[cfg(target_arch = "x86_64")]
             if BMI2 {
-                // The fields at the offsets of the kernel template: 0, 8, 16, 24, 32, 40, and 44.
+                // The fields at the offsets of the kernel template: 0, 8, 16, 24, and 32.
                 #[repr(C)]
                 struct Context {
                     in_end: *const u8,
                     out_end: *const u8,
                     base: *const u8,
-                    dist_table: *const u32,
                     spread: *const u8,
                     len_entry: u32,
-                    /// The literal pairs of a fixed code that skip the four-literal group.
-                    skip: u32,
                 }
                 let mut context = Context {
                     in_end,
                     out_end: out_end.cast_const(),
                     base: base.cast_const(),
-                    dist_table: dist_table.as_ptr(),
                     spread: super::SPREAD.as_ptr().cast(),
                     len_entry: 0,
-                    skip: 0,
                 };
                 // The refill of the kernel, as `refill!` above.
                 macro_rules! x86_refill {
@@ -1485,27 +1549,25 @@ mod main {
                             or {n:e}, 56"
                     };
                 }
-                // After one literal of a fixed code, the four eight-bit literals of `fixed_literals` in one read. A
-                // refusal whose first codeword starts with 11, a literal from 144, skips the group for the next
-                // `SKIP` literal pairs: binary input refuses most groups, and text accepts them.
+                // After one literal of a fixed code, the four eight-bit literals of `fixed_literals` in one read.
                 macro_rules! x86_group {
                     () => {
                         concat!(
-                            "   cmp dword ptr [{context} + 44], 0
-                            jne 34f
+                            "   test {next:e}, 0x1000
+                            jz 35f
                             mov {t0:e}, {buf:e}
                             mov {t1:e}, {t0:e}
                             shr {t1:e}, 1
-                            mov {t2:e}, {t0:e}
-                            and {t2:e}, {t1:e}
+                            mov {dist:e}, {t0:e}
+                            and {dist:e}, {t1:e}
                             or {t1:e}, {t0:e}
-                            mov {len:e}, {t2:e}
+                            mov {len:e}, {dist:e}
                             shr {len:e}, 2
                             or {t1:e}, {len:e}
                             not {t1:e}
-                            or {t1:e}, {t2:e}
+                            or {t1:e}, {dist:e}
                             test {t1:e}, 0x01010101
-                            jnz 33f
+                            jnz 35f
                             mov {t1:e}, {t0:e}
                             shr {t1:e}, 1
                             and {t1:e}, 0x55555555
@@ -1525,126 +1587,114 @@ mod main {
                             shl {t0:e}, 4
                             or {t0:e}, {t1:e}
                             sub {t0:e}, 0x30303030
-                            mov dword ptr [{op} + 1], {t0:e}
-                            add {op}, 5
+                            mov dword ptr [{op}], {t0:e}
+                            add {op}, 4
                             shr {buf}, 32
                             sub {n:e}, 32
                             mov {t1:e}, {buf:e}
                             and {t1:e}, 0x7ff
-                            mov {entry:e}, dword ptr [{litlen} + 4*{t1}]
+                            mov {entry:e}, dword ptr [{tables} + 4*{t1} + {LITLEN}]
 ",
                             x86_refill!(),
                             "
                             jmp 2b
-                        33:
-                            test {t2:e}, 1
-                            jz 35f
-                            mov dword ptr [{context} + 44], 128
-                            jmp 35f
-                        34:
-                            sub dword ptr [{context} + 44], 1
                         35:"
                         )
                     };
                 }
+                // One step consumes an entry before the test of its kind, and looks up both entries that can follow
+                // it: the next literal or length, and the distance of a length. So neither lookup waits for the
+                // branch on the kind, and after a wrong prediction the entry of the right path is there. `t0`
+                // keeps the bits before the consume, for the extra bits of a length and for a link.
+                macro_rules! x86_step {
+                    ($entry:literal, $next:literal) => {
+                        concat!(
+                            "   mov {t0}, {buf}
+                            shrx {buf}, {buf}, {",
+                            $entry,
+                            ":r}
+                            sub {n:e}, {",
+                            $entry,
+                            ":e}
+                            mov {t1:e}, {buf:e}
+                            and {t1:e}, 0x7ff
+                            mov {",
+                            $next,
+                            ":e}, dword ptr [{tables} + 4*{t1} + {LITLEN}]
+                            movzx {t1:e}, {buf:l}
+                            mov {dist_entry:e}, dword ptr [{tables} + 4*{t1} + {DIST}]"
+                        )
+                    };
+                }
+                macro_rules! x86_store {
+                    ($entry:literal) => {
+                        concat!(
+                            "   shr {",
+                            $entry,
+                            ":e}, 16
+                            mov byte ptr [{op}], {",
+                            $entry,
+                            ":l}
+                            add {op}, 1"
+                        )
+                    };
+                }
+                // The kernel has one head, at 2. Each literal falls into the next step, and a length reaches the
+                // match at 30 with one jump.
                 macro_rules! x86_kernel {
                     ($exit:ident, $len:ident, $dist:ident, $dist_entry:ident $(, $group:expr)*) => {
                             asm!(
+                                "   jmp 2f",
                                 "   .p2align 6",
-                                "2:",
-                                "   cmp {ip}, qword ptr [{context}]",
-                                "   ja 90f",
-                                "   cmp {op}, qword ptr [{context} + 8]",
-                                "   ja 90f",
-                                "   test {entry:e}, 0x1000",
-                                "   jz 30f",
-                                "   shrx {buf}, {buf}, {entry:r}",
-                                "   sub {n:e}, {entry:e}",
-                                "   mov {t0:e}, {entry:e}",
-                                "   shr {t0:e}, 16",
-                                "   mov {t1:e}, {buf:e}",
-                                "   and {t1:e}, 0x7ff",
-                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
-                                "   mov byte ptr [{op}], {t0:l}",
-                                "   test {entry:e}, 0x1000",
-                                "   jnz 3f",
-                                "   add {op}, 1",
-                                "   jmp 30f",
-                                "3:",
-                                $($group,)*
-                                "   shrx {buf}, {buf}, {entry:r}",
-                                "   sub {n:e}, {entry:e}",
-                                "   mov {t0:e}, {entry:e}",
-                                "   shr {t0:e}, 16",
-                                "   mov {t1:e}, {buf:e}",
-                                "   and {t1:e}, 0x7ff",
-                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
-                                "   mov byte ptr [{op} + 1], {t0:l}",
-                                "   test {entry:e}, 0x1000",
-                                "   jnz 4f",
-                                "   add {op}, 2",
-                                "   jmp 30f",
-                                "4:",
-                                "   shrx {buf}, {buf}, {entry:r}",
-                                "   sub {n:e}, {entry:e}",
-                                "   mov {t0:e}, {entry:e}",
-                                "   shr {t0:e}, 16",
-                                "   mov {t1:e}, {buf:e}",
-                                "   and {t1:e}, 0x7ff",
-                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
-                                "   mov byte ptr [{op} + 2], {t0:l}",
-                                "   add {op}, 3",
-                                x86_refill!(),
-                                "   jmp 2b",
+                                // A length in the second entry.
+                                "31:",
+                                "   mov {entry:e}, {next:e}",
+                                // A link, the end of the block, and a symbol that no stream holds share one test.
                                 "30:",
                                 "   test {entry:e}, 0xc000",
                                 "   jnz 7f",
+                                // A length: its extra bits come from the bits before the consume.
                                 "20:",
-                                "   bzhi {t0}, {buf}, {entry:r}",
-                                "   shrx {buf}, {buf}, {entry:r}",
-                                "   sub {n:e}, {entry:e}",
-                                "   mov {t1:e}, {buf:e}",
-                                "   and {t1:e}, 0xff",
-                                "   mov {t2}, qword ptr [{context} + 24]",
-                                "   mov {dist_entry:e}, dword ptr [{t2} + 4*{t1}]",
-                                "   mov dword ptr [{context} + 40], {entry:e}",
-                                "   mov {t1:e}, {entry:e}",
-                                "   shr {t1:e}, 8",
+                                "   bzhi {t0}, {t0}, {entry:r}",
+                                "   mov dword ptr [{context} + 32], {entry:e}",
+                                "   rorx {t1:e}, {entry:e}, 8",
                                 "   shrx {t0}, {t0}, {t1:r}",
-                                "   mov {len:e}, {entry:e}",
-                                "   shr {len:e}, 16",
-                                "   add {len}, {t0}",
+                                "   shr {entry:e}, 16",
+                                "   lea {len:e}, [{entry:r} + {t0}]",
                                 "   test {dist_entry:e}, 0x4000",
                                 "   jnz 9f",
+                                // Refill unless the distance and the next lookup fit: fewer than 32 valid bits.
                                 "   test {n:e}, 0xe0",
                                 "   jnz 21f",
                                 x86_refill!(),
+                                // A distance. A symbol that no stream holds decodes to distance 0.
                                 "21:",
                                 "   bzhi {t0}, {buf}, {dist_entry:r}",
                                 "   shrx {buf}, {buf}, {dist_entry:r}",
                                 "   sub {n:e}, {dist_entry:e}",
                                 "   mov {t1:e}, {buf:e}",
                                 "   and {t1:e}, 0x7ff",
-                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
-                                "   mov {t1:e}, {dist_entry:e}",
-                                "   shr {t1:e}, 8",
+                                "   mov {entry:e}, dword ptr [{tables} + 4*{t1} + {LITLEN}]",
+                                "   rorx {t1:e}, {dist_entry:e}, 8",
                                 "   shrx {t0}, {t0}, {t1:r}",
                                 "   mov {dist:e}, {dist_entry:e}",
                                 "   shr {dist:e}, 16",
                                 "   add {dist}, {t0}",
                                 x86_refill!(),
-                                // One check refuses distance 0 and finds a source behind the start of the call:
-                                // `dist - 1 >= at` without a sign.
+                                // A source behind the start of the call leaves the kernel. Distance 0 passes this
+                                // check and leaves at 6, with the distances below 16.
                                 "   mov {t0}, {op}",
                                 "   sub {t0}, qword ptr [{context} + 16]",
-                                "   lea {t1}, [{dist} - 1]",
-                                "   cmp {t1}, {t0}",
-                                "   jae 92f",
+                                "   cmp {t0}, {dist}",
+                                "   jb 92f",
                                 "   mov {t1}, {op}",
                                 "   sub {t1}, {dist}",
-                                "   lea {t2}, [{op} + {len}]",
+                                // From here `len` is the end of the match.
+                                "   add {len}, {op}",
                                 "   cmp {dist}, 16",
                                 "   jb 6f",
+                                // Each chunk reads only bytes that earlier chunks wrote, because the distance is at
+                                // least 16. A pass writes up to 47 bytes past the match.
                                 "5:",
                                 "   movdqu xmm0, xmmword ptr [{t1}]",
                                 "   movdqu xmmword ptr [{op}], xmm0",
@@ -1654,29 +1704,60 @@ mod main {
                                 "   movdqu xmmword ptr [{op} + 32], xmm0",
                                 "   add {t1}, 48",
                                 "   add {op}, 48",
-                                "   cmp {op}, {t2}",
+                                "   cmp {op}, {len}",
                                 "   jb 5b",
-                                "   mov {op}, {t2}",
+                                "   mov {op}, {len}",
+                                // The head: an iteration needs `ip <= in_end` and `op <= out_end`.
+                                "2:",
+                                "   cmp {ip}, qword ptr [{context}]",
+                                "   ja 90f",
+                                "   cmp {op}, qword ptr [{context} + 8]",
+                                "   ja 90f",
+                                // Up to three literals.
+                                x86_step!("entry", "next"),
+                                "   test {entry:e}, 0x1000",
+                                "   jz 30b",
+                                x86_store!("entry"),
+                                $($group,)*
+                                x86_step!("next", "entry"),
+                                "   test {next:e}, 0x1000",
+                                "   jz 31b",
+                                x86_store!("next"),
+                                x86_step!("entry", "next"),
+                                "   test {entry:e}, 0x1000",
+                                "   jz 30b",
+                                x86_store!("entry"),
+                                "   mov {entry:e}, {next:e}",
+                                x86_refill!(),
                                 "   jmp 2b",
+                                // A distance below 16: one 16-byte pattern of its first bytes at each multiple of
+                                // the distance. Row 0 of `SPREAD` holds the step of each distance.
                                 "6:",
+                                "   test {dist}, {dist}",
+                                "   jz 93f",
                                 "   movdqu xmm0, xmmword ptr [{t1}]",
-                                "   mov {t0}, qword ptr [{context} + 32]",
-                                "   mov {len}, {dist}",
-                                "   shl {len}, 4",
-                                "   movdqu xmm1, xmmword ptr [{t0} + {len}]",
+                                "   mov {t0}, qword ptr [{context} + 24]",
+                                "   mov {next:r}, {dist}",
+                                "   shl {next:r}, 4",
+                                "   movdqu xmm1, xmmword ptr [{t0} + {next:r}]",
                                 "   pshufb xmm0, xmm1",
-                                "   movzx {len:e}, byte ptr [{t0} + {dist}]",
-                                "   lea {dist}, [{len} + 2*{len}]",
+                                "   movzx {next:e}, byte ptr [{t0} + {dist}]",
+                                "   lea {dist}, [{next:r} + 2*{next:r}]",
                                 "13:",
                                 "   movdqu xmmword ptr [{op}], xmm0",
-                                "   movdqu xmmword ptr [{op} + {len}], xmm0",
-                                "   movdqu xmmword ptr [{op} + 2*{len}], xmm0",
+                                "   movdqu xmmword ptr [{op} + {next:r}], xmm0",
+                                "   movdqu xmmword ptr [{op} + 2*{next:r}], xmm0",
                                 "   add {op}, {dist}",
-                                "   cmp {op}, {t2}",
+                                "   cmp {op}, {len}",
                                 "   jb 13b",
-                                "   mov {op}, {t2}",
+                                "   mov {op}, {len}",
                                 "   jmp 2b",
+                                // A link, the end of the block, or a symbol that no stream holds: first undo the
+                                // consume of the step. The end and the symbol exit unconsumed. A subtable entry holds
+                                // the whole codeword.
                                 "7:",
+                                "   mov {buf}, {t0}",
+                                "   add {n:e}, {entry:e}",
                                 "   test {entry:e}, 0x4000",
                                 "   jz 91f",
                                 "   shrx {t0}, {buf}, {entry:r}",
@@ -1687,24 +1768,30 @@ mod main {
                                 "   mov {t1:e}, {entry:e}",
                                 "   shr {t1:e}, 16",
                                 "   add {t0}, {t1}",
-                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t0}]",
+                                "   mov {entry:e}, dword ptr [{tables} + 4*{t0} + {LITLEN}]",
                                 "   test {entry:e}, 0x1000",
                                 "   jz 8f",
                                 "   shrx {buf}, {buf}, {entry:r}",
                                 "   sub {n:e}, {entry:e}",
-                                "   mov {t0:e}, {entry:e}",
-                                "   shr {t0:e}, 16",
+                                "   shr {entry:e}, 16",
                                 "   mov {t1:e}, {buf:e}",
                                 "   and {t1:e}, 0x7ff",
-                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
-                                "   mov byte ptr [{op}], {t0:l}",
+                                "   mov byte ptr [{op}], {entry:l}",
+                                "   mov {entry:e}, dword ptr [{tables} + 4*{t1} + {LITLEN}]",
                                 "   add {op}, 1",
                                 x86_refill!(),
                                 "   jmp 2b",
+                                // A length with a long codeword: consume it and look up its distance, as a step does.
                                 "8:",
                                 "   test {entry:e}, 0x8000",
                                 "   jnz 91f",
+                                "   mov {t0}, {buf}",
+                                "   shrx {buf}, {buf}, {entry:r}",
+                                "   sub {n:e}, {entry:e}",
+                                "   movzx {t1:e}, {buf:l}",
+                                "   mov {dist_entry:e}, dword ptr [{tables} + 4*{t1} + {DIST}]",
                                 "   jmp 20b",
+                                // A distance link refills first, as the loop below does.
                                 "9:",
                                 x86_refill!(),
                                 "   shrx {t0}, {buf}, {dist_entry:r}",
@@ -1715,8 +1802,7 @@ mod main {
                                 "   mov {t1:e}, {dist_entry:e}",
                                 "   shr {t1:e}, 16",
                                 "   add {t0}, {t1}",
-                                "   mov {t2}, qword ptr [{context} + 24]",
-                                "   mov {dist_entry:e}, dword ptr [{t2} + 4*{t0}]",
+                                "   mov {dist_entry:e}, dword ptr [{tables} + 4*{t0} + {DIST}]",
                                 "   jmp 21b",
                                 "90:",
                                 "   mov {t0:e}, 0",
@@ -1724,6 +1810,9 @@ mod main {
                                 "91:",
                                 "   mov {t0:e}, 1",
                                 "   jmp 99f",
+                                // Distance 0: `len` is the length again.
+                                "93:",
+                                "   sub {len}, {op}",
                                 "92:",
                                 "   mov {t0:e}, 2",
                                 "99:",
@@ -1732,14 +1821,16 @@ mod main {
                                 ip = inout(reg) ip,
                                 op = inout(reg) op,
                                 entry = inout(reg) entry,
-                                litlen = in(reg) litlen.as_ptr(),
+                                next = out(reg) _,
+                                tables = in(reg) core::ptr::from_ref(codes.tables),
                                 context = in(reg) &raw mut context,
                                 t0 = out(reg) $exit,
                                 t1 = out(reg) _,
-                                t2 = out(reg) _,
                                 len = out(reg) $len,
                                 dist = out(reg) $dist,
                                 dist_entry = out(reg) $dist_entry,
+                                LITLEN = const core::mem::offset_of!(super::Tables, litlen),
+                                DIST = const core::mem::offset_of!(super::Tables, dist),
                                 out("xmm0") _,
                                 out("xmm1") _,
                                 options(nostack),
@@ -1749,9 +1840,14 @@ mod main {
                 }
                 let stop = loop {
                     let (exit, len, dist, dist_entry): (usize, usize, usize, u32);
-                    // SAFETY: the kernel is the loop below, with the same accesses, as the AArch64 kernel above.
-                    // The CPU has BMI2 and SSSE3, as `BMI2` states. The fields of `context` are at the offsets
-                    // that the template reads, and the kernel writes only `len_entry` and `skip` of them.
+                    // SAFETY: the kernel has the accesses of the loop below. An iteration starts with
+                    // `ip <= in_end` and `op <= out_end`, and it refills at most twice, so each read of 8 bytes
+                    // ends in the input and each store lies in the `ROOM` bytes from `op`. A main-table index is
+                    // masked below the length of its table, and a subtable index lies in its table, because
+                    // `table::build` refuses a code whose subtables pass the end of the table. `tables` reaches
+                    // both tables. A copy reads from `op - dist`, which the distance check keeps at or after
+                    // `base`. The CPU has BMI2 and SSSE3, as `BMI2` states. The fields of `context` are at the
+                    // offsets that the template reads, and the kernel writes only `len_entry` of them.
                     unsafe {
                         if FIXED_CODES {
                             x86_kernel!(exit, len, dist, dist_entry, x86_group!());
@@ -1870,6 +1966,7 @@ mod main {
     ///
     /// # Safety
     /// The bytes from `src` to `len + OVERRUN - 1` bytes past `dst` must be valid for reads and writes.
+    #[cfg(not(all(target_arch = "aarch64", target_endian = "little")))]
     #[inline(always)]
     unsafe fn copy(mut src: *mut u8, mut dst: *mut u8, dist: usize, len: usize) {
         // SAFETY: the end of the match is in the bytes that the caller holds.
