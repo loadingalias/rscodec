@@ -65,6 +65,7 @@ It runs the batch on CPU 3 with address randomization off, at eight stack positi
 The driver derives the expected rows from the `size` lines of the benchmark. It refuses a missing row, an unexpected row, a wrong stack position, and heap use by rscodec.
 An encode batch scans the levels of each rival one time. Each later position reads the totals of that scan, and each timed row encodes its chunks again and compares the total.
 `measure` writes `rows.csv`, `host.txt`, and the output of each position to `benchmark_results/deflate-<machine>-<build>-<batch>/`. It writes the file `complete` only after the last position.
+`score` with a rows file prints the rank, the fastest rival, and the gap of each cell, with the rule of the gate. It reproduces the 176 scores of the [comparison at `a0461e1`](#deflate-direct-reads-at-a0461e1).
 
 For Zstd decoder development, time one decoder on one rotation. Select `rscodec`, `session`, `zefiro`, `structured`, `rust-zstd`, or `libzstd`, then the file, cut, level, and rounds.
 
@@ -1039,6 +1040,27 @@ The first command returned an error for five unsupported lengths. The second com
 | Hex kernels | The shipped Xeon decoder now wins all 12 cases. The 16-byte encoder still trails const-hex. On Graviton4, 256-byte encode used the same loop instructions in both builds. The cycle difference remains unexplained. |
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
 | Float writer | The random `f64` print times overlapped those of zmij on both Xeon builds at `34ec4e1`. The native time ratio fell from 1.054 to 1.014. |
+
+## First Batches of the DEFLATE Release Comparison at `e1ee3f4`
+
+On 2026-12-17, Xeon 6975P-C (`c8i.xlarge`) and Graviton4 (`c8g.xlarge`) each ran the batches `encode-02` and `decode-02` of the [driver](#run-the-benchmarks) in the shipped build.
+Each batch has 1 MiB `dickens`, 512 B `mozilla`, and 4 KiB `mozilla` at levels 1, 6, and 9, in one call and in sessions, for raw DEFLATE, gzip, and zlib.
+Each batch ran on CPU 3 at eight stack positions 512 bytes apart. Each rscodec row used zero heap after setup.
+A win requires all eight medians to beat every rival median. Overlapping ranges tie. The 5% check compares the means of the eight medians.
+
+| Host | Batch | Cells | Wins | Ties | Losses | Over 5% | Largest gap |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Xeon | `encode-02` | 54 | 54 | 0 | 0 | 0 | None |
+| Xeon | `decode-02` | 54 | 39 | 12 | 3 | 0 | +1.42%: 4 KiB `mozilla`, level 1, zlib session, against sirocco |
+| Graviton4 | `encode-02` | 54 | 51 | 0 | 3 | 0 | +1.62%: 1 MiB `dickens`, level 9, zlib in one call, against sirocco 9 |
+| Graviton4 | `decode-02` | 54 | 49 | 2 | 3 | 0 | +3.54%: 1 MiB `dickens`, level 1, raw in one call, against sirocco |
+
+On Graviton4, the six losses are 1 MiB `dickens` in one call, in each format: level 9 for encode and level 1 for decode.
+On Xeon, the three losses are level-1 `mozilla` streams of 512 B and 4 KiB in gzip and zlib, at +0.44% to +1.42%.
+[Xeon rows](results/c311-deflate-e1ee3f4-xeon-shipped.csv) · [Graviton4 rows](results/c311-deflate-e1ee3f4-graviton4-shipped.csv) · [Scores](results/c311-deflate-e1ee3f4-scores.csv)
+
+The benchmark processes of each batch took 579 s to 591 s, against estimates of 615 s and 620 s.
+These batches hold 6 of the 175 inputs of one build. The release comparison needs each batch in both builds on both hosts.
 
 ## Raw DEFLATE Decode Screen at `23d885f`
 

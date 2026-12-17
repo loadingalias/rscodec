@@ -38,7 +38,9 @@ The earlier Rust decoder matched its checked loops on 630,219 fuzz inputs. [Run 
 
 At `2f8ea7f`, one test decodes two literals and a match in one pass of the main loop.
 The pass reads 63 bits through the main distance table, or 70 bits through a distance link.
-An assembly loop without the refill before the distance fails this test on AArch64 and on x86-64. Both Linux runs precede this test.
+An assembly loop without the refill before the distance fails this test on AArch64 and on x86-64. Both Linux fuzz runs precede this test.
+At `e1ee3f4`, Xeon 6975P-C and Graviton4 each passed the 34 DEFLATE and wrapper tests, which include it.
+Each host then ran [two batches of the release comparison](../../benches/README.md#first-batches-of-the-deflate-release-comparison-at-e1ee3f4). No cell lost by more than 5%.
 
 At `8365be2`, seven of 18 small raw, gzip, and zlib cases exceeded the 5% limit on Xeon.
 All 18 met the limit on Graviton4. These results precede both assembly loops. [Eight-position comparison](../../benches/README.md#small-deflate-streams-on-linux)

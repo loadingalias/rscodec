@@ -1,4 +1,4 @@
-"""Plan DEFLATE batches, check one without timing, or measure one on a Linux benchmark host."""
+"""Plan DEFLATE batches, check one without timing, measure one on a Linux benchmark host, or score its rows."""
 
 import argparse
 import csv
@@ -10,6 +10,7 @@ import re
 import shutil
 import statistics
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -156,12 +157,49 @@ def execute(out, binary, env, measure):
     (out / "complete").write_text(f"{len(expected) * len(POSITIONS)} rows\n")
 
 
+def score(path):
+    cells = {}
+    with open(path, newline="") as stream:
+        for row in csv.DictReader(stream):
+            label, level = row["input"].rsplit("-", 1)
+            cell = cells.setdefault((row.get("host", ""), row.get("build", ""), row["group"], label), {})
+            medians, sizes = cell.setdefault((row["codec"], int(level)), ([], []))
+            medians.append(float(row["median_ns"]))
+            sizes.append(int(row["encoded_bytes"] or 0))
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+    writer.writerow(["host", "build", "group", "input", "rank", "fastest_rival", "gap_pct"])
+    for (host, build, group, label), rows in sorted(cells.items()):
+        for (codec, level), (ours, sizes) in sorted(rows.items()):
+            if codec != "rscodec":
+                continue
+            if "encode" in group:
+                # libdeflate is a reference row. A rival competes at no larger a total, or at the smallest total.
+                rivals = {key: row for key, row in rows.items() if key[0] not in ("rscodec", "libdeflate")}
+                limit = max(sizes[0], min(row[1][0] for row in rivals.values()))
+                rivals = {key: row for key, row in rivals.items() if row[1][0] <= limit}
+            else:
+                rivals = {key: row for key, row in rows.items() if key[0] != "rscodec" and key[1] == level}
+            if any(len(medians) != len(POSITIONS) for medians in (ours, *(row[0] for row in rivals.values()))):
+                raise ValueError(f"{group}/{label}-{level} lacks a position")
+            fastest = min(rivals, key=lambda key: statistics.mean(rivals[key][0]))
+            # A win needs each of our medians below each median of each rival. Ranges that overlap tie.
+            if max(ours) < min(median for row in rivals.values() for median in row[0]):
+                rank = "win"
+            else:
+                rank = "loss" if any(max(row[0]) < min(ours) for row in rivals.values()) else "tie"
+            gap = 100 * (statistics.mean(ours) / statistics.mean(rivals[fastest][0]) - 1)
+            writer.writerow([host, build, group, f"{label}-{level}", rank, f"{fastest[0]}-{fastest[1]}", f"{gap:.2f}"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("plan", "check", "measure"))
-    parser.add_argument("batch", nargs="?")
+    parser.add_argument("action", choices=("plan", "check", "measure", "score"))
+    parser.add_argument("batch", nargs="?", help="a batch of the plan, or the rows file to score")
     parser.add_argument("--build", choices=("shipped", "native"), default="shipped")
     args = parser.parse_args()
+    if args.action == "score":
+        score(args.batch)
+        return
     batches = dict(plan())
     if args.action == "plan":
         for name, (_, inputs, seconds) in batches.items():
