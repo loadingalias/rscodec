@@ -67,7 +67,8 @@ The encoder compares speed against rivals that write no more bytes. If none qual
 | [Zstd decode](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#macos) | macOS | 928 | 154 | 774 | 0 | +4.97% |
 
 All measured rscodec calls in this table used zero heap after setup.
-The full release comparison for raw DEFLATE, gzip, and zlib remains open.
+The [decode comparison](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#deflate-decode-comparison-at-621b206) of raw DEFLATE, gzip, and zlib timed 1,044 cases for each host and build. No case exceeded the limit, and the largest gap was +3.92%.
+The full encode comparison for raw DEFLATE, gzip, and zlib remains open.
 
 ### Base64, Hex, and JSON
 

@@ -1,0 +1,17 @@
+host,piece_bytes,codec,min_ns,median_ns
+Xeon,512,rscrypto,1489,1535
+Xeon,512,crc32fast,2667,2682
+Xeon,4096,rscrypto,652,682
+Xeon,4096,crc32fast,821,828
+Xeon,16384,rscrypto,589,593
+Xeon,16384,crc32fast,640,647
+Xeon,65536,rscrypto,577,580
+Xeon,65536,crc32fast,592,596
+Graviton4,512,rscrypto,2544,2572
+Graviton4,512,crc32fast,2558,2585
+Graviton4,4096,rscrypto,1609,1621
+Graviton4,4096,crc32fast,1650,1666
+Graviton4,16384,rscrypto,1384,1393
+Graviton4,16384,crc32fast,1553,1567
+Graviton4,65536,rscrypto,1276,1282
+Graviton4,65536,crc32fast,1511,1542

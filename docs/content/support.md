@@ -20,29 +20,29 @@ The base64 and hex guide lists the kernels and hardware limits for secret data. 
 
 ## DEFLATE, gzip, and zlib
 
-The decoder uses an assembly loop for dynamic codes on little-endian AArch64. Fixed codes use the Rust loop.
-On x86-64 with BMI2 and SSSE3, the decoder uses assembly for both kinds of codes.
+The decoder uses an assembly loop on little-endian AArch64, and on x86-64 with BMI2 and SSSE3.
+Each loop decodes fixed and dynamic codes. Other targets use the Rust loop.
 The encoder uses Rust and selects a BMI2 loop on x86-64 CPUs with BMI2.
 Without `std`, the x86-64 loops require the corresponding target features at build time.
 
 | Target | Decoder evidence |
 | --- | --- |
-| macOS AArch64 | At `2f8ea7f`, M1 Pro passed the DEFLATE and wrapper tests with the dynamic loop. |
-| macOS x86-64 under Rosetta | At `2f8ea7f`, the 34 DEFLATE and wrapper tests passed with and without `ROSETTA_ADVERTISE_AVX=1`. With the variable, Rosetta reports BMI2 and the decoder uses its assembly loops. These runs check correctness only. |
-| Linux AArch64 | At `80ef37c`, Graviton4 passed the tests with and without `std`. The fuzz target compared 3,239,923 inputs with the checked loops. |
-| Linux x86-64 | At `13d59c3`, Xeon 6975P-C passed the tests with and without `std`. The fuzz target compared 2,724,831 inputs with the checked loops. |
+| macOS AArch64 | At `621b206`, M1 Pro passed the DEFLATE and wrapper tests with the assembly loop. |
+| macOS x86-64 under Rosetta | At `621b206`, the 34 DEFLATE and wrapper tests passed with and without `ROSETTA_ADVERTISE_AVX=1`. With the variable, Rosetta reports BMI2 and the decoder uses its assembly loop. These runs check correctness only. |
+| Linux AArch64 | At `621b206`, Graviton4 passed the tests with and without `std`. The fuzz target compared 4,962,599 inputs with the checked loops. |
+| Linux x86-64 | At `621b206`, Xeon 6975P-C passed the tests with and without `std`. The fuzz target compared 3,774,085 inputs with the checked loops. |
 
 Neither fuzz run found a difference. AddressSanitizer cannot check memory accesses inside the assembly loops. Miri cannot run these loops.
 At `d339b62`, Miri passed the Rust checks of all 18 DEFLATE integration tests on Linux x86-64.
 The earlier Rust decoder matched its checked loops on 630,219 fuzz inputs. [Run scope and seeds](../../fuzz/README.md#raw-deflate)
 
-At `2f8ea7f`, one test decodes two literals and a match in one pass of the main loop.
+One test decodes two literals and a match in one pass of the main loop.
 The pass reads 63 bits through the main distance table, or 70 bits through a distance link.
-An assembly loop without the refill before the distance fails this test on AArch64 and on x86-64. Both Linux fuzz runs precede this test.
-At `e1ee3f4`, Xeon 6975P-C and Graviton4 each passed the 34 DEFLATE and wrapper tests, which include it.
-At `9a697fc`, each host ran the [release comparison](../../benches/README.md#deflate-release-comparison-at-9a697fc) of the shipped build on 2,088 decode and encode cells.
-The decoder is more than 5% behind the fastest rival in 15 cells on Xeon and 10 on Graviton4, at most 9.11%. The encoder is more than 5% behind in 19 and 25 cells, at most 24.27%.
-No host ran the native build in this comparison.
+At `621b206`, each assembly loop without the refill before the distance fails this test, on AArch64 and on x86-64.
+At `621b206`, each host ran the [decode comparison](../../benches/README.md#deflate-decode-comparison-at-621b206) of the shipped and native builds on 1,044 decode cells.
+No decode cell is more than 5% behind the fastest rival. The largest gap is 3.92%, on Xeon in the native build.
+At `9a697fc`, each host ran the [release comparison](../../benches/README.md#deflate-release-comparison-at-9a697fc) of the shipped build on 1,044 encode cells.
+The encoder is more than 5% behind the fastest rival in 19 cells on Xeon and 25 on Graviton4, at most 24.27%. No host ran the native build of the encoder in that comparison.
 
 At `8365be2`, seven of 18 small raw, gzip, and zlib cases exceeded the 5% limit on Xeon.
 All 18 met the limit on Graviton4. These results precede both assembly loops. [Eight-position comparison](../../benches/README.md#small-deflate-streams-on-linux)
