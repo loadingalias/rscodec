@@ -18,6 +18,8 @@ use super::super::entropy::{Fse, Reverse, choose_pairs};
 use super::super::{
     Block as Header, Decoder, Dictionary, Error, ErrorKind, FrameHeader, Limits, Work, byte, le, padded, take,
 };
+#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+use super::{Exit, kernel};
 use super::{
     Fast, LL, LL_CODES, Literals, ML, ML_CODES, OF, OF_CODES, Output, Result, SHORT_SHARE, Tables, WILD, exact, repeat,
     wild,
@@ -32,13 +34,66 @@ fn description() -> u64 {
     DESCRIPTIONS.fetch_add(1, Ordering::Relaxed)
 }
 
-/// One sequence of a block between stage 2 and stage 3: its literals, its match length, and its offset value.
+/// One sequence of a block between stage 2 and stage 3: its literals, its match length, and its distance.
 /// A caller lends a slice of them to each [`Job`].
 #[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
 pub struct Sequence {
     literals: u32,
     length: u32,
-    offset: u32,
+    /// The match distance, or a [`SYMBOL`] for a repeat offset from before the block.
+    distance: u32,
+}
+
+/// Stage 2 does not know the three repeat offsets at the start of its block, because stage 3 of the block before
+/// it gives them. It decodes with a symbol for each one: `SYMBOL`, plus the number of the offset in bits 24 and
+/// 25, plus `LESS_MAX`. The repeat rule of RFC 8878 can take one from a repeat offset, so the symbol less `k` is
+/// that offset less `k`. A block has fewer than `LESS_MAX` sequences. Stage 3 gives each symbol its distance.
+const SYMBOL: usize = 1 << 31;
+pub(super) const LESS_MAX: usize = 1 << 23;
+const SYMBOLS: [usize; 3] = [
+    SYMBOL + LESS_MAX,
+    SYMBOL + (1 << 24) + LESS_MAX,
+    SYMBOL + (2 << 24) + LESS_MAX,
+];
+
+/// What stage 2 measures on the sequences of a block for the copy kernel of stage 3: the output and the literals
+/// of the sequences, and their largest distance that is not a symbol. Stage 3 gives the kernel the two totals as
+/// the positions after the sequences.
+#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Bounds {
+    pub(super) output: usize,
+    pub(super) literals: usize,
+    pub(super) reach: usize,
+}
+
+#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+fn measure(sequences: &[Sequence]) -> Result<Bounds> {
+    // A symbol is negative as a signed value, so the largest signed value is the largest distance.
+    let (mut literals, mut matches, mut reach) = (0, 0, 0);
+    for sequence in sequences {
+        literals += u64::from(sequence.literals);
+        matches += u64::from(sequence.length);
+        reach = reach.max(sequence.distance.cast_signed());
+    }
+    Ok(Bounds {
+        output: usize::try_from(literals + matches).map_err(|_| ErrorKind::Data)?,
+        literals: usize::try_from(literals).map_err(|_| ErrorKind::Data)?,
+        reach: usize::try_from(reach).map_err(|_| ErrorKind::Data)?,
+    })
+}
+
+/// The distance of a symbol, from the repeat offsets at the start of its block. A distance of zero is an error of
+/// the stream, as in [`repeat`].
+#[cold]
+fn resolve(entry: &[usize; 3], symbol: usize) -> Result<usize> {
+    let field = symbol - SYMBOL;
+    LESS_MAX
+        .checked_sub(field & ((1 << 24) - 1))
+        .and_then(|less| entry.get(field >> 24)?.checked_sub(less))
+        .filter(|&distance| distance != 0)
+        .ok_or(ErrorKind::Data)
 }
 
 /// The Huffman tree of a block: the literals section that describes it, and whether that block built the two-symbol
@@ -122,6 +177,10 @@ struct Decoded {
     work: u64,
     /// The offset table gives short distances often enough for the straight copy.
     straight: bool,
+    /// The repeat offsets after the block: distances and symbols.
+    repeats: [usize; 3],
+    #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+    totals: Bounds,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -239,6 +298,7 @@ impl<'a> Job<'a> {
             held[0] = plan.tree_id;
         }
         let mut straight = false;
+        let mut repeats = SYMBOLS;
         if plan.count != 0 {
             // Stage 1 read the count of the sequences. The byte with the modes follows it.
             let mut input = plan.body.get(plan.modes..).ok_or(ErrorKind::Data)?;
@@ -278,17 +338,26 @@ impl<'a> Job<'a> {
                 held,
             )?;
             straight = tables.of.short_share() >= SHORT_SHARE;
+            // An offset code of 31 gives a distance that a symbol could also be. The one-thread decoder takes it.
+            let cells = tables.of.cells.get(..1 << tables.of.log).ok_or(ErrorKind::Data)?;
+            if cells.iter().any(|cell| cell.extra() > 30) {
+                return Err(ErrorKind::Data);
+            }
             let room = self.sequences.len();
             let out = self
                 .sequences
                 .get_mut(..plan.count)
                 .ok_or(ErrorKind::Workspace { required: room })?;
-            sequences(tables, input, out)?;
+            // The stream ends the block, and a kernel can read the block bytes before it.
+            sequences(tables, (plan.body, plan.body.len() - input.len()), out, &mut repeats)?;
         }
         Ok(Decoded {
             literals,
             work: u64::MAX - work.0,
             straight,
+            repeats,
+            #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+            totals: measure(self.sequences.get(..plan.count).unwrap_or_default())?,
         })
     }
 
@@ -329,21 +398,40 @@ impl<'a> Job<'a> {
     }
 }
 
-/// Decodes each sequence of a stream into `out`, as the one-thread decoder reads them, without a copy.
-fn sequences(tables: &Tables, stream: &[u8], out: &mut [Sequence]) -> Result<()> {
-    let mut bits = Reverse::new(stream)?;
+/// Decodes each sequence of a stream into `out`, as the one-thread decoder reads them, without a copy. `repeats`
+/// starts as the symbols of the repeat offsets and ends as the repeat offsets after the block.
+fn sequences(
+    tables: &Tables,
+    (block, start): (&[u8], usize),
+    out: &mut [Sequence],
+    repeats: &mut [usize; 3],
+) -> Result<()> {
+    let mut bits = Reverse::new(&block[start..])?;
     let mut ls = bits.read(tables.ll.log) as usize;
     let mut os = bits.read(tables.of.log) as usize;
     let mut ms = bits.read(tables.ml.log) as usize;
     bits.reload();
     let mut left = out.len();
-    for sequence in out {
+    #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+    {
+        let mut states = [ls, ms, os];
+        let stream = (&mut bits, block, start);
+        if matches!(
+            kernel::decode(stream, tables, &mut states, repeats, out, &mut left),
+            Exit::Corrupt
+        ) {
+            return Err(ErrorKind::Data);
+        }
+        [ls, ms, os] = states;
+    }
+    let decoded = out.len() - left;
+    for sequence in &mut out[decoded..] {
         left -= 1;
         let ll = tables.ll.cell(ls);
         let of = tables.of.cell(os);
         let ml = tables.ml.cell(ms);
         // Each base leaves room for its extra bits below 2^32.
-        let offset = of.base().wrapping_add(bits.read(of.extra()));
+        let value = of.base().wrapping_add(bits.read(of.extra())) as usize;
         let length = ml.base().wrapping_add(bits.read(ml.extra()));
         // After a reload, the fields and three states of a sequence fit 57 bits unless the extra bits exceed 31.
         if u32::from(of.extra()) + u32::from(ml.extra()) + u32::from(ll.extra()) > 31 {
@@ -359,13 +447,34 @@ fn sequences(tables: &Tables, stream: &[u8], out: &mut [Sequence]) -> Result<()>
         if bits.overflow() {
             return Err(ErrorKind::Data);
         }
+        #[expect(clippy::cast_possible_truncation, reason = "a distance and a symbol are below 2^32")]
+        let distance = repeat(repeats, value, literals as usize)? as u32;
         *sequence = Sequence {
             literals,
             length,
-            offset,
+            distance,
         };
     }
     if bits.finished() { Ok(()) } else { Err(ErrorKind::Data) }
+}
+
+/// The copy kernel on the sequences that stage 3 has left of a block, with the bounds that stage 2 measured.
+#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+#[expect(
+    unsafe_code,
+    reason = "stage 2 measures the sequences of a job, and only stage 2 writes them"
+)]
+fn measured<const STRAIGHT: bool>(
+    cursor: &mut wild::Cursor<'_>,
+    sequences: &[Sequence],
+    entry: &[usize; 3],
+    window: usize,
+    bounds: &Bounds,
+) -> (usize, Exit) {
+    // SAFETY: `Job::streams` took the totals of `bounds` from each sequence of the block. `Frame::copies` added
+    // them to the positions at the start of the block, and runs the sequences in order, so `bounds` holds the
+    // positions after `sequences`. Each distance of the block is at most `reach`.
+    unsafe { kernel::copies::<STRAIGHT>(cursor, sequences, entry, window, bounds) }
 }
 
 /// Stage 1 and stage 3 of one frame, on the thread that owns the output.
@@ -623,9 +732,9 @@ impl<'a, 'o> Frame<'a, 'o> {
                 };
                 let sequences = &job.sequences[..plan.count];
                 if decoded.straight {
-                    self.copies::<true>(sequences, &mut literals)?;
+                    self.copies::<true>(sequences, &mut literals, &decoded)?;
                 } else {
-                    self.copies::<false>(sequences, &mut literals)?;
+                    self.copies::<false>(sequences, &mut literals, &decoded)?;
                 }
                 let end = self.out.end(literals.len(), &mut self.work)?;
                 literals.copy(&mut self.out.buf[self.out.pos..end])?;
@@ -643,27 +752,58 @@ impl<'a, 'o> Frame<'a, 'o> {
     }
 
     /// Runs each sequence of a block, as the one-thread decoder runs it: a sequence away from every limit takes
-    /// fixed-width copies, and any other takes the exact path.
-    fn copies<const STRAIGHT: bool>(&mut self, sequences: &[Sequence], literals: &mut Literals<'_>) -> Result<()> {
+    /// fixed-width copies, and any other takes the exact path. Then the block gives its repeat offsets.
+    fn copies<const STRAIGHT: bool>(
+        &mut self,
+        sequences: &[Sequence],
+        literals: &mut Literals<'_>,
+        decoded: &Decoded,
+    ) -> Result<()> {
         let (out, work) = (&mut self.out, &mut self.work);
         let window = usize::try_from(out.window).unwrap_or(usize::MAX);
-        let mut repeats = self.repeats;
+        let entry = self.repeats;
         let (lits, mut at) = match *literals {
             Literals::Bytes { src, at, end } => (&src[..(end + WILD).min(src.len())], at),
             Literals::Run { .. } => (&[][..], 0),
         };
         let mut fast = Fast::new(out, work);
+        // The totals of the block as positions. The kernel and the exact path run the sequences in order, so
+        // these are also the positions after the sequences that are left.
+        #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+        let bounds = Bounds {
+            output: out.pos.saturating_add(decoded.totals.output),
+            literals: at.saturating_add(decoded.totals.literals),
+            reach: decoded.totals.reach,
+        };
         let mut rest = sequences.iter();
         while !rest.as_slice().is_empty() {
             let Some(mut cursor) = wild::Cursor::new(out.buf, fast.end, out.pos, lits, at) else {
                 break;
             };
             let mut pending = None;
-            for sequence in rest.by_ref() {
-                let distance = repeat(&mut repeats, sequence.offset as usize, sequence.literals as usize)?;
-                if distance > window || !cursor.sequence::<STRAIGHT>(sequence.literals, distance, sequence.length) {
-                    pending = Some([sequence.literals as usize, sequence.length as usize, distance]);
-                    break;
+            #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+            {
+                let (ran, exit) = measured::<STRAIGHT>(&mut cursor, rest.as_slice(), &entry, window, &bounds);
+                rest = rest.as_slice()[ran..].iter();
+                match exit {
+                    Exit::Near => {}
+                    Exit::Pending(sequence) => {
+                        pending = Some(sequence);
+                        rest.next();
+                    }
+                    Exit::Corrupt => return Err(ErrorKind::Data),
+                }
+            }
+            if pending.is_none() {
+                for sequence in rest.by_ref() {
+                    let mut distance = sequence.distance as usize;
+                    if distance >= SYMBOL {
+                        distance = resolve(&entry, distance)?;
+                    }
+                    if distance > window || !cursor.sequence::<STRAIGHT>(sequence.literals, distance, sequence.length) {
+                        pending = Some([sequence.literals as usize, sequence.length as usize, distance]);
+                        break;
+                    }
                 }
             }
             (out.pos, at) = cursor.positions();
@@ -675,12 +815,21 @@ impl<'a, 'o> Frame<'a, 'o> {
         fast.charge(out.pos, work)?;
         // The last sequences of the block, each with a check of each limit and with copies of its exact length.
         for sequence in rest {
-            let distance = repeat(&mut repeats, sequence.offset as usize, sequence.literals as usize)?;
+            let mut distance = sequence.distance as usize;
+            if distance >= SYMBOL {
+                distance = resolve(&entry, distance)?;
+            }
             let end = out.end(sequence.literals as usize + sequence.length as usize, work)?;
             let after_literals = end - sequence.length as usize;
             literals.copy(&mut out.buf[out.pos..after_literals])?;
             out.pos = after_literals;
             out.copy(distance, end)?;
+        }
+        let mut repeats = decoded.repeats;
+        for repeat in &mut repeats {
+            if *repeat >= SYMBOL {
+                *repeat = resolve(&entry, *repeat)?;
+            }
         }
         self.repeats = repeats;
         Ok(())
