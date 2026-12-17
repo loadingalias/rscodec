@@ -40,7 +40,9 @@ At `2f8ea7f`, one test decodes two literals and a match in one pass of the main 
 The pass reads 63 bits through the main distance table, or 70 bits through a distance link.
 An assembly loop without the refill before the distance fails this test on AArch64 and on x86-64. Both Linux fuzz runs precede this test.
 At `e1ee3f4`, Xeon 6975P-C and Graviton4 each passed the 34 DEFLATE and wrapper tests, which include it.
-Each host then ran [two batches of the release comparison](../../benches/README.md#first-batches-of-the-deflate-release-comparison-at-e1ee3f4). No cell lost by more than 5%.
+At `9a697fc`, each host ran the [release comparison](../../benches/README.md#deflate-release-comparison-at-9a697fc) of the shipped build on 2,088 decode and encode cells.
+The decoder is more than 5% behind the fastest rival in 15 cells on Xeon and 10 on Graviton4, at most 9.11%. The encoder is more than 5% behind in 19 and 25 cells, at most 24.27%.
+No host ran the native build in this comparison.
 
 At `8365be2`, seven of 18 small raw, gzip, and zlib cases exceeded the 5% limit on Xeon.
 All 18 met the limit on Graviton4. These results precede both assembly loops. [Eight-position comparison](../../benches/README.md#small-deflate-streams-on-linux)

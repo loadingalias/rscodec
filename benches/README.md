@@ -1044,6 +1044,48 @@ The first command returned an error for five unsupported lengths. The second com
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
 | Float writer | The random `f64` print times overlapped those of zmij on both Xeon builds at `34ec4e1`. The native time ratio fell from 1.054 to 1.014. |
 
+## DEFLATE Release Comparison at `9a697fc`
+
+On 2026-12-17, Xeon 6975P-C (`c8i.xlarge`) and Graviton4 (`c8g.xlarge`) ran the shipped build in two steps with the [driver](#run-the-benchmarks).
+Step 1 timed each of the 2,088 decode and encode rotation cells of each host at one stack position, in 5 batches for each host.
+Step 2 timed each cell whose gap in step 1 was over 1% at eight stack positions, 512 bytes apart: 210 cells on Xeon and 104 on Graviton4.
+Each batch ran alone on CPU 3 of its own host. The hosts used three Linux images. Each rscodec row used zero heap after setup.
+A cell holds one input at one level in one format, in one call or in sessions. The 5% check compares the means of the eight medians.
+
+| Host | Operation | Cells | At most 1% in step 1 | Step 2 | Over 5% | Largest gap |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Xeon | Decode | 1,044 | 873 | 171 | 15 | +6.86% |
+| Xeon | Encode | 1,044 | 1,005 | 39 | 19 | +10.89% |
+| Graviton4 | Decode | 1,044 | 987 | 57 | 10 | +9.11% |
+| Graviton4 | Encode | 1,044 | 997 | 47 | 25 | +24.27% |
+
+The decoder is over 5% in 25 cells. The encoder is over 5% in 44 cells.
+
+| Host | Operation | Input and level | Cells | Gap | Fastest rival |
+| --- | --- | --- | ---: | --- | --- |
+| Xeon | Decode in one call | `ooffice` 64 KiB, levels 6 and 9 | 6 | +6.27% to +6.86% | libdeflate |
+| Xeon | Decode in one call | `ooffice` 1 MiB, levels 6 and 9 | 6 | +5.66% to +6.71% | libdeflate |
+| Xeon | Decode in one call | `reymont` 1 MiB, level 9 | 3 | +5.08% to +5.78% | libdeflate |
+| Graviton4 | Decode in one call | `reymont` 1 MiB, level 1 | 3 | +6.69% to +7.29% | sirocco |
+| Graviton4 | Decode in one call | `canada` 1 MiB, level 1 | 3 | +6.01% to +6.54% | sirocco |
+| Graviton4 | Decode in one call | `reymont` and `canada` 64 KiB, level 1 | 3 | +5.04% to +5.34% | sirocco |
+| Graviton4 | Decode in gzip sessions | `citm_catalog` 64 KiB, level 1 | 1 | +9.11% | sirocco |
+| Xeon | Encode | `mozilla` 1 MiB, levels 6 and 9 | 12 | +8.53% to +10.89% | sirocco 6 and 8 |
+| Xeon | Encode | `mozilla` 64 KiB, level 9 | 4 | +6.89% to +8.02% | sirocco 9 |
+| Xeon | Encode | `samba` 64 KiB, level 9 | 3 | +6.66% to +8.55% | sirocco 8 |
+| Graviton4 | Encode | `mozilla` 1 MiB, levels 6 and 9 | 12 | +17.53% to +20.95% | sirocco 6 and 8 |
+| Graviton4 | Encode | `mozilla` 64 KiB, levels 6 and 9 | 10 | +16.82% to +24.27% | sirocco 7 and 9 |
+| Graviton4 | Encode | `samba` 64 KiB, level 9 | 3 | +12.61% to +14.32% | sirocco 8 |
+
+On Xeon, raw `ooffice` in one call took 2.5% to 3.6% longer than in the [screen at `23d885f`](#raw-deflate-decode-screen-at-23d885f), and libdeflate kept its time. The x86-64 kernel of dynamic codes is the probable cause. No paired run tested it on `ooffice`.
+On Graviton4, level-1 streams have fixed codes, which use the Rust loop. The 1 MiB text cells were 4.8% and 5.3% behind sirocco at `23d885f`, at one position.
+The [comparison at `a0461e1`](#deflate-direct-reads-at-a0461e1) did not time `mozilla` or `samba`. The encoder sources are the same as at `a0461e1`.
+
+In step 2, the gap at one position was at most 3.31 points below the gap at eight positions. So a cell at most 1% behind in step 1 stays below 5%.
+The 20 runs took 20,977 instance seconds. Eight positions for each cell need 38 batches for each host, each about 10 minutes.
+[Step 1 rows of Xeon](results/c311-deflate-9a697fc-xeon-shipped-screen.csv) · [Step 1 rows of Graviton4](results/c311-deflate-9a697fc-graviton4-shipped-screen.csv) · [Step 1 scores](results/c311-deflate-9a697fc-screen-scores.csv)
+[Step 2 rows of Xeon](results/c311-deflate-9a697fc-xeon-shipped-near.csv) · [Step 2 rows of Graviton4](results/c311-deflate-9a697fc-graviton4-shipped-near.csv) · [Step 2 scores](results/c311-deflate-9a697fc-near-scores.csv)
+
 ## First Batches of the DEFLATE Release Comparison at `e1ee3f4`
 
 On 2026-12-17, Xeon 6975P-C (`c8i.xlarge`) and Graviton4 (`c8g.xlarge`) each ran the batches `encode-02` and `decode-02` of the [driver](#run-the-benchmarks) in the shipped build.
