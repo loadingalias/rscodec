@@ -79,6 +79,12 @@ On Linux, both builds met the 5% limit against the fastest Rust rival in all 1,8
 On macOS 15.8.3, both virtual Apple M1 runners passed the 19 tests and met the same limit in all 928 cells.
 The archive decoder used no heap after setup in all 22,272 measured rscodec rows. HTTP encoding remains open. [Zstandard release comparison](../../benches/README.md#zstandard-release-comparison-at-8f2aa0c)
 
+The [stages of a frame](zstd.md#decode-one-frame-on-several-threads) decode one frame on the threads of the caller. They use the two halves of the same sequence kernels.
+At `1067aac`, M1 Pro passed the 26 Zstd tests. They compare the stages with one call on reference frames, damaged frames, work limits, small workspaces, dictionaries, and a job of another frame.
+The same tests passed under Rosetta with and without `ROSETTA_ADVERTISE_AVX=1`. No Linux host ran these tests, and no fuzz campaign ran the stages.
+At `f0a8356`, Xeon and Graviton4 decoded each frame of the [thread comparison](../../benches/README.md#zstandard-frames-on-several-threads-at-f0a8356) to its input, on 2 and 4 threads.
+On Graviton4 with 4 threads, 34 of 84 cases were more than 5% behind zefiro.
+
 ## Brotli Decoder
 
 The source checkout provides the `brotli` feature with or without `std`.

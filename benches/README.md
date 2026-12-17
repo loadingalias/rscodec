@@ -55,6 +55,7 @@ cargo bench --locked --bench deflate -- 'deflate-decode/.*/dickens-65536-6$'
 cargo bench --locked --bench brotli -- 'brotli-decode-rotation/.*/dickens-65536-q5-w22$'
 cargo bench --locked --bench xz -- 'xz-decode/.*/dickens-65536$'
 cargo bench --locked --bench zstd -- 'zstd-decode/.*/dickens-65536-l3$'
+cargo bench --locked --bench zstd -- 'zstd-decode-threads/.*/dickens-8388608-l3$'
 ```
 
 For the DEFLATE release comparison, a driver measures one batch of inputs. It stops the benchmark processes of a batch at 870 s.
@@ -4123,6 +4124,28 @@ All 7,424 rscodec rows recorded zero allocations and zero peak heap bytes after 
 | GitHub Mac | [shipped](results/c304-zstd-release-8f2aa0c-github-mac-shipped.csv) | 62 / 170 / 0 | +4.66% | 0 | 56 / 176 / 0 | +4.75% | 0 |
 
 [All macOS scores](results/c304-zstd-release-8f2aa0c-macos-scores.csv) · [Native job](https://github.com/loadingalias/rscodec/actions/runs/49468290661/job/152282027297) · [Shipped job](https://github.com/loadingalias/rscodec/actions/runs/49475978029/job/152307539510)
+
+### Zstandard Frames on Several Threads at `f0a8356`
+
+On 2026-12-17, Xeon 6975P-C (`c8i.2xlarge`) and Graviton4 (`c8g.2xlarge`) ran the `zstd-decode-threads` rows of the shipped build, at one stack position.
+A filter that names this group selects these rows and no other row. Each host has 8 vCPUs. The rows ran on one CPU of each of four cores.
+A cell is a rotation of 1 MiB chunks, or the first 8 MiB of a file as one frame, at levels 1, 3, 9, and 19: 84 cells in all.
+rscodec ran the pool of the [`zstd_threads` example](../examples/zstd_threads/pool.rs), whose threads the row starts. zefiro 1.1.0 ran with the same count of threads.
+Each row checked its output against the input before the timer. A ratio compares two medians, and a ratio below 1 means less time for rscodec.
+
+| Host | Threads | Cells over 5% | Median ratio | Largest ratio |
+| --- | ---: | ---: | ---: | --- |
+| Xeon | 1 | 0 | 0.878 | 0.943: 1 MiB `nci`, level 1 |
+| Xeon | 2 | 0 | 0.841 | 0.950: 1 MiB `mozilla`, level 9 |
+| Xeon | 4 | 3 | 0.740 | 1.233: 8 MiB `mozilla`, level 1 |
+| Graviton4 | 1 | 0 | 0.968 | 1.024: 8 MiB `osdb`, level 19 |
+| Graviton4 | 2 | 1 | 0.961 | 1.077: 1 MiB `mozilla`, level 9 |
+| Graviton4 | 4 | 34 | 1.029 | 1.421: 8 MiB `nci`, level 19 |
+
+On Xeon, the three cells over 5% are 8 MiB `mozilla`, `samba`, and `nci` at level 1. On Graviton4, 24 of the 34 cells are 8 MiB frames.
+On the 8 MiB frames, 4 threads took 0.26 to 0.56 of the one-thread time of rscodec on Graviton4, and zefiro took 0.26 to 0.50.
+This comparison does not meet the 5% limit. One position also does not qualify a cell.
+[Xeon rows](results/c319-zstd-threads-f0a8356-xeon-shipped-screen.csv) · [Graviton4 rows](results/c319-zstd-threads-f0a8356-graviton4-shipped-screen.csv)
 
 ## DEFLATE Final Block Checks
 

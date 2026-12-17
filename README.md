@@ -33,7 +33,7 @@ The repository tests `nightly-2026-11-02`.
 | `json`    | Read borrowed tokens or typed values. Reject duplicate keys. Write compact JSON.   |
 | `zlib`    | The same operations for zlib, which is HTTP `deflate`, with its Adler-32 check. Not in 0.1.0. |
 | `xz`      | Decode LZMA2 streams in XZ. Block checks are required by default. Experimental in the source checkout. [XZ guide](docs/content/xz.md) |
-| `zstd`    | Decode archive frames and dictionaries with bounded work. Available in the source checkout. [Archive guide](docs/content/zstd.md) |
+| `zstd`    | Decode archive frames and dictionaries with bounded work, also on threads that you start. Available in the source checkout. [Archive guide](docs/content/zstd.md) |
 
 For secret data, the constant-time functions `encode_secret` and `decode_secret` avoid branches and memory addresses derived from secret bytes.
 [Timing evidence and limits](https://github.com/loadingalias/rscodec/blob/main/docs/content/base64-and-hex.md#timing-evidence)

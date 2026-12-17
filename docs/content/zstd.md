@@ -2,7 +2,7 @@
 
 The `zstd` feature decodes one standard or skippable frame. Supply the input, destination, and workspace.
 The decoder accepts raw, run-length, and compressed blocks. It supports raw and trained dictionaries.
-The source checkout includes the archive reader. It does not encode HTTP bodies. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html)
+The source checkout includes the archive reader, also on [several threads](#decode-one-frame-on-several-threads). It does not encode HTTP bodies. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html)
 
 ## Decode One Frame
 
@@ -25,6 +25,32 @@ The destination also holds match history. A raw block needs no scratch space.
 For any standard frame, read its header with `FrameHeader::read`. Its `literal_bytes_max()` gives sufficient scratch space for Huffman literals.
 A known content size above the destination length fails before the decoder writes output.
 A frame with an unknown content size uses the same destination limit.
+
+## Decode One Frame on Several Threads
+
+A frame of many blocks can decode on threads that you start. rscodec starts no thread and allocates nothing.
+The thread that owns the output reads the block headers and runs the copies, in order. Any thread can decode the literals and the sequences of a block.
+
+1. Read the header with `FrameHeader::read`. For each block in flight, lend a `Job` its workspace: `literal_bytes_max()` bytes and `sequences_max()` values of `Sequence`.
+2. Give each thread one `Worker`. A worker holds the entropy tables of its thread. Keep it across blocks and frames.
+3. Call `Frame::new(input, output, dictionary, limits)` with the arguments of `Decoder::decode`.
+4. Call `frame.plan(&mut job)` for each free job until it gives `false`. Then call `job.decode(&mut worker)` on any thread.
+5. On the thread of the frame, call `frame.execute(&mut job)` for each decoded job, in the order of the plans. Stop when it gives `false`.
+6. When no thread uses a job, call `frame.finish(&mut worker, &mut job)`. It gives the `Progress` or the `Error` of the frame.
+
+`finish` gives the result of `Decoder::decode` for each frame, also with your limits. When the stages do not take a frame, `finish` decodes it again on its thread.
+Examples are a skippable frame, a formatted dictionary, a damaged block, a workspace that is too small, and a job out of order or of another frame.
+The output stays provisional until `finish` succeeds.
+
+The [example](../../examples/zstd_threads/main.rs) and its [pool](../../examples/zstd_threads/pool.rs) keep the threads and the jobs across frames. A thread with no block waits a short time, then sleeps.
+To decode a frame from standard input on 4 threads, run this command from the source checkout:
+
+```sh
+cargo run --release --example zstd_threads --features zstd -- 4 < frame.zst > frame
+```
+
+On Xeon, the example took less time than zefiro on 2 threads in all 84 measured cases.
+On Graviton4 with 4 threads, it took more than 5% more time than zefiro in 34 of 84 cases. [Thread comparison](../../benches/README.md#zstandard-frames-on-several-threads-at-f0a8356)
 
 ## Decode in Pieces
 

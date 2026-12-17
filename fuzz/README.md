@@ -212,12 +212,14 @@ for 600 s. No input failed, ran out of memory, or timed out:
 The Zstandard targets need no simdjson. Build them with `--no-default-features`. libzstd 1.6.0, in `zstd` 0.14.5,
 is the independent decoder of the first target and writes the frames of the second.
 
-The `zstd_decode` target reads each input as one frame of at most 64 KiB. It decodes the frame in two ways:
+The `zstd_decode` target reads each input as one frame of at most 64 KiB. It decodes the frame in three ways:
 
 1. One call.
 2. A session of 7-byte input pieces and 13-byte outputs.
+3. The [three stages](../docs/content/zstd.md#decode-one-frame-on-several-threads) on one thread, with two jobs in flight. The stages must give the result of one call.
+   No fuzz campaign has run this third way yet. The recorded runs below compared the first two ways.
 
-Each way has an output limit of 512 KiB and a window limit of 8 MiB. The two ways must end in the same way:
+Each way has an output limit of 512 KiB and a window limit of 8 MiB. The first two ways must end in the same way:
 the frame ends at the same byte with the same count of bytes, or each way gives the same cause of refusal.
 They must give the same bytes. A session that needs input at the end of the input gets `finish`, which gives `Truncated`, as one call does.
 
