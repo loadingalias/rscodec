@@ -54,6 +54,15 @@ const WINDOW_BYTES: usize = 4096;
 /// zenflate stores up to 32 bytes past the decoded end, within the output.
 const MARGIN: usize = 64;
 
+// Criterion filters rows after setup. Select the inputs before building streams or scanning encoder levels.
+static BATCH: LazyLock<Option<String>> = LazyLock::new(|| std::env::var("RSCODEC_DEFLATE_BATCH").ok());
+
+fn selected(label: &str) -> bool {
+    BATCH
+        .as_deref()
+        .is_none_or(|batch| batch.split_ascii_whitespace().skip(1).any(|name| name == label))
+}
+
 /// One rotating encode cell: consecutive chunks of one file. Its rows add the level to its label.
 struct Cell {
     format: Format,
@@ -66,12 +75,15 @@ static CELLS: LazyLock<Vec<Cell>> = LazyLock::new(|| {
     Format::ALL
         .into_iter()
         .flat_map(|format| {
-            CHUNKS.iter().map(move |chunks| Cell {
-                format,
-                label: chunks.label.clone(),
-                cut: chunks.cut,
-                chunks: chunks.chunks.clone(),
-            })
+            CHUNKS
+                .iter()
+                .filter(|chunks| selected(&chunks.label))
+                .map(move |chunks| Cell {
+                    format,
+                    label: chunks.label.clone(),
+                    cut: chunks.cut,
+                    chunks: chunks.chunks.clone(),
+                })
         })
         .collect()
 });
@@ -117,7 +129,7 @@ struct Case {
 static CASES: LazyLock<Vec<Case>> = LazyLock::new(|| {
     let mut cases = Vec::new();
     for format in Format::ALL {
-        for input in INPUTS.iter() {
+        for input in INPUTS.iter().filter(|input| selected(&input.label)) {
             for level in LEVELS {
                 let (_, stream) =
                     encoded::<ZlibRsEncode>(format, level, input.bytes).expect("zlib-rs writes each format");
@@ -214,7 +226,7 @@ const DECODERS: [Decoder; 12] = [
 
 /// Each decoder decodes the stream of each encoder back to its input. A wrong adapter fails here before it is timed.
 fn cross_check() {
-    for input in INPUTS.iter() {
+    for input in INPUTS.iter().filter(|input| selected(&input.label)) {
         for format in Format::ALL {
             for encoder in ENCODERS {
                 let Some((encoder, stream)) = encoder(format, CHECK_LEVEL, input.bytes) else {
@@ -381,6 +393,19 @@ fn scan_total(
     level: u8,
     mut encode: impl FnMut(&[u8], &mut [u8]) -> usize,
 ) -> usize {
+    // The driver scans once per build. Each timed row checks its total again at each stack position.
+    static SCAN: LazyLock<Option<String>> = LazyLock::new(|| {
+        std::env::var_os("RSCODEC_DEFLATE_SCAN").map(|path| std::fs::read_to_string(path).expect("read the size scan"))
+    });
+    if let Some(scan) = SCAN.as_deref() {
+        let prefix = format!("size {name}/{codec}/{}-{level} bytes=", cell.label);
+        return scan
+            .lines()
+            .find_map(|line| line.strip_prefix(&prefix))
+            .expect("the size scan includes each level")
+            .parse()
+            .expect("the size is a byte count");
+    }
     let mut out = vec![0; bound(cell.cut)];
     let mut total = 0;
     for chunk in &cell.chunks {
@@ -673,16 +698,44 @@ pub(super) fn main() -> Result<(), Box<dyn core::error::Error>> {
     {
         return once::run(args);
     }
+    let groups: &[fn(&mut Criterion)] = if let Some(batch) = BATCH.as_deref() {
+        let mut fields = batch.split_ascii_whitespace();
+        let operation = fields.next();
+        let groups: &[fn(&mut Criterion)] = match operation {
+            Some("decode") => &[decode_rotation, session_decode_rotation],
+            Some("repeat") => &[decode, session_decode],
+            Some("encode") => &[encode_rotation, session_encode_rotation],
+            _ => return Err("a DEFLATE batch must start with decode, repeat, or encode".into()),
+        };
+        let available = if operation == Some("repeat") {
+            INPUTS.iter().filter(|input| selected(&input.label)).count()
+        } else {
+            CHUNKS.iter().filter(|chunks| selected(&chunks.label)).count()
+        };
+        if available == 0 || available != fields.count() {
+            return Err("each DEFLATE batch needs distinct inputs that support its operation".into());
+        }
+        #[expect(
+            clippy::print_stdout,
+            reason = "the driver checks the stack position before each batch"
+        )]
+        {
+            println!("stack {}", (&raw const args).addr() % 4096);
+        }
+        groups
+    } else {
+        &[
+            encode,
+            decode,
+            decode_rotation,
+            session_decode,
+            session_decode_rotation,
+            session_encode,
+            encode_rotation,
+            session_encode_rotation,
+        ]
+    };
     cross_check();
-    common::run(&[
-        encode,
-        decode,
-        decode_rotation,
-        session_decode,
-        session_decode_rotation,
-        session_encode,
-        encode_rotation,
-        session_encode_rotation,
-    ]);
+    common::run(groups);
     Ok(())
 }

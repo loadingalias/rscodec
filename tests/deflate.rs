@@ -166,6 +166,61 @@ impl Bits {
 }
 
 #[test]
+fn a_long_match_after_two_literals_keeps_the_distance_and_the_next_code() {
+    // A stored block fills the window. The match starts two bytes into the next block, at distance 32 KiB.
+    let history = (0..=u8::MAX).collect::<Vec<_>>().repeat(128);
+    let mut expected = history.clone();
+    expected.extend([10, 10]);
+    expected.extend_from_slice(&history[2..259]);
+    expected.extend([10; 16]);
+
+    for distance_bits in [8, 15] {
+        let mut bytes = vec![0, 0, 0x80, 0xff, 0x7f];
+        bytes.extend_from_slice(&history);
+        let mut bits = Bits {
+            at: bytes.len() * 8,
+            bytes,
+        };
+        // RFC 1951 §3.2.7. A final dynamic block uses four-bit codes for lengths 0 through 15.
+        bits.put(5, 3);
+        bits.put(285 - 257, 5);
+        bits.put(30 - 1, 5);
+        bits.put(19 - 4, 4);
+        for i in 0..19 {
+            bits.put(if i < 3 { 0 } else { 4 }, 3);
+        }
+        // Each tree has one code of each shorter length and two codes of the maximum length.
+        for (first, last, width) in [(256, 284, 15), (28, 29, distance_bits)] {
+            for symbol in 0..=last {
+                let len = if symbol == first || symbol == last {
+                    width
+                } else if symbol < width - 1 {
+                    symbol + 1
+                } else {
+                    0
+                };
+                bits.code(len, 4);
+            }
+        }
+        // Two 11-bit literals, length 257 (15 + 5 bits), and distance 32768 (8 or 15 + 13 bits).
+        // The main table needs 63 bits before the next lookup. The distance subtable needs 70.
+        bits.code(0x7fe, 11);
+        bits.code(0x7fe, 11);
+        bits.code(0x7fff, 15);
+        bits.put(30, 5);
+        bits.code((1 << distance_bits) - 1, distance_bits);
+        bits.put(8191, 13);
+        // Leave room for the main loop to read both words.
+        for _ in 0..16 {
+            bits.code(0x7fe, 11);
+        }
+        bits.code(0x7ffe, 15);
+        let output = decode_once(&bits.bytes, history.len() + 512).unwrap();
+        assert_eq!(output, expected, "{distance_bits}-bit distance code");
+    }
+}
+
+#[test]
 fn a_distance_that_no_stream_holds_is_refused_in_the_main_loop() {
     // Each stream has three literals and then a match of length 3 whose distance codeword means no distance. The
     // output and the 64 bytes after the match give the main loop room for the match. zlib refuses both streams.

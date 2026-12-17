@@ -48,6 +48,23 @@ cargo bench --locked --bench brotli -- 'brotli-decode-rotation/.*/dickens-65536-
 cargo bench --locked --bench zstd -- 'zstd-decode/.*/dickens-65536-l3$'
 ```
 
+For the DEFLATE release comparison, a driver measures one batch of inputs. It stops the benchmark processes of a batch at 870 s.
+
+```sh
+python3 -I benches/deflate/qualify.py plan
+python3 -I benches/deflate/qualify.py check decode-01
+python3 -I benches/deflate/qualify.py measure decode-01 --build native
+```
+
+`plan` lists each batch with its estimated time and its inputs. A `decode` or `encode` batch has the rotation rows of its inputs. A `repeat` batch has the repeated decode rows.
+Each batch holds the one-call and session rows of raw DEFLATE, gzip, and zlib. The benchmark builds the streams of those inputs only.
+`check` builds the benchmark and runs each row of one batch one time, without timing. It runs on Linux and macOS.
+`measure` needs a Linux host with at least four CPUs and no change to a tracked file. `--build` selects the `shipped` build, which is the default, or the `native` build.
+It runs the batch on CPU 3 with address randomization off, at eight stack positions 512 bytes apart. Each row has 10 samples, 40 ms of warm-up, and 150 ms of measurement.
+The driver derives the expected rows from the `size` lines of the benchmark. It refuses a missing row, an unexpected row, a wrong stack position, and heap use by rscodec.
+An encode batch scans the levels of each rival one time. Each later position reads the totals of that scan, and each timed row encodes its chunks again and compares the total.
+`measure` writes `rows.csv`, `host.txt`, and the output of each position to `benchmark_results/deflate-<machine>-<build>-<batch>/`. It writes the file `complete` only after the last position.
+
 For Zstd decoder development, time one decoder on one rotation. Select `rscodec`, `session`, `zefiro`, `structured`, `rust-zstd`, or `libzstd`, then the file, cut, level, and rounds.
 
 ```sh
