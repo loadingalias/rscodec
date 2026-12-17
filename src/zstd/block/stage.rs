@@ -26,12 +26,13 @@ use super::{
 };
 use crate::stream::{Progress, Status};
 
-/// The identity of the next table description. Each description of each frame takes one, so a worker never takes
-/// the tables of another frame for those of its block. Zero is the identity of no description.
-static DESCRIPTIONS: AtomicU64 = AtomicU64::new(1);
+/// The next identity. Each frame and each table description of each frame takes one. So a worker never takes the
+/// tables of another frame for those of its block, and a frame runs no job of another frame. Zero is the identity
+/// of no frame and of no description.
+static IDENTITIES: AtomicU64 = AtomicU64::new(1);
 
-fn description() -> u64 {
-    DESCRIPTIONS.fetch_add(1, Ordering::Relaxed)
+fn identity() -> u64 {
+    IDENTITIES.fetch_add(1, Ordering::Relaxed)
 }
 
 /// One sequence of a block between stage 2 and stage 3: its literals, its match length, and its distance.
@@ -120,7 +121,8 @@ enum Source<'a> {
 /// What stage 1 reads of one block.
 #[derive(Clone, Copy, Debug)]
 struct Plan<'a> {
-    /// The position of the block in its frame.
+    /// The identity of the frame, and the position of the block in it.
+    frame: u64,
     index: u64,
     kind: u8,
     /// The decoded size of a block of one repeated byte.
@@ -143,6 +145,7 @@ struct Plan<'a> {
 
 impl Plan<'_> {
     const EMPTY: Self = Self {
+        frame: 0,
         index: 0,
         kind: 0,
         size: 0,
@@ -486,6 +489,7 @@ fn measured<const STRAIGHT: bool>(
 /// The jobs borrow the input, and the frame borrows the output. So one set of jobs serves each frame of one input
 /// buffer, and each frame takes its own output.
 pub struct Frame<'a, 'o> {
+    id: u64,
     input: &'a [u8],
     out: Output<'o>,
     dictionary: Dictionary<'o>,
@@ -556,6 +560,7 @@ impl<'a, 'o> Frame<'a, 'o> {
         }
         let (at, window, content, checksum, maximum, history) = taken.unwrap_or((0, 0, None, false, 0, &[]));
         Self {
+            id: identity(),
             input,
             out: Output {
                 limit: output.len(),
@@ -614,6 +619,7 @@ impl<'a, 'o> Frame<'a, 'o> {
         let header = Header::read(u32::try_from(field).unwrap_or(u32::MAX), self.out.maximum)?;
         let body = take(&mut rest, header.encoded()).map_err(|_| ErrorKind::Truncated)?;
         let mut plan = Plan {
+            frame: self.id,
             index: self.planned,
             kind: header.kind,
             size: header.size,
@@ -657,7 +663,7 @@ impl<'a, 'o> Frame<'a, 'o> {
                 section,
                 double: format != 0 && choose_pairs(regenerated, section.len()),
             });
-            self.tree_id = description();
+            self.tree_id = identity();
         }
         (plan.tree, plan.tree_id) = (self.tree, self.tree_id);
         plan.count = match byte(&mut input)? {
@@ -686,17 +692,18 @@ impl<'a, 'o> Frame<'a, 'o> {
                     }
                     _ => continue,
                 };
-                (self.tables[which], self.table_ids[which]) = (source, description());
+                (self.tables[which], self.table_ids[which]) = (source, identity());
             }
         }
         (plan.tables, plan.table_ids) = (self.tables, self.table_ids);
         Ok(())
     }
 
-    /// Stage 3: runs the copies of `job`, which must be the next job in the order of the plans. Gives false when
-    /// the stages stop: call [`finish`](Self::finish) then.
+    /// Stage 3: runs the copies of `job`, which must be the next job of this frame in the order of the plans.
+    /// Gives false when the stages stop: call [`finish`](Self::finish) then.
     pub fn execute(&mut self, job: &mut Job<'a>) -> bool {
-        if self.serial || job.plan.index != self.executed || self.executed == self.planned {
+        if self.serial || job.plan.frame != self.id || job.plan.index != self.executed || self.executed == self.planned
+        {
             self.serial = true;
             return false;
         }

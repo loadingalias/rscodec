@@ -947,6 +947,33 @@ fn the_stages_give_the_result_of_one_call_for_each_kind_of_dictionary() {
 
 #[cfg(not(target_family = "wasm"))]
 #[test]
+fn a_frame_that_gets_the_job_of_another_frame_gives_the_result_of_one_call() {
+    // Two frames of one size, each one block with no checksum. The first block of each has the same position.
+    let text = std::fs::read("tests/data/fetched/brotli/alice29.txt").expect("fetch the Brotli vectors");
+    let inputs = [&text[..100_000], &text[50_000..150_000]];
+    let frames = inputs.map(|input| zstd::bulk::compress(input, 3).expect("reference frame"));
+    let mut workspaces = [(); 2].map(|()| (vec![0; 1 << 17], vec![Sequence::default(); (1 << 17) / 3]));
+    let [first, second] = &mut workspaces;
+    let mut jobs = [
+        Job::new(&mut first.0, &mut first.1),
+        Job::new(&mut second.0, &mut second.1),
+    ];
+    let mut outputs = [vec![0; 100_000], vec![0; 100_000]];
+    let [output, other_output] = &mut outputs;
+    let mut worker = Worker::new();
+    let mut other = Frame::new(&frames[0], other_output, Dictionary::None, UNBOUNDED);
+    let mut stages = Frame::new(&frames[1], output, Dictionary::None, UNBOUNDED);
+    assert!(other.plan(&mut jobs[0]) && stages.plan(&mut jobs[1]));
+    jobs[0].decode(&mut worker);
+    jobs[1].decode(&mut worker);
+    stages.execute(&mut jobs[0]);
+    let progress = stages
+        .finish(&mut worker, &mut jobs[1])
+        .expect("one call decodes the frame");
+    assert!(progress.written == 100_000 && outputs[0] == inputs[1]);
+}
+
+#[test]
 fn a_worker_decodes_frames_in_turn_without_a_table_of_the_frame_before() {
     let frames = reference_frames();
     // One worker and one job serve each frame in turn, also after a refusal sent a frame to one call.
