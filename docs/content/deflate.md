@@ -57,6 +57,8 @@ To encode the next stream, call `reset` with its level. Reuse the same workspace
 For a fixed encoder revision, input, level, and flush points, the input and output buffer sizes do not change the compressed bytes.
 At levels 6 and 9, this unreleased encoder prefers a longer match one byte later over a three-byte match.
 This can change raw DEFLATE, gzip, and zlib bytes for the same input compared with revisions `a404e07` and `833fe0e`.
+For a stream of 8 KiB or more, it searches for three-byte matches only when a 4 KiB sample of the input repeats three-byte sequences.
+This can change the bytes for input with many byte values and few such repeats, such as compressed data, compared with revision `74dc029`.
 
 To reproduce stored bytes, keep the encoder revision, level, and flush points with the original input.
 After an upgrade, compute each strong HTTP entity tag from the new encoded representation.

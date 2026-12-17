@@ -1053,6 +1053,98 @@ The first command returned an error for five unsupported lengths. The second com
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
 | Float writer | The random `f64` print times overlapped those of zmij on both Xeon builds at `34ec4e1`. The native time ratio fell from 1.054 to 1.014. |
 
+## DEFLATE Encode Comparison at `19fa367`
+
+On 2026-12-17, Xeon 6975P-C (`c8i.xlarge`) and Graviton4 (`c8g.xlarge`) ran the encode cells of the shipped and native builds in two steps with the [driver](#run-the-benchmarks).
+Step 1 timed each of the 1,044 encode rotation cells of each host and build at one stack position, in 3 batches.
+Step 2 timed each cell whose gap in step 1 was over 1% at eight stack positions, 512 bytes apart. Its filter also took the other two levels of each of these cells.
+Each batch ran alone on CPU 3 of its own host. Each rscodec row used zero heap after setup.
+A cell holds one input at one level in one format, in one call or in sessions. The 5% check compares the means of the eight medians.
+A rival competes in a cell when it writes no more bytes than rscodec. If no rival does, the rival with the fewest bytes competes.
+
+| Host | Build | Cells | At most 1% in step 1 | Over 1% in step 1 | Step 2 | Over 5% | Largest gap |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Xeon | Shipped | 1,044 | 1,037 | 7 | 21 | 0 | +1.46% |
+| Xeon | Native | 1,044 | 1,018 | 26 | 78 | 0 | +3.62% |
+| Graviton4 | Shipped | 1,044 | 1,036 | 8 | 24 | 0 | +3.92% |
+| Graviton4 | Native | 1,044 | 1,038 | 6 | 18 | 0 | +3.33% |
+
+No encode cell is over 5%. In step 1, the rscodec median was below each rival median in 1,026 shipped and 1,017 native cells on Xeon, and in 1,020 shipped and 1,038 native cells on Graviton4.
+Step 2 gave 86 wins, 46 losses, and nine ties. A loss needs each of the eight rscodec medians above each median of one rival.
+
+| Host | Build | Input and level | Cells | Gap | Fastest rival |
+| --- | --- | --- | ---: | --- | --- |
+| Xeon | Shipped | `webster` 4 KiB, level 9, in gzip and zlib sessions | 2 | +1.33% and +1.46% | sirocco 9 |
+| Xeon | Shipped | `ooffice` 64 KiB, level 9, in one call | 3 | +1.06% to +1.22% | zenflate effort 11 |
+| Xeon | Shipped | `dickens` 4 KiB, level 6, gzip in one call and zlib in sessions | 2 | +0.93% and +0.95% | sirocco 7 |
+| Xeon | Native | `dickens` 4 KiB, level 6, in one call and in sessions | 6 | +3.29% to +3.62% | sirocco 7 |
+| Xeon | Native | `mr` 4 KiB, level 9, in one call and in sessions | 6 | +1.94% to +2.49% | sirocco 9 |
+| Xeon | Native | `osdb` 1 MiB, level 9, in sessions | 3 | +2.23% to +2.30% | sirocco 9 |
+| Xeon | Native | `nci` 512 B, level 9, in one call and in raw and zlib sessions | 5 | +0.43% to +2.14%, one tie | sirocco 6 |
+| Xeon | Native | `webster` 4 KiB, level 9, in sessions | 3 | +1.79% to +2.12% | sirocco 9 |
+| Xeon | Native | `osdb` 64 KiB, level 9, in sessions | 3 | +1.32% to +1.93% | sirocco 9 |
+| Xeon | Native | `webster` 4 KiB, level 6, in sessions | 3 | −0.38% to +0.22%, all ties | sirocco 7 |
+| Xeon | Native | `mr` 4 KiB, level 6, raw in one call, and in raw and zlib sessions | 3 | −1.92% to −1.44%, all ties | sirocco 7 |
+| Graviton4 | Shipped | `mr` 4 KiB, level 9, in one call and in sessions | 6 | +2.80% to +3.92% | sirocco 9 |
+| Graviton4 | Shipped | `webster` 64 KiB, level 9, raw in one call | 1 | +0.74% | sirocco 9 |
+| Graviton4 | Shipped | `dickens` 1 MiB, level 9, gzip in one call | 1 | +0.72% | sirocco 9 |
+| Graviton4 | Shipped | `mr` 4 KiB, level 6, raw and zlib in one call | 2 | −0.20% and +0.01%, both ties | sirocco 7 |
+| Graviton4 | Native | `mr` 4 KiB, level 9, in one call and in sessions | 6 | +2.86% to +3.33% | sirocco 9 |
+
+In step 1 of each build, each of the 44 cells that were over 5% at [`9a697fc`](#deflate-release-comparison-at-9a697fc) took less time than its fastest rival.
+
+| Host | Input and level | Cells | Gap at `9a697fc` | Shipped gap at `19fa367` | Native gap at `19fa367` |
+| --- | --- | ---: | --- | --- | --- |
+| Xeon | `mozilla` 1 MiB, levels 6 and 9 | 12 | +8.53% to +10.89% | −4.22% to −1.81% | −4.58% to −3.17% |
+| Xeon | `mozilla` 64 KiB, level 9 | 4 | +6.89% to +8.02% | −12.73% to −1.80% | −17.18% to −1.74% |
+| Xeon | `samba` 64 KiB, level 9 | 3 | +6.66% to +8.55% | −28.43% to −28.18% | −28.20% to −27.23% |
+| Graviton4 | `mozilla` 1 MiB, levels 6 and 9 | 12 | +17.53% to +20.95% | −7.00% to −4.07% | −6.71% to −3.34% |
+| Graviton4 | `mozilla` 64 KiB, levels 6 and 9 | 10 | +16.82% to +24.27% | −20.83% to −1.47% | −21.00% to −1.03% |
+| Graviton4 | `samba` 64 KiB, level 9 | 3 | +12.61% to +14.32% | −32.86% to −31.16% | −33.86% to −33.56% |
+
+The [parser selection](#deflate-compact-index-only-for-three-byte-repeats) gives the cause. These streams now use the wide index.
+At level 9 in one call, rscodec writes 23 bytes fewer than sirocco 9 on 64 KiB `samba`, and two bytes fewer on 64 KiB `mozilla`.
+So sirocco 9 does not compete in these six cells of each host, and zenflate is the fastest rival that writes no more bytes.
+There, sirocco 9 took 1.002 to 1.032 of the rscodec time in step 1.
+Step 1 rows: [Xeon shipped](results/c322-deflate-19fa367-xeon-shipped-screen.csv) · [Xeon native](results/c322-deflate-19fa367-xeon-native-screen.csv) · [Graviton4 shipped](results/c322-deflate-19fa367-graviton4-shipped-screen.csv) · [Graviton4 native](results/c322-deflate-19fa367-graviton4-native-screen.csv) · [Scores](results/c322-deflate-19fa367-screen-scores.csv)
+Step 2 rows: [Xeon shipped](results/c322-deflate-19fa367-xeon-shipped-near.csv) · [Xeon native](results/c322-deflate-19fa367-xeon-native-near.csv) · [Graviton4 shipped](results/c322-deflate-19fa367-graviton4-shipped-near.csv) · [Graviton4 native](results/c322-deflate-19fa367-graviton4-native-near.csv) · [Scores](results/c322-deflate-19fa367-near-scores.csv)
+
+## DEFLATE Compact Index Only for Three-Byte Repeats
+
+The compact index finds matches of three bytes, and the wide index finds matches of four bytes or more.
+At `621b206`, a stream of 8 KiB or more took the compact index when 162 byte values each occurred three times or more in a 4 KiB sample.
+Parts of `mozilla` and `samba` pass this rule and have few three-byte matches. There the compact index costs time and saves no bytes.
+
+On December 17, 2026, M1 Pro encoded each chunk of the 64 KiB and 1 MiB rotations at level 6 with each index.
+It also counted the positions of the first 4 KiB that repeat the three bytes of an earlier position and have another fourth byte.
+The first 4 KiB held 162 or more byte values in 96 of these 259 chunks, and `621b206` gave the compact index to 59 of them.
+
+| Chunks | Files | Positions that repeat three bytes | Bytes with the compact index against the wide index |
+| ---: | --- | --- | --- |
+| 14 | `mozilla`, `samba` | 0 to 79 | −0.558% to +1.257%, 875 bytes more in total |
+| 45 | `ooffice`, `sao`, `x-ray` | 537 to 1,351 | −7.218% to −0.190%, 142,163 bytes fewer in total |
+
+At `19fa367`, such a stream takes the compact index only if 256 positions of the sample repeat three bytes in this way.
+The count used a table of 65,536 entries. The encoder uses 4,096 entries, so it can count fewer positions.
+
+M1 Pro then timed the selection of `621b206`, the selection of `19fa367`, and each index alone on 86 raw rotation cells at levels 6 and 9.
+The encoders of one binary took turns on each cell, as the decoders did in the [kernel runs](#deflate-kernels-that-read-both-next-entries). libdeflate decoded each stream to its input.
+`19fa367` changed the bytes of six cells, to the bytes of the wide index.
+
+| Cell | Bytes against `621b206` | Time against `621b206` |
+| --- | --- | ---: |
+| `mozilla` 64 KiB, level 6 | +34 (+0.005%) | 0.804 |
+| `mozilla` 64 KiB, level 9 | −25 (−0.004%) | 0.795 |
+| `mozilla` 1 MiB, level 6 | −399 (−0.025%) | 0.782 |
+| `mozilla` 1 MiB, level 9 | −478 (−0.030%) | 0.794 |
+| `samba` 64 KiB, level 6 | −510 (−0.151%) | 0.926 |
+| `samba` 64 KiB, level 9 | −527 (−0.157%) | 0.971 |
+
+The other 80 cells kept their bytes. Their time ratios were 0.933 to 1.006 with a median of 0.971, so a ratio near 0.97 shows no change.
+The wide index alone wrote 1.247% to 4.157% more bytes on the 18 cells of `ooffice`, `sao`, and `x-ray` at 64 KiB and 1 MiB. So the compact index stays for these inputs.
+The [encode comparison](#deflate-encode-comparison-at-19fa367) gives the times on Xeon and Graviton4.
+[Parser rows](results/c322-deflate-parser-selection-m1.csv) · [Chunk rows](results/c322-deflate-triple-repeats.csv)
+
 ## DEFLATE Decode Comparison at `621b206`
 
 On 2026-12-17, Xeon 6975P-C (`c8i.xlarge`) and Graviton4 (`c8g.xlarge`) ran the decode cells of the shipped and native builds in two steps with the [driver](#run-the-benchmarks).

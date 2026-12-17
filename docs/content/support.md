@@ -41,8 +41,8 @@ The pass reads 63 bits through the main distance table, or 70 bits through a dis
 At `621b206`, each assembly loop without the refill before the distance fails this test, on AArch64 and on x86-64.
 At `621b206`, each host ran the [decode comparison](../../benches/README.md#deflate-decode-comparison-at-621b206) of the shipped and native builds on 1,044 decode cells.
 No decode cell is more than 5% behind the fastest rival. The largest gap is 3.92%, on Xeon in the native build.
-At `9a697fc`, each host ran the [release comparison](../../benches/README.md#deflate-release-comparison-at-9a697fc) of the shipped build on 1,044 encode cells.
-The encoder is more than 5% behind the fastest rival in 19 cells on Xeon and 25 on Graviton4, at most 24.27%. No host ran the native build of the encoder in that comparison.
+At `19fa367`, each host ran the [encode comparison](../../benches/README.md#deflate-encode-comparison-at-19fa367) of the shipped and native builds on 1,044 encode cells.
+No encode cell is more than 5% behind the fastest rival. The largest gap is 3.92%, on Graviton4 in the shipped build. libdeflate decoded each stream of that comparison to its input.
 
 At `8365be2`, seven of 18 small raw, gzip, and zlib cases exceeded the 5% limit on Xeon.
 All 18 met the limit on Graviton4. These results precede both assembly loops. [Eight-position comparison](../../benches/README.md#small-deflate-streams-on-linux)

@@ -68,7 +68,7 @@ The encoder compares speed against rivals that write no more bytes. If none qual
 
 All measured rscodec calls in this table used zero heap after setup.
 The [decode comparison](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#deflate-decode-comparison-at-621b206) of raw DEFLATE, gzip, and zlib timed 1,044 cases for each host and build. No case exceeded the limit, and the largest gap was +3.92%.
-The full encode comparison for raw DEFLATE, gzip, and zlib remains open.
+The [encode comparison](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#deflate-encode-comparison-at-19fa367) timed 1,044 cases at levels 1, 6, and 9 for each host and build. No case exceeded the limit, and the largest gap was +3.92%.
 
 ### Base64, Hex, and JSON
 
