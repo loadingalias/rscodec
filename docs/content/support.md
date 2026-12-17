@@ -27,13 +27,18 @@ Without `std`, the x86-64 loops require the corresponding target features at bui
 
 | Target | Decoder evidence |
 | --- | --- |
-| macOS AArch64 | At `8b31609`, M1 Pro passed the DEFLATE and wrapper tests with the dynamic loop. |
+| macOS AArch64 | At `2f8ea7f`, M1 Pro passed the DEFLATE and wrapper tests with the dynamic loop. |
+| macOS x86-64 under Rosetta | At `2f8ea7f`, the 34 DEFLATE and wrapper tests passed with and without `ROSETTA_ADVERTISE_AVX=1`. With the variable, Rosetta reports BMI2 and the decoder uses its assembly loops. These runs check correctness only. |
 | Linux AArch64 | At `80ef37c`, Graviton4 passed the tests with and without `std`. The fuzz target compared 3,239,923 inputs with the checked loops. |
 | Linux x86-64 | At `13d59c3`, Xeon 6975P-C passed the tests with and without `std`. The fuzz target compared 2,724,831 inputs with the checked loops. |
 
-Neither run found a difference. AddressSanitizer cannot check memory accesses inside the assembly loops. Miri cannot run these loops.
+Neither fuzz run found a difference. AddressSanitizer cannot check memory accesses inside the assembly loops. Miri cannot run these loops.
 At `d339b62`, Miri passed the Rust checks of all 18 DEFLATE integration tests on Linux x86-64.
 The earlier Rust decoder matched its checked loops on 630,219 fuzz inputs. [Run scope and seeds](../../fuzz/README.md#raw-deflate)
+
+At `2f8ea7f`, one test decodes two literals and a match in one pass of the main loop.
+The pass reads 63 bits through the main distance table, or 70 bits through a distance link.
+An assembly loop without the refill before the distance fails this test on AArch64 and on x86-64. Both Linux runs precede this test.
 
 At `8365be2`, seven of 18 small raw, gzip, and zlib cases exceeded the 5% limit on Xeon.
 All 18 met the limit on Graviton4. These results precede both assembly loops. [Eight-position comparison](../../benches/README.md#small-deflate-streams-on-linux)

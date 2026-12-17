@@ -18,6 +18,10 @@ DATA = Path("benches/data")
 MANIFESTS = ["silesia.sha256", "corpora.sha256"]
 POSITIONS = range(8)
 LIMIT_SECONDS = 870
+# One input with its check and eight positions took at most this on a loaded M1 Pro at `2f8ea7f`: below 1 MiB, at 1 MiB.
+INPUT_SECONDS = {"decode": (180, 255), "repeat": (180, 255), "encode": (160, 300)}
+# The estimate of a batch leaves a quarter of the limit for a slower host.
+BATCH_SECONDS = 650
 LEVELS = (1, 6, 9)
 SAMPLES = 10
 TIMING = ["--bench", "--sample-size", str(SAMPLES), "--warm-up-time", "0.04",
@@ -26,18 +30,19 @@ TIMING = ["--bench", "--sample-size", str(SAMPLES), "--warm-up-time", "0.04",
 
 def plan():
     files = [DATA / line.split()[1] for name in MANIFESTS for line in (DATA / name).read_text().splitlines()]
-    for mode in ("decode", "repeat", "encode"):
+    for mode, (small, large) in INPUT_SECONDS.items():
         copies = 1 if mode == "repeat" else 2
-        inputs = [f"{path.stem}-{cut}" for path in files for cut in (512, 4096, 65536, 1 << 20)
-                  if path.stat().st_size >= copies * cut]
-        # Prior passes took up to 750 s for 1,566 decode rows and 1,140 s for 1,610 encode rows.
-        # Each input has 102 decode rows or at most 93 encode rows across the three formats.
-        seconds = 93 * 1140 / 1610 if mode == "encode" else 102 * 750 / 1566
-        width = int((LIMIT_SECONDS - 60) / (len(POSITIONS) * seconds))
-        for start in range(0, len(inputs), width):
-            batch = inputs[start:start + width]
-            estimate = math.ceil(seconds * len(POSITIONS) * len(batch)) + 60
-            yield f"{mode}-{start // width + 1:02}", (mode, batch, estimate)
+        batches = [[]]
+        for path in files:
+            for cut in (512, 4096, 65536, 1 << 20):
+                if path.stat().st_size < copies * cut:
+                    continue
+                seconds = large if cut == 1 << 20 else small
+                if sum(s for _, s in batches[-1]) + seconds > BATCH_SECONDS:
+                    batches.append([])
+                batches[-1].append((f"{path.stem}-{cut}", seconds))
+        for number, batch in enumerate(batches, 1):
+            yield f"{mode}-{number:02}", (mode, [label for label, _ in batch], sum(s for _, s in batch))
 
 
 def build(env):
@@ -117,7 +122,8 @@ def execute(out, binary, env, measure):
             if "/rscodec/" in key and any(counts):
                 raise ValueError(f"rscodec used heap in {key}")
         stack = int(re.search(r"^stack (\d+)$", text, re.M)[1])
-        print(tag, len(heap), "rows at stack offset", stack, flush=True)
+        elapsed = round(time.monotonic() - deadline + LIMIT_SECONDS)
+        print(tag, len(heap), "rows at stack offset", stack, "after", elapsed, "s", flush=True)
         return heap, stack
 
     checked, _ = invoke("check", 0, ["--test"])
