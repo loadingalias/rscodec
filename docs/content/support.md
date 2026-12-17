@@ -113,15 +113,19 @@ At `1333c86`, the shipped and native builds won 1,382 of 1,392 cases. No gap exc
 
 The `xz` feature decodes with or without `std`. Its CRC-32, CRC-64/XZ, and SHA-256 checks use rscrypto. [XZ guide](xz.md)
 On little-endian AArch64 and on x86-64, an assembly loop decodes the LZMA symbols. The x86-64 loop uses only instructions of the x86-64 baseline.
-The portable Rust loop decodes on the other targets, and decodes the last symbols before the end of an input piece. Both loops give the same output, error, and error offset.
+The portable Rust loop decodes on the other targets, and decodes the last symbols of each LZMA2 chunk. Both loops give the same output, error, and error offset.
+A unit test gives 16,000 generated decoder states to each assembly loop and to the portable loop. It compares the result, the window, the probabilities, and the saved state.
 
 | Target | Decoder evidence |
 | --- | --- |
-| macOS AArch64 | At `008656c`, M1 Pro passed the 14 XZ tests and the test suites with and without `std`. |
-| macOS x86-64 under Rosetta | At `008656c`, the x86-64 loop passed the 14 XZ tests in the test and release builds. |
-| Linux x86-64 | At `008656c`, Xeon 6975P-C passed the tests with and without `std`. A differential fuzz run of 600 s compared one call with 1-byte outputs on 3,388,350 inputs. |
-| Linux AArch64 | At `008656c`, Graviton4 passed the tests with and without `std`. A differential fuzz run of 600 s compared one call with 1-byte outputs on 3,052,791 inputs. |
-| WebAssembly | At `5ea8dee`, before the assembly loops, Wasmtime passed the 13 XZ tests on 32-bit WebAssembly. |
+| macOS AArch64 | At `96a5749`, M1 Pro passed the 14 XZ tests, the comparison with the portable loop, and the test suites with and without `std`. |
+| macOS x86-64 under Rosetta | At `96a5749`, the x86-64 loop passed the 14 XZ tests and the comparison with the portable loop in the test build. |
+| Linux x86-64 | At `008656c`, Xeon 6975P-C passed the tests with and without `std`. A fuzz run of 600 s compared one call with a session of 1-byte outputs on 3,388,350 inputs. |
+| Linux AArch64 | At `008656c`, Graviton4 passed the tests with and without `std`. A fuzz run of 600 s compared one call with a session of 1-byte outputs on 3,052,791 inputs. |
+| WebAssembly | At `96a5749`, Wasmtime passed the 14 XZ tests on 32-bit WebAssembly, with the portable loop. |
+
+Both ways of each fuzz run use the assembly loop, so those runs do not compare it with the portable loop. The unit test does.
+The Linux runs and the release comparison precede `96a5749`, which makes the symbol loop two functions. The two assembly loops are the same as at `008656c`.
 
 At `008656c`, the release comparison ran 936 cases on Xeon 6975P-C and Graviton4, in the shipped and native builds. rscodec won 631, tied 89, and lost 216.
 One case took more than 5% longer than lzma-turbo, a tie at +5.29% with one slow position. No rscodec row allocated memory after setup. [Full comparison and raw measurements](../../benches/README.md#xz-decoder-release-comparison-at-008656c)
