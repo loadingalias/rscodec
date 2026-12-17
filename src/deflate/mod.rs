@@ -1108,6 +1108,11 @@ mod bmi2 {
 /// The main loop of a block: the loop of [`Decoder::fast`] with unchecked accesses, in the structure of
 /// libdeflate. An iteration starts only while [`FAST_INPUT`] bytes of input and [`ROOM`](main::ROOM) bytes
 /// of output remain, so no access of the iteration needs a check. A match checks only its distance.
+///
+/// On little-endian AArch64, and on x86-64 with BMI2 and SSSE3, an assembly kernel is the main loop. It has
+/// the refill points and the margins of the Rust loop. It consumes each entry before the test of its kind, and
+/// reads both entries that can follow it before that test, so a wrong prediction of the kind does not delay
+/// the next table read.
 #[expect(
     unsafe_code,
     reason = "each access stays in the input or the output: an iteration starts only with `FAST_INPUT` bytes of \
@@ -1126,6 +1131,15 @@ mod main {
 
     /// The output of one iteration: two literals, the longest match, and the overrun of its last pass.
     pub(super) const ROOM: usize = 2 + MATCH_MAX + OVERRUN - 1;
+
+    // Each kernel masks a main-table index with these widths, and reads both tables for each entry.
+    #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+    const _: () = assert!(
+        LITLEN_BITS == 11
+            && super::DIST_BITS == 8
+            && super::LITLEN_ENOUGH >= 1 << LITLEN_BITS
+            && super::DIST_ENOUGH >= 1 << super::DIST_BITS
+    );
 
     /// The main loop compiled for any CPU, apart from the block loop, so that its registers serve the hot loop.
     #[inline(never)]
