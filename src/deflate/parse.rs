@@ -1,10 +1,9 @@
 //! The match finders and parsers of the encoder. A parser turns the data of a block into sequences: a run of
-//! literals, then a match. Level 1 searches a hash table of one position for each hash. Levels 6 and 9
-//! search hash chains and take a match only if the next position has no better one, as libdeflate does.
+//! literals, then a match. Level 1 searches one position per hash. Levels 6 and 9 use a four-byte chain.
+//! When a broad alphabet makes literals expensive, a second index finds three-byte matches.
 //!
-//! The tables hold each position as a `u32` value: its data index plus [`Matcher::origin`]. A new stream
-//! starts its values more than 32 KiB above the last value of the stream before it, so a reused encoder
-//! clears no table: each older value is out of the window.
+//! Wide positions start each stream beyond the previous window. Compact positions count modulo 64 KiB.
+//! Each compact match checks the source bytes in the current window. A stream initializes only the index range it uses.
 //!
 //! Each decision reads only the data from 32 KiB before its position up to [`AHEAD`] bytes after it, and
 //! the end of the data when it is known. So a session, which parses only up to [`AHEAD`] bytes before the
@@ -18,6 +17,9 @@ const DIST_MAX: usize = WINDOW - 1;
 
 /// The bits of the hash of 4 bytes.
 const HASH_BITS: u32 = 16;
+
+/// Bytes in one sample of the literal alphabet.
+const SAMPLE: usize = 4096;
 
 /// A block that the data ends within this many bytes of takes matches of 4.
 const SHORT_4: usize = 2048;
@@ -74,7 +76,7 @@ const LAZY_MAX: u32 = 32;
 const LAZY_MARGIN: usize = LAZY_MAX as usize + MATCH_MAX + 8;
 
 const _: () = assert!(SKIP_MAX + 2 * MATCH_MAX < STEP_MAX && LAZY_MAX as usize + MATCH_MAX < STEP_MAX);
-const _: () = assert!(AHEAD >= STEP_MAX + BLOCK_MIN && AHEAD >= STEP_MAX + 4096);
+const _: () = assert!(AHEAD >= STEP_MAX + BLOCK_MIN && AHEAD >= STEP_MAX + SAMPLE && AHEAD >= 2 * SAMPLE);
 // A session knows the end of the data before it parses within `SHORT_5` bytes of it, so it caps as one call does.
 const _: () = assert!(SHORT_5 <= AHEAD);
 
@@ -229,7 +231,7 @@ impl Block {
 /// The match finder of one encoder and the block that it fills.
 pub(super) struct Matcher {
     /// The newest position of each hash of 4 bytes.
-    head: [u32; 1 << HASH_BITS],
+    head: Heads,
     /// The distance from each position to the next older position with its hash, at the position modulo
     /// 32 KiB, or [`FAR`] for none in the window. Levels 6 and 9 only.
     prev: [u16; WINDOW],
@@ -239,15 +241,45 @@ pub(super) struct Matcher {
     pub(super) pos: usize,
     /// The value of data index 0 in the tables.
     origin: u32,
-    /// The highest value of the stream so far.
-    top: u32,
     /// The stream offset of data index 0.
     pub(super) stream: u64,
     /// The level 1 positions in a row without a match, which set the skip.
     misses: u32,
     /// The shift of the hash: 32 less its bits.
     hash_shift: u32,
+    search_mode: SearchMode,
+    /// Bits of the largest usable wide table. Zero means that the compact index occupied it.
+    wide_prefix_bits: u8,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SearchMode {
+    /// The first bytes select the index.
+    Unset,
+    /// The stream uses wide positions for four-byte prefixes.
+    Wide,
+    /// The stream uses separate three-byte and four-byte indexes.
+    Compact,
+}
+
+// The wide table shares its allocation with the two compact tables.
+#[repr(align(4))]
+struct Heads([[u16; 2]; 1 << HASH_BITS]);
+
+impl Heads {
+    #[inline(always)]
+    fn wide(&self, h: usize) -> u32 {
+        let [lo, hi] = self.0[h];
+        u32::from(lo) | (u32::from(hi) << 16)
+    }
+    #[inline(always)]
+    fn set_wide(&mut self, h: usize, v: u32) {
+        let [a, b, c, d] = v.to_le_bytes();
+        self.0[h] = [u16::from_le_bytes([a, b]), u16::from_le_bytes([c, d])];
+    }
+}
+
+const SHORT_BASE: usize = 1 << HASH_BITS;
 
 /// The level parameters of the chain parser: the depth of a search and the length that stops it.
 #[derive(Clone, Copy, Debug)]
@@ -296,6 +328,22 @@ const fn better(len: u32, dist: u32, next_len: u32, next_dist: u32) -> bool {
     next_len >= len && 4 * (next_len - len).cast_signed() + bsr(dist) - bsr(next_dist) > 2
 }
 
+/// The smallest alphabet for which three independent literals need more than 22 bits.
+const BROAD: usize = 162;
+
+/// On a short stream a dominant byte makes literals cheap. On a longer stream, count only recurring symbols.
+fn prefer_triples(sample: &[u8], rest: usize) -> bool {
+    let mut counts = [0_u16; 256];
+    for &byte in sample {
+        counts[usize::from(byte)] += 1;
+    }
+    if rest < SHORT_5 {
+        counts.iter().all(|&count| 3 * usize::from(count) <= sample.len())
+    } else {
+        counts.iter().filter(|&&count| count >= 3).count() >= BROAD
+    }
+}
+
 /// The shortest match worth taking with `used` distinct literals, from libdeflate: with few distinct
 /// literals, a literal is cheap and a short match does not pay. A shallow search finds few long matches.
 fn choose_min_len(used: usize, depth: u32) -> u32 {
@@ -341,28 +389,28 @@ impl Matcher {
             (&raw mut (*dst).block).write(Block::NEW);
             (&raw mut (*dst).pos).write(0);
             (&raw mut (*dst).origin).write(ORIGIN_MIN);
-            (&raw mut (*dst).top).write(ORIGIN_MIN);
             (&raw mut (*dst).stream).write(0);
             (&raw mut (*dst).misses).write(0);
             (&raw mut (*dst).hash_shift).write(32 - HASH_BITS);
+            (&raw mut (*dst).wide_prefix_bits).write(HASH_BITS.to_le_bytes()[0]);
+            (&raw mut (*dst).search_mode).write(SearchMode::Unset);
         }
     }
 
-    /// Starts a stream. Its values start above each value of the stream before it, so the tables need no
-    /// clearing, until the values reach [`ORIGIN_MAX`].
+    /// Starts a stream without clearing its tables. The first parse selects the index and sizes its active range.
     pub(super) fn reset(&mut self) {
-        match self.top.checked_add(GAP) {
-            Some(origin) if origin < ORIGIN_MAX => self.origin = origin,
+        self.origin = match self.value(self.pos).checked_add(GAP) {
+            Some(origin) if origin < ORIGIN_MAX => origin,
             _ => {
-                self.head.fill(0);
-                self.origin = ORIGIN_MIN;
+                self.wide_prefix_bits = 0;
+                ORIGIN_MIN
             }
-        }
-        self.top = self.origin;
+        };
         self.pos = 0;
         self.stream = 0;
         self.misses = 0;
         self.hash_shift = 32 - HASH_BITS;
+        self.search_mode = SearchMode::Unset;
         self.block = Block::NEW;
     }
 
@@ -395,6 +443,14 @@ impl Matcher {
         self.origin.wrapping_add(at as u32)
     }
 
+    /// The prefix that contains wide positions or untouched zero entries.
+    fn wide_len(&self) -> usize {
+        match self.wide_prefix_bits {
+            0 => 0,
+            bits => 1 << bits,
+        }
+    }
+
     /// Moves each value down when the parse nears the top of the `u32` range. Each value out of the window
     /// becomes 0, which stays out of it.
     fn rebase(&mut self) {
@@ -404,8 +460,10 @@ impl Matcher {
         }
         // Each older link stays in its slot in the 32 KiB ring.
         let delta = (now - ORIGIN_MIN) & (u32::MAX << WINDOW.ilog2());
-        for value in &mut self.head {
-            *value = value.saturating_sub(delta);
+        if self.search_mode != SearchMode::Compact {
+            for h in 0..self.wide_len() {
+                self.head.set_wide(h, self.head.wide(h).saturating_sub(delta));
+            }
         }
         self.origin = self.origin.wrapping_sub(delta);
     }
@@ -426,14 +484,42 @@ impl Matcher {
     fn first_min_len(&mut self, data: &[u8], end: Option<usize>, depth: u32) {
         let pos = self.pos;
         let rest = end.map_or(usize::MAX, |end| end - pos);
+        if self.search_mode == SearchMode::Compact {
+            return;
+        }
         self.block.min_len = if rest < SHORT_4 {
             4
         } else {
+            let sample = &data[pos..pos + rest.min(SAMPLE)];
             let mut used = [false; 256];
-            for &byte in &data[pos..pos + rest.min(4096)] {
+            for &byte in sample {
                 used[usize::from(byte)] = true;
             }
-            let min_len = choose_min_len(used.iter().filter(|&&used| used).count(), depth).max(4);
+            let distinct = used.iter().filter(|&&present| present).count();
+            // A narrow header can hide a broad body. Count a second sample only if its first
+            // four-byte prefix introduces a new literal. The first sample still sets the minimum length.
+            let triples = match self.search_mode {
+                SearchMode::Unset if distinct >= BROAD => prefer_triples(sample, rest),
+                SearchMode::Unset if rest >= 2 * SAMPLE => {
+                    let next = &data[pos + SAMPLE..pos + 2 * SAMPLE];
+                    next[..4].iter().any(|&byte| !used[usize::from(byte)]) && prefer_triples(next, rest)
+                }
+                _ => false,
+            };
+            if triples {
+                let size = 1usize << (32 - self.hash_shift);
+                let heads = self.head.0.as_flattened_mut();
+                heads[..size].fill(0);
+                heads[SHORT_BASE..SHORT_BASE + size].fill(0);
+                // An empty head stays out of reach for the first window. A later wrap can reach an unused link.
+                if rest > WINDOW {
+                    self.prev.fill(FAR);
+                }
+                self.wide_prefix_bits = 0;
+                self.search_mode = SearchMode::Compact;
+                return;
+            }
+            let min_len = choose_min_len(distinct, depth).max(4);
             if rest < SHORT_5 { min_len.min(5) } else { min_len }
         };
         self.block.recalc = rest.min(10_000);
@@ -450,6 +536,8 @@ impl Matcher {
             return true;
         }
         if end.is_some_and(|end| end - pos < BLOCK_MIN) {
+            // No split on symbol statistics can occur this close to a known end.
+            block.split.new_count = 0;
             return false;
         }
         let len = pos - block.start;
@@ -475,15 +563,23 @@ impl Matcher {
         {
             self.first_min_len(data, end, chain.depth);
         }
-        let ended = cfg_select! {
+        if self.search_mode == SearchMode::Unset {
+            let bits = 32 - self.hash_shift;
+            let size = 1 << bits;
+            let valid = self.wide_len();
+            if valid < size {
+                self.head.0[valid..size].fill([0; 2]);
+                self.wide_prefix_bits = u8::try_from(bits).expect("the hash uses at most 16 bits");
+            }
+            self.search_mode = SearchMode::Wide;
+        }
+        cfg_select! {
             target_arch = "x86_64" => bmi2::parse(self, data, limit, end, chain),
             _ => match chain {
                 None => self.fast_portable(data, limit, end),
                 Some(chain) => self.lazy_portable(data, limit, end, chain),
             },
-        };
-        self.top = self.value(self.pos);
-        ended
+        }
     }
 
     /// The level 1 parse, compiled for any CPU, apart from its caller, so its registers serve the loop.
@@ -545,7 +641,7 @@ impl Matcher {
         macro_rules! probe {
             ($at:expr) => {{
                 next_h = hash(load32(data, $at), shift);
-                next_node = head[next_h];
+                next_node = head.wide(next_h);
             }};
         }
         if !NEAR && pos < limit {
@@ -566,7 +662,7 @@ impl Matcher {
                 probe!(pos);
             }
             let (h, node) = (next_h, next_node);
-            head[h] = value;
+            head.set_wide(h, value);
             ahead = !NEAR || rest >= 5;
             if ahead {
                 probe!(pos + 1);
@@ -605,7 +701,7 @@ impl Matcher {
                     let next = pos + 1;
                     #[expect(clippy::cast_possible_truncation, reason = "the tables count modulo 2^32")]
                     let value = origin.wrapping_add(next as u32);
-                    head[next_h] = value;
+                    head.set_wide(next_h, value);
                     let next_dist = value.wrapping_sub(next_node);
                     #[expect(clippy::cast_possible_truncation, reason = "a match is at most 258 bytes")]
                     let max = if NEAR {
@@ -642,7 +738,7 @@ impl Matcher {
                 if !NEAR || data_end - last >= 4 {
                     #[expect(clippy::cast_possible_truncation, reason = "the tables count modulo 2^32")]
                     let value = origin.wrapping_add(last as u32);
-                    head[hash(load32(data, last), shift)] = value;
+                    head.set_wide(hash(load32(data, last), shift), value);
                 }
                 pos += len as usize;
                 misses = 0;
@@ -669,23 +765,208 @@ impl Matcher {
         if from >= to {
             return;
         }
-        #[expect(clippy::cast_possible_truncation, reason = "the tables count modulo 2^32")]
-        let mut value = self.origin.wrapping_add(from as u32);
-        let shift = self.hash_shift;
-        for seq in data[from..to + 3].array_windows::<4>() {
-            let h = hash(u32::from_le_bytes(*seq), shift);
-            self.prev[value as usize & (WINDOW - 1)] = link(value, self.head[h]);
-            self.head[h] = value;
-            value = value.wrapping_add(1);
+        if self.hash_shift == 32 - HASH_BITS {
+            self.insert_span(data, from, to, 32 - HASH_BITS);
+        } else {
+            self.insert_span(data, from, to, self.hash_shift);
         }
     }
 
-    /// Levels 6 and 9: hash chains. A match gives way to a better one at the next position, which a search of
-    /// half the depth finds.
+    #[inline(always)]
+    fn insert_span(&mut self, data: &[u8], from: usize, to: usize, shift: u32) {
+        let mut value = self.value(from);
+        let mut put = |h| {
+            self.prev[value as usize & (WINDOW - 1)] = link(value, self.head.wide(h));
+            self.head.set_wide(h, value);
+            value = value.wrapping_add(1);
+        };
+        // Four overlapping words span seven bytes. Keep the writes in order when hashes collide.
+        let mut bytes = &data[from..to + 3];
+        while let Some(group) = bytes.first_chunk::<7>() {
+            let a = hash(load32(group, 0), shift);
+            let b = hash(load32(group, 1), shift);
+            let c = hash(load32(group, 2), shift);
+            let d = hash(load32(group, 3), shift);
+            put(a);
+            put(b);
+            put(c);
+            put(d);
+            bytes = &bytes[4..];
+        }
+        for seq in bytes.array_windows::<4>() {
+            put(hash(u32::from_le_bytes(*seq), shift));
+        }
+    }
+
+    /// Levels 6 and 9 let a better match at the next position replace the current match.
     #[inline(always)]
     fn lazy(&mut self, data: &[u8], limit: usize, end: Option<usize>, chain: Chain) -> bool {
+        if self.search_mode == SearchMode::Compact {
+            return if self.hash_shift == 32 - HASH_BITS {
+                self.compact::<HASH_BITS>(data, limit, end, chain)
+            } else {
+                // Only a stream of at least SHORT_4 bytes selects compact positions. Its small index has the full 14 bits.
+                assert_eq!(self.hash_shift, 32 - HASH_BITS_SMALL);
+                self.compact::<HASH_BITS_SMALL>(data, limit, end, chain)
+            };
+        }
         let bulk = limit.min(data.len().saturating_sub(LAZY_MARGIN));
         self.lazy_run::<false>(data, bulk, end, chain) || self.lazy_run::<true>(data, limit, end, chain)
+    }
+
+    /// Numbers positions modulo 64 KiB. An empty slot is out of reach for the first 32 KiB.
+    #[inline(always)]
+    #[expect(clippy::cast_possible_truncation, reason = "compact positions count modulo 2^16")]
+    const fn compact_position(absolute: u64) -> u16 {
+        absolute as u16 ^ 0x8000
+    }
+
+    /// Each four-byte insertion sets the three-byte head. Check that head before both
+    /// searches so a wrapped position across a sync flush cannot change a split decision.
+    #[inline(always)]
+    fn prefix_distance(code: u16, head: u16, at: usize) -> Option<u32> {
+        let distance = u32::from(code.wrapping_sub(head));
+        ((distance.wrapping_sub(1) as usize) < at.min(DIST_MAX)).then_some(distance)
+    }
+
+    #[inline(always)]
+    fn compact_heads<const BITS: u32>(&self, word: u32) -> (usize, u16, usize, u16) {
+        let long = hash(word, 32 - BITS);
+        let short = SHORT_BASE + hash(word << 8, 32 - BITS);
+        let heads = self.head.0.as_flattened();
+        (long, heads[long], short, heads[short])
+    }
+
+    /// The loop reads these heads only when four bytes remain at this position.
+    #[inline(always)]
+    fn compact_at<const BITS: u32>(&self, data: &[u8], pos: usize) -> (usize, u16, usize, u16) {
+        data[pos..]
+            .first_chunk()
+            .map(|bytes| self.compact_heads::<BITS>(u32::from_le_bytes(*bytes)))
+            .unwrap_or_default()
+    }
+
+    #[inline(always)]
+    fn insert_compact<const BITS: u32>(&mut self, data: &[u8], from: usize, to: usize) {
+        let end = to.saturating_add(3).min(data.len());
+        let mut code = Self::compact_position(self.stream.wrapping_add(from as u64));
+        for bytes in data[from..end].array_windows::<4>() {
+            let (long, _, short, _) = self.compact_heads::<BITS>(u32::from_le_bytes(*bytes));
+            let heads = self.head.0.as_flattened_mut();
+            self.prev[usize::from(code) & (WINDOW - 1)] = code.wrapping_sub(heads[long]);
+            heads[short] = code;
+            heads[long] = code;
+            code = code.wrapping_add(1);
+        }
+    }
+
+    /// A shallow chain checks both positions. A three-byte match competes with the next four-byte chain.
+    #[inline(never)]
+    fn compact<const BITS: u32>(&mut self, data: &[u8], limit: usize, end: Option<usize>, chain: Chain) -> bool {
+        let depth = if chain.depth <= 16 { 8 } else { 12 };
+        let nice = chain.nice;
+        let start = self.block.start;
+        let mut pos = self.pos;
+        let (mut n, mut lits, mut items) = (self.block.seqs, self.block.lits, self.block.split.new_count);
+        let mut ahead = self.compact_at::<BITS>(data, pos);
+        let mut cached = (0, 0);
+        while pos < limit {
+            let mut found = core::mem::take(&mut cached);
+            if let Some(bytes) = data[pos..].first_chunk::<4>() {
+                let word = u32::from_le_bytes(*bytes);
+                let absolute = self.stream.wrapping_add(pos as u64);
+                #[expect(clippy::cast_possible_truncation, reason = "chain positions count modulo 2^32")]
+                let value = absolute as u32;
+                let code = Self::compact_position(absolute);
+                let (long_slot, long_code, short_slot, short_code) = ahead;
+                let heads = self.head.0.as_flattened_mut();
+                heads[short_slot] = code;
+                heads[long_slot] = code;
+                let back = code.wrapping_sub(long_code);
+                self.prev[value as usize & (WINDOW - 1)] = back;
+                let long_node = value.wrapping_sub(u32::from(back));
+                ahead = self.compact_at::<BITS>(data, pos + 1);
+                #[expect(clippy::cast_possible_truncation, reason = "a match is at most 258 bytes")]
+                let max = (data.len() - pos).min(MATCH_MAX) as u32;
+                if found.1 == 0
+                    && let Some(distance) = Self::prefix_distance(code, short_code, pos)
+                {
+                    found = hot::longest(&self.prev, data, pos, value, long_node, max, 3, nice, depth);
+                    if found.1 == 0 && (load32(data, pos - distance as usize) ^ word) << 8 == 0 {
+                        found = (3, distance);
+                    }
+                }
+                // The next head already includes the current position. Reuse it if this match gives way.
+                if found.1 != 0
+                    && found.0 < nice
+                    && max > 4
+                    && Self::prefix_distance(code.wrapping_add(1), ahead.3, pos + 1).is_some()
+                {
+                    let next_code = ahead.1;
+                    let distance = u32::from(code.wrapping_add(1).wrapping_sub(next_code));
+                    let next = value.wrapping_add(1);
+                    // A winning lookahead becomes the next match. It can still span all 258 bytes.
+                    #[expect(clippy::cast_possible_truncation, reason = "a match is at most 258 bytes")]
+                    let next_max = (data.len() - pos - 1).min(MATCH_MAX) as u32;
+                    let (length, distance) = hot::longest(
+                        &self.prev,
+                        data,
+                        pos + 1,
+                        next,
+                        next.wrapping_sub(distance),
+                        next_max,
+                        (found.0 - 1).max(3),
+                        nice,
+                        depth,
+                    );
+                    if distance != 0 && (found.0 == 3 || better(found.0, found.1, length, distance)) {
+                        // The next search would visit the same chain. Its lower minimum cannot improve this match.
+                        cached = (length, distance);
+                        found = (0, 0);
+                    }
+                }
+            }
+            let (len, dist) = found;
+            if dist == 0 {
+                bump(&mut self.block.litlen[usize::from(data[pos])]);
+                bump(&mut lits);
+                pos += 1;
+            } else {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "the length is at most 258 and the distance fits the window"
+                )]
+                {
+                    self.seqs[n] = Seq {
+                        lits,
+                        len: len as u16,
+                        dist: dist as u16,
+                    };
+                }
+                n += 1;
+                lits = 0;
+                bump(&mut self.block.litlen[257 + usize::from(LEN_SLOT[len as usize])]);
+                bump(&mut self.block.dist[dist_slot(dist)]);
+                let next = pos + len as usize;
+                let keep = depth as usize * dist as usize + 3;
+                self.insert_compact::<BITS>(data, (pos + 1).max(next.saturating_sub(keep)), next);
+                pos = next;
+                ahead = self.compact_at::<BITS>(data, pos);
+            }
+            bump(&mut items);
+            let span = pos - start;
+            if n >= SEQ_MAX || span >= BLOCK_SOFT || items >= SPLIT_STEP && span >= BLOCK_MIN {
+                (self.block.seqs, self.block.lits, self.block.split.new_count) = (n, lits, items);
+                if self.ends(pos, end) {
+                    self.pos = pos;
+                    return true;
+                }
+                items = self.block.split.new_count;
+            }
+        }
+        (self.block.seqs, self.block.lits, self.block.split.new_count) = (n, lits, items);
+        self.pos = pos;
+        false
     }
 
     /// The loop of [`lazy`](Self::lazy) up to `limit`. Unless `NEAR`, each position starts [`LAZY_MARGIN`]
@@ -775,7 +1056,7 @@ impl Matcher {
                 // match came before it.
                 if data_end - pos >= 4 {
                     let h = hash(load32(data, pos), self.hash_shift);
-                    ahead = (pos, h, self.head[h]);
+                    ahead = (pos, h, self.head.wide(h));
                 }
             }
             let len = pos - start;
@@ -817,14 +1098,14 @@ impl Matcher {
             (ahead.1, ahead.2)
         } else {
             let h = hash(load32(data, at), self.hash_shift);
-            (h, self.head[h])
+            (h, self.head.wide(h))
         };
-        self.head[h] = value;
+        self.head.set_wide(h, value);
         self.prev[value as usize & (WINDOW - 1)] = link(value, node);
         // The next search is most often at the next position: after a literal, and for the lazy look.
         *ahead = if data.len() - at >= 5 {
             let h = hash(load32(data, at + 1), self.hash_shift);
-            (at + 1, h, self.head[h])
+            (at + 1, h, self.head.wide(h))
         } else {
             (usize::MAX, 0, 0)
         };
@@ -1038,6 +1319,23 @@ mod hot {
 #[cfg(test)]
 mod tests {
     use super::Matcher;
+
+    #[test]
+    fn a_longer_copy_after_a_three_byte_match_takes_priority_even_at_a_greater_distance() {
+        // A narrow header precedes a body that uses every byte value.
+        let mut data = [0; 8192];
+        data[..21].copy_from_slice(b"0BCDE1234567ABCxABCDE");
+        for (byte, value) in data[4096..].iter_mut().zip((0..=u8::MAX).cycle()) {
+            *byte = value;
+        }
+        // At byte 16, ABC is four bytes back. At byte 17, BCDE is 16 bytes back.
+        let mut matcher = Matcher::NEW;
+        matcher.fit(data.len());
+        let chain = super::Chain { depth: 16, nice: 48 };
+        matcher.parse(&data, data.len(), Some(data.len()), Some(chain));
+        let first = matcher.seqs[0];
+        assert_eq!((first.lits, first.len, first.dist), (17, 4, 16));
+    }
 
     #[test]
     fn renumbering_positions_preserves_an_older_longer_match() {

@@ -42,7 +42,7 @@ const SIMD128: &str = r#"target.wasm32v1-none.rustflags=["-C", "target-feature=+
 
 const NO_STD_PACKAGE: &str = "rscodec";
 
-const LEAVES: &str = "base64,brotli,deflate,gzip,hex,json,xz,zlib";
+const LEAVES: &str = "base64,brotli,deflate,gzip,hex,json,xz,zlib,zstd";
 
 const WORKSPACE: &[&str] = &["--workspace"];
 

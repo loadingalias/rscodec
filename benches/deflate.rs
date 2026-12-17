@@ -5,7 +5,8 @@
 #[path = "deflate/mod.rs"]
 mod rivals;
 
-fn main() {
+fn main() -> Result<(), Box<dyn core::error::Error>> {
     #[cfg(not(any(target_env = "msvc", target_family = "wasm")))]
-    rivals::main();
+    rivals::main()?;
+    Ok(())
 }

@@ -5,11 +5,34 @@
 rscodec = { version = "0.1.0", features = ["json"] }
 ```
 
+## Migrate a JSON Reader
+
+Check the duplicate policy first. Both [profiles](#select-the-profile) reject repeated decoded keys, including keys in skipped objects.
+Keep the existing reader if callers need every occurrence or depend on the last value.
+The [Linux measurements](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#json-comparison-at-48d75bd) cover the source at `48d75bd`.
+The [bound on duplicate comparisons](#set-the-limits) came after release 0.1.0.
+
+1. Frame each document before parsing. For JSON Lines, pass one record at a time.
+2. Use [typed reads](#read-a-document) for known fields or [tokens](#read-the-tokens) for input order. Neither reader builds a tree.
+3. Set all six [limits](#set-the-limits). Reuse the [slots](#size-the-scratch) and string buffer across documents.
+4. Compare application values, error kinds and byte offsets with the existing reader. Include the cases below.
+5. Commit results only after the full read succeeds. A late error can invalidate earlier callbacks.
+
+| Input or requirement | What to check |
+| --- | --- |
+| `{"x":1,"\u0078":2}` | `Duplicate` at byte 7, the opening quote of the second key. |
+| `{"a":{"x":1,"x":2}}` | `Duplicate` at byte 12, even if the decoder skips the inner object. |
+| Exact decimals | Use `Rfc8259` and [check the number type](#read-numbers). For `1.50`, `as_str()` preserves the spelling and `to_decimal()` gives 150 × 10⁻². `to_i64()` returns `Type`. |
+| Public SHA-256 digest | [Decode into 32 bytes](#decode-a-public-digest) and check the returned length. Accept escaped lowercase digits. Reject uppercase digits, invalid digits and incorrect lengths. |
+| Signed input | Keep the original bytes for signature verification. The [writer](#write-a-document) cannot replay arbitrary number text or raw JSON. |
+
 ## Read a Document
 
 The reader branches on input and uses public-data timing, except for a [secret string](#read-a-secret-string). Pass one document, its limits, a profile, scratch slots, and a closure to `json::read`.
 Use `reader.value().members()?` for an object or `.elements()?` for an array. Call `next()?` to read each item.
-Read a value with `str`, `number`, `bool`, or `null`. Use `kind` to inspect its type.
+When you know the field type, call `str`, `number`, `bool`, or `null` directly.
+For example, `value.str()` reports `ErrorKind::Type` at the start of a non-string value.
+If you accept several types, bind `mut value` and inspect `value.kind()?` before you read it.
 
 The reader validates skipped values and the remaining input when the closure succeeds.
 Returning early with `Ok` still rejects a duplicate key or trailing garbage. A caller error stops the read.
@@ -20,6 +43,25 @@ Key comparison decodes escapes, so `"\u0061lg"` matches `"alg"`.
 ```sh
 cargo run --locked --example jose_header --features json
 ```
+
+## Decode a Public Digest
+
+Enable `json` and `hex`. Pass `value.str()?` from a typed read to this function.
+It accepts `sha256:` and exactly 64 lowercase hex digits. Treat `None` as an invalid descriptor.
+
+```rust
+use rscodec::{hex, json};
+
+fn sha256(text: json::Str<'_>) -> Option<[u8; 32]> {
+    let mut buf = [0; 71];
+    let digits = text.decode(&mut buf).ok()?.strip_prefix("sha256:")?;
+    let mut bytes = [0; 32];
+    (hex::decode(digits.as_bytes(), &mut bytes).ok()?.len() == 32).then_some(bytes)
+}
+```
+
+Plain text borrows the input. Escaped text uses the 71-byte buffer.
+Check the returned length because [hex decoding](base64-and-hex.md) also accepts shorter values.
 
 ## Read a Secret String
 
@@ -118,6 +160,11 @@ Set all six fields of `Limits` for the documents you accept.
 | `string_bytes_max`            | Input bytes between the quotes of each string or key, including escapes |
 | `members_max`, `elements_max` | Members per object and elements per array                               |
 | `number_digits_max`           | Digits across the integer, fraction, and exponent                       |
+
+In the unreleased reader, duplicate checks compare each decoded key byte at most 16 times, even when many keys share a long prefix.
+This count excludes validation, fingerprint calculation, and sorting numeric values.
+The reader compares literal bytes in blocks after the last escape. It needs no extra slots or decoded key buffer.
+A `Duplicate` error identifies the opening quote of the first repeated key, even if another error follows.
 
 ## Size the Scratch
 

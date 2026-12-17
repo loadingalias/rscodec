@@ -42,21 +42,26 @@ void put_text(char tag, std::string_view text) {
 void walk(simdjson::dom::element element) {
   using simdjson::dom::element_type;
   switch (element.type()) {
-  case element_type::ARRAY:
+  case element_type::ARRAY: {
     out += '[';
-    for (simdjson::dom::element child : element.get_array().value_unsafe()) {
+    // The loop needs a named value: the temporary result of `get_array` ends before the first step.
+    simdjson::dom::array array = element.get_array().value_unsafe();
+    for (simdjson::dom::element child : array) {
       walk(child);
     }
     out += ']';
     break;
-  case element_type::OBJECT:
+  }
+  case element_type::OBJECT: {
     out += '{';
-    for (auto member : element.get_object().value_unsafe()) {
+    simdjson::dom::object object = element.get_object().value_unsafe();
+    for (auto member : object) {
       put_text('k', member.key);
       walk(member.value);
     }
     out += '}';
     break;
+  }
   case element_type::INT64:
     out += 'i';
     put_word(static_cast<uint64_t>(element.get_int64().value_unsafe()));

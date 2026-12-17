@@ -1,0 +1,3 @@
+target,build,operation,codec,input,stack_mod4096,rotations,documents_per_rotation,bytes_per_rotation,elapsed_ns,cycles,instructions,branches,branch_misses,cycle_samples,branch_miss_samples,key_cycle_samples,filter_cycle_samples,probe_cycle_samples,allocations_per_rotation,allocated_bytes_per_rotation,peak_bytes_per_rotation
+x86_64,native,json-read,rscodec,b1-sparse-index,2352,2048,533,1703649,4517772619,8774664185,45741804952,9044545918,10563336,40720,40724,14658,4661,12,0,0,0
+x86_64,native,json-read,sonic-rs,b1-sparse-index,2352,2048,533,1703649,4389266672,8524688086,42324764597,9256784688,14926091,39074,38621,10250,,,3384,8093313,20546

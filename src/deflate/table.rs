@@ -113,22 +113,36 @@ const fn reversed(code: u32, len: u32) -> usize {
     reason = "a symbol is below 288, a codeword length below 16, and a table index below 2,342"
 )]
 pub(super) const fn build(table: &mut [u32], lens: &[u8], alphabet: Alphabet, bits_max: u32) -> Option<u32> {
-    // Neighbors often have one length. Four counts of each length let each increment skip the store of
-    // the one before.
-    let mut counts = [[0u32; 16]; 4];
-    let mut symbol = 0;
-    while symbol < lens.len() {
-        counts[symbol % 4][lens[symbol] as usize] += 1;
-        symbol += 1;
-    }
+    // Read backward so each list of equal-length codes gives its symbols in canonical order.
+    let mut first = [u16::MAX; 16];
+    let mut next_symbol = [0u16; 288];
     let mut count = [0u32; 16];
-    let mut len = 1;
-    while len < 16 {
-        count[len] = counts[0][len] + counts[1][len] + counts[2][len] + counts[3][len];
-        len += 1;
+    let mut end = lens.len();
+    while end >= 8 {
+        let (prefix, _) = lens.split_at(end);
+        let bytes = prefix.last_chunk::<8>().expect("the prefix has eight lengths");
+        // After adding 127, each nonzero byte has its high bit set. Lengths up to 15 prevent carries between bytes.
+        let word = u64::from_be_bytes(*bytes);
+        let mut present = (word + 0x7f7f_7f7f_7f7f_7f7f) & 0x8080_8080_8080_8080;
+        while present != 0 {
+            let symbol = end - 1 - (present.trailing_zeros() >> 3) as usize;
+            let len = lens[symbol] as usize;
+            next_symbol[symbol] = first[len];
+            first[len] = symbol as u16;
+            count[len] += 1;
+            present &= present - 1;
+        }
+        end -= 8;
     }
-    // The symbols in canonical order: by codeword length, then by symbol.
-    let mut offsets = [0usize; 16];
+    while end > 0 {
+        end -= 1;
+        let len = lens[end] as usize;
+        if len != 0 {
+            next_symbol[end] = first[len];
+            first[len] = end as u16;
+            count[len] += 1;
+        }
+    }
     let mut left: i64 = 1;
     let mut max = 0;
     let mut len = 1;
@@ -140,24 +154,11 @@ pub(super) const fn build(table: &mut [u32], lens: &[u8], alphabet: Alphabet, bi
         if count[len] > 0 {
             max = len;
         }
-        if len < 15 {
-            offsets[len + 1] = offsets[len] + count[len] as usize;
-        }
         len += 1;
     }
     // RFC 1951 allows one codeword of one bit, as zlib does. Any other incomplete code refuses.
     if left > 0 && max > 1 {
         return None;
-    }
-    let mut sorted = [0u16; 288];
-    let mut symbol = 0;
-    while symbol < lens.len() {
-        let len = lens[symbol] as usize;
-        if len > 0 {
-            sorted[offsets[len]] = symbol as u16;
-            offsets[len] += 1;
-        }
-        symbol += 1;
     }
     // The bits that decide each codeword of the main table.
     let used = if max == 0 {
@@ -185,18 +186,16 @@ pub(super) const fn build(table: &mut [u32], lens: &[u8], alphabet: Alphabet, bi
     table[1] = table[0];
     let mut size = 2usize;
     let mut code = 0u32;
-    let mut i = 0;
     let mut len = 1;
     while len <= bits {
         while size < 1 << len {
             size = double(table, size);
         }
-        let mut n = count[len as usize];
-        while n > 0 {
-            table[reversed(code, len)] = results[sorted[i] as usize] + (len << 8 | len);
+        let mut symbol = first[len as usize] as usize;
+        while symbol < next_symbol.len() {
+            table[reversed(code, len)] = results[symbol] + (len << 8 | len);
             code += 1;
-            i += 1;
-            n -= 1;
+            symbol = next_symbol[symbol] as usize;
         }
         code <<= 1;
         len += 1;
@@ -205,7 +204,8 @@ pub(super) const fn build(table: &mut [u32], lens: &[u8], alphabet: Alphabet, bi
     let mut next = 1usize << bits;
     let (mut prefix, mut start, mut sub_bits) = (usize::MAX, 0usize, 0u32);
     while len as usize <= max {
-        while count[len as usize] > 0 {
+        let mut symbol = first[len as usize] as usize;
+        while symbol < next_symbol.len() {
             let reversed = reversed(code, len);
             if reversed & ((1 << bits) - 1) != prefix {
                 prefix = reversed & ((1 << bits) - 1);
@@ -227,14 +227,14 @@ pub(super) const fn build(table: &mut [u32], lens: &[u8], alphabet: Alphabet, bi
                 }
                 table[prefix] = LINK | (start as u32) << 16 | sub_bits << 8 | bits;
             }
-            let entry = results[sorted[i] as usize] + (len << 8 | len);
+            let entry = results[symbol] + (len << 8 | len);
             let mut index = reversed >> bits;
             while index < 1 << sub_bits {
                 table[start + index] = entry;
                 index += 1 << (len - bits);
             }
             code += 1;
-            i += 1;
+            symbol = next_symbol[symbol] as usize;
             count[len as usize] -= 1;
         }
         code <<= 1;

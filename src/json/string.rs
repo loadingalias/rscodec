@@ -105,13 +105,39 @@ fn decode_escaped<'b>(raw: &str, len: usize, buf: &'b mut [u8]) -> Result<&'b st
     Ok(unsafe { core::str::from_utf8_unchecked(out) })
 }
 
+// Each slice starts on a character boundary in a validated string.
+pub(super) fn scalar(raw: &[u8]) -> (char, usize) {
+    if raw[0] == b'\\' {
+        let (ch, used) = unescape(&raw[1..]);
+        (ch, used + 1)
+    } else {
+        let ch = super::reader::text(raw, 0, raw.len())
+            .chars()
+            .next()
+            .expect("a character remains");
+        (ch, ch.len_utf8())
+    }
+}
+
+// Every escape shortens the raw string. When both lengths agree, compare the literal tails directly.
+pub(super) fn equal(mut a: &[u8], mut b: &[u8], mut decoded: usize) -> bool {
+    while a.len() != decoded || b.len() != decoded {
+        let (left, n) = scalar(a);
+        let (right, m) = scalar(b);
+        if left != right {
+            return false;
+        }
+        a = &a[n..];
+        b = &b[m..];
+        decoded -= left.len_utf8();
+    }
+    a == b
+}
+
 impl PartialEq for Str<'_> {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
-        match (self.borrowed(), other.borrowed()) {
-            (Some(text), Some(other)) => text == other,
-            _ => self.len == other.len && bytes(self.raw.as_bytes()).eq(bytes(other.raw.as_bytes())),
-        }
+        self.len == other.len && equal(self.raw.as_bytes(), other.raw.as_bytes(), self.len)
     }
 }
 
@@ -192,7 +218,7 @@ pub(super) fn bytes(raw: &[u8]) -> impl Iterator<Item = u8> {
 }
 
 #[inline]
-fn unescape(after: &[u8]) -> (char, usize) {
+pub(super) fn unescape(after: &[u8]) -> (char, usize) {
     let (value, len) = match after.split_first() {
         Some((b'u', digits)) => match hex4(digits) {
             Ok(high @ 0xd800..0xdc00) => {
@@ -271,10 +297,11 @@ pub(super) fn first_noncharacter(text: &[u8]) -> Option<usize> {
 }
 
 #[inline]
-pub(super) const fn utf8_len(value: u32) -> usize {
+pub(super) const fn utf8_len(value: u64) -> usize {
     match value {
         0..0x80 => 1,
         0x80..0x800 => 2,
-        _ => 3,
+        0x800..0x1_0000 => 3,
+        _ => 4,
     }
 }

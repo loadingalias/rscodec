@@ -42,6 +42,9 @@ const DIST_MAIN_CONSUME_MAX: u32 = DIST_BITS + 13;
 /// The longest repeat of a codeword length in a dynamic header: code 18 with all of its extra bits.
 const REPEAT_MAX: usize = 138;
 
+/// A dynamic header length takes at most seven code bits and seven extra bits.
+const LENGTH_UNIT_BITS_MAX: u32 = 7 + 7;
+
 /// The output past the margin of the main loop that pays for widening a narrow table.
 const WIDEN_ROOM: usize = 2048;
 
@@ -247,6 +250,22 @@ impl Reader<'_> {
         // The whole bytes that fit, (63 - n) / 8, for n below 64.
         self.rest = &self.rest[(!self.n >> 3 & 7) as usize..];
         self.n |= 56;
+    }
+
+    /// Decodes four fixed eight-bit codewords when all four are literals in 0..=143.
+    #[inline(always)]
+    const fn fixed_literals(&self) -> Option<[u8; 4]> {
+        let [a, b, c, d, ..] = self.buf.to_le_bytes();
+        let raw = u32::from_le_bytes([a, b, c, d]);
+        // Each codeword arrives with its first bit lowest. A code from 0xc0 starts with 11. A code below 0x30 starts
+        // with 00 and then has at most one of its next two bits. The test needs no bit reversal, which x86-64 has no
+        // instruction for, so a refused group of binary bytes costs a few operations.
+        let pair = raw & (raw >> 1);
+        if (pair | !(raw | (raw >> 1) | (pair >> 2))) & 0x0101_0101 == 0 {
+            Some(raw.reverse_bits().swap_bytes().wrapping_sub(0x3030_3030).to_le_bytes())
+        } else {
+            None
+        }
     }
 
     /// Consumes the codeword of `entry` in the fast loop. The whole entry leaves its consume field in
@@ -666,20 +685,12 @@ impl Decoder {
                     self.codes_bits = built.ok_or_else(|| (ErrorKind::CodeLengths, r.bits()))?;
                     self.state = State::Lengths(0);
                 }
-                State::Lengths(mut i) => {
-                    while i < self.counts.0 + self.counts.1 {
-                        let Some((len, repeat)) = r.unit(|r| self.length(r, i))? else {
-                            self.state = State::Lengths(i);
-                            return Ok(Status::Input);
-                        };
-                        // A repeat writes its longest run, a constant size, so the fill needs no call, as in
-                        // libdeflate. The next lengths write over the bytes past it.
-                        match repeat {
-                            1 => self.lens[i] = len,
-                            2..=10 => self.lens[i..i + 10].fill(len),
-                            _ => self.lens[i..i + REPEAT_MAX].fill(len),
-                        }
-                        i += repeat;
+                State::Lengths(i) => {
+                    let total = self.counts.0 + self.counts.1;
+                    let i = self.read_lengths(r, i, total)?;
+                    if i < total {
+                        self.state = State::Lengths(i);
+                        return Ok(Status::Input);
                     }
                     self.tables().map_err(|kind| (kind, r.bits()))?;
                     self.state = State::Dynamic;
@@ -695,7 +706,12 @@ impl Decoder {
                     {
                         self.litlen_bits = table::widen(&mut self.tables.litlen, self.litlen_bits);
                     }
-                    match self.block(r, out, pos)? {
+                    let flow = if self.state == State::Fixed {
+                        self.block::<true>(r, out, pos)
+                    } else {
+                        self.block::<false>(r, out, pos)
+                    };
+                    match flow? {
                         Flow::End => self.state = self.after_block(),
                         Flow::Input => return Ok(Status::Input),
                         Flow::Output(len, dist) => {
@@ -714,27 +730,46 @@ impl Decoder {
         if self.last { State::Done } else { State::Header }
     }
 
-    /// Reads the codeword length at `i` of a dynamic header: one length, or a repeat of one.
-    fn length(&self, r: &mut Reader<'_>, i: usize) -> Result<(u8, usize), Stop> {
-        r.refill();
-        let entry = self.codes[r.peek(self.codes_bits)];
-        r.need(consume(entry))?;
-        if entry & SPECIAL != 0 {
-            return Err(ErrorKind::CodeLengths.into());
+    /// Reads complete codeword lengths. Returns the next index and keeps the bits of an incomplete entry.
+    fn read_lengths(&mut self, r: &mut Reader<'_>, mut i: usize, total: usize) -> Result<usize, Refusal> {
+        while i < total {
+            if r.n < LENGTH_UNIT_BITS_MAX {
+                r.refill();
+            }
+            let entry = self.codes[r.peek(self.codes_bits)];
+            let bits = consume(entry);
+            if r.n < bits {
+                break;
+            }
+            if entry & SPECIAL != 0 {
+                return Err((ErrorKind::CodeLengths, r.bits()));
+            }
+            let symbol = value(entry);
+            if symbol < 16 {
+                self.lens[i] = symbol.to_le_bytes()[0];
+                i += 1;
+            } else {
+                let extra = r.extra(entry);
+                let (len, repeat) = match symbol {
+                    16 if i > 0 => (self.lens[i - 1], 3 + extra),
+                    16 => return Err((ErrorKind::CodeLengths, r.bits())),
+                    17 => (0, 3 + extra),
+                    _ => (0, 11 + extra),
+                };
+                if repeat > total - i {
+                    return Err((ErrorKind::CodeLengths, r.bits()));
+                }
+                // Each repeat has room for its longest run. The following lengths overwrite the excess.
+                if repeat <= 10 {
+                    self.lens[i..i + 10].fill(len);
+                } else {
+                    self.lens[i..i + REPEAT_MAX].fill(len);
+                }
+                i += repeat;
+            }
+            r.consume(bits);
         }
-        let extra = r.extra(entry);
-        r.consume(consume(entry));
-        let (len, repeat) = match value(entry) {
-            symbol @ 0..16 => (symbol.to_le_bytes()[0], 1),
-            16 if i > 0 => (self.lens[i - 1], 3 + extra),
-            16 => return Err(ErrorKind::CodeLengths.into()),
-            17 => (0, 3 + extra),
-            _ => (0, 11 + extra),
-        };
-        if i + repeat > self.counts.0 + self.counts.1 {
-            return Err(ErrorKind::CodeLengths.into());
-        }
-        Ok((len, repeat))
+        Ok(i)
     }
 
     /// Builds the tables of a dynamic block from its codeword lengths.
@@ -752,27 +787,32 @@ impl Decoder {
     }
 
     /// Decodes the symbols of a block with the copy of the loop for this CPU.
-    fn block(&self, r: &mut Reader<'_>, out: &mut [u8], pos: &mut usize) -> Result<Flow, Refusal> {
+    fn block<const FIXED_CODES: bool>(
+        &self,
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+    ) -> Result<Flow, Refusal> {
         #[cfg(target_arch = "x86_64")]
-        if let Some(flow) = bmi2::block(self, r, out, pos) {
+        if let Some(flow) = bmi2::block::<FIXED_CODES>(self, r, out, pos) {
             return flow;
         }
-        self.symbols(r, out, pos, |r, out, pos, codes| {
-            main::portable(self, r, out, pos, codes)
+        self.symbols::<FIXED_CODES>(r, out, pos, |r, out, pos, codes| {
+            main::portable::<FIXED_CODES>(self, r, out, pos, codes)
         })
     }
 
     /// Decodes the symbols of a block: the copy `main` of the main loop for this CPU while the input and
     /// output are far from their ends, then the checked loops.
     #[inline(always)]
-    fn symbols(
+    fn symbols<const FIXED_CODES: bool>(
         &self,
         r: &mut Reader<'_>,
         out: &mut [u8],
         pos: &mut usize,
         main: impl Fn(&mut Reader<'_>, &mut [u8], &mut usize, Codes<'_>) -> Option<Result<Flow, Refusal>>,
     ) -> Result<Flow, Refusal> {
-        let codes = if self.state == State::Fixed {
+        let codes = if FIXED_CODES {
             Codes {
                 tables: &FIXED,
                 litlen_bits: LITLEN_BITS,
@@ -783,13 +823,14 @@ impl Decoder {
                 litlen_bits: self.litlen_bits,
             }
         };
+        if let Some(stop) = main(r, out, pos, codes) {
+            return stop;
+        }
+        if let Some(stop) = self.fast::<FIXED_CODES>(r, out, pos, codes) {
+            return stop;
+        }
+        // The input and output can only get shorter within this call.
         loop {
-            if let Some(stop) = main(r, out, pos, codes) {
-                return stop;
-            }
-            if let Some(stop) = self.fast(r, out, pos, codes) {
-                return stop;
-            }
             let mark = *r;
             r.refill();
             match codes.symbol(r) {
@@ -825,12 +866,13 @@ impl Decoder {
 
     /// Decodes while [`FAST_INPUT`] bytes of input remain and the output holds the next symbol, as
     /// libdeflate does. Each iteration starts with at least 56 valid bits and the entry of its first
-    /// codeword. It decodes three literals of at most 11 bits, or up to two and then a match of at most
-    /// 20 + 28 bits with a refill between them. It looks up the next entry before it refills and copies,
+    /// codeword. After one literal, four fixed eight-bit literals can share one read. The other paths
+    /// decode three literals or up to two literals followed by a match. A match needs at most 20 + 28 bits
+    /// with a refill between its length and distance. It looks up the next entry before it refills and copies,
     /// so the lookup does not wait for either. A match with [`OVERRUN`] bytes of room after it copies in
     /// passes, and else exactly. `None` means the end of that room, at the start of a symbol.
     #[inline(always)]
-    fn fast(
+    fn fast<const FIXED_CODES: bool>(
         &self,
         r: &mut Reader<'_>,
         out: &mut [u8],
@@ -851,13 +893,25 @@ impl Decoder {
             if b.rest.len() < FAST_INPUT || op > out_end {
                 break None;
             }
-            let literals = &mut out[op..op + 3];
             let mut k = 0;
             while entry & LITERAL != 0 {
                 b.consume_fast(entry);
-                literals[k] = literal(entry);
+                out[op + k] = literal(entry);
                 k += 1;
                 entry = codes.tables.litlen[low(b.buf, litlen_mask)];
+                if FIXED_CODES
+                    && k == 1
+                    && entry & LITERAL != 0
+                    && let Some(bytes) = b.fixed_literals()
+                    && let Some(dst) = out[op + 1..].first_chunk_mut::<4>()
+                {
+                    *dst = bytes;
+                    op += 5;
+                    b.consume_fast(32);
+                    entry = codes.tables.litlen[low(b.buf, litlen_mask)];
+                    b.refill_fast();
+                    continue 'fast;
+                }
                 if k == 3 {
                     op += k;
                     b.refill_fast();
@@ -999,45 +1053,55 @@ impl Decoder {
 mod bmi2 {
     use super::{Codes, Decoder, Flow, Reader, Refusal, main};
 
-    /// Decodes the symbols of a block, or gives `None` if the CPU does not have BMI2.
+    /// Decodes the symbols of a block, or gives `None` if the CPU does not have BMI2 and SSSE3.
     #[inline(always)]
-    pub(super) fn block(
+    pub(super) fn block<const FIXED_CODES: bool>(
         decoder: &Decoder,
         r: &mut Reader<'_>,
         out: &mut [u8],
         pos: &mut usize,
     ) -> Option<Result<Flow, Refusal>> {
-        // The macro of `std` caches its detection. BMI2 implies no other feature.
+        // The macro of `std` caches its detection. The kernel of the main loop also needs SSSE3, which each CPU
+        // with BMI2 has.
         let bmi2 = cfg_select! {
-            feature = "std" => std::arch::is_x86_feature_detected!("bmi2"),
-            _ => cfg!(target_feature = "bmi2"),
+            feature = "std" => {
+                std::arch::is_x86_feature_detected!("bmi2") && std::arch::is_x86_feature_detected!("ssse3")
+            }
+            _ => cfg!(target_feature = "bmi2") && cfg!(target_feature = "ssse3"),
         };
-        // SAFETY: the CPU has BMI2.
-        bmi2.then(|| unsafe { symbols(decoder, r, out, pos) })
+        // SAFETY: the CPU has BMI2 and SSSE3.
+        bmi2.then(|| unsafe { symbols::<FIXED_CODES>(decoder, r, out, pos) })
     }
 
     /// # Safety
-    /// The CPU must support BMI2.
+    /// The CPU must support BMI2 and SSSE3.
     #[target_feature(enable = "bmi2")]
-    fn symbols(decoder: &Decoder, r: &mut Reader<'_>, out: &mut [u8], pos: &mut usize) -> Result<Flow, Refusal> {
-        decoder.symbols(r, out, pos, |r, out, pos, codes| main_loop(decoder, r, out, pos, codes))
+    fn symbols<const FIXED_CODES: bool>(
+        decoder: &Decoder,
+        r: &mut Reader<'_>,
+        out: &mut [u8],
+        pos: &mut usize,
+    ) -> Result<Flow, Refusal> {
+        decoder.symbols::<FIXED_CODES>(r, out, pos, |r, out, pos, codes| {
+            main_loop::<FIXED_CODES>(decoder, r, out, pos, codes)
+        })
     }
 
-    /// The main loop compiled for BMI2, apart from the block loop, so that its registers serve the hot loop.
+    /// The main loop with its kernel, apart from the block loop, so that its registers serve the hot loop.
     ///
     /// # Safety
     ///
-    /// The CPU must support BMI2.
+    /// The CPU must support BMI2 and SSSE3.
     #[target_feature(enable = "bmi2")]
     #[inline(never)]
-    fn main_loop(
+    fn main_loop<const FIXED_CODES: bool>(
         decoder: &Decoder,
         r: &mut Reader<'_>,
         out: &mut [u8],
         pos: &mut usize,
         codes: Codes<'_>,
     ) -> Option<Result<Flow, Refusal>> {
-        main::run(decoder, r, out, pos, codes)
+        main::run::<FIXED_CODES, true>(decoder, r, out, pos, codes)
     }
 }
 
@@ -1050,6 +1114,9 @@ mod bmi2 {
               input and `ROOM` bytes of output left, a length is at most `MATCH_MAX`, and a source starts in the output"
 )]
 mod main {
+    #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+    use core::arch::asm;
+
     use super::{
         Codes, DIST_MAIN_CONSUME_MAX, Decoder, ErrorKind, FAST_INPUT, Flow, LINK, LITERAL, LITLEN_BITS, MATCH_MAX,
         OVERRUN, REPEAT, Reader, Refusal, SPECIAL, consume, literal, low, value,
@@ -1060,21 +1127,21 @@ mod main {
 
     /// The main loop compiled for any CPU, apart from the block loop, so that its registers serve the hot loop.
     #[inline(never)]
-    pub(super) fn portable(
+    pub(super) fn portable<const FIXED_CODES: bool>(
         decoder: &Decoder,
         r: &mut Reader<'_>,
         out: &mut [u8],
         pos: &mut usize,
         codes: Codes<'_>,
     ) -> Option<Result<Flow, Refusal>> {
-        run(decoder, r, out, pos, codes)
+        run::<FIXED_CODES, false>(decoder, r, out, pos, codes)
     }
 
     /// Decodes while [`FAST_INPUT`] bytes of input remain and the output holds [`ROOM`] bytes. The literal and
     /// length table must have [`LITLEN_BITS`] main bits. `None` means the end of that room, at the start of a
-    /// symbol.
+    /// symbol. With `BMI2`, which only a caller on a CPU with BMI2 and SSSE3 sets, x86-64 runs its kernel.
     #[inline(always)]
-    pub(super) fn run(
+    pub(super) fn run<const FIXED_CODES: bool, const BMI2: bool>(
         decoder: &Decoder,
         r: &mut Reader<'_>,
         out: &mut [u8],
@@ -1136,7 +1203,571 @@ mod main {
         }
         refill!();
         let mut entry = litlen[low(b.buf, mask)];
+        // The refill of the kernel, as `refill!` above.
+        #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+        macro_rules! kernel_refill {
+            () => {
+                "   ldr {t2}, [{ip}]
+                    lsl {t2}, {t2}, {n:x}
+                    orr {buf}, {buf}, {t2}
+                    mvn {t3:w}, {n:w}
+                    ubfx {t3:w}, {t3:w}, #3, #3
+                    add {ip}, {ip}, {t3}
+                    orr {n:w}, {n:w}, #56"
+            };
+        }
+        // The exits of a kernel: the end of its room, the end of the block or a symbol that no stream holds, and a
+        // match whose distance needs a check. After that check and its copy, the kernel continues.
+        #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+        macro_rules! kernel_exit {
+            ($exit:expr, $len:expr, $dist:expr, $unit:expr) => {
+                match $exit {
+                    0 => break None,
+                    1 => {
+                        if value(entry) != 0 {
+                            break Some(Err((ErrorKind::Code, bits!())));
+                        }
+                        b.consume_fast(entry);
+                        break Some(Ok(Flow::End));
+                    }
+                    _ => {
+                        let (len, dist, unit) = ($len, $dist, $unit);
+                        let at = op.addr().wrapping_sub(base.addr());
+                        if dist == 0 {
+                            break Some(Err((ErrorKind::Code, bits!() - unit)));
+                        }
+                        if dist as u64 > decoder.total + at as u64 {
+                            break Some(Err((ErrorKind::Distance, bits!() - unit)));
+                        }
+                        // SAFETY: `base` and `out_len` are of `out`, and no other access of `out` is live.
+                        let out = unsafe { core::slice::from_raw_parts_mut(base, out_len) };
+                        advance!(decoder.copy_near(out, at, dist, len));
+                    }
+                }
+            };
+        }
         let stop = 'main: loop {
+            // The kernel replaces the loop for a dynamic code: it runs in the first pass and ends the loop.
+            #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+            if !FIXED_CODES {
+                let stop = loop {
+                    let (exit, len, dist, len_entry, dist_entry): (usize, usize, usize, u32, u32);
+                    // SAFETY: the kernel is the loop below for a dynamic code, with the same accesses. An
+                    // iteration starts with `ip <= in_end` and `op <= out_end`, and it refills at most twice, so
+                    // each read of 8 bytes ends in the input and each store lies in the `ROOM` bytes from `op`.
+                    // A main-table index is masked below the length of its table. A subtable index lies in its
+                    // table, because `table::build` refuses a code whose subtables pass the end of the table. A
+                    // copy reads from `op - dist`, which the distance check keeps at or after `base`.
+                    unsafe {
+                        asm!(
+                            "   .p2align 6",
+                            // An iteration needs `ip <= in_end` and `op <= out_end`.
+                            "2:",
+                            "   cmp {ip}, {in_end}",
+                            "   ccmp {op}, {out_end}, #2, ls",
+                            "   b.hi 90f",
+                            "   tbz {entry:w}, #12, 30f",
+                            // Up to three literals, each looked up before its store.
+                            "   lsr {buf}, {buf}, {entry:x}",
+                            "   sub {n:w}, {n:w}, {entry:w}",
+                            "   lsr {t0:w}, {entry:w}, #16",
+                            "   and {t1}, {buf}, #0x7ff",
+                            "   ldr {entry:w}, [{litlen}, {t1}, lsl #2]",
+                            "   strb {t0:w}, [{op}]",
+                            "   tbnz {entry:w}, #12, 3f",
+                            "   add {op}, {op}, #1",
+                            "   b 30f",
+                            "3:",
+                            "   lsr {buf}, {buf}, {entry:x}",
+                            "   sub {n:w}, {n:w}, {entry:w}",
+                            "   lsr {t0:w}, {entry:w}, #16",
+                            "   and {t1}, {buf}, #0x7ff",
+                            "   ldr {entry:w}, [{litlen}, {t1}, lsl #2]",
+                            "   strb {t0:w}, [{op}, #1]",
+                            "   tbnz {entry:w}, #12, 4f",
+                            "   add {op}, {op}, #2",
+                            "   b 30f",
+                            "4:",
+                            "   lsr {buf}, {buf}, {entry:x}",
+                            "   sub {n:w}, {n:w}, {entry:w}",
+                            "   lsr {t0:w}, {entry:w}, #16",
+                            "   and {t1}, {buf}, #0x7ff",
+                            "   ldr {entry:w}, [{litlen}, {t1}, lsl #2]",
+                            "   strb {t0:w}, [{op}, #2]",
+                            "   add {op}, {op}, #3",
+                            kernel_refill!(),
+                            "   b 2b",
+                            // A link, the end of the block, and a symbol that no stream holds share one test.
+                            "30:",
+                            "   tst {entry:w}, #0xc000",
+                            "   b.ne 7f",
+                            // A length: its extra bits come from the bits before the consume.
+                            "20:",
+                            "   lsl {t0}, {ones}, {entry:x}",
+                            "   bic {t0}, {buf}, {t0}",
+                            "   lsr {buf}, {buf}, {entry:x}",
+                            "   sub {n:w}, {n:w}, {entry:w}",
+                            "   and {t1}, {buf}, #0xff",
+                            "   ldr {dist_entry:w}, [{dist_table}, {t1}, lsl #2]",
+                            "   lsr {t1:w}, {entry:w}, #8",
+                            "   lsr {t0}, {t0}, {t1}",
+                            "   add {len:w}, {t0:w}, {entry:w}, lsr #16",
+                            "   mov {len_entry:w}, {entry:w}",
+                            "   tbnz {dist_entry:w}, #14, 9f",
+                            // Refill unless the distance and the next lookup fit: fewer than 32 valid bits.
+                            "   tst {n:w}, #0xe0",
+                            "   b.ne 21f",
+                            kernel_refill!(),
+                            // A distance. A symbol that no stream holds decodes to distance 0.
+                            "21:",
+                            "   lsl {t0}, {ones}, {dist_entry:x}",
+                            "   bic {t0}, {buf}, {t0}",
+                            "   lsr {buf}, {buf}, {dist_entry:x}",
+                            "   sub {n:w}, {n:w}, {dist_entry:w}",
+                            "   and {t1}, {buf}, #0x7ff",
+                            "   ldr {entry:w}, [{litlen}, {t1}, lsl #2]",
+                            "   lsr {t1:w}, {dist_entry:w}, #8",
+                            "   lsr {t0}, {t0}, {t1}",
+                            "   add {dist:w}, {t0:w}, {dist_entry:w}, lsr #16",
+                            kernel_refill!(),
+                            // One check refuses distance 0 and finds a source behind the start of the call.
+                            "   sub {t0}, {op}, {base}",
+                            "   sub {t1}, {t0}, {dist}",
+                            "   cmp {t1}, {t0}",
+                            "   b.hs 92f",
+                            "   sub {src}, {op}, {dist}",
+                            "   add {end}, {op}, {len}",
+                            "   cmp {dist}, #16",
+                            "   b.lo 6f",
+                            // Each chunk reads only bytes that earlier chunks wrote, because the distance is at
+                            // least 16. A pass writes up to 47 bytes past the match.
+                            "5:",
+                            "   ldr q0, [{src}]",
+                            "   str q0, [{op}]",
+                            "   ldr q0, [{src}, #16]",
+                            "   str q0, [{op}, #16]",
+                            "   ldr q0, [{src}, #32]",
+                            "   str q0, [{op}, #32]",
+                            "   add {src}, {src}, #48",
+                            "   add {op}, {op}, #48",
+                            "   cmp {op}, {end}",
+                            "   b.lo 5b",
+                            "   mov {op}, {end}",
+                            "   b 2b",
+                            // A distance below 16: one 16-byte pattern of its first bytes at each multiple of
+                            // the distance. Row 0 of `SPREAD` holds the step of each distance.
+                            "6:",
+                            "   ldr q0, [{src}]",
+                            "   add {t0}, {spread}, {dist}, lsl #4",
+                            "   ldr q1, [{t0}]",
+                            "   ldrb {t1:w}, [{spread}, {dist}]",
+                            "   tbl v0.16b, {{v0.16b}}, v1.16b",
+                            "   add {t0}, {t1}, {t1}, lsl #1",
+                            "   add {src}, {t1}, {t1}",
+                            "13:",
+                            "   str q0, [{op}]",
+                            "   str q0, [{op}, {t1}]",
+                            "   str q0, [{op}, {src}]",
+                            "   add {op}, {op}, {t0}",
+                            "   cmp {op}, {end}",
+                            "   b.lo 13b",
+                            "   mov {op}, {end}",
+                            "   b 2b",
+                            // A link: the subtable entry holds the whole codeword, so the lookup consumes
+                            // nothing. The end of the block and a symbol that no stream holds exit unconsumed.
+                            "7:",
+                            "   tbz {entry:w}, #14, 91f",
+                            "   lsr {t0}, {buf}, {entry:x}",
+                            "   lsr {t1:w}, {entry:w}, #8",
+                            "   lsl {t1}, {ones}, {t1}",
+                            "   bic {t0}, {t0}, {t1}",
+                            "   add {t0:w}, {t0:w}, {entry:w}, lsr #16",
+                            "   ldr {entry:w}, [{litlen}, {t0}, lsl #2]",
+                            "   tbz {entry:w}, #12, 8f",
+                            "   lsr {buf}, {buf}, {entry:x}",
+                            "   sub {n:w}, {n:w}, {entry:w}",
+                            "   lsr {t0:w}, {entry:w}, #16",
+                            "   and {t1}, {buf}, #0x7ff",
+                            "   ldr {entry:w}, [{litlen}, {t1}, lsl #2]",
+                            "   strb {t0:w}, [{op}]",
+                            "   add {op}, {op}, #1",
+                            kernel_refill!(),
+                            "   b 2b",
+                            "8:",
+                            "   tbnz {entry:w}, #15, 91f",
+                            "   b 20b",
+                            // A distance link refills first, as the loop below does.
+                            "9:",
+                            kernel_refill!(),
+                            "   lsr {t0}, {buf}, {dist_entry:x}",
+                            "   lsr {t1:w}, {dist_entry:w}, #8",
+                            "   lsl {t1}, {ones}, {t1}",
+                            "   bic {t0}, {t0}, {t1}",
+                            "   add {t0:w}, {t0:w}, {dist_entry:w}, lsr #16",
+                            "   ldr {dist_entry:w}, [{dist_table}, {t0}, lsl #2]",
+                            "   b 21b",
+                            "90:",
+                            "   mov {exit}, #0",
+                            "   b 99f",
+                            "91:",
+                            "   mov {exit}, #1",
+                            "   b 99f",
+                            "92:",
+                            "   mov {exit}, #2",
+                            "99:",
+                            buf = inout(reg) b.buf,
+                            n = inout(reg) b.n,
+                            ip = inout(reg) ip,
+                            op = inout(reg) op,
+                            entry = inout(reg) entry,
+                            in_end = in(reg) in_end,
+                            out_end = in(reg) out_end,
+                            base = in(reg) base,
+                            litlen = in(reg) litlen.as_ptr(),
+                            dist_table = in(reg) dist_table.as_ptr(),
+                            spread = in(reg) super::SPREAD.as_ptr(),
+                            ones = in(reg) u64::MAX,
+                            exit = out(reg) exit,
+                            len = out(reg) len,
+                            dist = out(reg) dist,
+                            len_entry = out(reg) len_entry,
+                            dist_entry = out(reg) dist_entry,
+                            t0 = out(reg) _,
+                            t1 = out(reg) _,
+                            t2 = out(reg) _,
+                            t3 = out(reg) _,
+                            src = out(reg) _,
+                            end = out(reg) _,
+                            out("v0") _,
+                            out("v1") _,
+                            options(nostack),
+                        );
+                    }
+                    kernel_exit!(exit, len, dist, (consume(len_entry) + consume(dist_entry)) as usize);
+                };
+                break 'main stop;
+            }
+            // The kernel of x86-64. It keeps the values that it reads least in `Context`.
+            #[cfg(target_arch = "x86_64")]
+            if BMI2 {
+                // The fields at the offsets of the kernel template: 0, 8, 16, 24, 32, 40, and 44.
+                #[repr(C)]
+                struct Context {
+                    in_end: *const u8,
+                    out_end: *const u8,
+                    base: *const u8,
+                    dist_table: *const u32,
+                    spread: *const u8,
+                    len_entry: u32,
+                    /// The literal pairs of a fixed code that skip the four-literal group.
+                    skip: u32,
+                }
+                let mut context = Context {
+                    in_end,
+                    out_end: out_end.cast_const(),
+                    base: base.cast_const(),
+                    dist_table: dist_table.as_ptr(),
+                    spread: super::SPREAD.as_ptr().cast(),
+                    len_entry: 0,
+                    skip: 0,
+                };
+                // The refill of the kernel, as `refill!` above.
+                macro_rules! x86_refill {
+                    () => {
+                        "   mov {t1}, qword ptr [{ip}]
+                            shlx {t1}, {t1}, {n:r}
+                            or {buf}, {t1}
+                            mov {t1:e}, {n:e}
+                            not {t1:e}
+                            shr {t1:e}, 3
+                            and {t1:e}, 7
+                            add {ip}, {t1}
+                            or {n:e}, 56"
+                    };
+                }
+                // After one literal of a fixed code, the four eight-bit literals of `fixed_literals` in one read. A
+                // refusal whose first codeword starts with 11, a literal from 144, skips the group for the next
+                // `SKIP` literal pairs: binary input refuses most groups, and text accepts them.
+                macro_rules! x86_group {
+                    () => {
+                        concat!(
+                            "   cmp dword ptr [{context} + 44], 0
+                            jne 34f
+                            mov {t0:e}, {buf:e}
+                            mov {t1:e}, {t0:e}
+                            shr {t1:e}, 1
+                            mov {t2:e}, {t0:e}
+                            and {t2:e}, {t1:e}
+                            or {t1:e}, {t0:e}
+                            mov {len:e}, {t2:e}
+                            shr {len:e}, 2
+                            or {t1:e}, {len:e}
+                            not {t1:e}
+                            or {t1:e}, {t2:e}
+                            test {t1:e}, 0x01010101
+                            jnz 33f
+                            mov {t1:e}, {t0:e}
+                            shr {t1:e}, 1
+                            and {t1:e}, 0x55555555
+                            and {t0:e}, 0x55555555
+                            add {t0:e}, {t0:e}
+                            or {t0:e}, {t1:e}
+                            mov {t1:e}, {t0:e}
+                            shr {t1:e}, 2
+                            and {t1:e}, 0x33333333
+                            and {t0:e}, 0x33333333
+                            shl {t0:e}, 2
+                            or {t0:e}, {t1:e}
+                            mov {t1:e}, {t0:e}
+                            shr {t1:e}, 4
+                            and {t1:e}, 0x0f0f0f0f
+                            and {t0:e}, 0x0f0f0f0f
+                            shl {t0:e}, 4
+                            or {t0:e}, {t1:e}
+                            sub {t0:e}, 0x30303030
+                            mov dword ptr [{op} + 1], {t0:e}
+                            add {op}, 5
+                            shr {buf}, 32
+                            sub {n:e}, 32
+                            mov {t1:e}, {buf:e}
+                            and {t1:e}, 0x7ff
+                            mov {entry:e}, dword ptr [{litlen} + 4*{t1}]
+",
+                            x86_refill!(),
+                            "
+                            jmp 2b
+                        33:
+                            test {t2:e}, 1
+                            jz 35f
+                            mov dword ptr [{context} + 44], 128
+                            jmp 35f
+                        34:
+                            sub dword ptr [{context} + 44], 1
+                        35:"
+                        )
+                    };
+                }
+                macro_rules! x86_kernel {
+                    ($exit:ident, $len:ident, $dist:ident, $dist_entry:ident $(, $group:expr)*) => {
+                            asm!(
+                                "   .p2align 6",
+                                "2:",
+                                "   cmp {ip}, qword ptr [{context}]",
+                                "   ja 90f",
+                                "   cmp {op}, qword ptr [{context} + 8]",
+                                "   ja 90f",
+                                "   test {entry:e}, 0x1000",
+                                "   jz 30f",
+                                "   shrx {buf}, {buf}, {entry:r}",
+                                "   sub {n:e}, {entry:e}",
+                                "   mov {t0:e}, {entry:e}",
+                                "   shr {t0:e}, 16",
+                                "   mov {t1:e}, {buf:e}",
+                                "   and {t1:e}, 0x7ff",
+                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
+                                "   mov byte ptr [{op}], {t0:l}",
+                                "   test {entry:e}, 0x1000",
+                                "   jnz 3f",
+                                "   add {op}, 1",
+                                "   jmp 30f",
+                                "3:",
+                                $($group,)*
+                                "   shrx {buf}, {buf}, {entry:r}",
+                                "   sub {n:e}, {entry:e}",
+                                "   mov {t0:e}, {entry:e}",
+                                "   shr {t0:e}, 16",
+                                "   mov {t1:e}, {buf:e}",
+                                "   and {t1:e}, 0x7ff",
+                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
+                                "   mov byte ptr [{op} + 1], {t0:l}",
+                                "   test {entry:e}, 0x1000",
+                                "   jnz 4f",
+                                "   add {op}, 2",
+                                "   jmp 30f",
+                                "4:",
+                                "   shrx {buf}, {buf}, {entry:r}",
+                                "   sub {n:e}, {entry:e}",
+                                "   mov {t0:e}, {entry:e}",
+                                "   shr {t0:e}, 16",
+                                "   mov {t1:e}, {buf:e}",
+                                "   and {t1:e}, 0x7ff",
+                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
+                                "   mov byte ptr [{op} + 2], {t0:l}",
+                                "   add {op}, 3",
+                                x86_refill!(),
+                                "   jmp 2b",
+                                "30:",
+                                "   test {entry:e}, 0xc000",
+                                "   jnz 7f",
+                                "20:",
+                                "   bzhi {t0}, {buf}, {entry:r}",
+                                "   shrx {buf}, {buf}, {entry:r}",
+                                "   sub {n:e}, {entry:e}",
+                                "   mov {t1:e}, {buf:e}",
+                                "   and {t1:e}, 0xff",
+                                "   mov {t2}, qword ptr [{context} + 24]",
+                                "   mov {dist_entry:e}, dword ptr [{t2} + 4*{t1}]",
+                                "   mov dword ptr [{context} + 40], {entry:e}",
+                                "   mov {t1:e}, {entry:e}",
+                                "   shr {t1:e}, 8",
+                                "   shrx {t0}, {t0}, {t1:r}",
+                                "   mov {len:e}, {entry:e}",
+                                "   shr {len:e}, 16",
+                                "   add {len}, {t0}",
+                                "   test {dist_entry:e}, 0x4000",
+                                "   jnz 9f",
+                                "   test {n:e}, 0xe0",
+                                "   jnz 21f",
+                                x86_refill!(),
+                                "21:",
+                                "   bzhi {t0}, {buf}, {dist_entry:r}",
+                                "   shrx {buf}, {buf}, {dist_entry:r}",
+                                "   sub {n:e}, {dist_entry:e}",
+                                "   mov {t1:e}, {buf:e}",
+                                "   and {t1:e}, 0x7ff",
+                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
+                                "   mov {t1:e}, {dist_entry:e}",
+                                "   shr {t1:e}, 8",
+                                "   shrx {t0}, {t0}, {t1:r}",
+                                "   mov {dist:e}, {dist_entry:e}",
+                                "   shr {dist:e}, 16",
+                                "   add {dist}, {t0}",
+                                x86_refill!(),
+                                // One check refuses distance 0 and finds a source behind the start of the call:
+                                // `dist - 1 >= at` without a sign.
+                                "   mov {t0}, {op}",
+                                "   sub {t0}, qword ptr [{context} + 16]",
+                                "   lea {t1}, [{dist} - 1]",
+                                "   cmp {t1}, {t0}",
+                                "   jae 92f",
+                                "   mov {t1}, {op}",
+                                "   sub {t1}, {dist}",
+                                "   lea {t2}, [{op} + {len}]",
+                                "   cmp {dist}, 16",
+                                "   jb 6f",
+                                "5:",
+                                "   movdqu xmm0, xmmword ptr [{t1}]",
+                                "   movdqu xmmword ptr [{op}], xmm0",
+                                "   movdqu xmm0, xmmword ptr [{t1} + 16]",
+                                "   movdqu xmmword ptr [{op} + 16], xmm0",
+                                "   movdqu xmm0, xmmword ptr [{t1} + 32]",
+                                "   movdqu xmmword ptr [{op} + 32], xmm0",
+                                "   add {t1}, 48",
+                                "   add {op}, 48",
+                                "   cmp {op}, {t2}",
+                                "   jb 5b",
+                                "   mov {op}, {t2}",
+                                "   jmp 2b",
+                                "6:",
+                                "   movdqu xmm0, xmmword ptr [{t1}]",
+                                "   mov {t0}, qword ptr [{context} + 32]",
+                                "   mov {len}, {dist}",
+                                "   shl {len}, 4",
+                                "   movdqu xmm1, xmmword ptr [{t0} + {len}]",
+                                "   pshufb xmm0, xmm1",
+                                "   movzx {len:e}, byte ptr [{t0} + {dist}]",
+                                "   lea {dist}, [{len} + 2*{len}]",
+                                "13:",
+                                "   movdqu xmmword ptr [{op}], xmm0",
+                                "   movdqu xmmword ptr [{op} + {len}], xmm0",
+                                "   movdqu xmmword ptr [{op} + 2*{len}], xmm0",
+                                "   add {op}, {dist}",
+                                "   cmp {op}, {t2}",
+                                "   jb 13b",
+                                "   mov {op}, {t2}",
+                                "   jmp 2b",
+                                "7:",
+                                "   test {entry:e}, 0x4000",
+                                "   jz 91f",
+                                "   shrx {t0}, {buf}, {entry:r}",
+                                "   mov {t1:e}, {entry:e}",
+                                "   shr {t1:e}, 8",
+                                "   and {t1:e}, 0xf",
+                                "   bzhi {t0}, {t0}, {t1:r}",
+                                "   mov {t1:e}, {entry:e}",
+                                "   shr {t1:e}, 16",
+                                "   add {t0}, {t1}",
+                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t0}]",
+                                "   test {entry:e}, 0x1000",
+                                "   jz 8f",
+                                "   shrx {buf}, {buf}, {entry:r}",
+                                "   sub {n:e}, {entry:e}",
+                                "   mov {t0:e}, {entry:e}",
+                                "   shr {t0:e}, 16",
+                                "   mov {t1:e}, {buf:e}",
+                                "   and {t1:e}, 0x7ff",
+                                "   mov {entry:e}, dword ptr [{litlen} + 4*{t1}]",
+                                "   mov byte ptr [{op}], {t0:l}",
+                                "   add {op}, 1",
+                                x86_refill!(),
+                                "   jmp 2b",
+                                "8:",
+                                "   test {entry:e}, 0x8000",
+                                "   jnz 91f",
+                                "   jmp 20b",
+                                "9:",
+                                x86_refill!(),
+                                "   shrx {t0}, {buf}, {dist_entry:r}",
+                                "   mov {t1:e}, {dist_entry:e}",
+                                "   shr {t1:e}, 8",
+                                "   and {t1:e}, 0xf",
+                                "   bzhi {t0}, {t0}, {t1:r}",
+                                "   mov {t1:e}, {dist_entry:e}",
+                                "   shr {t1:e}, 16",
+                                "   add {t0}, {t1}",
+                                "   mov {t2}, qword ptr [{context} + 24]",
+                                "   mov {dist_entry:e}, dword ptr [{t2} + 4*{t0}]",
+                                "   jmp 21b",
+                                "90:",
+                                "   mov {t0:e}, 0",
+                                "   jmp 99f",
+                                "91:",
+                                "   mov {t0:e}, 1",
+                                "   jmp 99f",
+                                "92:",
+                                "   mov {t0:e}, 2",
+                                "99:",
+                                buf = inout(reg) b.buf,
+                                n = inout(reg) b.n,
+                                ip = inout(reg) ip,
+                                op = inout(reg) op,
+                                entry = inout(reg) entry,
+                                litlen = in(reg) litlen.as_ptr(),
+                                context = in(reg) &raw mut context,
+                                t0 = out(reg) $exit,
+                                t1 = out(reg) _,
+                                t2 = out(reg) _,
+                                len = out(reg) $len,
+                                dist = out(reg) $dist,
+                                dist_entry = out(reg) $dist_entry,
+                                out("xmm0") _,
+                                out("xmm1") _,
+                                options(nostack),
+                            )
+
+                    };
+                }
+                let stop = loop {
+                    let (exit, len, dist, dist_entry): (usize, usize, usize, u32);
+                    // SAFETY: the kernel is the loop below, with the same accesses, as the AArch64 kernel above.
+                    // The CPU has BMI2 and SSSE3, as `BMI2` states. The fields of `context` are at the offsets
+                    // that the template reads, and the kernel writes only `len_entry` and `skip` of them.
+                    unsafe {
+                        if FIXED_CODES {
+                            x86_kernel!(exit, len, dist, dist_entry, x86_group!());
+                        } else {
+                            x86_kernel!(exit, len, dist, dist_entry);
+                        }
+                    }
+                    kernel_exit!(
+                        exit,
+                        len,
+                        dist,
+                        (consume(context.len_entry) + consume(dist_entry)) as usize
+                    );
+                };
+                break 'main stop;
+            }
             if ip > in_end || op > out_end {
                 break None;
             }
@@ -1147,6 +1778,15 @@ mod main {
                 if entry & LITERAL == 0 {
                     advance!(1);
                 } else {
+                    if FIXED_CODES && let Some(bytes) = b.fixed_literals() {
+                        // SAFETY: bytes one through four are within the ROOM bytes of this iteration.
+                        unsafe { op.add(1).cast::<[u8; 4]>().write(bytes) };
+                        advance!(5);
+                        b.consume_fast(32);
+                        entry = litlen[low(b.buf, mask)];
+                        refill!();
+                        continue;
+                    }
                     b.consume_fast(entry);
                     store!(1, entry);
                     entry = litlen[low(b.buf, mask)];
@@ -1339,6 +1979,25 @@ const REPEAT: [(u128, u8); 16] = {
             at += dist;
         }
         table[dist].1 = (16 - 16 % dist) as u8;
+        dist += 1;
+    }
+    table
+};
+
+/// For each distance below 16, the `tbl` or `pshufb` indexes that repeat its first bytes over 16 bytes. Row 0, which no
+/// distance uses, holds the step of each distance from [`REPEAT`].
+#[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
+#[expect(clippy::cast_possible_truncation, reason = "an index below 16 fits u8")]
+static SPREAD: [[u8; 16]; 16] = {
+    let mut table = [[0; 16]; 16];
+    let mut dist = 1;
+    while dist < 16 {
+        let mut at = 0;
+        while at < 16 {
+            table[dist][at] = (at % dist) as u8;
+            at += 1;
+        }
+        table[0][dist] = REPEAT[dist].1;
         dist += 1;
     }
     table

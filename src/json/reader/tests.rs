@@ -751,6 +751,10 @@ fn a_duplicate_comes_before_a_later_error_in_a_large_object() {
     let twin = |document: &str| document.match_indices("\"k2\"").nth(1).map_or(0, |(at, _)| at);
     let cases = [
         format!("{{{}}}", members(20, 17, 18, "tru")),
+        format!(
+            "{{{}}}",
+            members(20, 17, 18, &format!("{{{}}}", members(20, 17, 18, "0")))
+        ),
         format!("{{{}}}", members(20, 17, 18, r#"{"x":[1,tru]}"#)),
         format!("[{{\"a\":{{{}}}}}]", members(20, 17, 18, "tru")),
         format!("{{{}", members(20, 17, 18, "0")),
@@ -814,6 +818,54 @@ fn keys_that_share_their_start_middle_and_end_refuse_each_duplicate() {
 }
 
 #[test]
+fn colliding_keys_report_the_first_decoded_repeat_in_source_order() {
+    let prefix = "a".repeat(256);
+    let key = |index, face| format!(r#"{prefix}{face}\u0000\"{index:02}tail"#);
+    let mut keys: Vec<_> = (0..32).map(|i| key(i, "😀")).collect();
+    keys.extend([key(7, r"\ud83d\ude01"), String::new()]);
+    let verify = |keys: &[String], tail, expected| {
+        let document = object_of(keys, tail);
+        let input = document.as_bytes();
+        let slots = keys.len() + 1;
+        for profile in PROFILES {
+            assert_eq!(check(input, &WIDE, profile, slots), expected);
+            assert_eq!(
+                read_each(input, &WIDE, profile, slots, |reader| reader.value().skip()),
+                expected
+            );
+        }
+        document.len()
+    };
+    let at = verify(&keys, "", Ok(()));
+    keys.extend([key(31, r"\ud83d\ude00"), key(0, "😀"), key(31, "😀"), String::new()]);
+    for tail in ["", r#","x":tru"#] {
+        verify(&keys, tail, error(ErrorKind::Duplicate, at));
+    }
+}
+
+#[test]
+fn colliding_keys_keep_each_byte_after_the_last_escape() {
+    // The first unequal scalar has different UTF-8 widths. Each group must retain its own length.
+    for n in 16..24 {
+        let mut keys = Vec::new();
+        for prefix in [r"\u0061aaa", r"\u00e9aa", r"\ud83d\ude00"] {
+            for at in 0..n {
+                keys.push(format!("head{prefix}{}y{}tail", "x".repeat(at), "x".repeat(n - at - 1)));
+            }
+        }
+        let document = object_of(&keys, "");
+        let duplicate = object_of(&keys, &format!(r#","head😀y{}tail":0"#, "x".repeat(n - 1)));
+        for profile in PROFILES {
+            assert_eq!(check(document.as_bytes(), &WIDE, profile, keys.len() + 1), Ok(()));
+            assert_eq!(
+                check(duplicate.as_bytes(), &WIDE, profile, keys.len() + 2),
+                error(ErrorKind::Duplicate, document.len())
+            );
+        }
+    }
+}
+
+#[test]
 fn keys_compare_after_unescape() {
     let pairs = [
         (r#""alg""#, r#""\u0061lg""#),
@@ -822,6 +874,7 @@ fn keys_compare_after_unescape() {
         (r#""\/""#, r#""/""#),
         ("\"\u{1f600}\"", r#""\ud83d\ude00""#),
         (r#""\n""#, r#""\u000A""#),
+        (r#""ab😀é中xyz""#, r#""ab\ud83d\ude00\u00e9\u4e2dxyz""#),
     ];
     for (first, second) in pairs {
         for filler in [0, 15] {
@@ -862,7 +915,12 @@ fn keys_compare_after_unescape() {
             }
         }
     }
-    for distinct in [r#"{"alg":1,"alh":2}"#, r#"{"a":1,"aa":2}"#, r#"{"é":1,"e":2}"#] {
+    for distinct in [
+        r#"{"alg":1,"alh":2}"#,
+        r#"{"a":1,"aa":2}"#,
+        r#"{"é":1,"e":2}"#,
+        r#"{"read_time":1,"r\u0065al_time":2}"#,
+    ] {
         assert_eq!(
             check(distinct.as_bytes(), &WIDE, Profile::Rfc8259, 4),
             Ok(()),

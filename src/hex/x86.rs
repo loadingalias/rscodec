@@ -49,17 +49,16 @@ pub(super) mod sse2 {
     /// The CPU must support SSE2.
     #[target_feature(enable = "sse2")]
     fn join(first: __m128i, second: __m128i) -> __m128i {
-        let low = _mm_set1_epi16(0x00ff);
-        let hi = _mm_packus_epi16(_mm_and_si128(first, low), _mm_and_si128(second, low));
-        let lo = _mm_packus_epi16(_mm_srli_epi16(first, 8), _mm_srli_epi16(second, 8));
-        _mm_or_si128(_mm_slli_epi16(hi, 4), lo)
+        // Each word holds two digits. Move the first digit above the second, then pack once.
+        let join = |pair| _mm_srli_epi16(_mm_or_si128(pair, _mm_slli_epi16(pair, 12)), 8);
+        _mm_packus_epi16(join(first), join(second))
     }
 
     #[inline(always)]
     /// # Safety
     /// The CPU must support SSE2.
     #[target_feature(enable = "sse2")]
-    pub(in super::super) fn decode(class: impl Class, text: &[u8], out: &mut [u8]) -> bool {
+    pub(in super::super) fn decode(text: &[u8], out: &mut [u8]) -> bool {
         let mut values = _mm_setzero_si128();
         if text.len() >= 32 {
             overlapping::<32, 16>(text, out, |src, dst| {
@@ -67,26 +66,12 @@ pub(super) mod sse2 {
                 values = _mm_or_si128(values, _mm_or_si128(first, second));
                 store16::<0, _>(dst, join(first, second));
             });
-        } else if text.len() >= 16 {
+        } else {
             overlapping::<16, 8>(text, out, |src, dst| {
                 let chars = nibbles(load16::<0, _>(src));
                 values = _mm_or_si128(values, chars);
                 store_low(dst, join(chars, chars));
             });
-        } else {
-            short_blocks::<32, 16>(
-                class,
-                text,
-                out,
-                32,
-                b'0',
-                |len| len / 2,
-                |src, dst| {
-                    let (first, second) = (nibbles(load16::<0, _>(src)), nibbles(load16::<16, _>(src)));
-                    values = _mm_or_si128(values, _mm_or_si128(first, second));
-                    store16::<0, _>(dst, join(first, second));
-                },
-            );
         }
         digits_only(values)
     }

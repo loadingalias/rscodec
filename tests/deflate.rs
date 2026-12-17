@@ -74,6 +74,22 @@ fn known_streams_of_rfc_1951_and_zlib_decode_to_their_bytes() {
 }
 
 #[test]
+fn fixed_literals_keep_their_value_across_eight_and_nine_bit_codes() {
+    // RFC 1951 fixed codewords in wire order. Symbols 143 and 144 have different widths.
+    let stream = [
+        99, 96, 100, 98, 238, 159, 208, 223, 215, 219, 243, 191, 161, 190, 174, 150, 129, 129, 145, 137, 185, 127, 66,
+        127, 95, 111, 207, 255, 134, 250, 186, 90, 6, 0,
+    ];
+    let expected = [0, 1, 2, 3, 143, 144, 143, 142, 141, 140, 255, 128, 127, 126, 125, 0].repeat(2);
+    for capacity in [expected.len(), 512] {
+        assert_eq!(decode_once(&stream, capacity).unwrap(), expected);
+    }
+    for window in [1, 3, 4, 5, 15, 31] {
+        assert_eq!(decode_session(&stream, stream.len(), window).unwrap(), expected);
+    }
+}
+
+#[test]
 fn each_malformed_stream_gives_its_kind_at_the_offset_of_its_unit() {
     let refusal = |stream: &[u8]| {
         let error = Decoder::new()
@@ -100,6 +116,17 @@ fn each_malformed_stream_gives_its_kind_at_the_offset_of_its_unit() {
         refusal(&[0x05, 0x00, 0x00, 0x00, 0x00, 0x00]),
         (ErrorKind::CodeLengths, 3)
     );
+    // Two runs of 138 zeros exceed the 258 lengths. The second repeat starts at bit 37 and ends in the next input.
+    let stream = [0x05, 0x00, 0x80, 0xe4, 0xff, 0x1f];
+    let mut decoder = Decoder::new();
+    let prefix = decoder
+        .decode(&stream[..5], &mut [])
+        .expect("the repeat needs its last bits");
+    assert_eq!((prefix.status, prefix.read, prefix.written), (Status::Input, 5, 0));
+    let error = decoder
+        .decode(&stream[5..], &mut [])
+        .expect_err("the repeat exceeds the alphabet");
+    assert_eq!((error.kind(), error.offset()), (ErrorKind::CodeLengths, 4));
     // A refusal stays until reset.
     let mut decoder = Decoder::new();
     let first = decoder.decode(&[0x07], &mut [0; 8]);
@@ -109,6 +136,144 @@ fn each_malformed_stream_gives_its_kind_at_the_offset_of_its_unit() {
         decoder.decode(&[0x03, 0x00], &mut [0; 8]).map(|p| p.status),
         Ok(Status::Done)
     );
+}
+
+/// A stream written bit by bit, first bit lowest, as RFC 1951 §3.1.1 packs it.
+struct Bits {
+    bytes: Vec<u8>,
+    at: usize,
+}
+
+impl Bits {
+    /// Writes the `len` low bits of `value`, lowest first, as a header field or extra bits.
+    fn put(&mut self, value: u32, len: u32) {
+        for i in 0..len {
+            if self.at.is_multiple_of(8) {
+                self.bytes.push(0);
+            }
+            let byte = self.bytes.last_mut().expect("a byte holds the bit");
+            *byte |= u8::from((value >> i) & 1 == 1) << (self.at % 8);
+            self.at += 1;
+        }
+    }
+
+    /// Writes a codeword of `len` bits, its highest bit first.
+    fn code(&mut self, code: u32, len: u32) {
+        for i in (0..len).rev() {
+            self.put(code >> i, 1);
+        }
+    }
+}
+
+#[test]
+fn a_long_match_after_two_literals_keeps_the_distance_and_the_next_code() {
+    // A stored block fills the window. The match starts two bytes into the next block, at distance 32 KiB.
+    let history = (0..=u8::MAX).collect::<Vec<_>>().repeat(128);
+    let mut expected = history.clone();
+    expected.extend([10, 10]);
+    expected.extend_from_slice(&history[2..259]);
+    expected.extend([10; 16]);
+
+    for distance_bits in [8, 15] {
+        let mut bytes = vec![0, 0, 0x80, 0xff, 0x7f];
+        bytes.extend_from_slice(&history);
+        let mut bits = Bits {
+            at: bytes.len() * 8,
+            bytes,
+        };
+        // RFC 1951 §3.2.7. A final dynamic block uses four-bit codes for lengths 0 through 15.
+        bits.put(5, 3);
+        bits.put(285 - 257, 5);
+        bits.put(30 - 1, 5);
+        bits.put(19 - 4, 4);
+        for i in 0..19 {
+            bits.put(if i < 3 { 0 } else { 4 }, 3);
+        }
+        // Each tree has one code of each shorter length and two codes of the maximum length.
+        for (first, last, width) in [(256, 284, 15), (28, 29, distance_bits)] {
+            for symbol in 0..=last {
+                let len = if symbol == first || symbol == last {
+                    width
+                } else if symbol < width - 1 {
+                    symbol + 1
+                } else {
+                    0
+                };
+                bits.code(len, 4);
+            }
+        }
+        // Two 11-bit literals, length 257 (15 + 5 bits), and distance 32768 (8 or 15 + 13 bits).
+        // The main table needs 63 bits before the next lookup. The distance subtable needs 70.
+        bits.code(0x7fe, 11);
+        bits.code(0x7fe, 11);
+        bits.code(0x7fff, 15);
+        bits.put(30, 5);
+        bits.code((1 << distance_bits) - 1, distance_bits);
+        bits.put(8191, 13);
+        // Leave room for the main loop to read both words.
+        for _ in 0..16 {
+            bits.code(0x7fe, 11);
+        }
+        bits.code(0x7ffe, 15);
+        let output = decode_once(&bits.bytes, history.len() + 512).unwrap();
+        assert_eq!(output, expected, "{distance_bits}-bit distance code");
+    }
+}
+
+#[test]
+fn a_distance_that_no_stream_holds_is_refused_in_the_main_loop() {
+    // Each stream has three literals and then a match of length 3 whose distance codeword means no distance. The
+    // output and the 64 bytes after the match give the main loop room for the match. zlib refuses both streams.
+    let refusal = |bits: Bits| {
+        let mut stream = bits.bytes;
+        stream.extend([0; 64]);
+        let error = Decoder::new()
+            .decode(&stream, &mut [0; 4096])
+            .expect_err("the stream holds a distance codeword that means no distance");
+        (error.kind(), error.offset())
+    };
+    // A dynamic block, RFC 1951 §3.2.7: 258 literal and length codes and 1 distance code. Literals 0 to 253 have
+    // 8-bit codewords, and symbols 254 to 257 have 9-bit codewords from 508. Distance symbol 0 has the one 1-bit
+    // codeword 0 that RFC 1951 allows, so codeword 1 means no distance. The code-length codewords are 00, 01, 10,
+    // and 11 for lengths 0, 1, 8, and 9.
+    let mut bits = Bits {
+        bytes: Vec::new(),
+        at: 0,
+    };
+    bits.put(1, 1);
+    bits.put(2, 2);
+    bits.put(258 - 257, 5);
+    bits.put(1 - 1, 5);
+    bits.put(18 - 4, 4);
+    for symbol in [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1] {
+        bits.put(if matches!(symbol, 0 | 1 | 8 | 9) { 2 } else { 0 }, 3);
+    }
+    for symbol in 0..258 {
+        bits.code(if symbol < 254 { 2 } else { 3 }, 2);
+    }
+    bits.code(1, 2);
+    for _ in 0..3 {
+        bits.code(u32::from(b'a'), 8);
+    }
+    let unit = bits.at / 8;
+    bits.code(508 + (257 - 254), 9);
+    bits.code(1, 1);
+    assert_eq!(refusal(bits), (ErrorKind::Code, unit as u64));
+    // A fixed block, RFC 1951 §3.2.6: literal `a` is codeword 0x30 + 0x61, length symbol 257 is codeword 1 of 7
+    // bits, and distance symbol 30 is its own 5-bit codeword.
+    let mut bits = Bits {
+        bytes: Vec::new(),
+        at: 0,
+    };
+    bits.put(1, 1);
+    bits.put(1, 2);
+    for _ in 0..3 {
+        bits.code(0x30 + u32::from(b'a'), 8);
+    }
+    let unit = bits.at / 8;
+    bits.code(1, 7);
+    bits.code(30, 5);
+    assert_eq!(refusal(bits), (ErrorKind::Code, unit as u64));
 }
 
 #[test]
@@ -214,10 +379,17 @@ fn far(len: usize, period: usize) -> Vec<u8> {
 /// The levels of rsnetwork N611.
 const LEVELS: [Level; 3] = [Level::L1, Level::L6, Level::L9];
 
+fn boxed_encoder(level: Level) -> Box<Encoder> {
+    cfg_select! {
+        feature = "std" => Encoder::in_box(Box::new_uninit(), level),
+        _ => Box::new(Encoder::new(level)),
+    }
+}
+
 /// Encodes `input` in one call into an output of the bound.
 fn encode_once(level: Level, input: &[u8]) -> Vec<u8> {
     let mut out = vec![0; Encoder::bound(input.len())];
-    let mut encoder = Box::new(Encoder::new(level));
+    let mut encoder = boxed_encoder(level);
     let progress = encoder.encode(input, &mut out, Flush::Finish);
     assert_eq!(
         (progress.read, progress.status),
@@ -270,7 +442,7 @@ fn each_split_of_the_input_and_the_output_gives_the_bytes_of_one_call() {
     for input in [words(9000, 18), words(6000, 20), mixed()] {
         for level in LEVELS {
             let once = encode_once(level, &input);
-            let mut encoder = Box::new(Encoder::new(level));
+            let mut encoder = boxed_encoder(level);
             for (piece, window) in [(1, 4096), (13, 7), (4096, 4096), (70_000, 1), (input.len(), 3)] {
                 encoder.reset(level);
                 let session = encode_session(&mut encoder, &input, piece, window);
@@ -290,7 +462,7 @@ fn each_output_size_gives_the_bytes_of_one_call() {
     input.extend(random(500, 14));
     for level in LEVELS {
         let once = encode_once(level, &input);
-        let mut encoder = Box::new(Encoder::new(level));
+        let mut encoder = boxed_encoder(level);
         for window in 1..=64 {
             encoder.reset(level);
             let session = encode_session(&mut encoder, &input, input.len(), window);
@@ -308,17 +480,93 @@ fn each_output_size_gives_the_bytes_of_one_call() {
 }
 
 #[test]
+fn a_full_length_match_after_a_literal_keeps_its_last_byte_across_input_splits() {
+    // At byte 4096 a three-byte copy competes with a 258-byte copy one byte later.
+    let mut input = random(4096, 23);
+    input.copy_within(0..2, 4065);
+    input[4067] = !input[2];
+    input.push(input[4064]);
+    input.extend_from_within(..258);
+    input.resize(16_384, 0);
+
+    for level in [Level::L6, Level::L9] {
+        let once = encode_once(level, &input);
+        // A one-byte feed stops the parser between the two positions.
+        let fragmented = encode_session(&mut boxed_encoder(level), &input, 1, 257);
+        assert!(fragmented == once, "{level:?}");
+        assert!(decode_once(&fragmented, input.len()).unwrap() == input);
+    }
+}
+
+#[test]
+fn a_longer_match_outside_the_window_cannot_change_a_fragmented_encode() {
+    // Short local repeats also have a longer prefix more than one window back.
+    let mut period = random(64_001, 99);
+    for at in (1024..period.len() - 6).step_by(97) {
+        period.copy_within(at - 128..at - 125, at);
+    }
+    let input = period.repeat(8);
+    let mut encoder = boxed_encoder(Level::L6);
+    for level in [Level::L6, Level::L9] {
+        encoder.reset(level);
+        let once = encode_once(level, &input);
+        let fragmented = encode_session(&mut encoder, &input, 4093, 257);
+        assert!(fragmented == once, "{level:?}");
+        assert!(decode_once(&fragmented, input.len()).unwrap() == input);
+    }
+}
+
+#[test]
 fn a_reused_encoder_gives_the_bytes_of_a_new_one() {
     // The second stream repeats the first, so a position of the first stream that the reset kept would match.
     let first = words(100_000, 15);
     let mut second = first[..60_000].to_vec();
     second.extend(words(40_000, 16));
     for level in LEVELS {
-        let mut encoder = Box::new(Encoder::new(level));
+        let mut encoder = boxed_encoder(level);
         encode_session(&mut encoder, &first, first.len(), 1 << 20);
         encoder.reset(level);
         let reused = encode_session(&mut encoder, &second, second.len(), 1 << 20);
         assert!(reused == encode_once(level, &second), "{level:?}");
+    }
+    // A short stream uses only part of the previous binary index. The following stream needs the full index.
+    let binary = random(70_000, 47);
+    let mut encoder = boxed_encoder(Level::L6);
+    for (level, input) in [
+        (Level::L6, &binary[..]),
+        (Level::L1, &first[..512]),
+        (Level::L9, &first),
+        (Level::L6, &binary),
+    ] {
+        encoder.reset(level);
+        let reused = encode_session(&mut encoder, input, input.len(), Encoder::bound(input.len()));
+        assert!(reused == encode_once(level, input), "{level:?}");
+    }
+}
+
+#[test]
+fn a_prefix_across_a_sync_flush_keeps_the_same_match_after_an_input_split() {
+    // ABC at zero goes out of reach. ABCD straddles the flush. XAB competes with the second ABCD.
+    let mut input: Vec<_> = (0..=u8::MAX).map(|x| x.wrapping_mul(37)).cycle().take(32_768).collect();
+    input[..4].copy_from_slice(b"ABC!");
+    input.extend_from_slice(b"ABCD!XAB?XABCDE");
+    input.resize(32_769 + 16_384, 0);
+    let (head, tail) = input.split_at(32_769);
+
+    for level in [Level::L6, Level::L9] {
+        let mut encoder = boxed_encoder(level);
+        let mut encode = |piece| {
+            encoder.reset(level);
+            let mut out = vec![0; 65_536];
+            let p = encoder.encode(head, &mut out, Flush::Sync);
+            assert_eq!((p.read, p.status), (head.len(), Status::Input));
+            out.truncate(p.written);
+            out.extend(encode_session(&mut encoder, tail, piece, 257));
+            out
+        };
+        let once = encode(tail.len());
+        assert!(encode(1) == once, "{level:?}");
+        assert!(decode_once(&once, input.len()).unwrap() == input);
     }
 }
 
@@ -326,7 +574,7 @@ fn a_reused_encoder_gives_the_bytes_of_a_new_one() {
 fn a_sync_flush_gives_a_decoder_all_of_the_input_so_far() {
     let input = words(50_000, 17);
     for level in LEVELS {
-        let mut encoder = Box::new(Encoder::new(level));
+        let mut encoder = boxed_encoder(level);
         let mut window = vec![0; 1000];
         // A sync flush with no input since the start or the last flush writes nothing.
         let empty = encoder.encode(&[], &mut window, Flush::Sync);
@@ -365,7 +613,7 @@ fn a_sync_flush_gives_a_decoder_all_of_the_input_so_far() {
 #[test]
 fn after_done_a_call_reads_and_writes_nothing() {
     for level in LEVELS {
-        let mut encoder = Box::new(Encoder::new(level));
+        let mut encoder = boxed_encoder(level);
         let mut out = [0; 64];
         let first = encoder.encode(b"abc", &mut out, Flush::Finish);
         assert_eq!(first.status, Status::Done, "{level:?}");
@@ -377,6 +625,10 @@ fn after_done_a_call_reads_and_writes_nothing() {
         );
     }
 }
+
+#[cfg(not(any(target_env = "msvc", target_family = "wasm")))]
+#[path = "common/deflate.rs"]
+mod compare;
 
 #[cfg(not(any(target_env = "msvc", target_family = "wasm")))]
 mod independent {
@@ -595,27 +847,6 @@ mod independent {
         }
     }
 
-    /// Decodes `stream` in pieces of `piece` bytes into windows of at most 13 bytes, up to `cap` bytes of output.
-    /// Gives the output and the status of the last call: `Input` at the end of the stream, `Output` at `cap`.
-    fn decode_capped(stream: &[u8], piece: usize, cap: usize) -> Result<(Vec<u8>, Status), Error> {
-        let mut decoder = Decoder::new();
-        let (mut out, mut start, mut end) = (Vec::new(), 0, 0);
-        let mut window = [0; 13];
-        loop {
-            let room = window.len().min(cap - out.len());
-            let progress = decoder.decode(&stream[start..end], &mut window[..room])?;
-            out.extend_from_slice(&window[..progress.written]);
-            start += progress.read;
-            match progress.status {
-                Status::Done => return Ok((out, Status::Done)),
-                _ if out.len() == cap => return Ok((out, Status::Output)),
-                Status::Input if end == stream.len() => return Ok((out, Status::Input)),
-                Status::Input => end = (end + piece).min(stream.len()),
-                Status::Output => {}
-            }
-        }
-    }
-
     #[test]
     fn each_corrupt_stream_gives_the_result_of_the_checked_loops() {
         // One call into a large output runs the main loop, which checks only the distance of each match. Pieces
@@ -629,13 +860,10 @@ mod independent {
                 for flip in [0x01, 0x80, 0xff] {
                     let mut corrupt = stream.clone();
                     corrupt[at] ^= flip;
-                    let mut out = vec![0; cap];
-                    let main = Decoder::new()
-                        .decode(&corrupt, &mut out)
-                        .map(|p| (out[..p.written].to_vec(), p.status))
-                        .map_err(|e| (e.kind(), e.offset()));
-                    let checked = decode_capped(&corrupt, 7, cap).map_err(|e| (e.kind(), e.offset()));
-                    assert!(main == checked, "{encoder}, byte {at} flipped by {flip:#x}");
+                    assert!(
+                        super::compare::agrees_with_checked(&corrupt, cap),
+                        "{encoder}, byte {at} flipped by {flip:#x}"
+                    );
                 }
             }
         }
@@ -673,6 +901,16 @@ mod independent {
     #[test]
     fn libdeflate_and_the_decoder_decode_each_stream_of_the_encoder_to_its_input() {
         let mut inputs = inputs();
+        // The first repeated three-byte prefix can copy only from byte zero.
+        // The larger record stream includes every byte value.
+        for records in [128, 1024] {
+            let input = (0..=u8::MAX)
+                .cycle()
+                .take(records)
+                .flat_map(|payload| [0xdf, 0xe3, 0xf7, payload])
+                .collect();
+            inputs.insert(0, input);
+        }
         // Repeats just past the window, and far past it: a match finder that keeps a position older than 32 KiB
         // emits a distance that no stream can hold.
         inputs.push(far(150_000, (1 << 15) + 1));

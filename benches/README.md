@@ -36,6 +36,16 @@ The command checks one rotation against its chunks, then prints the elapsed nano
 cargo bench --locked --bench xz -- --once rscodec dickens 65536 4
 ```
 
+For DEFLATE decoder development, decode one raw rotation for a number of rounds with one decoder.
+
+```sh
+cargo bench --locked --bench deflate -- --once decode rscodec 6 benches/data/fetched/silesia/mr 1048576 400
+```
+
+zlib-rs writes the stream of each chunk at the given level, as for the rotation rows. Each stream must decode to its chunk before the timer starts.
+Use `decode` for one call or `session` for 4 KiB pieces. Select `rscodec`, `sirocco`, `zenflate`, or `libdeflate`. libdeflate has no session.
+The command prints the elapsed nanoseconds of all rounds. Counters of 0 rounds give the cost of the setup and the check.
+
 For statistical qualification, select the operation, library, and input with a Criterion filter.
 
 ```sh
@@ -44,6 +54,35 @@ cargo bench --locked --bench json -- 'json-typed/.*/a2-jose-header$'
 cargo bench --locked --bench deflate -- 'deflate-decode/.*/dickens-65536-6$'
 cargo bench --locked --bench brotli -- 'brotli-decode-rotation/.*/dickens-65536-q5-w22$'
 cargo bench --locked --bench xz -- 'xz-decode/.*/dickens-65536$'
+cargo bench --locked --bench zstd -- 'zstd-decode/.*/dickens-65536-l3$'
+```
+
+For the DEFLATE release comparison, a driver measures one batch of inputs. It stops the benchmark processes of a batch at 870 s.
+
+```sh
+python3 -I benches/deflate/qualify.py plan
+python3 -I benches/deflate/qualify.py check decode-01
+python3 -I benches/deflate/qualify.py measure decode-01 --build native
+```
+
+`plan` lists each batch with its estimated time and its inputs. A `decode` or `encode` batch has the rotation rows of its inputs. A `repeat` batch has the repeated decode rows.
+The plan fills each batch to an estimate of at most 780 s. The estimates come from one loaded M1 Pro, and four batches on the hosts took 93% to 95% of them.
+`--positions 1` plans and measures one stack position: 2 decode batches and 3 encode batches hold each input.
+`measure decode --near <scores file>` measures only the cells of that operation whose gap in the scores file is over 1%. `--over` sets another limit.
+In 3,136 saved comparisons, the gap at one position was at most 2.93 points below the gap at eight positions. So one position screens each cell, and eight positions decide each cell over 1%.
+Each batch holds the one-call and session rows of raw DEFLATE, gzip, and zlib. The benchmark builds the streams of those inputs only.
+`check` builds the benchmark and runs each row of one batch one time, without timing. It runs on Linux and macOS.
+`measure` needs a Linux host with at least four CPUs and no change to a tracked file. `--build` selects the `shipped` build, which is the default, or the `native` build.
+It runs the batch on CPU 3 with address randomization off, at eight stack positions 512 bytes apart. Each row has 10 samples, 40 ms of warm-up, and 150 ms of measurement.
+The driver derives the expected rows from the `size` lines of the benchmark. It refuses a missing row, an unexpected row, a wrong stack position, and heap use by rscodec.
+An encode batch scans the levels of each rival one time. Each later position reads the totals of that scan, and each timed row encodes its chunks again and compares the total.
+`measure` writes `rows.csv`, `host.txt`, and the output of each position to `benchmark_results/deflate-<machine>-<build>-<batch>/`. It writes the file `complete` only after the last position.
+`score` with a rows file prints the rank, the fastest rival, and the gap of each cell, with the rule of the gate. It reproduces the 176 scores of the [comparison at `a0461e1`](#deflate-direct-reads-at-a0461e1).
+
+For Zstd decoder development, time one decoder on one rotation. Select `rscodec`, `session`, `zefiro`, `structured`, `rust-zstd`, or `libzstd`, then the file, cut, level, and rounds.
+
+```sh
+cargo bench --locked --bench zstd -- --once rscodec dickens 65536 3 20
 ```
 
 Base64 and hex benchmarks require a host that can run `with_dit`. Fetch the three large corpora before running the JSON benchmarks. [Benchmark inputs and checksums](data/README.md)
@@ -53,6 +92,7 @@ Base64 and hex benchmarks require a host that can run `with_dit`. Fetch the thre
 | `base64-encode`, `base64-decode`, `hex-encode`, `hex-decode` | Encode or decode one input. Sizes count decoded bytes. Base64 uses unpadded URL text through 4,096 bytes and padded standard text at 65,536 bytes. |
 | `json-read` | Read all documents in one input class. rscodec visits tokens, decodes strings, and converts numbers. Tree-based readers construct their trees. |
 | `json-typed` | Decode the fields of each document into the same application type. |
+| `json-strict` | Check decoded key uniqueness in a flat object of integers. |
 | `json-write` | Write each prepared document as compact JSON. |
 | `f64-print`, `f64-read` | Print or parse one set of float values. |
 | `deflate-encode`, `zlib-encode`, `gzip-encode` | Encode one input in one call at level 1, 6, or 9. Each row prints its stream size. |
@@ -67,7 +107,8 @@ Base64 and hex rows share 64-byte-aligned buffers. Base64 and hex output must ma
 Brotli timings align compressed inputs, output buffers, and the rscodec history and prefix table buffers to 64 bytes.
 Each rotating input chunk starts on the same boundary. Both codec benchmarks borrow their plain inputs from one aligned copy of each corpus file.
 `rscodec-secret` measures calls within one DIT scope. `rscodec-secret-cold` opens a scope per call.
-JSON rows check values against serde_json. The harness records allocations and peak heap growth outside the timed loop.
+JSON rows check values against serde_json. The strict rows check the expected result for each generated object.
+The harness records allocations and peak heap growth outside the timed loop.
 The DEFLATE rows need the [Silesia corpus](data/README.md#silesia-corpus) and run only on Linux and macOS. Before timing, each decoder decodes the stream of each encoder.
 libdeflate decodes the output of each encode row. It is a rival of the decode rows and a reference row of the encode gate.
 The rival of an encode gate cell is the fastest pure-Rust configuration, at any level, whose stream total is no larger than that of rscodec.
@@ -79,7 +120,9 @@ A rival with no such level is timed at its smallest total. The scan of a rival s
 The scales are sirocco and zlib-rs 0 to 9, miniz_oxide 0 to 10, and libdeflate 0 to 12.
 zenflate has two scales: the levels of libdeflate, whose bytes it writes, and `zenflate-effort` 0 to 30. Efforts above 30 run its Zopfli parser.
 A gate session cell compares sessions only. libdeflate has no session. zenflate's incremental encoder takes the whole input so far in one buffer on each call.
-A sirocco session copies each piece into one 256 KiB buffer, the size that sirocco names as fastest.
+A sirocco encoder session copies each piece into one 256 KiB buffer, the size that sirocco specifies for its fastest compression.
+The rscodec and sirocco decoders use the caller's output as history for raw DEFLATE, zlib, and gzip.
+Their sessions accept 4 KiB of input per piece and return up to 4 KiB of output per call. Both reuse a 256 KiB history buffer.
 The Brotli benchmark uses the same command on Linux, Windows, and macOS. Fetch the JSON and Silesia corpora first. [Inputs](data/README.md)
 The Brotli rows compare `mbrotli` and `burli`, with Google's C library through `brotlic` as a reference row. [Rivals](../docs/competitors/brotli.md)
 Before timing, each Brotli decoder decodes the stream of each encoder at each quality of a cell and each window. Google's decoder decodes the output of each encode row.
@@ -676,14 +719,830 @@ It used 0.1 seconds of warm-up and 0.3 seconds of measurement per row. Published
 The CSV gives each library's mean, minimum, and maximum across the eight medians, in nanoseconds per operation.
 The rival had the lowest mean among eligible libraries. [All 308 comparisons](results/e03f296.csv) · [Results and hosts](../README.md#benchmarks)
 
+## Check the JSON Comparisons
+
+Fetch and [verify the three large documents](data/README.md#fetched-files). Run the correctness checks without timing.
+
+```sh
+cargo test --locked --bench json -- '^json-'
+```
+
+At `48d75bd`, all 159 rows passed on macOS AArch64 and in each of the four Linux builds.
+The [benchmark](json.rs) uses 760 documents in ten classes and four generated objects.
+
+| Operation | Cases per build and host | Rows | What the harness checks |
+| --- | ---: | ---: | --- |
+| Token visit and tree reads | 10 | 60 | rscodec visits tokens. The harness reconstructs the tree outside the timer and compares each library's result with serde_json. |
+| Typed read | 5 | 25 | Each library returns the same [application fields](typed/mod.rs) for the 22 authentication documents. |
+| Write | 10 | 50 | Each writer starts with a prepared tree. serde_json reads the compact output and checks its value. |
+| Strict keys | 4 | 24 | All six readers accept three objects with unique keys. In [`repeat`](typed/strict.rs), a literal key repeats an escaped key. rscodec reports `Duplicate` at byte 272,385. |
+
+## JSON Comparison at `48d75bd`
+
+rscodec won 108 of 116 cases (93.1%) on 2026-12-16. The target was at least 105 wins.
+The largest time gap was +3.80%, within the 5% limit. The [earlier reader](#json-comparison-at-4fdac36) won 94 cases and exceeded the limit in 14.
+
+[All 116 scores with heap comparisons](results/json-48d75bd-scores.csv) · [All 5,088 medians and heap measurements](results/json-48d75bd-rows.csv) · [Reader migration](../docs/content/json.md#migrate-a-json-reader)
+
+| Wins–ties–losses | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Token visit against tree reads | 9–1–0 | 9–0–1 | 8–2–0 | 9–0–1 | 35–3–2 |
+| Typed read | 5–0–0 | 5–0–0 | 5–0–0 | 4–1–0 | 19–1–0 |
+| Write | 9–1–0 | 10–0–0 | 10–0–0 | 9–1–0 | 38–2–0 |
+| Strict keys | 4–0–0 | 4–0–0 | 4–0–0 | 4–0–0 | 16–0–0 |
+| All JSON | 27–2–0 | 28–0–1 | 27–2–0 | 26–2–1 | 108–6–2 |
+
+### Losses and Ties
+
+Each time is the mean of eight medians for one input class. The fastest eligible rival has the lowest mean in that case.
+The time ratio divides the rscodec mean by the rival mean. The gap is the percentage change from the rival mean.
+A positive gap means rscodec took more time.
+A win requires the highest rscodec median to beat the lowest rival median. Overlapping ranges tie.
+
+| Result | Linux build | Operation and input | rscodec | Fastest rival | Rival time | Gap |
+| --- | --- | --- | ---: | --- | ---: | ---: |
+| Loss | Xeon native | Visit `b1-sparse-index` | 1,096.40 µs | sonic-rs tree | 1,056.30 µs | +3.80% |
+| Loss | Graviton4 native | Visit `b2-rustc-diagnostics` | 401.77 µs | sonic-rs tree | 392.54 µs | +2.35% |
+| Tie | Graviton4 shipped | Visit `b2-rustc-diagnostics` | 395.50 µs | sonic-rs tree | 392.08 µs | +0.87% |
+| Tie | Xeon shipped | Visit `canada` | 2,162.82 µs | sonic-rs tree | 2,153.14 µs | +0.45% |
+| Tie | Xeon shipped | Write `citm_catalog` | 483.77 µs | flexon | 483.17 µs | +0.13% |
+| Tie | Graviton4 native | Write `canada` | 2,533.58 µs | flexon | 2,567.46 µs | −1.32% |
+| Tie | Graviton4 shipped | Visit `citm_catalog` | 846.95 µs | sonic-rs tree | 859.27 µs | −1.43% |
+| Tie | Graviton4 native | Typed `a2-jose-header` | 893.69 ns | flexon | 1,017.47 ns | −12.17% |
+
+The native Graviton4 JOSE read took 1,063.94 ns at stack offset 2,560 and 868.79–870.49 ns at the other seven positions.
+The flexon range was 1,016.03–1,020.48 ns. All positions count, including the slowest.
+The [two earlier native cases](#json-small-objects) used a separate run. No case ran again to change its score.
+
+### Storage and Work
+
+The [heap counter](common/mod.rs) measures one call after setup. It excludes retained buffers and prepared trees.
+rscodec used fewer allocations than the fastest rival in 62 cases and less peak heap in 58. Each other comparison was equal for that measure.
+
+| Operation | Caller storage for rscodec | rscodec allocations / peak bytes | Fastest rival allocations / peak bytes |
+| --- | --- | ---: | ---: |
+| Token visit against tree reads | 4,096 slots and 1 MiB for strings | 0 / 0 | 12–3,384 / 819–24,453,219 |
+| Typed read | 64 slots | 0–57 / 0–2,880 | 0–61 / 0–51,810 |
+| Write | Output slice per class | 0 / 0 | 0 / 0 |
+| Strict keys | 1,026 slots (16,416 bytes) | 0 / 0 | 1–2,049 / 51,208–831,252 |
+
+The token visitor decodes strings and converts numbers. Its rivals build trees. Only typed reads compare the same application fields.
+Typed results include application allocations for lists and owned strings. The codec itself uses caller storage.
+The strict checks use the [same four objects and rival implementations](#json-comparison-at-4fdac36) as the earlier comparison.
+Each strict rival builds a `HashSet` per call. rscodec checks decoded keys in the caller's slots.
+On the three long-key inputs, the mean time ratios ranged from 0.474 to 0.633. The [comparison bound](../docs/content/json.md#set-the-limits) still applies.
+
+### Linux Measurement Method
+
+Each build used [the locked dependencies](../Cargo.lock) and `nightly-2026-11-02`. The shipped build used default target features.
+The native build added `-C target-cpu=native`. Each ran on CPU 3 of a separate Xeon 6975P-C (`c8i.xlarge`) or Graviton4 (`c8g.xlarge`).
+Each host verified the [input hashes](data/corpora.sha256) and ran the [correctness checks](#check-the-json-comparisons) before timing.
+
+rscodec used `Rfc8259` for all reads. The rivals were serde_json 1.0.154, sonic-rs 0.5.11, simd-json 0.19.0 and flexon 0.4.9.
+jiter 0.19.0 also competed in tree reads and strict checks. The simd-json reads include copying input into a reusable buffer.
+
+Each of eight processes ran all 159 rows with address randomization off. Environment padding moved the initial stack address by 512 bytes per process.
+The rows record that address modulo 4,096. Each process used a separate Criterion output directory.
+The [JSON benchmark](json.rs) used the filter `^json-` and `--sample-size 10 --warm-up-time 0.1 --measurement-time 0.3 --nresamples 1000 --noplot`.
+The ten samples reproduced each recorded median. The comparison excludes the separate floating-point groups.
+
+### Native Xeon Sparse Index Profile
+
+The [3.80% loss](#losses-and-ties) stands. In a separate profile, rscodec executed 8.07% more instructions than sonic-rs and used 2.93% more cycles.
+It retired more instructions per cycle and missed fewer branches. One rotation covers all 533 [Cargo records](data/json/b1-sparse-index), or 1,703,649 bytes.
+
+| Operation per rotation | Cycles | Instructions | Instructions per cycle | Branch misses | Allocations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| rscodec token visit | 4,284,504 | 22,334,866 | 5.21 | 5,158 | 0 |
+| sonic-rs tree read | 4,162,445 | 20,666,389 | 4.96 | 7,288 | 3,384 |
+
+The [key reader](../src/json/reader.rs#L540) accounted for 14,658 of 40,720 rscodec cycle samples (36.00%).
+Of these, 4,661 mapped to selecting, testing and setting the [filter bit](../src/json/scratch.rs#L100). That is 11.45% of all visit samples.
+Only 12 mapped to the loop that checks earlier fingerprints. Of 86,029 keys, 182 hit a set bit. No two fingerprints matched within an object.
+The largest object had 11 keys. None needed the large-object check.
+
+One path handled 45,781 keys after the first key of an object. Each had 4 to 12 bytes, with both quotes and the colon in one 64-byte block.
+The compiled path from the member limit check through the colon check had 85 instructions. Of these, 25 accessed the stack.
+This count describes the instructions in that build. It does not measure cache misses.
+
+The sonic-rs `parse_key_scalar` function accounted for 10,250 of 39,074 cycle samples (26.23%).
+The two key readers do different work. The samples locate costs but cannot attribute the full gap to one instruction or check.
+
+The [counters and sample counts](results/json-c2afe92-sparse-profile.csv) come from one native Xeon 6975P-C at `c2afe92` with line tables.
+The [benchmark](json.rs) used the same reader code and inputs as `48d75bd`.
+After the value and heap checks, a temporary outer loop ran each row 2,048 times on CPU 3 at one fixed stack position.
+Linux `perf stat` counted user-mode events throughout each loop. The CSV gives totals for time and counters, and heap use per rotation.
+The kernel reduced the sampling rate during profiling. Neither recording lost samples.
+Each key count includes all cycle samples with the named function in the inline stack. The filter and probe counts are parts of that count.
+The profiled times include instrumentation overhead. Use the [eight-position comparison](#losses-and-ties) for timing.
+
+### Plain Keys on M1 Pro
+
+The [key reader](../src/json/reader.rs#L540) now saves the fingerprint before testing the filter.
+The search ends before the new slot. Only an exact match with an earlier decoded key gives `Duplicate`.
+The reader checks the length of a plain string directly. Only the fallback needs an absolute byte limit.
+
+| Reader | M1 Pro instructions per process | M1 Pro ns per rotation | x86 instructions on the common path | Of these, stack accesses |
+| --- | ---: | ---: | ---: | ---: |
+| `8789374` | 3,213,920,580 | 1,234,777 | 88 | 23 |
+| Pass the validated string to the key constructor and defer the absolute limit | 3,161,620,153 | 1,164,255 | 79 | 25 |
+| Also save the slot and update the filter before the search | 3,087,152,279 | 1,166,216 | 79 | 22 |
+
+One process per reader visited all 533 [Cargo documents](data/json/b1-sparse-index) in input order with the [benchmark callback](json.rs).
+Each process warmed up for 64 rotations and timed the next 64. The last reader retired 3.94% fewer instructions than the first.
+The counts from `/usr/bin/time -l` include setup and warm-up. One batch gives only a direction for time.
+All builds used one code generation unit, optimization level 3, overflow checks and line tables.
+The Mac used `target-cpu=native`. The x86 columns count assembly instructions for `target-cpu=graniterapids` without running the code.
+They cover the path from the member limit through the colon for a plain key of 4 to 12 bytes with a clear filter bit.
+These builds use a smaller driver than the Linux profile. The [Linux results](#json-comparison-at-48d75bd) still describe the earlier reader.
+
+## JSON Small Objects
+
+For keys of up to 12 decoded bytes, the reader samples the last four bytes or the whole key if shorter.
+The sample can rule out a duplicate. Only exact comparison can confirm one.
+A typed read checks the requested type directly when it expects a value.
+The AVX-512 reader masks only the load of a partial block.
+
+Each row below gives the mean and range of eight medians. The time ratio divides the rscodec mean by the fastest rival mean.
+A win requires every rscodec median to beat every median of that rival. Overlapping ranges tie.
+The sparse-index visit decodes each token. The rival builds a tree. Both typed readers return the same JOSE fields.
+
+| Native Linux operation | rscodec | Fastest rival | Rival time | Ratio | Result |
+| --- | ---: | --- | ---: | ---: | --- |
+| Xeon 6975P-C, `b1-sparse-index` | 1,052.2 (1,046.2–1,057.5) µs | sonic-rs | 1,044.3 (1,038.4–1,054.6) µs | 1.008 | Tie |
+| Graviton4, `a2-jose-header` | 869.8 (868.7–873.1) ns | flexon | 1,014.1 (1,010.6–1,015.5) ns | 0.858 | Win |
+
+The Xeon visit made no heap allocations. The sonic-rs tree reads allocated 8,093,313 bytes in 3,384 allocations per pass.
+Both typed decoders allocated 192 bytes for the application in two allocations, with 96 bytes live at peak.
+A [single-position check](results/json-c230-wide.csv) also measured `wide`, the [1,024 numbered keys](typed/strict.rs).
+rscodec took 24.54 µs against 33.78 µs for sonic-rs on Xeon and 30.97 µs against 37.53 µs for flexon on Graviton4.
+
+The 2026-12-16 run used CPU 3 on `c8i.xlarge` and `c8g.xlarge` with `-C target-cpu=native`.
+Both [operations in the table](json.rs) ran at eight stack addresses 512 bytes apart with address randomization off.
+Each position used 10 samples, 0.1 seconds of warm-up and 0.3 seconds of measurement per library.
+The [paired comparison](results/json-c230-paired.csv) measured `4614f31` and this reader separately in one batch per input and revision.
+It used `std,json` at optimization level 3 with overflow checks. Each process warmed one batch before timing.
+The [88 measurements](results/json-c230-focused.csv) include all rivals and heap counts for these two operations.
+The [earlier matrix](#json-comparison-at-4fdac36) covers a different reader.
+
+## JSON Keys After the Last Escape
+
+The reader at `4614f31` used the remaining decoded length to stop searching for escapes.
+After the last escape, direct comparison checks the remaining slices.
+In a collision group, the reader compares four literal bytes from each end in one step.
+It checks the last eight or fewer bytes together. Every step consumes different bytes.
+The reader keeps the [same comparison bound and scratch requirement](../docs/content/json.md#set-the-limits).
+
+On 2026-12-16, each Linux host ran one focused check on CPU 3 with `-C target-cpu=native` and address randomization off.
+The Xeon 6975P-C used `c8i.xlarge` and Graviton4 used `c8g.xlarge`.
+These measurements give direction at one stack position. The [eight-position results below](#json-comparison-at-4fdac36) apply to the earlier reader.
+
+Speedup divides the time at `846b525` by the new time. The paired driver used `std,json`, optimization level 3 and overflow checks.
+It warmed each reader once and timed one batch per input. The paired CSV gives the iterations and nanoseconds per operation.
+The time ratio divides the new Criterion median by the fastest rival median. Smaller ratios are better.
+The [JSON benchmark](json.rs) used 10 samples, 0.1 seconds of warm-up and 0.3 seconds of measurement per row.
+The [strict checks](typed/strict.rs) compare decoded keys on the [same four objects](#json-comparison-at-4fdac36).
+
+| Input | Xeon speedup | Graviton4 speedup | Xeon time ratio | Graviton4 time ratio |
+| --- | ---: | ---: | ---: | ---: |
+| `wide` | 1.01× | 1.01× | 0.737 (flexon) | 0.840 (flexon) |
+| `early` | 1.96× | 1.97× | 0.620 (simd-json) | 0.581 (simd-json) |
+| `late` | 5.78× | 6.53× | 0.667 (simd-json) | 0.603 (simd-json) |
+| `repeat` | 5.76× | 6.49× | 0.668 (simd-json) | 0.602 (simd-json) |
+| `b1-sparse-index` | 1.00× | 1.01× | 1.080 (sonic-rs) | 0.968 (sonic-rs) |
+| `a2-jose-header` | 1.00× | 1.00× | 0.888 (flexon) | 1.030 (flexon) |
+
+The new reader took less time in all eight strict comparisons, with zero allocations and the same 16,416 bytes of scratch.
+The two additional controls in the paired CSV use the [literal and fully escaped prefixes](#json-duplicate-key-checks).
+Literal keys improved by 2.24× on Xeon and 2.21× on Graviton4. Fully escaped prefixes still need scalar checks.
+
+The sparse-index operation visits tokens in rscodec and builds a tree in sonic-rs. The typed JOSE operation returns the same application values.
+All 86,029 sparse-index keys and all 25 JOSE keys were literal. The largest objects had 11 and five keys, respectively.
+Both workloads stay on the direct path for the first 16 keys.
+Neither operation changed by more than 1% in the paired run. The Xeon sparse-index time still exceeded the fastest rival's time by 8.0%.
+The Graviton4 JOSE time exceeded it by 3.0%. See the [later results for both inputs](#json-small-objects).
+
+[Paired reader times](results/json-c229-paired.csv) · [All 70 Criterion medians and heap measurements](results/json-c229-focused.csv)
+
+## JSON Comparison at `4fdac36`
+
+rscodec won 90 of the 100 repeated cases, tied five and lost five. Two losses exceeded 5%.
+With the new strict checks, it won 94 of 116 cases (81.0%), below the 90% target.
+In 14 cases the mean time exceeded the fastest rival's mean by more than 5%.
+
+The 2026-12-16 run used the library at `4fdac36` and the [strict benchmark](typed/strict.rs).
+It repeated the 100 JSON cases from `34ec4e1` and added 16 duplicate checks. It excluded the 16 float cases.
+The rivals were serde_json 1.0.154, sonic-rs 0.5.11, simd-json 0.19.0, flexon 0.4.9 and jiter 0.19.0.
+The general read compares a token visit with tree construction. Typed reads return the same application values. Writes start with prepared trees.
+
+Each Linux build ran 159 rows at eight fixed stack positions on CPU 3. The hosts used Xeon 6975P-C and Graviton4.
+The default build used the shipped target features. The native build added `-C target-cpu=native`.
+The harness recorded a local variable's address modulo 4,096 before each run. The positions were 512 bytes apart.
+Each row used 10 samples, 0.1 seconds of warm-up and 0.3 seconds of measurement.
+The fastest rival had the lowest mean of eight medians. A win requires all eight rscodec medians to beat all eight rival medians.
+Overlapping ranges tie.
+
+| Wins–ties–losses | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Token visit against tree reads | 8–1–1 | 9–0–1 | 9–0–1 | 8–1–1 | 34–2–4 |
+| Typed read | 5–0–0 | 4–1–0 | 5–0–0 | 4–0–1 | 18–1–1 |
+| Write | 10–0–0 | 9–1–0 | 10–0–0 | 9–1–0 | 38–2–0 |
+| Strict keys | 1–0–3 | 1–1–2 | 1–0–3 | 1–0–3 | 4–1–11 |
+| All JSON | 24–1–4 | 23–3–3 | 25–0–4 | 22–2–5 | 94–6–16 |
+
+The strict ratios below divide mean rscodec time by the fastest rival mean. A value above 1 means more time.
+
+| Strict input | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | ---: | ---: | ---: | ---: |
+| `wide` | 0.957 (flexon) | 0.741 (flexon) | 0.835 (flexon) | 0.863 (flexon) |
+| `early` | 1.214 (jiter) | 1.232 (simd-json) | 1.124 (simd-json) | 1.216 (simd-json) |
+| `late` | 3.922 (jiter) | 4.099 (simd-json) | 3.892 (simd-json) | 3.859 (simd-json) |
+| `repeat` | 3.921 (jiter) | 4.088 (simd-json) | 3.828 (simd-json) | 3.904 (simd-json) |
+
+Run `cargo test --locked --bench json -- 'json-strict/'` to check all 24 strict rows without timing.
+The strict benchmark checks one flat object per call. Each reader accepts distinct keys and rejects the same decoded key with a different spelling.
+`wide` has 1,024 keys from `key0000` to `key03ff`. The other cases use the [long keys below](#json-duplicate-key-checks).
+This run uses `Rfc8259`. The benchmark also checks that rscodec reports `Duplicate` at byte 272,385 in `repeat`.
+
+The four Serde readers check keys with the same visitor. jiter copies keys from its parser.
+Each rival builds a `HashSet` with capacity for 1,025 keys per call. These results apply to those implementations.
+The simd-json time includes copying the input into a reusable buffer. The allocation counts exclude all buffers set up before the call.
+
+rscodec reused 1,026 slots (16,416 bytes) for strict reads. It made no heap allocations in strict reads, token visits or writes.
+The fastest strict rivals used 51,208 to 831,252 bytes of peak heap per call.
+The token visitor reserved 4,096 slots and a 1 MiB string buffer. The typed reader reserved 64 slots.
+Typed application values made 0 to 57 allocations per input class, with a peak of 2,880 bytes.
+
+The long keys in `late` share 248 decoded bytes before the four digits. They also have identical samples.
+At `4fdac36`, the collision handler advanced one character per pass if any key in the group contained an escape.
+On native Xeon, moving the digits from the start to the end raised the mean from 187 to 623 µs.
+The simd-json mean stayed near 152 µs. Its range overlapped rscodec on `early`, so that case tied despite the difference in means.
+
+The other losses were to sonic-rs on the sparse index in both Xeon builds, shipped Graviton4 diagnostics and native Graviton4 `canada`.
+flexon won the native Graviton4 typed JOSE read.
+The other ties were shipped Xeon `canada` and native Graviton4 diagnostics on read, and native Xeon typed client data.
+Writes tied on native Xeon `citm_catalog` and native Graviton4 `canada`.
+
+[All 116 comparisons](results/json-4fdac36-scores.csv) · [All 5,088 medians and heap measurements](results/json-4fdac36-rows.csv)
+
+## JSON Duplicate Key Checks
+
+The 2026-12-16 [focused measurements](results/json-duplicate-keys.csv) compare `8043130` with the [bounded reader](../src/json/scratch.rs).
+Each row used `json::visit`, 4,096 slots, one warm-up pass and one timed batch of at least 12 MiB.
+The builds used `nightly-2026-11-02`, `std,json`, optimization level 3 and overflow checks.
+Separate Linux instances of each type pinned the process to CPU 3. These single samples give direction only.
+
+| Input | Decoded bytes compared before | After | Xeon throughput ratio | Graviton4 throughput ratio |
+| --- | ---: | ---: | ---: | ---: |
+| Early difference | 57,620 | 5,240 | 3.69× | 5.70× |
+| Late difference | 5,957,874 | 318,170 | 11.63× | 17.48× |
+| Late difference with duplicate | 7,046,252 | 318,430 | 13.53× | 20.17× |
+
+These compact `IJson` objects contain 1,024 distinct keys with value `0`.
+Each key starts with `\u0061` and ends with `tail`. The middle contains 247 copies of `a` and four lowercase hexadecimal digits.
+The digits encode `(509 × i) mod 1024` for zero-based index `i`. They precede the run in `early` and follow it in `late`.
+`repeat` appends key 510 with literal `a` instead of the escape. Both readers report `Duplicate` at byte 272,385.
+Separate LLVM coverage runs counted bytes on both sides of comparisons and decoded digits, excluding fingerprint sampling.
+
+`plain` and `dense` use the late order with all 248 prefix bytes literal or escaped, respectively.
+`twins` uses `aaaaNNNNaaaaMMMMaaaa` with four decimal digits each for `i` and `7i mod 10000`.
+`shuffled` uses the same permutation as `late`. `wide` uses `key` and four hexadecimal digits for `i`.
+`small` uses `key0` through `key15`. `escaped` spells the `e` as `\u0065`.
+Only `sparse` uses `Rfc8259` and the [sparse index](data/json/b1-sparse-index). Throughput there fell 0.4% on Xeon and 1.8% on Graviton4.
+
+## JSON and Floating-Point Comparison at `34ec4e1`
+
+The 2026-12-15 comparison covers all 116 JSON and floating-point cases from the November run.
+It uses the same Linux hosts, builds, stack steps, and timing rules. Each position ran 147 rows.
+The harness recorded the position of a local variable before it called the benchmark.
+Each build used eight distinct addresses modulo 4,096. The addresses differ by steps of 512 bytes.
+
+Rscodec won 110 comparisons, tied four, and lost two. No mean exceeded the fastest rival's mean by more than 5%.
+The JSON reader and writer and the float conversions allocated nothing.
+The four typed outputs with vectors made 2, 10, 57, and 6 allocations for the application values.
+
+| Time divided by rival time | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | ---: | ---: | ---: | ---: |
+| Read `canada.json` against sonic-rs | 1.011 | 0.982 | 0.979 | 0.970 |
+| Print random `f64` values against zmij | 1.030 | 1.014 | 0.881 | 0.882 |
+
+[All 116 comparisons](results/json-34ec4e1-scores.csv) · [All 4,704 medians and allocation counts](results/json-34ec4e1-rows.csv)
+
+## Shipped Xeon Hex Decode at `927d7db`
+
+The 2026-12-15 run used all six lengths and both classes from the November comparison.
+The driver recorded the stack address in the benchmark entry point. It measured 60 rows at each of eight positions.
+All 12 comparisons were wins. All rscodec rows had zero allocations.
+At 32 decoded bytes, the public call went from 11.35% slower than faster-hex to 9.17% faster.
+At 64 bytes it took 6.30% less time than faster-hex.
+
+The Xeon used the hex code at `927d7db` with the rest of `df43117` and the Brotli prefix table change (Git blob `9975e4b`).
+The timing tool at `df43117` accepted only its four default lengths.
+It checked 16, 32, and 64 bytes, including rejection of an invalid digit at 64 bytes.
+The tool at `b72897b` checked the remaining lengths on the same host.
+The first command returned an error for five unsupported lengths. The second command supplied those missing measurements and the 4,096-byte result.
+
+[All 12 comparisons](results/hex-927d7db-scores.csv) · [All 480 medians and allocation counts](results/hex-927d7db-rows.csv) · [Timing checks](../docs/content/base64-and-hex.md#timing-evidence)
+
 ## Measured Losses
 
 | Owner | What the measurements show |
 | --- | --- |
-| JSON reader | On Canada, a faster digit scan cut 8.7 cycles per float in isolation and about 3.5 in the full read on M1 Pro. No measured cause accounts for the entire gap to sonic-rs. On Xeon, emitting each scalar directly reduced the sparse-index gap. |
-| Hex kernels | On Xeon, the 32-byte decode kernel beat faster-hex in an earlier run. The public call lost. AVX-512 warm-up and power state remain unconfirmed explanations. On Graviton4, 256-byte encode used the same loop instructions in both builds. The cycle difference remains unexplained. |
+| JSON reader | [Two native token visits](#json-comparison-at-48d75bd) took longer than sonic-rs tree reads. The [Xeon sparse index profile](#native-xeon-sparse-index-profile) found extra instructions and few filter collisions after a 3.80% loss. The 2.35% Graviton4 diagnostics gap remains unexplained. |
+| Hex kernels | The shipped Xeon decoder now wins all 12 cases. The 16-byte encoder still trails const-hex. On Graviton4, 256-byte encode used the same loop instructions in both builds. The cycle difference remains unexplained. |
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
-| Float writer | Removing the second rounding path reduced random float print time in all four builds. On native Xeon, printing random values took 1.054 times as long as zmij. The remaining cause is unknown. |
+| Float writer | The random `f64` print times overlapped those of zmij on both Xeon builds at `34ec4e1`. The native time ratio fell from 1.054 to 1.014. |
+
+## DEFLATE Release Comparison at `9a697fc`
+
+On 2026-12-17, Xeon 6975P-C (`c8i.xlarge`) and Graviton4 (`c8g.xlarge`) ran the shipped build in two steps with the [driver](#run-the-benchmarks).
+Step 1 timed each of the 2,088 decode and encode rotation cells of each host at one stack position, in 5 batches for each host.
+Step 2 timed each cell whose gap in step 1 was over 1% at eight stack positions, 512 bytes apart: 210 cells on Xeon and 104 on Graviton4.
+Each batch ran alone on CPU 3 of its own host. The hosts used three Linux images. Each rscodec row used zero heap after setup.
+A cell holds one input at one level in one format, in one call or in sessions. The 5% check compares the means of the eight medians.
+
+| Host | Operation | Cells | At most 1% in step 1 | Step 2 | Over 5% | Largest gap |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Xeon | Decode | 1,044 | 873 | 171 | 15 | +6.86% |
+| Xeon | Encode | 1,044 | 1,005 | 39 | 19 | +10.89% |
+| Graviton4 | Decode | 1,044 | 987 | 57 | 10 | +9.11% |
+| Graviton4 | Encode | 1,044 | 997 | 47 | 25 | +24.27% |
+
+The decoder is over 5% in 25 cells. The encoder is over 5% in 44 cells.
+
+| Host | Operation | Input and level | Cells | Gap | Fastest rival |
+| --- | --- | --- | ---: | --- | --- |
+| Xeon | Decode in one call | `ooffice` 64 KiB, levels 6 and 9 | 6 | +6.27% to +6.86% | libdeflate |
+| Xeon | Decode in one call | `ooffice` 1 MiB, levels 6 and 9 | 6 | +5.66% to +6.71% | libdeflate |
+| Xeon | Decode in one call | `reymont` 1 MiB, level 9 | 3 | +5.08% to +5.78% | libdeflate |
+| Graviton4 | Decode in one call | `reymont` 1 MiB, level 1 | 3 | +6.69% to +7.29% | sirocco |
+| Graviton4 | Decode in one call | `canada` 1 MiB, level 1 | 3 | +6.01% to +6.54% | sirocco |
+| Graviton4 | Decode in one call | `reymont` and `canada` 64 KiB, level 1 | 3 | +5.04% to +5.34% | sirocco |
+| Graviton4 | Decode in gzip sessions | `citm_catalog` 64 KiB, level 1 | 1 | +9.11% | sirocco |
+| Xeon | Encode | `mozilla` 1 MiB, levels 6 and 9 | 12 | +8.53% to +10.89% | sirocco 6 and 8 |
+| Xeon | Encode | `mozilla` 64 KiB, level 9 | 4 | +6.89% to +8.02% | sirocco 9 |
+| Xeon | Encode | `samba` 64 KiB, level 9 | 3 | +6.66% to +8.55% | sirocco 8 |
+| Graviton4 | Encode | `mozilla` 1 MiB, levels 6 and 9 | 12 | +17.53% to +20.95% | sirocco 6 and 8 |
+| Graviton4 | Encode | `mozilla` 64 KiB, levels 6 and 9 | 10 | +16.82% to +24.27% | sirocco 7 and 9 |
+| Graviton4 | Encode | `samba` 64 KiB, level 9 | 3 | +12.61% to +14.32% | sirocco 8 |
+
+On Xeon, raw `ooffice` in one call took 2.5% to 3.6% longer than in the [screen at `23d885f`](#raw-deflate-decode-screen-at-23d885f), and libdeflate kept its time. The x86-64 kernel of dynamic codes is the probable cause. No paired run tested it on `ooffice`.
+On Graviton4, level-1 streams have fixed codes, which use the Rust loop. The 1 MiB text cells were 4.8% and 5.3% behind sirocco at `23d885f`, at one position.
+The [comparison at `a0461e1`](#deflate-direct-reads-at-a0461e1) did not time `mozilla` or `samba`. The encoder sources are the same as at `a0461e1`.
+
+In step 2, the gap at one position was at most 3.31 points below the gap at eight positions. So a cell at most 1% behind in step 1 stays below 5%.
+The 20 runs took 20,977 instance seconds. Eight positions for each cell need 38 batches for each host, each about 10 minutes.
+[Step 1 rows of Xeon](results/c311-deflate-9a697fc-xeon-shipped-screen.csv) · [Step 1 rows of Graviton4](results/c311-deflate-9a697fc-graviton4-shipped-screen.csv) · [Step 1 scores](results/c311-deflate-9a697fc-screen-scores.csv)
+[Step 2 rows of Xeon](results/c311-deflate-9a697fc-xeon-shipped-near.csv) · [Step 2 rows of Graviton4](results/c311-deflate-9a697fc-graviton4-shipped-near.csv) · [Step 2 scores](results/c311-deflate-9a697fc-near-scores.csv)
+
+## First Batches of the DEFLATE Release Comparison at `e1ee3f4`
+
+On 2026-12-17, Xeon 6975P-C (`c8i.xlarge`) and Graviton4 (`c8g.xlarge`) each ran the batches `encode-02` and `decode-02` of the [driver](#run-the-benchmarks) in the shipped build.
+Each batch has 1 MiB `dickens`, 512 B `mozilla`, and 4 KiB `mozilla` at levels 1, 6, and 9, in one call and in sessions, for raw DEFLATE, gzip, and zlib.
+Each batch ran on CPU 3 at eight stack positions 512 bytes apart. Each rscodec row used zero heap after setup.
+A win requires all eight medians to beat every rival median. Overlapping ranges tie. The 5% check compares the means of the eight medians.
+
+| Host | Batch | Cells | Wins | Ties | Losses | Over 5% | Largest gap |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Xeon | `encode-02` | 54 | 54 | 0 | 0 | 0 | None |
+| Xeon | `decode-02` | 54 | 39 | 12 | 3 | 0 | +1.42%: 4 KiB `mozilla`, level 1, zlib session, against sirocco |
+| Graviton4 | `encode-02` | 54 | 51 | 0 | 3 | 0 | +1.62%: 1 MiB `dickens`, level 9, zlib in one call, against sirocco 9 |
+| Graviton4 | `decode-02` | 54 | 49 | 2 | 3 | 0 | +3.54%: 1 MiB `dickens`, level 1, raw in one call, against sirocco |
+
+On Graviton4, the six losses are 1 MiB `dickens` in one call, in each format: level 9 for encode and level 1 for decode.
+On Xeon, the three losses are level-1 `mozilla` streams of 512 B and 4 KiB in gzip and zlib, at +0.44% to +1.42%.
+[Xeon rows](results/c311-deflate-e1ee3f4-xeon-shipped.csv) · [Graviton4 rows](results/c311-deflate-e1ee3f4-graviton4-shipped.csv) · [Scores](results/c311-deflate-e1ee3f4-scores.csv)
+
+The benchmark processes of each batch took 579 s to 591 s, against estimates of 615 s and 620 s.
+These batches hold 6 of the 175 inputs of one build. The release comparison needs each batch in both builds on both hosts.
+
+## Raw DEFLATE Decode Screen at `23d885f`
+
+On December 9, 2026 UTC, each host timed raw decode in one call and in sessions for all 58 inputs at levels 1, 6, and 9.
+The rows covered rscodec, sirocco, zenflate, zlib-rs, and libdeflate. Libdeflate has no session row.
+This development screen used the shipped build on CPU 0 at one stack position, with 10 samples, 0.05 s of warm-up, and 0.2 s of measurement.
+The ratio divides the rscodec mean by the lowest rival mean of the case. Each host recorded 1,566 rows in less than 750 seconds.
+
+| Host | Calling mode | Cases | Rscodec faster | More than 5% slower | Geometric mean ratio |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Graviton4 | One call | 174 | 96 | 12 | 0.964 |
+| Graviton4 | Session | 174 | 146 | 3 | 0.956 |
+| Xeon 6975P-C | One call | 174 | 76 | 18 | 0.983 |
+| Xeon 6975P-C | Session | 174 | 154 | 14 | 0.957 |
+
+On Graviton4, eight of the 15 cases over 5% used 1 MiB chunks. The session on 64 KiB `osdb` at level 6 gave 1.698 and needs a second measurement.
+The host has one vCPU, so system work shares the measured core.
+On Xeon, 30 of the 32 cases over 5% used level 1, and 27 of those used `mozilla`, `ooffice`, `sao`, `x-ray`, `samba`, `osdb`, or `mr`.
+The largest was one-call 1 MiB `mozilla` at 1.136 against sirocco. Zlib-rs writes fixed codes at level 1.
+Against the screen at `f9dbd9c`, the Xeon time relative to sirocco rose by a median 2% to 3% at level 1 for 64 KiB and 1 MiB, and by 1% to 2.5% at levels 6 and 9.
+On Graviton4 the same comparison fell by 4% to 24% at level 1 and by up to 1.6% at levels 6 and 9.
+The four-literal path of `22a4348` is the probable cause on Xeon. A paired comparison of both decoders on that host must confirm it.
+Every rscodec row used zero heap after setup. [Graviton4 rows](results/c311-deflate-screen-23d885f-graviton4.csv) · [Xeon rows](results/c311-deflate-screen-23d885f-xeon.csv)
+
+## Test Four Fixed Literals Before Reversing Their Bits
+
+The four-literal path of `22a4348` reversed the bits of four codewords and then tested their range.
+x86-64 has no bit-reversal instruction, so each refused group cost a byte swap and three mask stages. Binary input refuses most groups.
+The decoder now tests the range on the bits as they arrive and reverses only an accepted group.
+A scratch program compared both tests on all 4,294,967,296 words. They agreed on each word and accepted the same 429,981,696.
+
+Each host timed the 116 level-1 cases again with the settings of the screen above. The table compares the two runs, each at one stack position.
+The binary inputs are `mozilla`, `ooffice`, `sao`, `x-ray`, `samba`, `osdb`, and `mr`.
+
+| Level-1 cases | Median ratio to the fastest rival | Cases over 5% | Median change against sirocco |
+| --- | --- | --- | ---: |
+| Xeon, 56 binary cases | 1.045 to 0.980 | 27 to 10 | −4.3% |
+| Xeon, 60 other cases | 0.960 to 0.934 | 3 to 1 | −2.7% |
+| Graviton4, 56 binary cases | 0.953 to 0.954 | 0 to 0 | 0.0% |
+| Graviton4, 60 other cases | 0.947 to 0.944 | 2 to 1 | +0.2% |
+
+The largest remaining Xeon binary gaps were one-call `ooffice` at 1 MiB and 64 KiB with 8.6% and 8.3%, and one-call 1 MiB `mozilla` with 7.0%.
+The 64 KiB `twitter` session gave 21.6% on Xeon, and one-call 1 MiB `webster` gave 18.2% on Graviton4. Both need a second measurement.
+Each of the 522 rows on each host decoded its chunks. [Xeon rows](results/c311-deflate-fixed-test-xeon.csv) · [Graviton4 rows](results/c311-deflate-fixed-test-graviton4.csv)
+
+A further trial skipped the test after a refusal: one group after the first refusal, and up to fifteen after refusals in a row. It stayed out of the decoder.
+On Graviton4, the time relative to sirocco rose by a median 4% to 8% at each chunk size, and the cases over 5% went from one to nine.
+On Xeon, binary input at 64 KiB and 1 MiB gained 0.5% to 1.1%, and the 512 B and 4 KiB cases lost 1.8% to 6.3%.
+[Xeon rows of the trial](results/c311-deflate-fixed-wait-xeon.csv) · [Graviton4 rows of the trial](results/c311-deflate-fixed-wait-graviton4.csv)
+
+## Counters of the DEFLATE Main Loop at `3a13ebc`
+
+On December 11, 2026, each host ran `deflate --once` on six one-call cells, with rscodec, sirocco, and libdeflate on CPU 0.
+The counters of 0 rounds were subtracted from those of 300 to 600 rounds, so the setup and the check drop out. Each value is for one decoded byte.
+
+| Host | Cell | Cycles: rscodec, sirocco, libdeflate | Instructions: rscodec, sirocco, libdeflate | IPC: rscodec, sirocco |
+| --- | --- | --- | --- | --- |
+| Graviton4 | `dickens` 1 MiB, level 9 | 2.979, 2.877, 3.034 | 9.35, 10.59, 8.80 | 3.14, 3.68 |
+| Graviton4 | `reymont` 1 MiB, level 6 | 2.190, 2.090, 2.206 | 6.93, 7.80, 6.48 | 3.17, 3.73 |
+| Graviton4 | `mozilla` 1 MiB, level 1 | 4.628, 4.767, 4.870 | 10.26, 9.87, 9.67 | 2.22, 2.07 |
+| Xeon 6975P-C | `dickens` 1 MiB, level 9 | 4.090, 4.024, 3.887 | 11.48, 13.03, 10.38 | 2.81, 3.24 |
+| Xeon 6975P-C | `mozilla` 1 MiB, level 1 | 6.106, 5.698, 5.769 | 13.33, 12.35, 11.85 | 2.18, 2.17 |
+| Xeon 6975P-C | `ooffice` 1 MiB, level 1 | 7.278, 6.837, 6.828 | 13.66, 14.61, 12.49 | 1.88, 2.14 |
+
+On level-6 and level-9 text, rscodec retires fewer instructions than sirocco on both hosts and still uses more cycles.
+On Graviton4 `dickens`, rscodec had 0.076 more backend stall cycles per byte than sirocco, of a 0.102 difference. The guests have no precise sampling.
+On Xeon level-1 binary input, rscodec mispredicted 0.020 to 0.025 more branches per byte than both rivals. [All 36 rows](results/c311-deflate-loop-counters.csv)
+
+Two trials ran against a frozen copy of `3a13ebc` in one binary, with 100 alternating rounds for each cell. Neither stayed in the decoder.
+
+- A copy of 8-byte words for distances of 16 or more, as sirocco copies, in place of 16-byte pairs.
+  On the six level-6 and level-9 1 MiB targets it took 0.980 to 1.004 of the time on Graviton4 and 0.983 to 1.001 on Xeon.
+  On Xeon, level-1 `webster` at 1 MiB took 1.032 and the 512 B controls up to 1.016. [Paired rows](results/c311-deflate-copy-paired.csv)
+- Two forms of the four-literal group on 49 cells, mostly level 1. Without the group in the x86-64 loop, Xeon `mozilla`, `ooffice`, and `sao` took 0.964 to 0.983.
+  The same form took 1.17 to 1.40 on `osdb` and a median 1.09 on text at 512 B and 4 KiB.
+  A group selected without a branch took a median 1.04 to 1.06 on binary input on both hosts, and up to 1.17. [Paired rows](results/c311-deflate-group-paired.csv)
+
+The first form changes no code on Graviton4. There, all 49 of its cells took 0.994 to 1.011 of the time of the frozen copy, which bounds the noise of the pairing.
+
+A development screen then timed 18 open cells at the eight stack positions of qualification, with `deflate --once` and 80 rounds for each run.
+At each position, the decoders ran in turn as separate processes of one binary. It is not the release comparison, which uses Criterion.
+
+| Host | Cells | Wins | Ties | Losses | Over 5% |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Graviton4 | 18 | 3 | 4 | 11 | One call at 1 MiB: `reymont` level 6 at 1.064, `canada` level 6 at 1.062, and `dickens` level 9 at 1.057, each against sirocco |
+| Xeon 6975P-C | 18 | 2 | 2 | 14 | Level 1 at 64 KiB and 1 MiB: `mozilla` 1.054 to 1.060, `ooffice` 1.059 to 1.060, `sao` 1.054 to 1.056. `x-ray` level 9 at 1.057 to 1.058 |
+
+The Graviton4 gaps were larger than the cycle counts above gave: 5.7% against 3.5% on `dickens`. [All 1,104 runs](results/c311-deflate-screen8.csv)
+
+## AArch64 Kernel of the DEFLATE Main Loop
+
+At `8b31609`, an assembly kernel decodes each dynamic-code block on AArch64. It keeps the steps and the refill points of the Rust loop.
+Graviton4 ran it against the Rust loop of `3a13ebc` in one binary, with 100 alternating rounds for each of 13 cells. A ratio below 1 means less time.
+
+| Cells | Kernel against the Rust loop |
+| --- | --- |
+| One call at 1 MiB, levels 6 and 9: `dickens`, `reymont`, `canada`, `mr`, `x-ray` | 0.935 to 0.958 |
+| `x-ray` at 64 KiB, level 9, and `dickens` at 4 KiB, level 6 | 0.943 and 0.975 |
+| Five controls at 512 B, 64 KiB, and 1 MiB: sessions and binary input | 0.985 to 0.999 |
+
+A form with an unscaled register offset for each table read gave the same times, so the kernel keeps the scaled form.
+On M1 Pro, nine of these cells took 0.997 to 1.027 of the time of the Rust loop. Only the bench hosts decide this kernel. [Paired rows](results/c311-deflate-kernel-paired.csv)
+
+The screen of the 18 open cells then ran again on Graviton4 at `33add72`, with the same method.
+It recorded 9 wins, 6 ties, and 3 losses, and no cell over 5%. Before the kernel it recorded 3 wins, 4 ties, and 11 losses.
+One call at 1 MiB against sirocco: `dickens` level 9 at 0.994, `reymont` level 6 at 0.997, and `canada` level 6 at 0.987.
+The losses were `sao` at level 1, at 1.007 and 1.015, and the `sao` session at 512 B, level 9, at 1.009.
+One of the eight `x-ray` level-9 runs at 1 MiB took 5.2 ms against about 3.7 ms for the others, so its mean ratio of 1.035 is a tie. [All 552 runs](results/c311-deflate-screen8-kernel.csv)
+
+## Xeon Level 1 without the Four-Literal Group
+
+Xeon then counted the level-1 cells of `3a13ebc` without the four-literal group in the x86-64 main loop, with the method of the counters above.
+The rscodec mispredictions per byte fell to those of the rivals: 0.0092 against 0.0345 on 1 MiB `mozilla`. rscodec then retired fewer instructions than sirocco.
+It still used 2.1% to 4.1% more cycles than the fastest rival at a lower IPC: 1.84 against 2.17 on `mozilla`. That is the pattern that the AArch64 kernel removed on Graviton4.
+On level-9 `x-ray` at 1 MiB, rscodec used 4.1% more cycles than libdeflate and retired 8.4% more instructions. [All 21 rows](results/c311-deflate-loop-counters-nogroup-xeon.csv)
+
+
+## x86-64 Kernel of the DEFLATE Main Loop
+
+At `126784a`, a CPU with BMI2 and SSSE3 decodes each dynamic-code block with an assembly kernel. It has the steps of the AArch64 kernel.
+Xeon ran a version of the kernel that also had a fixed-code form, against the Rust loop of `3a13ebc`, with the paired method above. `126784a` keeps its dynamic form.
+
+| Cells | Kernel against the Rust loop |
+| --- | --- |
+| Dynamic codes at 1 MiB and 64 KiB: `x-ray` level 9, `dickens` level 9, `reymont`, `mr`, and `canada` level 6 | 0.942 to 0.966 |
+| Fixed codes on binary input: `mozilla`, `ooffice`, and `sao` at level 1 | 0.991 to 1.012 |
+| Fixed codes on text, 512 B cuts, and sessions | 0.982 to 1.012 |
+
+Against the screen at eight positions, the two `x-ray` cells project to 0.999 and 1.005 of libdeflate. The level-1 binary cells project to 1.049 to 1.073.
+The fixed-code form gained nothing, so fixed-code blocks keep the Rust loop. [Paired rows](results/c311-deflate-x86-kernel-paired.csv)
+
+## Skip of the Four-Literal Group on Binary Input
+
+At `13d59c3`, the x86-64 kernel also decodes fixed-code blocks. A group that fails because its first codeword starts with 11, a literal from 144, skips the group for the next 128 literal pairs of the block.
+Binary input refuses most groups, and text accepts most of them. Only the first byte is a reliable signal: after a 7-bit length code, the later bytes are not at codeword boundaries.
+Xeon compared four forms with the Rust fixed loop of `3a13ebc` on 47 level-1 cells, paired as above. The last column projects each form against the level-1 screen of `70fb79c`.
+
+| Signal, skip | Binary at 64 KiB and 1 MiB, median and worst | Text at 64 KiB and 1 MiB, median | Text at 512 B and 4 KiB, median | Cells over 5% |
+| --- | --- | --- | --- | ---: |
+| Rust loop, no skip | — | — | — | 10 of 47 |
+| Any byte, 8 | 0.990, 1.112 | 1.011 | 1.026 | 6 |
+| Any byte, 32 | 0.969, 1.153 | 0.994 | 1.047 | 1 |
+| First byte, 32 | 0.982, 1.150 | 0.961 | 0.991 | 4 |
+| First byte, 128 | 0.967, 1.166 | 0.960 | 0.994 | 0 |
+
+The worst binary cells are `osdb`, which gave up its lead: its projected ratio went from 0.86 to 0.89 to about 1.00. With the first byte and 128, `mozilla`, `ooffice`, and `sao` at 64 KiB and 1 MiB took 0.963 to 0.968. [All rows](results/c311-deflate-group-skip-paired.csv)
+
+The screen of the 18 open cells then ran on Xeon at `13d59c3`, with both kernels and the method above.
+It recorded 5 wins, 4 ties, and 9 losses, and no cell over 5%. Before the kernels it recorded 2 wins, 2 ties, and 14 losses, with 8 cells over 5%.
+The closest cells were level-1 `ooffice` against libdeflate, at 1.048 for 1 MiB and 1.045 for 64 KiB. [All 552 runs](results/c311-deflate-screen8-kernels-xeon.csv)
+## DEFLATE Buffer Alignment
+
+The DEFLATE benchmarks align caller inputs, outputs, and retained history to 64 bytes.
+Each file has one aligned copy. The repeated and rotating inputs borrow slices of that copy.
+The four chunk sizes are multiples of 64, so every rotating chunk starts at the same alignment.
+The harness also aligns the compressed inputs and the buffers for each session before timing.
+A codec that allocates its own output retains control of that allocation.
+
+## Small DEFLATE Streams on Linux
+
+The shipped build at `8365be2` decoded three level-6 rotations with 64-byte-aligned caller buffers.
+One call and sessions ran at eight stack positions for raw DEFLATE, gzip, and zlib.
+The 102 decoder rows per host verified each output. Each rscodec row allocated zero bytes after setup.
+
+Xeon took 231.42 seconds and Graviton4 took 226.60 seconds for 816 timing rows each.
+A win requires all eight rscodec medians to beat all eight medians of the fastest rival. Percentages compare their means. [All 1,632 timing and heap rows](results/c311-deflate-small-linux.csv)
+
+| Host | Cases | Wins | Ties | Losses | More than 5% slower |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C | 18 | 2 | 1 | 15 | 7 |
+| Graviton4 | 18 | 6 | 0 | 12 | 0 |
+
+The table gives raw DEFLATE. A positive value means that rscodec took longer than the fastest rival.
+
+| Rotating input | Xeon one call | Xeon session | Graviton4 one call | Graviton4 session |
+| --- | ---: | ---: | ---: | ---: |
+| 512 B `dickens` | −2.27% | +5.95% | −6.26% | +3.15% |
+| 512 B `ooffice` | +4.72% | +9.25% | −1.33% | +1.63% |
+| 4 KiB `mr` | +2.29% | +2.04% | +2.70% | +2.53% |
+
+All nine sessions lost on each host. The largest gap was the Xeon zlib session on 512 B `ooffice`, 10.39% behind sirocco.
+On Graviton4, each one-call 512 B case won in all three formats.
+The largest gap there was the zlib session on `dickens`, 3.99% behind sirocco.
+
+## DEFLATE Prefix Table Width on Short Streams
+
+A 512-byte stream gets more output space in a session than in one call. The decoder uses spare output space to decide when to expand a prefix table.
+On 2,048 level-6 `dickens` streams, all sessions expanded a table. On `ooffice`, 1,961 did. Neither file needed an expansion with an exact output buffer.
+
+Two trials required 512 remaining compressed bytes before expanding the table. The second also let the main loop use the smaller table directly.
+Both matched every byte, status, and byte count across 131,502 calls on M1 Pro. These included 5,976 completed streams and 1,080 truncated streams.
+
+Both hosts timed six level-6 rotations in one call and in sessions, at eight stack positions. All decoder rows verified their output.
+The production benchmark used its format-aware adapter. The trials used raw DEFLATE adapters with the same caller buffers.
+Every rscodec variant used zero heap after setup. Xeon took 217.07 seconds and Graviton4 took 214.39 seconds. [All 1,536 timing and heap rows](results/c311-deflate-table-width-linux.csv)
+
+| Host | Table rule | Wins | Ties | Losses | More than 5% slower |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C | Production | 5 | 0 | 7 | 2 |
+| Xeon 6975P-C | Delay expansion | 5 | 0 | 7 | 1 |
+| Xeon 6975P-C | Delay expansion and use the smaller table in the main loop | 5 | 0 | 7 | 1 |
+| Graviton4 | Production | 4 | 0 | 8 | 0 |
+| Graviton4 | Delay expansion | 3 | 2 | 7 | 0 |
+| Graviton4 | Delay expansion and use the smaller table in the main loop | 5 | 1 | 6 | 0 |
+
+On Xeon, delaying expansion cut the 512 B `dickens` session gap from 5.98% to 3.67%. The `ooffice` gap fell from 9.15% to 8.07%.
+With the smaller table in the main loop, the two gaps were 4.39% and 8.40%.
+On Graviton4, that loop turned both 512 B session losses into wins. The 64 KiB `mr` session changed from a win to a tie.
+
+## Building DEFLATE Tables on Xeon
+
+For 2,048 level-6 `ooffice` streams of 512 bytes, 1,961 dynamic blocks supplied 5,883 prefix alphabets.
+Building those tables in isolation took 1,054 ns per stream. The full decoder took 3,000 ns per stream in a separate run.
+On `dickens`, the corresponding times were 533 ns and 2,111 ns. The 64 KiB `mr` rotation used 1,399 ns and 61,659 ns.
+[Table timings and block counts](results/c311-deflate-header-build-xeon.csv)
+
+One trial counted the occupied prefix space in a single sum. A second also sized its symbol list separately for each alphabet.
+Both reproduced every table entry on the four rotations. They also matched 1,164 valid and 2,314 refused generated alphabets.
+
+In eight-position session timing on 512 B `ooffice`, the production raw adapter trailed sirocco by 9.18%.
+The two trials trailed by 9.32% and 8.93%. All three used the same raw adapter and allocated zero bytes after setup.
+The format-aware production adapter trailed by 8.55%. [All 416 timing and heap rows](results/c311-deflate-header-times-xeon.csv)
+
+## Nonzero DEFLATE Code Lengths
+
+On Xeon, 60,328 of 64,595 eight-byte groups in the 512 B `ooffice` literal and length alphabets held both zero and nonzero lengths.
+A trial found the nonzero lengths with a bit mask and visited only their symbols.
+It also filled four table entries together and used the smaller literal table directly on short streams.
+
+| 512 B `ooffice` on Xeon | Table construction per stream | Session time against sirocco |
+| --- | ---: | ---: |
+| Production raw adapter | 1,059 ns | +9.62% |
+| Four entries and the smaller table | 1,009 ns | +6.12% |
+| Both changes with the code-length mask | 702 ns | −5.24% |
+
+Each builder reproduced every table entry on four rotations. Each also matched 1,164 valid and 2,314 refused generated alphabets.
+The mask won seven of eight raw cases across all eight stack positions.
+One-call 64 KiB `mr` took 1.70% longer than libdeflate. The production decoder and both trials allocated zero bytes after setup.
+
+The branch now visits nonzero lengths with the mask. On Linux x86-64, all 1,164 valid and 2,314 malformed alphabets matched the previous builder.
+All 256 eight-byte masks at each of eight prefix lengths produced identical tables.
+Both decoders matched across 131,502 calls. Independent zlib verified the 4,896 source streams and their exact boundaries.
+[Table construction](results/c311-deflate-code-length-build-xeon.csv) · [All 416 timing and heap rows](results/c311-deflate-code-length-times-xeon.csv)
+
+An earlier run isolated the cost of putting each code in bit-reversed order.
+A byte lookup reduced the 512 B `ooffice` session gap from 9.35% to 7.48%. Placing four codes together reduced it to 6.94%.
+The production raw adapter and both trials used the same streams and eight positions.
+[Earlier table construction](results/c311-deflate-code-order-build-xeon.csv) · [Earlier 416 timing and heap rows](results/c311-deflate-code-order-times-xeon.csv)
+
+## Raw DEFLATE, Gzip, And Zlib With The Smaller Table
+
+The decoder used the code-length mask and the smaller prefix table through all three public format adapters.
+Each host tested five level-6 inputs in one call and in sessions at eight stack positions.
+The 512 B inputs were `dickens` and `ooffice`. The 4 KiB input was `mr`. The 64 KiB controls were `dickens` and `mr`.
+
+| Host | Wins | Ties | Losses | Largest gap to the fastest rival |
+| --- | ---: | ---: | ---: | --- |
+| Xeon | 17 | 7 | 6 | +1.88%, one-call gzip on 64 KiB `mr`, against libdeflate |
+| Graviton4 | 18 | 0 | 12 | +3.82%, one-call raw DEFLATE on 64 KiB `dickens`, against sirocco |
+
+A win requires all eight rscodec medians to beat every rival at every position. The gap compares the means of the eight medians.
+Each rscodec row used zero heap after setup. On each host, all 7,056 traces reproduced the production status, counts, error offsets, and output.
+They included 1,080 truncated traces and 131,502 calls in total. [Xeon measurements](results/c311-deflate-combined-xeon.csv) · [Graviton4 measurements](results/c311-deflate-combined-graviton4.csv)
+
+## Raw DEFLATE Across The Full Corpus
+
+Each host measured all 58 input and chunk-size pairs at levels 1, 6, and 9. Each pair ran in one call and in sessions.
+This development screen used the shipped build at one stack position. A win here requires the full 95% interval of the mean to beat every rival's interval.
+
+| Host | Cases | Wins | Ties | Losses | More than 5% slower | Largest gap |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Xeon 6975P-C | 348 | 219 | 19 | 110 | 1 | +15.30% |
+| Graviton4 | 348 | 128 | 37 | 183 | 52 | +29.04% |
+
+Both largest gaps were against libdeflate on one-call 512 B `citm_catalog` at level 1.
+On Graviton4, 27 one-call cases at 64 KiB and 1 MiB also exceeded 5%. All sessions at those sizes stayed within 5%.
+Every rscodec row used zero heap after setup. Each host recorded 2,108 rows, including ten pairs that isolated the code-length mask.
+The release comparison requires eight stack positions for each build. [Xeon timings](results/c311-deflate-corpus-xeon.csv) · [Graviton4 timings](results/c311-deflate-corpus-graviton4.csv)
+
+## Large DEFLATE Matches On Graviton4
+
+For level-6 `reymont`, two 1 MiB chunks rotated through 1,024 decodes. Each decoder finished each stream in one public call.
+In sirocco 0.4.1, changing the end-of-input flag from true to false changed retired instructions by +0.007% and cycles by −0.056%.
+Decoder `2cd9175` retired 10.80% fewer instructions than sirocco with the flag set and used 5.62% more cycles.
+[Instruction and cycle counts](results/c311-deflate-complete-input-graviton4.csv)
+
+Of 224,770 matches in the two streams, 208,943 had a distance of at least 48 bytes.
+One trial copied 48 bytes at once for those matches. The existing loop uses three 16-byte copies.
+The trial retired 1.29% fewer instructions and used 1.55% more cycles. The decoder keeps the existing loop.
+Both versions agreed on 2,340 output checks from 156 streams near copy boundaries. They also agreed on all 131,502 calls in 7,056 streaming traces.
+[Matched copy measurements](results/c311-deflate-disjoint-copy-graviton4.csv)
+
+## Four Fixed Literals In Short DEFLATE Streams
+
+RFC 1951 assigns eight-bit codes 48 through 191 to literal bytes 0 through 143.
+After two consecutive literals start a run, the decoder checks whether four codes from the second literal have that width.
+A match, an end code, or a nine-bit literal takes the existing symbol path.
+
+One M1 Pro run compared the previous decoder with three ways to enter the four-literal path.
+Each executable decoded one rotation in one call per chunk. zlib-rs 0.6.8 supplied the streams.
+Libdeflate 1.26.1 and rscodec both reproduced every source chunk. Eight input and output splits also reproduced all 2,624 streams.
+
+| Input | Chunk | Level | Chunks | Previous cycles | Final cycles | Libdeflate cycles in final run |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| citm_catalog | 512 B | 1 | 2,048 | 2,520,738 | 2,096,144 | 2,297,612 |
+| ooffice | 512 B | 1 | 256 | 875,316 | 860,285 | 952,405 |
+| dickens | 512 B | 6 | 256 | 1,574,416 | 1,595,431 | 2,387,198 |
+| mr | 4 KiB | 6 | 64 | 1,178,682 | 1,188,902 | 1,406,200 |
+
+The compiler selects the fixed or dynamic loop at block entry. Testing each first literal used 959,235 cycles on the mixed office streams.
+Waiting for a second literal reduced that cost. The dynamic controls used 1.33% and 0.87% more cycles than the previous decoder.
+A Codex process was active during the previous `citm_catalog` run. The other runs reported no competing process.
+These single-position Mac measurements leave the Xeon and Graviton4 release gates open. [Raw counts and elapsed times](results/c311-deflate-fixed-literals-m1.csv)
+
+### Decode the Same Payload Through All Three Formats
+
+The current decoder at `22a4348` decoded sixteen 64 KiB `mr` chunks in one call per stream on the M1 Pro.
+Zlib-rs level 6 produced identical DEFLATE payloads in all three formats. Each decoder reproduced all 1,048,576 source bytes per rotation.
+
+| Format | Compressed bytes | rscodec (ms) | Fastest rival (ms) | Difference in time |
+| --- | ---: | ---: | ---: | ---: |
+| Raw DEFLATE | 349,491 | 1.106 | sirocco · 1.038 | +6.48% |
+| gzip | 349,779 | 1.075 | sirocco · 1.018 | +5.59% |
+| zlib | 349,587 | 0.967 | sirocco · 0.960 | +0.76% |
+
+Each format used one rotation at one stack position. Six decoders supported gzip. Seven supported raw DEFLATE and zlib.
+Libdeflate was the fastest rival on this input in the earlier Xeon comparison. Sirocco led on Graviton4 and in these three Mac comparisons.
+Raw DEFLATE and gzip both exceeded 5% in this Mac comparison. [All decoder sizes, times, and counters](results/c311-deflate-wrapper-rivals-m1.csv)
+
+
+## Fixed DEFLATE Codes Across Eight Positions
+
+All 2,048 level-1 `citm_catalog` streams at 512 B started with fixed Huffman codes. The two decoder trials kept the literal table at its original width.
+One also selected a separate fixed-code loop at the start of each block. Both matched the earlier decoder on 131,502 calls per host.
+
+| Host | Largest mean gap, previous decoder | Smaller tables | Separate fixed-code loop |
+| --- | ---: | ---: | ---: |
+| Xeon 6975P-C | +16.08% | +15.38% | +14.58% |
+| Graviton4 | +25.75% | +26.55% | +29.79% |
+
+Each largest gap was the one-call decode of 512 B `citm_catalog` against libdeflate.
+Across 16 focused cases, the fixed-code loop exceeded 5% on three Xeon cases and eight Graviton4 cases. The previous decoder had the same counts.
+All three rscodec variants allocated zero bytes after setup.
+[576 Xeon timing rows](results/c311-deflate-fixed-xeon.csv) · [576 Graviton4 timing rows](results/c311-deflate-fixed-graviton4.csv) · [Separate hardware-counter measurements](results/c311-deflate-fixed-counters.csv)
+
+## Short DEFLATE Streams After The Main Loop
+
+Input and output space decrease within a decode call. Once the two fast loops exhaust their room, the checked loop can finish the call.
+The `once` trial made this change. A second trial, `rscodec` in the CSV, also used a separate copy for distance one.
+
+| Host | One-call 512 B `citm_catalog` against libdeflate | `once` | With distance-one copy |
+| --- | ---: | ---: | ---: |
+| Xeon 6975P-C | +14.56% | +6.11% | +7.45% |
+| Graviton4 | +26.46% | +15.44% | +18.79% |
+
+Each value compares the means of eight stack-position medians. For `once`, two of 16 Xeon cases and five of 16 Graviton4 cases exceeded 5%.
+The previous decoder had two and nine. Both trials matched 131,502 reference calls per host, including 1,080 truncated traces. All rscodec rows used zero heap.
+[576 Xeon timing rows](results/c311-deflate-tail-xeon.csv) · [576 Graviton4 timing rows](results/c311-deflate-tail-graviton4.csv)
+
+In 32 level-1 `citm_catalog` chunks, 602 of 794 matches at distances of at least 16 bytes needed at most 16 bytes.
+A one-position comparison tested smaller copies in the two fast loops. The table gives mean time against libdeflate for the 512 B input.
+
+| Host | Previous 48-byte copy | One 16-byte copy for short matches | Separate 8-byte and 16-byte copies |
+| --- | ---: | ---: | ---: |
+| Xeon 6975P-C | +4.92% | +6.79% | +7.85% |
+| Graviton4 | +15.10% | +13.09% | +13.71% |
+
+Both variants reproduced the same 131,502 reference calls on each host. Each rscodec row used zero heap after setup.
+[Five Xeon rows](results/c311-deflate-copy-xeon.csv) · [Five Graviton4 rows](results/c311-deflate-copy-graviton4.csv)
+
+## Small Dynamic DEFLATE Blocks
+
+All 2,048 chunks of the 512 B `dickens` rotation used a dynamic block at zlib-rs level 6.
+Of 543,845 literal and length code lengths, 348,624 belonged to aligned groups of eight zeros.
+The table builder now skips consecutive zeros and groups symbols by length in one backward scan.
+
+The M1 Pro screen used the one-call rotation adapters at one stack position. Each adapter checked every decoded chunk against its source.
+Each Criterion row used ten samples, 0.05 s of warm-up, 0.2 s of measurement, and 1,000 resamples.
+The bounds give the 95% confidence interval for the median. Heap counts cover one decode after workspace setup. [All seven rows](results/c311-deflate-dickens-m1.csv)
+
+| Decoder | Median (ns) | Lower (ns) | Upper (ns) | Allocations | Peak heap bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| rscodec | 1,957 | 1,954 | 2,052 | 0 | 0 |
+| sirocco | 2,128 | 2,124 | 2,143 | 0 | 0 |
+| libdeflate | 2,818 | 2,809 | 2,897 | 0 | 0 |
+| zenflate | 3,062 | 3,059 | 3,169 | 0 | 0 |
+| zlib-rs | 3,577 | 3,559 | 3,645 | 0 | 0 |
+| zune-inflate | 4,314 | 4,301 | 4,375 | 1 | 37,000 |
+| miniz_oxide | 4,656 | 4,617 | 4,773 | 0 | 0 |
+
+In a separate paired run, the mean fell from 2,241 ns at `00c1f34` to 1,948 ns with the new builder.
+Each decoder made 16,384 calls over the same rotation. Skipping zeros alone took 2,150 ns in the earlier prototype run.
+
+| Level-6 input | Size | Chunks | Change in M1 Pro instructions per call |
+| --- | ---: | ---: | ---: |
+| `dickens` | 512 B | 2,048 | −20.10% |
+| `mozilla` | 512 B | 2,048 | −20.23% |
+| `citm_catalog` | 512 B | 2,048 | −11.81% |
+| `sao` | 512 B | 2,048 | −0.06% |
+| `mr` | 4 KiB | 256 | −7.30% |
+| `mozilla` | 64 KiB | 16 | −1.78% |
+
+The eight-position comparisons on Linux Xeon and Graviton4 remain open.
+
+## Reading Dynamic DEFLATE Headers
+
+All 256 chunks of the 4 KiB `mr` rotation used dynamic headers at zlib-rs level 6.
+Of 41,646 entries in those headers, 39,044 gave one code length.
+The decoder now reads each complete entry from the buffered bits. It refills only when fewer than 14 bits remain.
+
+Compared with `a98a214`, the change cut M1 Pro instructions per one-call decode by 5.97% on 4 KiB `mr`.
+It also cut instructions by 8.41% on 512 B `dickens`, 6.34% on 512 B `citm_catalog`, and 1.11% on 64 KiB `mozilla`.
+On 512 B `sao`, only three of 2,048 streams used dynamic headers. Instructions fell by 0.53%.
+
+The one-call screen on 4 KiB `mr` rotated the decoder order over four batches of 2,048 calls each.
+The output buffer had 64 spare bytes. Each decoder checked all 256 chunks against the original bytes before timing.
+
+| One-Call Decoder | Mean (ns) | Fastest Batch (ns) | Slowest Batch (ns) |
+| --- | ---: | ---: | ---: |
+| rscodec at `a98a214` | 6,661.2 | 6,279 | 7,702 |
+| rscodec with buffered header reads | 6,363.8 | 6,202 | 6,776 |
+| sirocco | 6,348.7 | 6,293 | 6,458 |
+| libdeflate | 6,936.2 | 6,914 | 6,973 |
+
+The session screen used the same 256 chunks and gave each call up to 4 KiB of new output.
+At one M1 Pro stack position, rscodec had the lowest median of five decoders at 6,270.60 ns. The next decoder, sirocco, took 6,344.54 ns.
+The session screen used the Criterion settings from the 512 B screen above.
+Both rscodec operations allocated zero bytes after setup. [Session medians, confidence intervals, and allocations](results/c311-deflate-mr-session-m1.csv)
 
 ## Direct Copy Of Stored Brotli Streams
 
@@ -837,6 +1696,62 @@ The native 1 MiB quality-2 `mozilla` session went from 6.28% slower to 0.45% slo
 The 295 repeated-input cases per build measure the same chunk on every call. The largest remaining Xeon gaps were 8.99% on shipped 512 B `samba` and 8.36% on native 512 B `webster`.
 For repeated 4 KiB `ooffice` at quality 8, the shipped and native Xeon builds took 1.56% and 0.91% longer than `burli`.
 The Graviton4 builds took 8.23% and 9.08% less time than `burli`. The earlier shipped Graviton4 decoder took 2.94 times as long. [Distance-one match at the output limit](#brotli-copies-at-the-end-of-the-output)
+
+## Brotli Decoder With Inlined Table Writes
+
+On 2026-12-15, the decoder won 2,316 of 2,320 rotating cases, tied two, and lost two.
+It won all 1,160 sessions. Both losses came from one-call 1 MiB `nci` at quality 11 on Xeon.
+All 1,180 repeated inputs also met the 5% limit. Ten exceeded it in the [previous comparison](#brotli-release-comparison-at-d311e85).
+
+| Host | Build and raw timings | Rotating wins / ties / losses | Largest rotating gap | Repeated wins / ties / losses | Largest repeated gap |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C | [shipped](results/c306-brotli-release-20261215-xeon-shipped.csv) | 578 / 1 / 1 | +2.42% | 268 / 14 / 13 | +4.11% |
+| Xeon 6975P-C | [native](results/c306-brotli-release-20261215-xeon-native.csv) | 579 / 0 / 1 | +0.94% | 278 / 7 / 10 | +3.55% |
+| Graviton4 | [shipped](results/c306-brotli-release-20261215-graviton4-shipped.csv) | 580 / 0 / 0 | −1.10% | 295 / 0 / 0 | −2.47% |
+| Graviton4 | [native](results/c306-brotli-release-20261215-graviton4-native.csv) | 579 / 1 / 0 | −0.75% | 295 / 0 / 0 | −2.18% |
+
+The runs used `df43117` with one source change in [prefix.rs](../src/brotli/prefix.rs) (Git blob `9975e4be17188f0eef5275417483f3bf6583207d`).
+The decoder takes the root table slice once, visits symbol runs directly, and inlines the function that fills the entries.
+Each build ran rscodec, `mbrotli`, and `burli` on the same streams at eight stack positions. The order reversed at alternate positions.
+The gap compares the mean of eight medians with the lower rival mean. All 28,000 rscodec rows recorded zero allocations after setup.
+[All 3,500 case scores](results/c306-brotli-release-20261215-scores.csv)
+
+## Brotli Encoder Release Comparison at `1333c86`
+
+On 2026-12-15 the encoder won 1,382 of 1,392 cases, tied six, and lost four.
+No case took more than 5% longer than its rival. The four losses were one-call 1 MiB `xml` at qualities 4 and 5 on Xeon.
+The largest gap was 2.64% against mbrotli quality 6.
+
+Each of the 174 input and quality combinations ran in one call and in sessions at eight stack positions.
+The comparison used the fastest measured Rust rival that wrote no more bytes.
+At 512 B on `citm_catalog` and `ooffice`, every rival wrote more. These cases used the rival with the smallest output.
+A win required all eight medians to beat all eight rival medians. The percentage compares the two means.
+
+| Host | Build and raw timings | Wins / ties / losses in one call | Wins / ties / losses in sessions | Largest gap |
+| --- | --- | ---: | ---: | ---: |
+| Xeon 6975P-C | [shipped](results/c317-brotli-release-1333c86-xeon-shipped.csv) | 172 / 0 / 2 | 174 / 0 / 0 | +2.38% |
+| Xeon 6975P-C | [native](results/c317-brotli-release-1333c86-xeon-native.csv) | 171 / 1 / 2 | 174 / 0 / 0 | +2.64% |
+| Graviton4 | [shipped](results/c317-brotli-release-1333c86-graviton4-shipped.csv) | 170 / 4 / 0 | 173 / 1 / 0 | +0.14% |
+| Graviton4 | [native](results/c317-brotli-release-1333c86-graviton4-native.csv) | 174 / 0 / 0 | 174 / 0 / 0 | −2.66% |
+
+All 11,136 rscodec rows recorded zero allocations after setup.
+Of 101,706 streams, 11,073 changed. Rscodec, Google Brotli, mbrotli, and burli recovered every input.
+Fragmented encoding with a 63-byte output buffer gave the bytes of one call.
+Quality 4 gave the bytes of quality 5. All 174 totals stayed at or below the Google limits.
+Compared with `8c78a71`, 96 totals fell, 27 rose, and 51 stayed the same. The sum fell by 59,003 bytes.
+
+Smaller output changed the eligible rivals on `mozilla` and `sao`.
+For example, 1 MiB `mozilla` at quality 5 fell from 1,595,745 to 1,595,204 bytes.
+The mbrotli quality-6 session wrote 1,595,219 bytes. Its quality-7 session became the rival.
+No size change admitted a faster rival in the [screen of all qualities](results/c307-brotli-all-qualities-962a134.csv).
+
+Rscodec's own time increased by more than 5% in 104 comparisons with `8c78a71`, all on shipped Graviton4.
+The largest increase was 38.36% on 1 MiB `mozilla` sessions at quality 6.
+A separate check on that host alternated the old and new encoders in one process for nine rounds.
+The median time fell by 4.95% on that case and by 4.46% on one-call 1 MiB `sao` at quality 6.
+The cause of the difference between runs remains open. The release scores use the original eight positions.
+
+[All 1,392 case scores](results/c317-brotli-release-1333c86-scores.csv) · [Sizes and stream counts](results/c317-brotli-release-1333c86-sizes.csv) · [Previous release comparison](#brotli-encoder-release-comparison-at-8c78a71)
 
 ## Brotli Encoder Release Comparison at `8c78a71`
 
@@ -2781,3 +3696,724 @@ A later trial kept the range state local while decoding a literal after a match.
 All six independently encoded XZ frames reproduced their source bytes. The trial retired more instructions on all three inputs.
 Cycles rose by 0.64% on `mozilla` and 0.96% on the `ooffice` session. They fell by 0.16% on `dickens`.
 Lzma-turbo 0.12.1 finished first in each comparison. The decoder keeps its existing matched-literal path. [Matched-literal timings and counters](results/c303-xz-matched-literal-m1.csv)
+
+## Zstandard Archive Decoder
+
+On M1 Pro, the archive decoder and session recovered 82 reference frames. They covered fourteen text, JSON, and binary inputs, plus raw and trained dictionaries.
+The reference encoder used five settings from `--fast=3` to level 13. The session used 73-byte input and 89-byte output pieces.
+A separate 1 KiB window fixture crossed its history boundary through 39 uneven blocks. Six archive tests also passed in 32-bit Wasmtime.
+
+One timing used the first 275,000 bytes of Silesia `dickens`. Zstandard 1.6.0 compressed standard input with `--single-thread -3` and a checksum.
+The 103,007-byte frame has SHA-256 `5db08e77105880a8bf3a5c71f755756a78b1de1306c7ea35dd760f8b66f01d94`.
+The shipped Rust release build used a reusable decoder of 9,248 bytes. Both decoders received caller-owned destinations. Setup and output comparison ran outside the timer.
+
+| Operation | rscodec | libzstd 1.6.0 |
+| --- | ---: | ---: |
+| One call | 2.039 ms | 0.931 ms |
+| Session with 4 KiB input and output | 1.936 ms | 0.554 ms |
+
+Each pair ran once. The process monitor reported no competing work.
+In an earlier build, 380 of 943 samples were in byte copies from literals and matches.
+The decoder now copies short ranges in fixed widths and charges each complete sequence before writing it.
+This first check compared one file with the reference decoder. [Archive decoder](../docs/content/zstd.md) · [Release comparison](#zstandard-release-comparison-at-8f2aa0c)
+
+### Four Huffman Streams in Zstandard Blocks
+
+The 82 reference frames contained 1,585,370 literals in four-stream Huffman sections and 109 in single-stream sections.
+The decoder now reads one literal from each independent stream before advancing to the next group.
+Each stream checks its own end bit. The reusable decoder occupies 9,248 bytes on the M1 Pro.
+
+Against `afa7c83`, one-call decode took 3.40% fewer cycles on 275,000 bytes of `dickens` and 5.20% fewer on `mozilla`.
+The `dickens` session with 4 KiB buffers used 2.91% fewer cycles. One call on 4,096 bytes of `ooffice` used 1.46% fewer.
+All four cases retired more instructions. A separate trial grouped the sequence fields. It reduced instructions but raised cycles on two controls.
+Each pair ran once. The process monitor observed no competing work. [Paired cycles, instructions, and times](results/c304-zstd-four-huffman-streams-m1.csv)
+
+The same 103,007-byte checksummed `dickens` frame supplied the comparison with ruzstd 0.9.0.
+Both decoders reused state, wrote into caller-owned destinations, and verified the checksum. The session used 4 KiB input and output.
+
+| Operation | rscodec | ruzstd 0.9.0 |
+| --- | ---: | ---: |
+| One call | 1.033 ms | 1.144 ms |
+| Session | 1.099 ms | 1.136 ms |
+
+Both comparisons used one M1 Pro stack position. The release comparison uses eight positions and three Rust decoders on the same frames.
+One candidate publishes AVX2 results for Silesia frames produced by its encoder. [zstd-codec measurements](https://docs.rs/crate/zstd-codec/0.10.1)
+
+### Zstandard Tables and Session Workspace
+
+The caller’s output limit and the frame’s declared size now bound the space for a block that crosses the history window.
+On the 275,000-byte `dickens` input, the session needs 537,144 bytes of workspace. It previously needed 668,216 bytes.
+The 39-block fixture still needs 4,096 bytes to decode 18,335 bytes through a 1 KiB window.
+
+The decoder reads each standard sequence table from a constant and reads normalized counts from the input for custom tables.
+Using the constants cut retired instructions by 41.13% and cycles by 28.89% on the 39-block fixture.
+Decoding pairs of Huffman literals then reduced cycles on four inputs or calling modes. The 39-block control used 4.18% more cycles in this last step.
+
+| M1 Pro input | Calling mode | Frames | rscodec ms | ruzstd 0.9.0 ms |
+| --- | --- | ---: | ---: | ---: |
+| `dickens`, 275,000 bytes | One call | 1 | 1.481 | 1.811 |
+| `dickens`, 275,000 bytes | 4 KiB session | 1 | 1.020 | 1.044 |
+| `mozilla`, 64 KiB | One call | 1 | 0.192 | 0.260 |
+| `ooffice`, 4 KiB | One call | 16 | 0.266 | 0.449 |
+| 1 KiB window fixture | 4 KiB session | 1 | 0.032 | 0.046 |
+
+Each decoder reused its state and checked the frame checksum. The Silesia frames used Zstandard 1.6.0 at level 3 with one thread.
+Each version decoded each measured frame once at one stack position. Setup and output comparison ran outside the timer.
+Ruzstd used fewer cycles on both `dickens` runs. Rscodec used 2.97% more in one call and 4.22% more in the session. [All times and CPU counters](results/c304-zstd-tables-and-workspace-m1.csv)
+
+Both rscodec operations recovered 20,847,000 bytes from 80 independent frames. These included raw and trained dictionary fixtures.
+The other 75 frames used the first 275,000 bytes of each corpus file at `--fast=3` and levels 1, 3, 9, and 13.
+Sessions used 73-byte input and 89-byte output buffers. All 341,716 calls preserved the expected bytes and final frame boundaries.
+
+### Zstandard Rival Screen at `9b84cff`
+
+The C304 decoder lost all 236 one-call cells to the fastest one-thread rival on the M1 Pro. The gap was the same at each level.
+A scratch harness decoded the rotations of the 15 corpus files at 512 B, 4 KiB, 64 KiB, and 1 MiB, with up to 256 frames and 4 MiB per cell.
+libzstd 1.6.0 wrote each frame at levels 1, 3, 9, and 19 with a checksum. Each decoder reused its state and recovered each frame before the timing.
+Each value is the minimum of seven rounds. The decoders took turns in each round. The load average of the Mac was about 8, so the ratios give direction only.
+
+| Time against rscodec, geometric mean | 512 B | 4 KiB | 64 KiB | 1 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| zefiro 1.1.0 | 0.451 | 0.362 | 0.313 | 0.301 |
+| structured-zstd 0.4.4 | 0.502 | 0.391 | 0.340 | 0.328 |
+| zrip 0.8.35 | 0.529 | 0.421 | 0.374 | 0.359 |
+| rust-zstd 0.4.2, one thread | 0.480 | 0.414 | 0.373 | 0.365 |
+| mzstd 0.2.17 | 0.692 | 0.465 | 0.362 | 0.350 |
+| yolowzstd 0.3.1 | 0.681 | 0.556 | 0.464 | 0.451 |
+| ruzstd 0.9.1 | 1.515 | 1.412 | 1.266 | 1.171 |
+| libzstd 1.6.0 | 0.569 | 0.421 | 0.362 | 0.350 |
+| zefiro 1.1.0, four threads | 0.452 | 0.367 | 0.314 | 0.206 |
+
+Zefiro was the fastest one-thread rival in 232 cells, and structured-zstd in four. Rscodec took 1.45 to 6.59 times as long as zefiro.
+At 1 MiB, the median speed was 358 MiB/s for rscodec, 1,200 MiB/s for libzstd, and 1,431 MiB/s for zefiro. [All 2,596 rows](results/c304-zstd-rival-screen-9b84cff-m1.csv)
+
+Three frame forms of the same level-3 parse separate the costs: with a checksum, without one, and without one and with raw literals.
+The raw-literal frames leave the sequences, copies, and headers. They took 3.48 ns per byte on 1 MiB `dickens` against 0.75 for zefiro, and 2.72 against 0.60 on 1 MiB `canada`.
+Huffman literals took 1.56 ns per byte on 64 KiB `x-ray` against 0.74, and 1.02 against 0.47 on 4 KiB `dickens`. The checksum took 0.05 to 0.16 ns per byte, near zefiro.
+[Cost of each part](results/c304-zstd-cost-split-9b84cff-m1.csv)
+
+### Zstandard Host Screen at `781f8af`
+
+Both bench hosts timed the 1,392 rotating rows once at one stack position, in the shipped build, with quick Criterion settings.
+Each decoder first recovered every frame of the 232 cells. The Xeon cross-check ran the BMI2 copy of the block decoder. Every row recorded zero heap after setup.
+
+| Time against the fastest one-thread rival, geometric mean of medians | 512 B | 4 KiB | 64 KiB | 1 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C, one call | 1.433 | 1.334 | 1.275 | 1.289 |
+| Xeon 6975P-C, 4 KiB session | 1.503 | 1.384 | 1.335 | 1.378 |
+| Graviton4, one call | 1.341 | 1.293 | 1.303 | 1.306 |
+| Graviton4, 4 KiB session | 1.463 | 1.333 | 1.379 | 1.430 |
+
+All 232 cells took more than 5% longer than the fastest rival on both hosts. Level 1 had the largest gaps, from 1.35 to 1.59.
+On Xeon, rust-zstd was the fastest rival in 145 cells, structured-zstd in 65, and zefiro in 22. On Graviton4, zefiro led 218, rust-zstd 11, and structured-zstd 3.
+libzstd 1.6.0 took 0.77 to 0.82 of the rscodec time on Xeon and 0.82 to 0.87 on Graviton4.
+On the one-vCPU Graviton4, a few session cells took 2 to 2.8 times as long. A single pass there can take 1.2 to 2.2 times its usual time.
+[Xeon rows](results/c304-zstd-screen-781f8af-xeon.csv) · [Graviton4 rows](results/c304-zstd-screen-781f8af-graviton4.csv)
+
+### Zstandard Host Screen at `51761bd`
+
+The second screen timed 1,856 rotating rows on each host: rscodec in one call and in 4 KiB sessions, and zefiro, structured-zstd, and rust-zstd in one call and in streams of the same 4 KiB pieces.
+A session row compares with the fastest rival stream (the user, 2026-12-12). The libzstd rows stay in the release comparison and set no gate.
+
+| Time against the fastest rival, geometric mean of medians | 512 B | 4 KiB | 64 KiB | 1 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C, one call | 1.369 | 1.226 | 1.183 | 1.217 |
+| Xeon 6975P-C, session against rival streams | 1.409 | 1.226 | 1.172 | 1.195 |
+| Graviton4, one call | 1.279 | 1.214 | 1.252 | 1.259 |
+| Graviton4, session against rival streams | 1.324 | 1.225 | 1.246 | 1.245 |
+
+Every cell still took more than 5% longer than its fastest rival. The 512 B cells and level 1 had the largest gaps.
+On Xeon, rust-zstd led 154 one-call cells. On Graviton4, zefiro led 211. Only the structured-zstd stream rows allocated after setup: 4,096 allocations for each rotation.
+[Xeon rows](results/c304-zstd-screen-51761bd-xeon.csv) · [Graviton4 rows](results/c304-zstd-screen-51761bd-graviton4.csv)
+
+### Zstandard Session Costs at Eight Stack Positions
+
+One rotating session exceeded the 5% limit at each of two revisions. Both losses occurred in the shipped build.
+The table gives the mean of eight medians in microseconds per rotation. A positive gap means rscodec took more time.
+
+| Input and host | Fastest stream | `ca26f8f` rscodec / rival | Gap | `c856b0f` rscodec / rival | Gap |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 MiB `nci`, level 9, Xeon | structured-zstd | 916.38 / 862.50 | +6.25% | 856.13 / 864.04 | −0.91% |
+| 512 B `sao`, level 1, Graviton4 | rust-zstd | 326.42 / 314.14 | +3.91% | 334.87 / 314.11 | +6.61% |
+
+At `ca26f8f`, the session computed the checksum of a whole block before it copied 4 KiB pieces to the caller.
+At `c856b0f`, it read each piece for the checksum just before its copy.
+The Xeon session then tied the fastest stream on `nci`. On Graviton4, all eight session medians on `sao` exceeded all eight rust-zstd medians.
+The `sao` rotation covers 2,048 frames. The difference between revisions was about 4.1 ns per frame on that host.
+
+The comparison used one thread on CPU 3 of a four-vCPU Xeon 6975P-C (`c8i.xlarge`) or Graviton4 (`c8g.xlarge`).
+Each build ran 232 rotating inputs per operation. Each process added 0 to 3,584 bytes of environment padding in 512-byte steps.
+Criterion used 10 samples, 100 ms of warm-up, 300 ms of measurement, and 1,000 resamples per row.
+The fastest rival had the lowest mean of medians across all eight positions. Overlapping ranges count as ties.
+The 5% limit applies to the rotating inputs. The repeated inputs at `ca26f8f` exclude Xeon native because that group did not run.
+No measured rscodec row allocated after setup.
+[Scores at `ca26f8f`](results/c304-zstd-scores-ca26f8f.csv) · [Scores at `c856b0f`](results/c304-zstd-scores-c856b0f.csv)
+
+### Direct Delivery of the Last Raw Zstandard Block
+
+No later match reads the last block. At `8f2aa0c`, a session can copy that block directly from the input to the caller.
+The block must be raw, complete the declared size, and fit both slices. Other blocks keep the history path.
+Both paths compute the checksum of each piece before its copy and charge the same work.
+
+One Graviton4 host (`c8g.xlarge`, CPU 3) ran the shipped benchmark with each revision of `src/zstd/session.rs`.
+The `--once` command checked the decoded bytes before timing. Each row gives the mean time per rotation for 1,600 rotations of 512 B `sao` at level 1.
+
+| Session | rscodec | rust-zstd stream | Gap |
+| --- | ---: | ---: | ---: |
+| Checksum per block, `ca26f8f` | 323.19 µs | 312.45 µs | +3.44% |
+| Checksum per piece, `c856b0f` | 329.44 µs | 311.04 µs | +5.92% |
+| Direct delivery, `8f2aa0c` | 228.78 µs | 315.24 µs | −27.43% |
+
+The change to a checksum per piece added 3.1 ns per frame in this comparison. The run did not isolate the cost of each instruction.
+Direct delivery saved 49.2 ns per frame. On 400 rotations of compressed 64 KiB `citm_catalog` at level 1, the session went from 182.43 to 182.74 µs.
+This check used one stack position. [Elapsed times and byte counts](results/c304-zstd-direct-8f2aa0c-graviton4.csv)
+
+### Zstandard Release Comparison at `8f2aa0c`
+
+The [benchmark](zstd/mod.rs) decoded 232 rotating inputs in one call and in sessions with 4 KiB input and output pieces.
+The [15 files](data/README.md#fetched-files) supplied chunks of 512 B, 4 KiB, 64 KiB, and 1 MiB where at least two chunks fit.
+libzstd 1.6.0 wrote each frame with a checksum at levels 1, 3, 9, and 19. Its decode times give a reference.
+The three Rust rivals were zefiro 1.1.0, structured-zstd 0.4.4, and rust-zstd 0.4.2. Each used one thread.
+The benchmark checked the decoded bytes against the input and used aligned buffers. The native build added `-C target-cpu=native`.
+
+Each cell compares the mean of eight rscodec medians with the lowest rival mean for that operation.
+The limit is +5% per cell. A win requires all eight medians to beat every median of every rival.
+A loss requires all eight medians to trail every median of one rival. The other cells tie.
+The table gives wins / ties / losses and the largest gap. A negative maximum means every rscodec mean beat the fastest rival mean.
+
+#### Linux
+
+Both builds met the limit in all 1,856 cells. Rscodec won 1,785 (96.17%), tied 63, and lost eight.
+All 14,848 rscodec rows recorded zero allocations and zero peak heap bytes after setup.
+Each run used CPU 3 on a four-vCPU host. The [eight positions and Criterion settings](#zstandard-session-costs-at-eight-stack-positions) stayed the same.
+
+| Host | Build and rows | One call | Worst gap | Over 5% | Session | Worst gap | Over 5% |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Graviton4 | [native](results/c304-zstd-release-8f2aa0c-graviton4-native.csv) | 230 / 0 / 2 | +1.73% | 0 | 232 / 0 / 0 | −1.25% | 0 |
+| Graviton4 | [shipped](results/c304-zstd-release-8f2aa0c-graviton4-shipped.csv) | 210 / 18 / 4 | +4.01% | 0 | 212 / 19 / 1 | +1.22% | 0 |
+| Xeon 6975P-C | [native](results/c304-zstd-release-8f2aa0c-xeon-native.csv) | 221 / 10 / 1 | +0.59% | 0 | 227 / 5 / 0 | −0.09% | 0 |
+| Xeon 6975P-C | [shipped](results/c304-zstd-release-8f2aa0c-xeon-shipped.csv) | 227 / 5 / 0 | +0.78% | 0 | 226 / 6 / 0 | +0.48% | 0 |
+
+Seven losses were to zefiro on Graviton4. The native build lost in one call on 512 B `canada` at levels 9 and 19.
+The shipped build lost both operations on 4 KiB `canada` at level 19.
+It also lost in one call on 64 KiB `citm_catalog` at levels 1, 3, and 9.
+On Xeon, the native build lost one call on 4 KiB `nci` at level 3 to structured-zstd.
+[All Linux scores](results/c304-zstd-release-8f2aa0c-linux-scores.csv)
+
+Both shipped sessions that exceeded 5% in earlier comparisons won.
+On Graviton4, 512 B `sao` at level 1 took 227.39 µs per rotation against 314.34 µs for rust-zstd (−27.66%).
+On Xeon, 1 MiB `nci` at level 9 took 835.36 µs against 860.79 µs for structured-zstd (−2.95%).
+
+#### macOS
+
+Two GitHub Actions runners used macOS 15.8.3 on virtual Apple M1 processors with three logical CPUs.
+Each build passed 19 Zstd tests and decoded the same 232 inputs in both call modes.
+The runners varied the stack offset by 512 bytes between positions. Idle CPU time before each position ranged from 85.77% to 98.23%.
+One earlier shipped job stopped at the 80% idle check before it timed any case.
+The next shipped job allowed more time for that check. It used the same limit.
+
+Both builds met the 5% limit in all 928 cells. Rscodec won 154 and tied 774.
+The eight medians overlapped a rival's range in most cases. The largest gap was 4.97% on native one-call 512 B `dickens` at level 1.
+All 7,424 rscodec rows recorded zero allocations and zero peak heap bytes after setup.
+
+| Host | Build and rows | One call | Worst gap | Over 5% | Session | Worst gap | Over 5% |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| GitHub Mac | [native](results/c304-zstd-release-8f2aa0c-github-mac-native.csv) | 16 / 216 / 0 | +4.97% | 0 | 20 / 212 / 0 | +4.37% | 0 |
+| GitHub Mac | [shipped](results/c304-zstd-release-8f2aa0c-github-mac-shipped.csv) | 62 / 170 / 0 | +4.66% | 0 | 56 / 176 / 0 | +4.75% | 0 |
+
+[All macOS scores](results/c304-zstd-release-8f2aa0c-macos-scores.csv) · [Native job](https://github.com/loadingalias/rscodec/actions/runs/49468290661/job/152282027297) · [Shipped job](https://github.com/loadingalias/rscodec/actions/runs/49475978029/job/152307539510)
+
+## DEFLATE Final Block Checks
+
+Levels 6 and 9 keep a block open within 5,000 bytes of a known end unless the sequence buffer fills.
+The parser now resets the symbol counter when a check reaches that region.
+Each count below is a call in that region that kept the block open. Each input is the first 64 KiB of a Silesia file.
+
+| Input | Level 6 at `883d935` | Level 6 with reset | Level 9 at `883d935` | Level 9 with reset |
+| --- | ---: | ---: | ---: | ---: |
+| `ooffice` | 1,823 | 4 | 1,941 | 4 |
+| `sao` | 2,818 | 6 | 2,772 | 6 |
+| `x-ray` | 2,858 | 6 | 2,858 | 6 |
+| `osdb` | 1,082 | 3 | 1,049 | 3 |
+| `mr` | 238 | 1 | 454 | 2 |
+| `dickens` | 788 | 2 | 628 | 2 |
+
+Both encoders returned identical progress and bytes on 219,284 calls across 252 streams. zlib decoded every stream to its source.
+The comparison covered one call, 4 KiB input pieces, short output, sync flushes, and finish at both levels.
+The 64 KiB level-6 `x-ray` stream occupied 50,722 bytes. libdeflate level 2 wrote 47,556 bytes.
+
+## DEFLATE Three-Byte Matches
+
+The comparison used the first 64 KiB of each file at level 6 on M1 Pro.
+Each instruction count covers 12 one-call encodes of the same chunk after setup.
+The historical parser uses the three-byte matches of `6ca8b42` with the final-block change from `9dfb200`.
+zlib decoded each prototype's output to the original bytes on six files at levels 6 and 9.
+
+| Parser | `x-ray` bytes | Instructions (millions) | `ooffice` bytes | Instructions (millions) |
+| --- | ---: | ---: | ---: | ---: |
+| Branch (`9dfb200`) | 50,722 | 6.70 | 33,007 | 5.46 |
+| Historical three-byte matches | 47,454 | 10.11 | 32,146 | 7.00 |
+| Take three-byte matches immediately | 47,454 | 9.59 | 32,380 | 6.98 |
+| Compare symbol probabilities by multiplication | 47,413 | 9.26 | 32,147 | 6.76 |
+| Same cost, search only the newest four-byte candidate¹ | 47,448 | 8.92 | 32,975 | 5.89 |
+| libdeflate level 2 | 47,556 | — | 32,731 | — |
+
+¹ The restricted search applied only where the historical parser accepted three-byte matches.
+
+Looking one byte ahead improved 30 of 9,431 three-byte matches on `x-ray` and 585 of 2,746 on `ooffice`.
+With the probability comparison, deeper searches improved 420 of 48,357 four-byte searches on `x-ray` and 1,470 of 31,345 on `ooffice`.
+Restricting the search then exceeded the libdeflate size on `ooffice` by 244 bytes.
+
+A separate build counted instructions around the parser and the block writer on eight encodes.
+On `x-ray`, the probability comparison added 2.21 million parser instructions and 0.28 million block-writer instructions per stream against `9dfb200`.
+On `ooffice`, it added 1.16 million and 0.14 million. All three prototypes also increased the level-6 `dickens` size and instruction count.
+
+## DEFLATE Match Costs Across Rotations
+
+The size rule compares the total bytes across all chunks of a rotation. The 64 KiB `x-ray` and `ooffice` rotations each have 16 chunks.
+The historical three-byte parser used the block-split counter to estimate the cost of a match.
+With the final-block change from `9dfb200`, that counter omitted earlier symbols after each reset within 5,000 bytes of a known end.
+On level-6 `x-ray`, 8,166 of 147,058 price checks received a wrong total. The actual symbol counts changed 470 decisions at those positions.
+Preserving the total removed every count mismatch. The 16 streams then used 717,091 bytes, down from 717,214.
+
+The first `dickens` chunk contained 81 distinct bytes in its first 4 KiB. Only 58 occurred more than four times.
+A prototype used the parser's existing frequency cutoff at block start to decide whether to search for three-byte matches.
+It kept all 16 `dickens` streams byte-identical to `9dfb200` at both levels.
+With a price calculation for each match, level 6 took 20.6% longer than size-eligible zenflate on `x-ray` and 12.9% less time on `ooffice`.
+
+A second prototype started each block with fixed DEFLATE prices. When it checked block statistics, it estimated prices from the literal, length, and distance counts.
+The table gives one-call means for level 6 at one M1 Pro stack position. Each encoder ran four batches of two rotations.
+The benchmark adapters selected the first level on each rival scale whose output fit the size rule. The CSV also includes the smallest output of each remaining rival.
+
+| Input | Prototype Bytes | Prototype Mean (µs) | Fastest Eligible Pure Rust Rival | Rival Bytes | Rival Mean (µs) |
+| --- | ---: | ---: | --- | ---: | ---: |
+| `x-ray` | 714,946 | 875.1 | zenflate effort 18 | 713,819 | 861.6 |
+| `ooffice` | 589,370 | 934.8 | zenflate effort 13 | 589,248 | 1,033.7 |
+
+Separate paired runs compared that prototype with `9dfb200`. On 64 KiB `twitter`, mean time rose from 281.5 to 321.0 µs and instructions rose by 19.3%.
+On 64 KiB `mr`, mean time rose from 679.3 to 806.4 µs. The extra 882 bytes also made libdeflate level 6 eligible in place of level 7.
+The timing ranges overlapped in both controls. The increase in text instructions and mean time kept the prototype out of the encoder. [All timing batches, sizes, and instruction counts](results/c312-deflate-price-times-m1.csv)
+
+The size check covered 50 input and level combinations. Libdeflate decoded all 16,446 prototype streams and all 16,446 baseline streams to the source bytes.
+Both levels reduced the total bytes of the `x-ray`, `ooffice`, and `sao` rotations at 4 KiB, 64 KiB, and 1 MiB.
+Both levels grew on each `mr` rotation and on 1 MiB `osdb`. [All size totals and byte-identical stream counts](results/c312-deflate-price-sizes-m1.csv)
+
+## Three-Byte Matches Within DEFLATE Literal Runs
+
+Three diagnostic parsers kept every block boundary and every match of four or more bytes from `9dfb200`.
+Only a run of three or more consecutive literals could supply a new match. Every source stayed in the 32 KiB DEFLATE window.
+The first parser searched the nearest occurrence at any earlier byte position.
+The other two indexed only triples wholly inside literal runs. One cleared its index at each block. The other kept it until the stream ended.
+
+A first pass chose the earliest available triple in each literal run to estimate the code lengths for that block.
+A backward pass chose the lower estimated bit count at each byte, including the distance extra bits.
+The production block writer then counted and emitted each block with its actual codes. Python's zlib decoded all 242 streams from each prototype to the source bytes.
+
+| Level 6, 64 KiB rotations | Baseline bytes | Any source position | Literal index per block | Literal index per stream | libdeflate level 2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `x-ray` | 741,728 | 710,639 | 730,173 | 719,222 | 720,943 |
+| `ooffice` | 604,460 | 588,090 | 596,672 | 596,251 | 600,362 |
+| `sao` | 799,848 | 784,877 | 786,314 | 786,314 | 795,358 |
+| `mr` | 351,035 | 352,226 | 354,089 | 354,106 | 359,937 |
+| `dickens` | 409,668 | 409,508 | 409,987 | 410,084 | 424,436 |
+
+The 16 `x-ray` chunks contained 109 blocks and 569,555 eligible triple starts. Keeping the index across blocks raised matching starts from 134,292 to 218,141.
+That change saved 10,951 bytes across the rotation. Against the baseline, the per-stream index grew 15 of 16 `mr` chunks and all 16 `dickens` chunks.
+The experiments used an exact temporary index and allocated scratch storage. The production encoder still needs a bounded index and timing against size-eligible rivals.
+[All sizes and match counts at levels 6 and 9](results/c312-deflate-literal-spans.csv)
+
+## Bounded DEFLATE Match Index
+
+A direct index used 64 KiB throughout each 64 KiB rotation. Each entry named the most recent position with its hash.
+The parser checked all three source bytes and required a distance below 32 KiB.
+With 16,384 four-byte positions, it found 194,704 matching starts on level-6 `x-ray`. It wrote 723,032 bytes.
+Packing 32,768 two-byte positions into the same space recovered 14,495 starts. It wrote 720,659 bytes. Libdeflate level 2 wrote 720,943.
+
+The parser also compared the original and proposed block costs. It counted the dynamic header, symbol bits, extra bits, and stored-block alignment.
+It kept the original parse on a tie. Across both levels, none of the 242 streams grew against `9dfb200`.
+On level-6 `mr`, this reduced the rotation from 354,121 proposed bytes to 350,973. The original wrote 351,035.
+On `dickens`, 15 of 16 chunks kept their original bytes at each level. Python's zlib verified all 242 streams for each of the three trials.
+[All rotation sizes and match counts](results/c312-deflate-literal-spans.csv)
+
+The 1 MiB trial verified each source triple after wrapping the 16-bit position. It compared one call with 4 KiB input pieces and 509-byte outputs.
+The production session can drop history that a second pass over an open block needs. Seven of eight 1 MiB sessions then differed from one call.
+Keeping the 32 KiB before the open block in the existing window restored identical output in all eight cases.
+The same check passed for all eight 64 KiB sessions. Python's zlib decoded the one-call and fragmented streams from both window policies.
+
+| 1 MiB input | Level | One-call bytes | Old session bytes | First differing byte¹ | Bytes moved by old slides | Bytes moved retaining block history |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `x-ray` | 6 | 715,927 | 715,936 | 146,411 | 462,716 | 580,171 |
+| `x-ray` | 9 | 715,927 | 715,936 | 146,411 | 462,716 | 580,171 |
+| `sao` | 6 | 778,809 | 778,969 | 50,352 | 917,482 | 1,015,786 |
+| `sao` | 9 | 776,003 | 776,162 | 50,222 | 917,482 | 1,015,786 |
+| `mr` | 6 | 344,497 | 344,497 | Equal | 598,342 | 910,192 |
+| `mr` | 9 | 340,245 | 340,245 | 321,860 | 731,974 | 895,814 |
+| `dickens` | 6 | 394,173 | 394,181 | 80,584 | 879,558 | 912,326 |
+| `dickens` | 9 | 389,321 | 389,322 | 103,822 | 757,980 | 1,043,415 |
+
+¹ Output offsets start at zero. The level-9 `mr` streams had equal lengths and different bytes.
+
+Only the source index had fixed storage. The temporary parser still allocated its price and match arrays and planned both block costs.
+The size results leave the production workspace, text speed, and timing against the fastest eligible rival open.
+
+## DEFLATE Matches Within the Encoder Workspace
+
+A prototype used half the existing 65,536-entry match table for four-byte hashes at levels 6 and 9. The other half indexed three-byte hashes.
+The pending-output buffer held candidate positions and distances until the block writer needed it. A backward pass chose between overlapping matches.
+The parser expanded the sequence list in place. It compared the original and proposed block costs before writing.
+The prototype and the production encoder each occupied 670,008 bytes on M1 Pro.
+
+The bounded parser gave the same bytes as the allocating parser with the same match table on all 512 checked streams.
+The checks covered 242 inputs at 64 KiB and 14 inputs at 1 MiB, each in one call and in a session.
+Each session used 4 KiB input pieces and 509-byte output buffers. Python's zlib verified every stream.
+All 32,578 bounded encode calls used zero heap allocations after setup. Every candidate list fit in the pending-output buffer.
+
+| Level 6, rotating 64 KiB inputs | Original bytes | Bounded parser bytes | libdeflate level 2 bytes |
+| --- | ---: | ---: | ---: |
+| `x-ray` | 741,728 | 720,660 | 720,943 |
+| `ooffice` | 604,460 | 596,585 | 600,362 |
+| `sao` | 799,848 | 786,572 | 795,358 |
+| `osdb` | 437,862 | 437,893 | 454,269 |
+| `mr` | 351,035 | 350,983 | 359,937 |
+| `dickens` | 409,668 | 409,748 | 424,436 |
+
+The smaller four-byte index changed some original matches. The level-6 `dickens` rotation grew by 80 bytes. [All 16 size rows](results/c312-deflate-bounded-matches.csv)
+
+At these sizes, raw DEFLATE level-6 timing must include zlib-rs level 9, zenflate level 5, and zenflate effort 11 on both binary rotations.
+Miniz_oxide qualifies at level 3 on `x-ray` and level 4 on `ooffice`. The native libdeflate comparison qualifies at level 5 on both.
+Libdeflate decoded all 1,568 rival streams to their source bytes. The [Linux timing comparison](#deflate-bounded-parser-timings) records text speed and the result against the eligible rivals.
+
+## DEFLATE Bounded Parser Timings
+
+The production encoder kept its single parse. A second pass found shorter streams on some binary inputs. It slowed every text control at both levels on both hosts.
+
+Each Linux host timed eight 64 KiB rotations at levels 6 and 9, in one call at eight stack positions.
+The size scan used the production benchmark's level selection for each parser. The comparison used the fastest measured pure-Rust configuration that wrote no more bytes.
+The harness also timed libdeflate as a reference. The caller buffers used the allocation policy of the benchmark at `28a2e72`.
+
+Each host timed 137 encoder, input, and level combinations at each position. Libdeflate decoded every stream back to its input.
+Both rscodec encoders allocated zero bytes after setup. The 1,096 timing rows took 341.09 seconds on Xeon and 341.86 seconds on Graviton4. [All timing, size, and heap rows](results/c312-deflate-bounded-timings.csv)
+
+| Host | Encoder | Wins | Ties | Losses | Over 5% slower |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C | Production | 10 | 0 | 6 | 6 |
+| Xeon 6975P-C | Two passes | 3 | 1 | 12 | 10 |
+| Graviton4 | Production | 12 | 2 | 2 | 2 |
+| Graviton4 | Two passes | 4 | 0 | 12 | 10 |
+
+At level 6, the second pass reduced `x-ray` from 741,728 to 720,660 bytes.
+It took 93.94% longer on Xeon and 107.89% longer on Graviton4 than production.
+It trailed the size-eligible zenflate effort 11 by 80.20% and 67.02%, respectively.
+Across `dickens`, `twitter`, and `citm_catalog`, encode time rose by 8.61–33.73% on Xeon and 8.99–28.72% on Graviton4.
+Even the fastest stack position for the prototype took longer than the slowest production position in every text comparison. [Original size results](results/c312-deflate-bounded-matches.csv)
+
+## DEFLATE Match Search Instructions
+
+The level-6 and level-9 match search checks a four-byte prefix and four bytes near the longest known match.
+Three trials changed these checks without changing the parse.
+Each trial reproduced the production encoder's bytes on 4,160 streams at 4 KiB, 64 KiB, and 1 MiB. Python's zlib decoded each stream to its input.
+
+On M1 Pro, each process encoded eight rotations of 64 KiB chunks from one file. The count includes process setup.
+Each trial had its own production comparison. The percentages give the change in retired instructions across 16 file and level combinations. [All 48 comparisons](results/c312-deflate-match-search.csv)
+
+| Search change | Cases with more instructions | Range |
+| --- | ---: | ---: |
+| Compare an eight-byte prefix | 15 of 16 | −0.05% to +23.62% |
+| Skip the second check when the addresses match | 5 of 16 | −1.42% to +1.74% |
+| Combine the two comparisons in one branch | 14 of 16 | −1.02% to +6.25% |
+
+Skipping the duplicate check saved 1.42% on level-9 `x-ray`. It added 1.74% on level-9 `twitter` and 1.72% on level-6 `citm_catalog`.
+Combining the comparisons added 4.13% on level-6 `mr` and 6.25% on level 9. These trials gave no basis for a new timing run.
+
+## Four Recent DEFLATE Match Positions
+
+A prototype stored the four newest positions of each four-byte hash together. At levels 6 and 9 it searched those positions in order.
+The encoder workspace fell from 670,008 to 604,472 bytes. The prototype wrote larger streams in all 44 file, size, and level comparisons.
+
+On Graviton4, libdeflate decoded 4,158 streams from each encoder to the original bytes. All 176 fragmented encodes matched the prototype's one-call output.
+For ten of 30 binary comparisons its output fit within the libdeflate level-2 size. All 14 text comparisons met that size.
+[All size totals](results/c312-deflate-four-positions-sizes.csv)
+
+At 64 KiB, the level-6 `x-ray` rotation grew from 741,728 to 742,902 bytes. Libdeflate level 2 wrote 720,943 bytes.
+The prototype took 45.13% longer than the production encoder. Level-9 `mr` took 48.25% less time, but grew from 348,123 to 358,842 bytes.
+On `citm_catalog`, level 6 took 32.53% longer and level 9 took 9.86% longer. Both text comparisons lost at all eight stack positions.
+The run took 73.61 seconds for 256 timings. Both encoders used zero heap after setup. [Graviton4 timings](results/c312-deflate-four-positions-times.csv)
+
+## Three-Byte Match Searches
+
+Two Graviton4 trials used the first input bytes to select a match finder at levels 6 and 9.
+The first searched two recent positions per three-byte prefix. The second kept the longer search and consulted a separate index after a miss.
+Libdeflate checked 4,158 streams per encoder in each trial. All 176 fragmented encodes in each trial matched one call.
+
+| Finder | Binary totals within libdeflate level 2 | Level-6 `x-ray` bytes at 64 KiB | Time change from production |
+| --- | ---: | ---: | ---: |
+| Production | 13 of 30 | 741,728 | Reference |
+| Two recent positions | 13 of 30 | 742,635 | +27.07% |
+| Separate three-byte index | 20 of 30 | 734,683 | +53.46% |
+| libdeflate level 2 | 30 of 30 | 720,943 | — |
+
+At level 6, the separate index wrote 598,510 bytes on `ooffice` and 788,300 bytes on `sao` at 64 KiB.
+Both fit within the libdeflate level-2 totals. Encoding took 29.83% and 38.78% longer than production.
+[Two-position sizes](results/c312-deflate-two-positions-sizes.csv) · [Separate-index sizes](results/c312-deflate-separate-index-sizes.csv)
+
+Both trials reproduced all 1,418 production text streams. The `dickens` timings still rose at both levels over eight stack positions.
+The increases were 0.59–0.83% with two positions and 1.00–1.20% with the separate index.
+Each encoder allocated zero bytes after setup. [Two-position timings](results/c312-deflate-two-positions-times.csv) · [Separate-index timings](results/c312-deflate-separate-index-times.csv)
+
+At 64 KiB, the first rule selected all 16 `x-ray` chunks and none of the 16 `ooffice` chunks.
+The second selected all 16 on `x-ray` and 15 on `ooffice`.
+The first `x-ray` stream with the separate index contained 3,216 three-byte matches. It used six blocks against nine in production.
+[Two-position selections](results/c312-deflate-two-positions-selection.csv) · [Separate-index selections](results/c312-deflate-separate-index-selection.csv)
+
+## Greedy DEFLATE Parsing on Binary Input
+
+Three parsers chose matches immediately on streams with a large sampled alphabet. The text controls used the production lazy parse.
+Each parser used 670,008 bytes of workspace. Libdeflate verified all 4,158 streams per encoder. Each of 176 fragmented encodes matched one call. [Selected chunks](results/c312-deflate-separate-index-selection.csv)
+
+| Parser | Binary totals within libdeflate level 2 | Level-6 `x-ray` bytes at 64 KiB | Level-6 `x-ray` time against production |
+| --- | ---: | ---: | ---: |
+| One three-byte chain | 15 of 30 | 723,375 | −1.43% |
+| Separate three-byte and four-byte indexes | 24 of 30 | 718,419 | +23.73% |
+| Read both indexes one position ahead | 27 of 30 | 718,419 | +14.44% |
+
+The last trial also gave each index twice as many slots on short streams. The three remaining size losses were all at level 6.
+At 4 KiB and 64 KiB, `sao` exceeded libdeflate level 2 by 98 and 1,364 bytes. At 1 MiB, `ooffice` exceeded it by 254 bytes.
+All 1,418 text streams matched production byte for byte in every trial. On Graviton4, both `dickens` controls took longer at every position.
+Each trial kept the production encoder on the same host and measured eight stack positions. Every timed encoder used zero heap after setup.
+
+The single chain led production in nine of ten timed binary cases. Reading ahead beat the separate-index parser in all ten.
+On the first 64 KiB of `x-ray`, an independent replay matched all 36,099 token decisions. Older chain entries supplied 734 matches the newest entry missed.
+[Chain search counts](results/c312-deflate-greedy-chain-census.csv)
+
+| Trial | Bytes and independently checked streams | Eight-position timings |
+| --- | --- | --- |
+| One chain | [Size totals](results/c312-deflate-greedy-sizes-graviton4.csv) | [256 rows](results/c312-deflate-greedy-times-graviton4.csv) |
+| Separate indexes | [Size totals](results/c312-deflate-twoindex-sizes-graviton4.csv) | [256 rows](results/c312-deflate-twoindex-times-graviton4.csv) |
+| Read ahead | [Size totals](results/c312-deflate-ahead-sizes-graviton4.csv) | [384 rows](results/c312-deflate-ahead-times-graviton4.csv) |
+
+## Bounded Lookahead For Three-Byte DEFLATE Matches
+
+For wide binary alphabets, levels 6 and 9 look for matches of three and four bytes in separate indexes.
+Before taking a three-byte match, the parser checks for a longer match at the next byte.
+Both matches must start inside the current stream's 32 KiB history. Each match checks the source bytes.
+The indexes share the existing workspace. Compact positions wrap every 64 KiB. Reset initializes no table and the next stream initializes only the range it uses.
+
+The encoder occupied 670,008 bytes on M1 Pro. It met libdeflate level-2 size on all 30 binary rotations.
+All 1,418 text streams matched the previous production encoder. Libdeflate decoded all 4,158 outputs.
+Encoding in 4,093-byte input pieces and 257-byte output buffers gave the same bytes as one call on every stream.
+The interval-based index and wrapping index produced identical bytes on 2,736 of 2,740 binary streams.
+A later change to index initialization kept all 4,158 outputs byte-identical. [All 44 size rows](results/c312-deflate-bounded-lookahead-sizes-m1.csv)
+
+| Earlier level-6 loss | Chunk | Previous compact bytes | Lookahead bytes | libdeflate level 2 |
+| --- | ---: | ---: | ---: | ---: |
+| sao | 4 KiB | 851,258 | 848,321 | 851,160 |
+| sao | 64 KiB | 796,600 | 792,635 | 795,358 |
+| ooffice | 1 MiB | 1,170,442 | 1,168,448 | 1,170,364 |
+
+One Mac process encoded 16 distinct 64 KiB chunks per input at level 6. Each chunk changed the order of the encoders.
+The screen selected the first size-eligible level on each Rust rival's scale. It also measured the smallest output on scales with no qualifying level.
+Libdeflate decoded each rival stream and supplied a C reference time.
+
+| Input | rscodec | Fastest measured size-eligible Rust encoder | Rival time | Difference |
+| --- | ---: | --- | ---: | ---: |
+| x-ray | 10.713 ms | zenflate effort 11 | 10.706 ms | +0.07% |
+| sao | 11.754 ms | zenflate level 4 | 12.275 ms | −4.25% |
+| dickens | 11.047 ms | sirocco level 7 | 12.088 ms | −8.61% |
+
+The timings cover one stack position. The monitor observed other processes during the `sao` and `dickens` runs.
+The Xeon and Graviton4 release comparisons remain open. [All timings, sizes, and counters](results/c312-deflate-bounded-lookahead-times-m1.csv)
+
+### Lookups for the Next DEFLATE Match
+
+At level 9, the current encoder took 11.763 ms for sixteen 64 KiB `x-ray` chunks on M1 Pro. Zenflate effort 11 took 11.586 ms.
+The outputs totaled 718,702 and 715,547 bytes. The two-byte difference from rscodec level 6 kept the same eligible rival configurations.
+Libdeflate decoded every output from each encoder to its original input. The run used one stack position. [All encoder times and sizes](results/c312-deflate-next-position-times-m1.csv)
+
+The existing parser loads both hash entries for the next position before it searches for the current match.
+Looking up the next position on demand reduced instructions on `x-ray` by about 8% at both levels. Each level used more than 6% more cycles.
+Loading only the four-byte entry early also used more cycles at both levels. Both trials reproduced the existing encoder’s bytes on the binary and text controls.
+The production parser keeps both early loads. [Paired counters against the existing parser](results/c312-deflate-next-position-counters-m1.csv)
+
+## Reuse Of DEFLATE Match Searches
+
+The compact parser uses a fixed hash width for each index size. It loads the next entries after a literal or a copy.
+In the first 32 KiB, an empty three-byte entry rules out a four-byte match. Later, zero can name a real position.
+When the next match wins, the parser keeps its full length and distance for the next iteration.
+A parser call can end between those positions. The next call then searches again.
+
+The Mac compared each stream with `8dde2b9`. All 4,158 streams kept their bytes, including with fragmented input and output.
+Libdeflate decoded each one to the original input. All 44 size totals met the libdeflate level 2 limit.
+Another 114 cases covered index sizes, window boundaries, and sync flushes. The encoder still occupied 670,008 bytes.
+
+LLVM source counters gave the following work per level 9 rotation on the Mac.
+A visit checks one candidate in reach. Byte pairs include the four-byte tests, overlapping comparisons, and the last mismatching word.
+The two values in each column give `8dde2b9` and the candidate. These averages do not change the worst-case search limits.
+
+| Input | Chain searches | Candidate visits | Byte pairs per input byte |
+| --- | ---: | ---: | ---: |
+| `sao` 4 KiB | 847,462 → 267,779 | 458,496 → 359,125 | 3.22 → 2.71 |
+| `sao` 64 KiB | 772,564 → 556,190 | 3,017,279 → 2,734,825 | 14.81 → 13.26 |
+| `ooffice` 1 MiB | 1,125,161 → 1,094,124 | 3,717,396 → 3,544,907 | 9.63 → 9.09 |
+
+The [focused Linux comparison](results/c312-deflate-search-reuse.csv) used one process per input, one stack position, and 4,096-byte buffer alignment.
+Each encoder ran one warm rotation and one timed rotation on CPU 3. The times include every chunk in the rotation.
+The build used the pinned nightly at optimization level 3 with overflow checks and the default target CPU.
+The reference was `8dde2b9`. The binary cases used the zenflate 0.4.1 effort from the earlier size-qualified comparison.
+The text control compared only the two rscodec revisions.
+
+On Xeon 6975P-C and Graviton4, the candidate took 9.9% to 15.3% less time than the reference on 4 KiB `osdb` and `x-ray`.
+On 1 MiB `ooffice`, it still took 12.16% and 5.38% more time than zenflate effort 11, respectively.
+This development check does not establish a result across eight stack positions.
+
+## DEFLATE Levels 6 and 9 on Linux
+
+Each comparison used 30 binary rotations and 14 text controls in one call on Xeon 6975P-C and Graviton4.
+Each host ran the shipped and native builds at eight distinct stack addresses modulo 4,096.
+The [raw DEFLATE benchmark](deflate/mod.rs) selected rival levels by output size.
+For each input, the comparison uses the fastest measured Rust rival that wrote no more bytes.
+If all rivals wrote more, it uses the smallest output. Libdeflate level 2 sets a separate size limit.
+
+| Parser and scores | Wins / ties / losses | Over 5% | Largest gap | Xeon | Graviton4 |
+| --- | ---: | ---: | ---: | --- | --- |
+| [Bounded lookahead](results/c312-deflate-encode-982f2b6-scores.csv) | 99 / 18 / 59 | 40 | +85.48% | [shipped](results/c312-deflate-encode-982f2b6-xeon-shipped.csv) · [native](results/c312-deflate-encode-982f2b6-xeon-native.csv) | [shipped](results/c312-deflate-encode-982f2b6-graviton4-shipped.csv) · [native](results/c312-deflate-encode-982f2b6-graviton4-native.csv) |
+| [Second chain search](results/c312-deflate-encode-4a9cf15-scores.csv) | 74 / 5 / 97 | 56 | +43.49% | [shipped](results/c312-deflate-encode-4a9cf15-xeon-shipped.csv) · [native](results/c312-deflate-encode-4a9cf15-xeon-native.csv) | [shipped](results/c312-deflate-encode-4a9cf15-graviton4-shipped.csv) · [native](results/c312-deflate-encode-4a9cf15-graviton4-native.csv) |
+| [Prefix window check](results/c312-deflate-encode-52fea41-scores.csv) | 163 / 4 / 9 | 1 | +8.91% | [shipped](results/c312-deflate-encode-52fea41-xeon-shipped.csv) · [native](results/c312-deflate-encode-52fea41-xeon-native.csv) | [shipped](results/c312-deflate-encode-52fea41-graviton4-shipped.csv) · [native](results/c312-deflate-encode-52fea41-graviton4-native.csv) |
+| [Direct reads](results/c312-deflate-encode-a0461e1-scores.csv) | 164 / 4 / 8 | 0 | +3.54% | [shipped](results/c312-deflate-encode-a0461e1-xeon-shipped.csv) · [native](results/c312-deflate-encode-a0461e1-xeon-native.csv) | [shipped](results/c312-deflate-encode-a0461e1-graviton4-shipped.csv) · [native](results/c312-deflate-encode-a0461e1-graviton4-native.csv) |
+
+The first native Xeon run at `982f2b6` repeated a stack address at position five. The check stopped the run before it saved that position.
+The first four positions kept their results. A second Xeon ran the missing four with address randomization disabled.
+All 5,632 rscodec rows across the four comparisons had zero allocations after setup.
+
+At `4a9cf15` a second search checked for a better match one byte later.
+The parser also counted each byte in the initial sample to identify inputs with one frequent byte.
+The 30 binary totals fell by 180,742 bytes in all. Every total met the level-2 size limit.
+Libdeflate recovered all 4,158 inputs. Fragmented calls matched one call. The 1,418 text streams kept their bytes.
+The median change in binary time was +12.83%. The number of binary cases over 5% rose from 39 to 51.
+The frequency count also increased time on 4 KiB `citm_catalog` at level 6. Both parsers missed the speed limit.
+
+### DEFLATE Prefix Window Check
+
+At `52fea41` both searches check the three-byte prefix against the same history window, including after a sync flush.
+A longer copy one byte later wins over a three-byte copy. A narrow header can trigger one more 4 KiB sample.
+The two compact indexes share the same 670,008-byte encoder on M1 Pro. Each index uses up to 65,536 slots.
+
+The [44 size totals](results/c312-deflate-encode-52fea41-sizes-m1.csv) met the libdeflate level 2 limit.
+Against `833fe0e`, 1,312 binary streams changed and saved 33,816 bytes in total. All 1,418 text streams kept their bytes.
+Libdeflate decoded all 4,158 streams. Fragmented calls matched one call.
+The level 9 work counts use the [same comparison method](#reuse-of-deflate-match-searches) as at `833fe0e`.
+
+| Input | Chain searches | Candidate visits | Depth stops | Byte pairs per input byte |
+| --- | ---: | ---: | ---: | ---: |
+| `sao` 4 KiB | 240,913 | 356,446 | 8,150 | 2.70 |
+| `sao` 64 KiB | 494,118 | 2,600,216 | 149,356 | 11.57 |
+| `ooffice` 1 MiB | 837,530 | 3,201,341 | 132,217 | 8.06 |
+
+On 2026-12-16 each build used CPU 3 and eight stack positions 512 bytes apart.
+Criterion used 10 samples, 40 ms of warm-up, and 150 ms of measurement per row.
+The driver reused each build's size scan. The benchmark checked the encoded totals at each position.
+
+All 120 binary cases stayed within the 5% limit, with 111 wins, three ties, and six losses.
+The largest binary loss was 3.75% on shipped Graviton4, 64 KiB `mr`, level 9.
+The 56 text cases gave 52 wins, one tie, and three losses.
+Only native Graviton4, 64 KiB `citm_catalog` at level 6, missed the limit.
+Its mean was 110.24 µs against 101.22 µs for sirocco level 7, a gap of 8.91%.
+The two encoders wrote 32,151 and 31,787 bytes across 16 chunks, respectively.
+
+### DEFLATE Wide Index Updates on Graviton4
+
+The wide parser reads four overlapping words from seven bytes inside a match.
+The direct version reads offsets 0, 1, 2, and 3 explicitly. It writes in position order to preserve the chain when hashes collide.
+The fixed version uses the same constant shift for the full table and reads one position at a time.
+
+On 2026-12-16 each version ran once at one stack position on CPU 3 of a separate Graviton4 `c8g.xlarge`.
+Each native build used the same Criterion settings as the prefix window check.
+The [42 rows](results/c312-deflate-wide-graviton4-native.csv) cover sixteen 64 KiB `citm_catalog` chunks.
+Each gap compares the median time per chunk with the fastest eligible Rust rival in the same process.
+
+| Version | Level 6 | Gap to sirocco 7 | Level 9 | Gap to zlib-rs 6 |
+| --- | ---: | ---: | ---: | ---: |
+| Array at `f6ff792` | 164.12 µs | +62.56% | 185.06 µs | +25.62% |
+| Fixed shift | 103.02 µs | +2.01% | 125.20 µs | −14.79% |
+| Direct reads | 92.06 µs | −8.83% | 113.79 µs | −22.73% |
+
+Every version wrote 32,151 bytes at level 6 and 28,385 at level 9. Each used zero heap after setup.
+Sirocco 7 wrote 31,787 bytes. Sirocco 9 wrote 11 bytes more than rscodec level 9, so it did not qualify.
+The [eight-position comparison](#deflate-direct-reads-at-a0461e1) covers the direct reads on both hosts.
+
+On M1 Pro, both alternatives reproduced all 4,158 raw streams from `f6ff792`. Libdeflate decoded each stream. Fragmented calls matched one call.
+Each version passed 300 boundary checks on `sao` after a narrow header and on `citm_catalog`.
+The gzip and zlib payloads matched raw DEFLATE at both levels, including across sync flushes.
+
+### DEFLATE Direct Reads at `a0461e1`
+
+On 2026-12-16 each of the four builds used the [prefix window settings](#deflate-prefix-window-check) at eight stack positions.
+All [44 size totals](results/c312-deflate-encode-52fea41-sizes-m1.csv) stayed unchanged. Libdeflate decoded all 4,158 rscodec streams per build.
+All 1,408 timed rscodec rows used zero heap after setup.
+
+The 120 binary cases gave 111 wins, four ties, and five losses. Text kept all 52 prior wins and added one.
+On native Graviton4, level 6 took 92.02 µs per 64 KiB `citm_catalog` chunk against 101.00 µs for sirocco 7.
+The gap changed from +8.91% at `52fea41` to −8.89%. The two encoders wrote 32,151 and 31,787 bytes across 16 chunks.
+On shipped Xeon, 4 KiB `dickens` at level 6 moved from a tie to a loss.
+On native Xeon, 64 KiB `ooffice` at level 9 moved from a win to a tie.
+
+| Host | Build | Input | Chunk | Level | Fastest eligible rival | Gap |
+| --- | --- | --- | ---: | ---: | --- | ---: |
+| Graviton4 | shipped | `mr` | 4 KiB | 9 | sirocco 9 | +3.54% |
+| Graviton4 | shipped | `mr` | 64 KiB | 9 | sirocco 9 | +3.13% |
+| Xeon | native | `dickens` | 4 KiB | 6 | sirocco 7 | +3.10% |
+| Graviton4 | native | `mr` | 4 KiB | 9 | sirocco 9 | +2.93% |
+| Xeon | native | `mr` | 4 KiB | 9 | sirocco 9 | +2.25% |
+| Graviton4 | shipped | `dickens` | 1 MiB | 9 | sirocco 9 | +0.94% |
+| Graviton4 | shipped | `sao` | 4 KiB | 9 | zenflate-effort 11 | +0.84% |
+| Xeon | shipped | `dickens` | 4 KiB | 6 | sirocco 7 | +0.76% |
+
+## Compact DEFLATE Match Positions
+
+The prototype stores binary match positions in 16 bits. Each 32 KiB of input updates the active positions.
+This gave the four-byte prefix table 65,536 entries in the same 670,008-byte encoder. Every timing row allocated zero bytes after setup.
+
+On Graviton4, 27 of 30 binary size totals met libdeflate level 2. The three larger totals were level-6 `ooffice` at 1 MiB and `sao` at 4 KiB and 64 KiB.
+They exceeded level 2 by 78, 98, and 1,242 bytes, respectively.
+At 64 KiB, level-6 `x-ray` took 0.92% less time than the previous greedy parser and 15.15% more than production.
+The level-6 and level-9 `dickens` controls took 0.59% and 0.42% more time than production. Both ranges exceeded production across all eight positions.
+On Graviton4, the wide index and the compact index produced the same five instructions to exchange a full-width position.
+Both used one 32-bit load and one 32-bit store. The compiler also used full-width accesses at the compact helper’s source lines in the library.
+The cause of the text timing gap remains open.
+
+The public round-trip test uses binary records with a shared three-byte prefix. The 4 KiB input selects the compact parser.
+At levels 6 and 9, its first match starts at output byte four, has length three, and reaches four bytes back.
+Both levels produced 415 bytes. In one scratch build, adding one to the distance made libdeflate return `BadData`.
+
+All 4,158 streams matched a separate encoder with full-width positions and decoded to their input with libdeflate.
+All 1,418 text streams matched production bytes. Another 126 boundary checks covered 32 KiB crossings, encoder reuse, and fragmented calls.
+[Size totals](results/c312-deflate-compact-sizes-graviton4.csv) · [Timing and heap](results/c312-deflate-compact-times-graviton4.csv) · [Parser selection](results/c312-deflate-compact-selection-graviton4.csv)
+
+Changing the greedy loop to update its position table once per 32 KiB interval kept all 4,158 streams byte-identical.
+All 176 fragmented encodes and 126 boundary comparisons also matched. Python zlib decoded every stream, including the 63 distinct boundary streams.
+Both encoders occupied 670,008 bytes.
+
+On Graviton4, 4,096 level-6 encodes of rotating 64 KiB `x-ray` chunks retired 0.086% fewer instructions with the interval update.
+Cycles fell 0.73% in the same count. Both encoders wrote 718,420 bytes per rotation of 16 chunks.
+[Instruction and cycle counts](results/c312-deflate-compact-interval-graviton4.csv)
+
+## Bit Costs Of The Remaining DEFLATE Size Losses
+
+Three level-6 compact rotations exceeded libdeflate level-2 size. Libdeflate and Python zlib decoded all 548 streams to their source chunks.
+An independent reader reconstructed the output and accounted for every encoded bit. All six byte totals matched the earlier size screen.
+
+| Rotation | Extra bytes | Header, end, and padding bits | Literal bits | Match length bits | Match distance bits |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4 KiB `sao` | +98 | +235 | +5,864 | −358 | −4,957 |
+| 64 KiB `sao` | +1,242 | +146 | −37,365 | +5,554 | +41,601 |
+| 1 MiB `ooffice` | +78 | +11,441 | +472,665 | −105,286 | −378,196 |
+
+Each signed bit count subtracts libdeflate from the compact encoder. Each stream used dynamic blocks. Length and distance costs include their extra bits.
+At 4 KiB, compact `sao` used 543 fewer three-byte matches. At 64 KiB it used 3,859 more, and each of the 16 chunks grew.
+Compact `ooffice` used 41 blocks against 29 for libdeflate. Its payload saved 10,817 bits. The first chunk grew by 1,637 bytes and the second shrank by 1,559.
+[Bit counts and stream hashes for all 548 outputs](results/c312-deflate-compact-bit-costs-graviton4.csv)
+
+Using the actual Huffman lengths, replacing a costly three-byte match with its three literals would save only 13, 2, and 6 bytes across the three rotations.
+Adding profitable reference matches where compact emitted three adjacent literals would give projected sizes of 850,823, 796,469, and 1,170,228 bytes, respectively.
+The 64 KiB `sao` projection still exceeds libdeflate level 2 by 1,111 bytes. Compact used 1,154 fewer matches of four or more bytes on that rotation.
+The calculation keeps each original block and code table. It includes padding separately for each stream. It uses libdeflate matches only where the compact table has both codes.
+[Per-chunk price calculations](results/c312-deflate-three-byte-prices-graviton4.csv)

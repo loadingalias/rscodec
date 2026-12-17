@@ -19,11 +19,15 @@ With the default feature, `std`, rscrypto selects the fastest checksum kernel fo
 HTTP `deflate` is zlib, not raw DEFLATE. The zlib decoder refuses a raw DEFLATE stream with `ErrorKind::Header`.
 
 Each encoder holds about 650 KiB. With `std`, pass `Box::new_uninit()` to `Encoder::in_box` to construct it directly in your allocation.
-This fits a 2 MiB worker stack. Each decoder holds about 44 KiB.
+This fits a 2 MiB worker stack. `Box::new(Encoder::new(level))` can first build the encoder on the stack.
+If you use `Encoder::new`, allow space for the encoder and temporary values in your build. Each decoder holds about 44 KiB.
 Neither type allocates. Each call returns the `Progress` and the `Status` of `rscodec::stream`, so the loops of the [DEFLATE guide](deflate.md) also drive gzip and zlib.
 Both formats have public-data timing. The DEFLATE guide tells what that means for a body that mixes a secret with data that an attacker controls.
 
 ## Encode in One Call
+
+An encoder upgrade can change the bytes of a gzip member or zlib stream at levels 6 and 9.
+See [Reproduce Compressed Bytes](deflate.md#reproduce-compressed-bytes).
 
 Give the whole input, `Flush::Finish`, and an output of `Encoder::bound(input.len())` bytes. One call then returns `Status::Done`.
 
@@ -54,7 +58,8 @@ fn main() {
 ```
 
 The gzip encoder writes one member with a 10-byte header: no file name or other optional field, MTIME 0, and OS 255. The zlib encoder never sets FDICT, the flag of a preset dictionary.
-XFL and FLEVEL, the level fields of the headers, follow the level, as zlib and libdeflate write them. So equal input, level, and flush points give equal bytes, which a strong ETag needs.
+XFL and FLEVEL follow the compression level, as in zlib and libdeflate.
+For a fixed encoder revision, equal input, level, and flush points give equal bytes.
 
 To encode in pieces or into a short output, use the loop of [Encode a Body in Pieces](deflate.md#encode-a-body-in-pieces). An output of 1 byte also works: the encoder keeps the rest of its header and trailer for the next call.
 `Status::Done` means that the output so far holds the whole stream, with its trailer. To encode the next stream, call `reset` with its level.

@@ -5,10 +5,11 @@
 )]
 pub(crate) mod x86 {
     use core::arch::x86_64::{
-        __m128i, __m256i, __m512i, _mm_loadu_si128, _mm_storeu_si128, _mm256_loadu_si256, _mm512_mask_loadu_epi8,
+        __m128i, __m256i, __m512i, _mm_loadu_si128, _mm_storeu_si128, _mm256_loadu_si256, _mm512_loadu_si512,
+        _mm512_mask_loadu_epi8,
     };
     #[cfg(any(feature = "base64", feature = "hex"))]
-    use core::arch::x86_64::{_mm256_storeu_si256, _mm512_loadu_si512, _mm512_mask_storeu_epi8, _mm512_storeu_si512};
+    use core::arch::x86_64::{_mm256_storeu_si256, _mm512_mask_storeu_epi8, _mm512_storeu_si512};
 
     /// Whether a byte of `value` is not zero, by VPTESTMB and KORTESTQ, which are on the DOIT list.
     /// From an intrinsic test of an XOR, LLVM can emit VPCMPD, which is not.
@@ -76,7 +77,6 @@ pub(crate) mod x86 {
         unsafe { _mm256_storeu_si256(dst.as_mut_ptr().add(AT).cast(), value) }
     }
 
-    #[cfg(any(feature = "base64", feature = "hex"))]
     #[inline]
     /// # Safety
     /// The CPU must support AVX512F.

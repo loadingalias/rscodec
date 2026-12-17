@@ -14,6 +14,7 @@ use zlib_rs::{DeflateConfig, DeflateFlush, InflateFlush, Status};
 
 use core::num::NonZero;
 
+use super::corpus::Aligned;
 use super::{Format, PIECE_BYTES};
 
 /// Writes the stream of a whole input in one call.
@@ -589,13 +590,16 @@ impl Encode for SiroccoEncode {
 
 /// The input of a sirocco session stays in one buffer, which keeps the history. The size is the one that
 /// sirocco names as fastest.
-pub(super) struct SiroccoSession(SiroccoEncode, Vec<u8>);
+pub(super) struct SiroccoSession(SiroccoEncode, Aligned);
 
 impl Session for SiroccoSession {
     const NAME: &'static str = "sirocco";
 
     fn new(format: Format, level: u8) -> Option<Self> {
-        Some(Self(<SiroccoEncode as Encode>::new(format, level)?, vec![0; 256 << 10]))
+        Some(Self(
+            <SiroccoEncode as Encode>::new(format, level)?,
+            Aligned::zeroed(256 << 10),
+        ))
     }
 
     fn run(&mut self, input: &[u8], window: &mut [u8], drain: &mut dyn FnMut(&[u8])) {
@@ -627,14 +631,33 @@ impl Session for SiroccoSession {
     }
 }
 
-/// The rscodec decoder of each format. A gzip stream of the benches holds one member.
-enum RscodecDecoder {
+/// A decoder that can use its caller's output as the history of a stream.
+pub(super) trait RetainedDecoder: Sized {
+    const NAME: &'static str;
+    fn new(format: Format) -> Self;
+    /// Some decoders restart automatically after a complete stream.
+    fn restart(&mut self) {}
+    fn step(
+        &mut self,
+        stream: &[u8],
+        input: core::ops::Range<usize>,
+        buf: &mut [u8],
+        at: usize,
+    ) -> rscodec::stream::Progress;
+    /// Returns the number of bytes retained at the front of a full buffer.
+    fn slide(&mut self, buf: &mut [u8]) -> usize;
+}
+
+/// Each benchmark gzip stream holds one member.
+pub(super) enum RscodecDecoder {
     Raw(Box<rscodec::deflate::Decoder>),
     Zlib(Box<rscodec::zlib::Decoder>),
     Gzip(Box<rscodec::gzip::Decoder>),
 }
 
-impl RscodecDecoder {
+impl RetainedDecoder for RscodecDecoder {
+    const NAME: &'static str = "rscodec";
+
     fn new(format: Format) -> Self {
         match format {
             Format::Raw => Self::Raw(Box::default()),
@@ -643,7 +666,7 @@ impl RscodecDecoder {
         }
     }
 
-    fn reset(&mut self) {
+    fn restart(&mut self) {
         match self {
             Self::Raw(decoder) => decoder.reset(),
             Self::Zlib(decoder) => decoder.reset(),
@@ -651,60 +674,132 @@ impl RscodecDecoder {
         }
     }
 
-    fn decode(&mut self, stream: &[u8], out: &mut [u8]) -> rscodec::stream::Progress {
+    fn step(
+        &mut self,
+        stream: &[u8],
+        input: core::ops::Range<usize>,
+        buf: &mut [u8],
+        at: usize,
+    ) -> rscodec::stream::Progress {
+        let piece = &stream[input];
         match self {
-            Self::Raw(decoder) => decoder.decode(stream, out).expect("the reference stream decodes"),
-            Self::Zlib(decoder) => decoder.decode(stream, out).expect("the reference stream decodes"),
-            Self::Gzip(decoder) => decoder.decode(stream, out).expect("the reference stream decodes"),
+            Self::Raw(decoder) => decoder.decode_at(piece, buf, at).expect("the reference stream decodes"),
+            Self::Zlib(decoder) => decoder.decode_at(piece, buf, at).expect("the reference stream decodes"),
+            Self::Gzip(decoder) => decoder.decode_at(piece, buf, at).expect("the reference stream decodes"),
+        }
+    }
+
+    fn slide(&mut self, buf: &mut [u8]) -> usize {
+        match self {
+            Self::Raw(decoder) => decoder.slide(buf),
+            Self::Zlib(decoder) => decoder.slide(buf),
+            Self::Gzip(decoder) => decoder.slide(buf),
         }
     }
 }
 
-pub(super) struct RscodecDecode(RscodecDecoder);
+impl RetainedDecoder for sirocco::inflate::Decoder {
+    const NAME: &'static str = "sirocco";
 
-impl Decode for RscodecDecode {
-    const NAME: &'static str = "rscodec";
+    fn new(format: Format) -> Self {
+        Self::new(sirocco_format(format))
+    }
+
+    fn step(
+        &mut self,
+        stream: &[u8],
+        input: core::ops::Range<usize>,
+        buf: &mut [u8],
+        _at: usize,
+    ) -> rscodec::stream::Progress {
+        let end = input.end == stream.len();
+        let progress = self
+            .decompress(&stream[input], buf, end)
+            .expect("the reference stream decodes");
+        let status = if progress.done {
+            rscodec::stream::Status::Done
+        } else if progress.full {
+            rscodec::stream::Status::Output
+        } else {
+            rscodec::stream::Status::Input
+        };
+        rscodec::stream::Progress {
+            read: progress.consumed,
+            written: progress.output.len(),
+            status,
+        }
+    }
+
+    fn slide(&mut self, buf: &mut [u8]) -> usize {
+        buf.len() - self.make_room(buf)
+    }
+}
+
+pub(super) struct WholeDecode<D>(D);
+
+impl<D: RetainedDecoder> Decode for WholeDecode<D> {
+    const NAME: &'static str = D::NAME;
 
     fn new(format: Format) -> Option<Self> {
-        Some(Self(RscodecDecoder::new(format)))
+        Some(Self(D::new(format)))
     }
 
     fn decode<'o>(&'o mut self, stream: &[u8], out: &'o mut [u8]) -> &'o [u8] {
-        self.0.reset();
-        let progress = self.0.decode(stream, out);
+        self.0.restart();
+        let progress = self.0.step(stream, 0..stream.len(), out, 0);
         assert_eq!(
-            progress.status,
-            rscodec::stream::Status::Done,
-            "the output holds the decoded bytes"
+            (progress.status, progress.read),
+            (rscodec::stream::Status::Done, stream.len()),
+            "one call decodes the complete stream"
         );
         &out[..progress.written]
     }
 }
 
-/// Each call passes the next piece, or after a full window the unread rest of the last one.
-pub(super) struct RscodecSession(RscodecDecoder);
+pub(super) struct WindowDecode<D>(D, Aligned);
 
-impl Session for RscodecSession {
-    const NAME: &'static str = "rscodec";
+impl<D: RetainedDecoder> Session for WindowDecode<D> {
+    const NAME: &'static str = D::NAME;
 
     fn new(format: Format, _level: u8) -> Option<Self> {
-        Some(Self(RscodecDecoder::new(format)))
+        // sirocco specifies 256 KiB for its fastest fixed buffer. Each call can still write only one output piece.
+        Some(Self(D::new(format), Aligned::zeroed(256 << 10)))
     }
 
     fn run(&mut self, stream: &[u8], window: &mut [u8], drain: &mut dyn FnMut(&[u8])) {
-        self.0.reset();
-        let (mut start, mut end) = (0, PIECE_BYTES.min(stream.len()));
+        let Self(decoder, history) = self;
+        decoder.restart();
+        let (mut start, mut end, mut at) = (0, PIECE_BYTES.min(stream.len()), 0);
         loop {
-            let progress = self.0.decode(&stream[start..end], window);
-            drain(&window[..progress.written]);
+            let limit = (at + window.len()).min(history.len());
+            let progress = decoder.step(stream, start..end, &mut history[..limit], at);
+            drain(&history[at..at + progress.written]);
+            at += progress.written;
             start += progress.read;
-            if progress.status == rscodec::stream::Status::Done {
-                return;
-            }
-            if progress.status == rscodec::stream::Status::Input {
-                assert!(end < stream.len(), "the reference stream is complete");
-                end = (end + PIECE_BYTES).min(stream.len());
+            match progress.status {
+                rscodec::stream::Status::Done => {
+                    assert_eq!(start, stream.len(), "the decoder consumed the reference stream");
+                    return;
+                }
+                rscodec::stream::Status::Input => {
+                    assert!(
+                        start == end && end < stream.len(),
+                        "the reference stream has more input"
+                    );
+                    end = (end + PIECE_BYTES).min(stream.len());
+                }
+                rscodec::stream::Status::Output => {
+                    if at == history.len() {
+                        at = decoder.slide(history);
+                        assert!(at < history.len(), "the decoder made room for the next output piece");
+                    }
+                }
             }
         }
     }
 }
+
+pub(super) type RscodecDecode = WholeDecode<RscodecDecoder>;
+pub(super) type RscodecSession = WindowDecode<RscodecDecoder>;
+pub(super) type SiroccoDecode = WholeDecode<sirocco::inflate::Decoder>;
+pub(super) type SiroccoDecodeSession = WindowDecode<sirocco::inflate::Decoder>;

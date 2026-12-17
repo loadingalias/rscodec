@@ -180,9 +180,10 @@ impl<C> fmt::Debug for Encoder<C> {
 impl<C: Check> Encoder<C> {
     pub(crate) fn new(level: Level) -> Self {
         Self {
-            deflate: deflate::Encoder::new(level),
             check: C::default(),
             frame: C::header(level),
+            // Build the workspace last. Otherwise the checksum call can leave the match tables on the Wasm stack.
+            deflate: deflate::Encoder::new(level),
             ended: false,
         }
     }

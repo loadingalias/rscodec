@@ -3,6 +3,7 @@
 //! Enable `base64` for padded base64 and unpadded base64url, `hex` for lowercase hex,
 //! `json` for the JSON reader and writer, or `deflate` for the raw DEFLATE encoder and decoder.
 //! `gzip` and `zlib` add the gzip and zlib wrappers of DEFLATE, with their checksums from rscrypto.
+//! `brotli` decodes Brotli streams. `zstd` decodes archive frames and dictionaries with the rscrypto XXH64 checksum.
 //! `xz` decodes XZ streams with one LZMA2 filter and verifies their checks through rscrypto.
 //! The default feature, `std`, enables runtime CPU detection. Without it, the crate uses only
 //! `core` and build-time target features.
@@ -46,8 +47,11 @@ pub use cpu::{Dit, DitUnknown, with_dit};
 #[cfg(any(feature = "gzip", feature = "zlib"))]
 mod wrapper;
 
-#[cfg(any(feature = "brotli", feature = "deflate", feature = "xz"))]
-#[cfg_attr(docsrs, doc(cfg(any(feature = "brotli", feature = "deflate", feature = "xz"))))]
+#[cfg(any(feature = "brotli", feature = "deflate", feature = "xz", feature = "zstd"))]
+#[cfg_attr(
+    docsrs,
+    doc(cfg(any(feature = "brotli", feature = "deflate", feature = "xz", feature = "zstd")))
+)]
 pub mod stream;
 
 #[cfg(feature = "base64")]
@@ -66,3 +70,5 @@ pub mod json;
 pub mod xz;
 #[cfg(feature = "zlib")]
 pub mod zlib;
+#[cfg(feature = "zstd")]
+pub mod zstd;

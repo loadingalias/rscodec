@@ -30,15 +30,16 @@ deflate = []
 gzip = ["deflate", "dep:rscrypto", "rscrypto/crc32"]
 zlib = ["deflate", "dep:rscrypto", "rscrypto/adler32"]
 xz = ["dep:rscrypto", "rscrypto/crc32", "rscrypto/crc64", "rscrypto/sha2"]
+zstd = ["dep:rscrypto", "rscrypto/xxh64"]
 
 [lints]
 workspace = true
 
 [dependencies]
-rscrypto = { version = "0.13.0", default-features = false, optional = true }
+rscrypto = { version = "0.15.0", default-features = false, optional = true }
 
 [dev-dependencies]
-rscodec = { path = ".", default-features = false, features = ["base64", "brotli", "deflate", "gzip", "hex", "json", "xz", "zlib"] }
+rscodec = { path = ".", default-features = false, features = ["base64", "brotli", "deflate", "gzip", "hex", "json", "xz", "zlib", "zstd"] }
 criterion = { version = "=0.8.2", default-features = false }
 base16ct = "=1.0.0"
 # `simd-unsafe`, a default feature, gives the `Simd` engine.
@@ -88,6 +89,12 @@ mbrotli = "=0.5.23"
 # `enc` gives the tests an independent encoder. `native-crypto` replaces AWS-LC with a Rust SHA-256.
 lzma-rust2 = { version = "=0.26.0", default-features = false, features = ["std", "optimization", "xz"] }
 lzma-turbo = { version = "=0.12.2", default-features = false, features = ["std", "asm", "enc", "native-crypto", "xz"] }
+# The Zstd rivals of C304 (the user, 2026-12-12): rivals in `benches/zstd.rs`. Each decodes on one thread.
+# libzstd 1.6.0 writes the frames and is a reference row that sets no gate. Its C code stays in the benches and tests.
+rust-zstd = { version = "=0.4.2", default-features = false }
+structured-zstd = { version = "=0.4.4", default-features = false, features = ["hash", "std", "kernel-scalar", "kernel-sse", "kernel-bmi2", "kernel-avx2", "kernel-neon", "kernel-sve", "kernel-simd128"] }
+zefiro = "=1.1.0"
+zstd = { version = "=0.14.5", default-features = false }
 
 [[example]]
 name = "base64url"
@@ -135,6 +142,10 @@ harness = false
 
 [[bench]]
 name = "xz"
+harness = false
+
+[[bench]]
+name = "zstd"
 harness = false
 
 [workspace]
@@ -267,4 +278,8 @@ opt-level = 3
 
 # The XZ oracle of tests/xz.rs encodes each property set at preset 6.
 [profile.test.package.lzma-turbo]
+opt-level = 3
+
+# The Zstd oracle of tests/zstd.rs writes frames at level 19.
+[profile.test.package.zstd-sys]
 opt-level = 3

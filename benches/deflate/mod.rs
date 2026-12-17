@@ -8,17 +8,18 @@ mod codecs;
 mod common;
 #[path = "../common/corpus.rs"]
 mod corpus;
+mod once;
 
 use core::ops::RangeInclusive;
 use std::sync::LazyLock;
 
 use codecs::{
     Decode, Encode, LibdeflateDecode, LibdeflateEncode, MinizDecode, MinizEncode, MinizSession, RscodecDecode,
-    RscodecEncode, RscodecSession, Session, SiroccoEncode, SiroccoSession, ZenflateDecode, ZenflateEffort,
-    ZenflateEncode, ZenflateSession, ZlibRsDecode, ZlibRsEncode, ZuneDecode,
+    RscodecEncode, RscodecSession, Session, SiroccoDecode, SiroccoDecodeSession, SiroccoEncode, SiroccoSession,
+    ZenflateDecode, ZenflateEffort, ZenflateEncode, ZenflateSession, ZlibRsDecode, ZlibRsEncode, ZuneDecode,
 };
 use common::Group;
-use corpus::{CHUNKS, INPUTS, Input};
+use corpus::{Aligned, CHUNKS, INPUTS, Input};
 use criterion::{Criterion, Throughput};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +54,15 @@ const WINDOW_BYTES: usize = 4096;
 /// zenflate stores up to 32 bytes past the decoded end, within the output.
 const MARGIN: usize = 64;
 
+// Criterion filters rows after setup. Select the inputs before building streams or scanning encoder levels.
+static BATCH: LazyLock<Option<String>> = LazyLock::new(|| std::env::var("RSCODEC_DEFLATE_BATCH").ok());
+
+fn selected(label: &str) -> bool {
+    BATCH
+        .as_deref()
+        .is_none_or(|batch| batch.split_ascii_whitespace().skip(1).any(|name| name == label))
+}
+
 /// One rotating encode cell: consecutive chunks of one file. Its rows add the level to its label.
 struct Cell {
     format: Format,
@@ -65,12 +75,15 @@ static CELLS: LazyLock<Vec<Cell>> = LazyLock::new(|| {
     Format::ALL
         .into_iter()
         .flat_map(|format| {
-            CHUNKS.iter().map(move |chunks| Cell {
-                format,
-                label: chunks.label.clone(),
-                cut: chunks.cut,
-                chunks: chunks.chunks.clone(),
-            })
+            CHUNKS
+                .iter()
+                .filter(|chunks| selected(&chunks.label))
+                .map(move |chunks| Cell {
+                    format,
+                    label: chunks.label.clone(),
+                    cut: chunks.cut,
+                    chunks: chunks.chunks.clone(),
+                })
         })
         .collect()
 });
@@ -80,7 +93,7 @@ struct Rotation {
     format: Format,
     label: String,
     cut: usize,
-    chunks: Vec<(&'static [u8], Vec<u8>)>,
+    chunks: Vec<(&'static [u8], Aligned)>,
 }
 
 static ROTATIONS: LazyLock<Vec<Rotation>> = LazyLock::new(|| {
@@ -97,7 +110,7 @@ static ROTATIONS: LazyLock<Vec<Rotation>> = LazyLock::new(|| {
                     .map(|&chunk| {
                         let (_, stream) =
                             encoded::<ZlibRsEncode>(cell.format, level, chunk).expect("zlib-rs writes each format");
-                        (chunk, stream)
+                        (chunk, Aligned::new(&stream))
                     })
                     .collect(),
             })
@@ -110,13 +123,13 @@ struct Case {
     format: Format,
     label: String,
     input: &'static [u8],
-    stream: Vec<u8>,
+    stream: Aligned,
 }
 
 static CASES: LazyLock<Vec<Case>> = LazyLock::new(|| {
     let mut cases = Vec::new();
     for format in Format::ALL {
-        for input in INPUTS.iter() {
+        for input in INPUTS.iter().filter(|input| selected(&input.label)) {
             for level in LEVELS {
                 let (_, stream) =
                     encoded::<ZlibRsEncode>(format, level, input.bytes).expect("zlib-rs writes each format");
@@ -125,7 +138,7 @@ static CASES: LazyLock<Vec<Case>> = LazyLock::new(|| {
                     format,
                     label,
                     input: input.bytes,
-                    stream,
+                    stream: Aligned::new(&stream),
                 });
             }
         }
@@ -196,9 +209,11 @@ const ENCODERS: [Encoder; 11] = [
     session_encoded::<MinizEncode>,
 ];
 
-const DECODERS: [Decoder; 10] = [
+const DECODERS: [Decoder; 12] = [
     decoded::<RscodecDecode>,
+    decoded::<SiroccoDecode>,
     session_decoded::<RscodecSession>,
+    session_decoded::<SiroccoDecodeSession>,
     decoded::<ZenflateDecode>,
     decoded::<ZuneDecode>,
     decoded::<ZlibRsDecode>,
@@ -211,7 +226,7 @@ const DECODERS: [Decoder; 10] = [
 
 /// Each decoder decodes the stream of each encoder back to its input. A wrong adapter fails here before it is timed.
 fn cross_check() {
-    for input in INPUTS.iter() {
+    for input in INPUTS.iter().filter(|input| selected(&input.label)) {
         for format in Format::ALL {
             for encoder in ENCODERS {
                 let Some((encoder, stream)) = encoder(format, CHECK_LEVEL, input.bytes) else {
@@ -255,7 +270,7 @@ fn encode_row<E: Encode>(group: &mut Group<'_>, name: &str, format: Format, leve
     group.row(
         E::NAME,
         &label,
-        (encoder, vec![0; bound(input.bytes.len())]),
+        (encoder, Aligned::zeroed(bound(input.bytes.len()))),
         |(encoder, out)| encoder.encode(input.bytes, out),
         move |len, (_, out)| {
             check_stream(format, &out[..len], input.bytes);
@@ -269,7 +284,7 @@ fn decode_row<D: Decode>(group: &mut Group<'_>, case: &'static Case) {
     group.row(
         D::NAME,
         &case.label,
-        (decoder, vec![0; case.input.len() + MARGIN]),
+        (decoder, Aligned::zeroed(case.input.len() + MARGIN)),
         |(decoder, out)| decoder.decode(&case.stream, out).len(),
         |len, (decoder, out)| {
             assert_eq!(len, case.input.len(), "the decoded length is the input length");
@@ -285,7 +300,11 @@ fn session_decode_row<S: Session>(group: &mut Group<'_>, case: &'static Case) {
     let Some(session) = S::new(case.format, CHECK_LEVEL) else {
         return;
     };
-    let state = (session, [0; WINDOW_BYTES], vec![0; case.input.len()]);
+    let state = (
+        session,
+        Aligned::zeroed(WINDOW_BYTES),
+        Aligned::zeroed(case.input.len()),
+    );
     group.row(
         S::NAME,
         &case.label,
@@ -300,7 +319,11 @@ fn session_encode_row<S: Session>(group: &mut Group<'_>, name: &str, format: For
     let label = format!("{}-{level}", input.label);
     let check_label = label.clone();
     let group_name = name.to_owned();
-    let state = (session, [0; WINDOW_BYTES], vec![0; bound(input.bytes.len())]);
+    let state = (
+        session,
+        Aligned::zeroed(WINDOW_BYTES),
+        Aligned::zeroed(bound(input.bytes.len())),
+    );
     group.row(
         S::NAME,
         &label,
@@ -341,7 +364,7 @@ fn decode_rotation_row<D: Decode>(group: &mut Group<'_>, rotation: &'static Rota
     group.row(
         D::NAME,
         &rotation.label,
-        (decoder, vec![0; rotation.cut + MARGIN], 0),
+        (decoder, Aligned::zeroed(rotation.cut + MARGIN), 0),
         |(decoder, out, next)| {
             let (_, stream) = &rotation.chunks[*next];
             *next += 1;
@@ -370,6 +393,19 @@ fn scan_total(
     level: u8,
     mut encode: impl FnMut(&[u8], &mut [u8]) -> usize,
 ) -> usize {
+    // The driver scans once per build. Each timed row checks its total again at each stack position.
+    static SCAN: LazyLock<Option<String>> = LazyLock::new(|| {
+        std::env::var_os("RSCODEC_DEFLATE_SCAN").map(|path| std::fs::read_to_string(path).expect("read the size scan"))
+    });
+    if let Some(scan) = SCAN.as_deref() {
+        let prefix = format!("size {name}/{codec}/{}-{level} bytes=", cell.label);
+        return scan
+            .lines()
+            .find_map(|line| line.strip_prefix(&prefix))
+            .expect("the size scan includes each level")
+            .parse()
+            .expect("the size is a byte count");
+    }
     let mut out = vec![0; bound(cell.cut)];
     let mut total = 0;
     for chunk in &cell.chunks {
@@ -434,7 +470,7 @@ fn encode_rotation_row<E: Encode>(group: &mut Group<'_>, cell: &'static Cell, le
     group.row(
         E::NAME,
         &format!("{}-{level}", cell.label),
-        (encoder, vec![0; bound(cell.cut)], 0),
+        (encoder, Aligned::zeroed(bound(cell.cut)), 0),
         |(encoder, out, next)| {
             let chunk = cell.chunks[*next];
             *next += 1;
@@ -452,7 +488,12 @@ fn encode_rotation_row<E: Encode>(group: &mut Group<'_>, cell: &'static Cell, le
 
 fn session_encode_rotation_row<S: Session>(group: &mut Group<'_>, cell: &'static Cell, level: u8, total: usize) {
     let session = S::new(cell.format, level).expect("the scan built this session");
-    let state = (session, [0; WINDOW_BYTES], vec![0; bound(cell.cut)], 0);
+    let state = (
+        session,
+        Aligned::zeroed(WINDOW_BYTES),
+        Aligned::zeroed(bound(cell.cut)),
+        0,
+    );
     group.row(
         S::NAME,
         &format!("{}-{level}", cell.label),
@@ -502,7 +543,7 @@ fn session_decode_rotation_row<S: Session>(group: &mut Group<'_>, rotation: &'st
     let Some(session) = S::new(rotation.format, CHECK_LEVEL) else {
         return;
     };
-    let state = (session, [0; WINDOW_BYTES], vec![0; rotation.cut], 0);
+    let state = (session, Aligned::zeroed(WINDOW_BYTES), Aligned::zeroed(rotation.cut), 0);
     group.row(
         S::NAME,
         &rotation.label,
@@ -533,6 +574,7 @@ fn decode(criterion: &mut Criterion) {
         for case in CASES.iter().filter(|case| case.format == format) {
             group.throughput(throughput(case.input.len()));
             decode_row::<RscodecDecode>(&mut group, case);
+            decode_row::<SiroccoDecode>(&mut group, case);
             decode_row::<ZenflateDecode>(&mut group, case);
             decode_row::<ZuneDecode>(&mut group, case);
             decode_row::<ZlibRsDecode>(&mut group, case);
@@ -548,6 +590,7 @@ fn decode_rotation(criterion: &mut Criterion) {
         for rotation in ROTATIONS.iter().filter(|rotation| rotation.format == format) {
             group.throughput(throughput(rotation.cut));
             decode_rotation_row::<RscodecDecode>(&mut group, rotation);
+            decode_rotation_row::<SiroccoDecode>(&mut group, rotation);
             decode_rotation_row::<ZenflateDecode>(&mut group, rotation);
             decode_rotation_row::<ZuneDecode>(&mut group, rotation);
             decode_rotation_row::<ZlibRsDecode>(&mut group, rotation);
@@ -563,6 +606,7 @@ fn session_decode(criterion: &mut Criterion) {
         for case in CASES.iter().filter(|case| case.format == format) {
             group.throughput(throughput(case.input.len()));
             session_decode_row::<RscodecSession>(&mut group, case);
+            session_decode_row::<SiroccoDecodeSession>(&mut group, case);
             session_decode_row::<ZenflateSession>(&mut group, case);
             session_decode_row::<ZlibRsDecode>(&mut group, case);
             session_decode_row::<MinizSession>(&mut group, case);
@@ -576,6 +620,7 @@ fn session_decode_rotation(criterion: &mut Criterion) {
         for rotation in ROTATIONS.iter().filter(|rotation| rotation.format == format) {
             group.throughput(throughput(rotation.cut));
             session_decode_rotation_row::<RscodecSession>(&mut group, rotation);
+            session_decode_rotation_row::<SiroccoDecodeSession>(&mut group, rotation);
             session_decode_rotation_row::<ZenflateSession>(&mut group, rotation);
             session_decode_rotation_row::<ZlibRsDecode>(&mut group, rotation);
             session_decode_rotation_row::<MinizSession>(&mut group, rotation);
@@ -643,16 +688,54 @@ fn session_encode(criterion: &mut Criterion) {
     }
 }
 
-pub(super) fn main() {
+pub(super) fn main() -> Result<(), Box<dyn core::error::Error>> {
+    let mut args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.last().is_some_and(|arg| arg == "--bench") {
+        args.pop();
+    }
+    if let Some((action, args)) = args.split_first()
+        && action == "--once"
+    {
+        return once::run(args);
+    }
+    let groups: &[fn(&mut Criterion)] = if let Some(batch) = BATCH.as_deref() {
+        let mut fields = batch.split_ascii_whitespace();
+        let operation = fields.next();
+        let groups: &[fn(&mut Criterion)] = match operation {
+            Some("decode") => &[decode_rotation, session_decode_rotation],
+            Some("repeat") => &[decode, session_decode],
+            Some("encode") => &[encode_rotation, session_encode_rotation],
+            _ => return Err("a DEFLATE batch must start with decode, repeat, or encode".into()),
+        };
+        let available = if operation == Some("repeat") {
+            INPUTS.iter().filter(|input| selected(&input.label)).count()
+        } else {
+            CHUNKS.iter().filter(|chunks| selected(&chunks.label)).count()
+        };
+        if available == 0 || available != fields.count() {
+            return Err("each DEFLATE batch needs distinct inputs that support its operation".into());
+        }
+        #[expect(
+            clippy::print_stdout,
+            reason = "the driver checks the stack position before each batch"
+        )]
+        {
+            println!("stack {}", (&raw const args).addr() % 4096);
+        }
+        groups
+    } else {
+        &[
+            encode,
+            decode,
+            decode_rotation,
+            session_decode,
+            session_decode_rotation,
+            session_encode,
+            encode_rotation,
+            session_encode_rotation,
+        ]
+    };
     cross_check();
-    common::run(&[
-        encode,
-        decode,
-        decode_rotation,
-        session_decode,
-        session_decode_rotation,
-        session_encode,
-        encode_rotation,
-        session_encode_rotation,
-    ]);
+    common::run(groups);
+    Ok(())
 }
