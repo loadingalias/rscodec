@@ -884,8 +884,8 @@ fn the_stages_refuse_a_repeat_offset_before_the_output_as_one_call_does() {
 #[test]
 fn the_stages_refuse_a_sequence_header_that_one_call_refuses() {
     let trailing = [
-        0x28, 0xb5, 0x2f, 0xfd, 0, 0x62, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x5d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0x1d, 0xdf, 0x8f,
+        0x28, 0xb5, 0x2f, 0xfd, 0, 0x62, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x5d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0x1d, 0xdf, 0x8f,
     ];
     let mut reserved = vec![
         0x28, 0xb5, 0x2f, 0xfd, 0, 0, 2, 0x20, 0, 0x7a, 0x35, 1, 0, 0, 0x10, 0, 0x38, 0, 0x70, 0, 0xe0, 0, 0xc0, 1,

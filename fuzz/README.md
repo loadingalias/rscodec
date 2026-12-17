@@ -220,7 +220,7 @@ The `zstd_decode` target reads each input as one frame of at most 64 KiB. It dec
 4. The stages of the third way with a `Check`. After each block, the same thread hashes the output up to stage 3, and `finish` hashes the rest.
    One `Check` serves each frame of a run in turn. The stages must give the result of one call.
 
-No fuzz campaign has run the third and the fourth way yet. The recorded runs below compared the first two ways.
+The runs at `2d542db` below compared the first two ways. The runs at `5ed06d7` compared all four.
 
 Each way has an output limit of 512 KiB and a window limit of 8 MiB. The first two ways must end in the same way:
 the frame ends at the same byte with the same count of bytes, or each way gives the same cause of refusal.
@@ -308,6 +308,11 @@ for 600 s. No input failed, ran out of memory, or timed out:
 | ----------------------------------- | -----------------: | -----: | -----------------: | -----: |
 | Xeon 6975P-C, with the BMI2 kernels |          5,364,080 |    749 |             94,305 |    534 |
 | Graviton4 (Neoverse-V2)             |         12,807,480 |    934 |            210,381 |    852 |
+
+At `5ed06d7`, `zstd_decode` ran alone on Xeon 6975P-C and on Graviton4, each with 8 vCPUs and `-fork=4`, for 614 s from 38 seeds.
+Xeon ran 2,402,413 inputs to a corpus of 994, and Graviton4 3,442,209 inputs to a corpus of 990. No input failed, ran out of memory, or timed out.
+The first run of the stages, at `848cad2`, failed in 8 s on Graviton4 and in 22 s on Xeon. Stage 1 accepted a sequence header that one call refuses.
+`the_stages_refuse_a_sequence_header_that_one_call_refuses` in `tests/zstd.rs` keeps the input of the Graviton4 run. It is also the 38th seed.
 
 The first Linux run, at `d300646`, made `zstd_decode` panic on both hosts in less than 40 s.
 The portable sequence loop took up to 16 literals more than a corrupt block holds.

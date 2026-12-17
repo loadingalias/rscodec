@@ -4147,6 +4147,45 @@ On the 8 MiB frames, 4 threads took 0.26 to 0.56 of the one-thread time of rscod
 This comparison does not meet the 5% limit. One position also does not qualify a cell.
 [Xeon rows](results/c319-zstd-threads-f0a8356-xeon-shipped-screen.csv) · [Graviton4 rows](results/c319-zstd-threads-f0a8356-graviton4-shipped-screen.csv)
 
+### Zstandard Frames on Several Threads at `5ed06d7`
+
+On 2026-12-17, Xeon 6975P-C (`c8i.2xlarge`) and Graviton4 (`c8g.2xlarge`) ran the `zstd-decode-threads` rows of the shipped and the native build.
+The rows ran on one CPU of each of four cores. Each row ran at one stack position, and each cell over 1% then ran at eight positions 512 bytes apart.
+A gap compares the mean of the eight medians of rscodec with that of zefiro. A positive gap means more time for rscodec.
+The pool of the [`zstd_threads` example](../examples/zstd_threads/pool.rs) lends each frame a `Check`. From 4 threads, its workers hash the output before they decode a block.
+With 2 threads, a worker hashes only when no block waits, and the caller hashes the output more than 512 KiB behind stage 3.
+
+| Host | Build | Threads | Cells over 1% at one position | Largest gap at eight positions |
+| --- | --- | ---: | ---: | --- |
+| Xeon | shipped | 2 | 4 | +4.76%: 1 MiB `dickens`, level 9 |
+| Xeon | shipped | 4 | 0 | — |
+| Xeon | native | 2 | 3 | +7.86%: 1 MiB `dickens`, level 3 |
+| Xeon | native | 4 | 0 | — |
+| Graviton4 | shipped | 2 | 6 | +2.32%: 8 MiB `nci`, level 1 |
+| Graviton4 | shipped | 4 | 9 | +4.51%: 1 MiB `mozilla`, level 19 |
+| Graviton4 | native | 2 | 0 | — |
+| Graviton4 | native | 4 | 2 | +3.00%: 8 MiB `x-ray`, level 19 |
+
+With 4 threads, each cell meets the 5% limit on both hosts and in both builds. With 2 threads, two Xeon cells of the native build do not: 1 MiB `dickens` at level 3 (+7.86%) and at level 9 (+6.98%).
+Each of the eight positions of these cells lost. In one Xeon run at `5d35aa9`, the pool without a `Check` took 0.969 and 0.934 of the time of zefiro on these cells, and the pool with it 1.031 and 1.038.
+On Graviton4 with 2 threads, the pool without a `Check` took 1.045 to 1.090 of the time of zefiro on 1 MiB `mozilla` at level 9 in three runs. The pool with it took 0.848 to 0.868 in four runs.
+One position does not qualify a 4-thread cell on Graviton4. On 8 MiB `dickens` at level 19, the pool of `b3edd7c` gave 0.791 at one position on one host and +10.15% at eight positions on another.
+[Xeon shipped](results/c323-zstd-threads-5ed06d7-xeon-shipped-screen.csv) ([eight positions](results/c323-zstd-threads-5ed06d7-xeon-shipped-near.csv)) ·
+[Xeon native](results/c323-zstd-threads-5ed06d7-xeon-native-screen.csv) ([eight positions](results/c323-zstd-threads-5ed06d7-xeon-native-near.csv)) ·
+[Graviton4 shipped](results/c323-zstd-threads-5ed06d7-graviton4-shipped-screen.csv) ([eight positions](results/c323-zstd-threads-5ed06d7-graviton4-shipped-near.csv)) ·
+[Graviton4 native](results/c323-zstd-threads-5ed06d7-graviton4-native-screen.csv) ([eight positions](results/c323-zstd-threads-5ed06d7-graviton4-native-near.csv))
+
+#### The Hash Rules of the Pool
+
+Three screens set the rules, each with zefiro in the same process. Each screen ran each row at one stack position.
+
+1. At `5d35aa9`, an idle thread took the lock of `Check` on each turn, also with nothing to hash. On Graviton4 with 4 threads, 82 of 84 cells were over 5%, and 1 MiB `mozilla` at level 19 took 4.541 of the time of zefiro.
+   At `0cbbd7b`, an idle thread reads first, and the same pool had 1 cell over 5% at 4 threads. [Lock at `5d35aa9`](results/c323-zstd-threads-5d35aa9-graviton4-hash-rules.csv) · [Read first at `0cbbd7b`](results/c323-zstd-threads-0cbbd7b-graviton4-hash-rules.csv)
+2. At `0cbbd7b`, threads that hashed only while they waited lost 10 cells at 4 threads, and a fixed lag of 2 MiB lost 24. The caller hashing after each block, as in the rule for 2 threads, lost 1.
+3. A `perf` profile at `b3edd7c` on Graviton4 with 4 threads split the samples by thread. On 8 MiB `nci` at level 1, the caller of rscodec gave the hash 5.4% of all samples and its copies 18.9%. zefiro's caller gave the hash none, and its workers hash before they decode.
+   With that order, 4 threads had 1 cell over 5% in the shipped build, 0 in the native build, and 0 on Xeon. With 2 threads, the same order put 6 Xeon cells over 5%, so it starts at 4 threads.
+   [Graviton4 shipped](results/c323-zstd-threads-b3edd7c-graviton4-shipped-hash-first.csv) · [Graviton4 native](results/c323-zstd-threads-b3edd7c-graviton4-native-hash-first.csv) · [Xeon shipped](results/c323-zstd-threads-b3edd7c-xeon-shipped-hash-first.csv)
+
 ## DEFLATE Final Block Checks
 
 Levels 6 and 9 keep a block open within 5,000 bytes of a known end unless the sequence buffer fills.

@@ -42,15 +42,24 @@ The thread that owns the output reads the block headers and runs the copies, in 
 Examples are a skippable frame, a formatted dictionary, a damaged block, a workspace that is too small, and a job out of order or of another frame.
 The output stays provisional until `finish` succeeds.
 
-The [example](../../examples/zstd_threads/main.rs) and its [pool](../../examples/zstd_threads/pool.rs) keep the threads and the jobs across frames. A thread with no block waits a short time, then sleeps.
+Without more, step 5 also computes the checksum of the frame on the thread of the output. To compute it on other threads, keep one `Check` for your threads:
+
+1. In place of step 3, call `check.frame(input, output, dictionary, limits, |frame| ...)`, and run steps 4 to 6 in the closure.
+2. On any thread, call `check.hash(behind)`. It hashes the output that the copies have left, in order, but not the last `behind` bytes. It gives `false` when it hashed nothing.
+3. `finish` hashes the rest of the frame. It gives the same result as without `Check`.
+
+One `Check` serves one frame at a time. A frame that starts while it has another frame computes its checksum in step 5.
+
+The [example](../../examples/zstd_threads/main.rs) and its [pool](../../examples/zstd_threads/pool.rs) keep the threads, the jobs, and one `Check` across frames.
+A thread with no block hashes the output, or waits a short time, then sleeps. From 4 threads, a thread hashes before it decodes a block, and the caller hashes only while it waits.
 To decode a frame from standard input on 4 threads, run this command from the source checkout:
 
 ```sh
 cargo run --release --example zstd_threads --features zstd -- 4 < frame.zst > frame
 ```
 
-On Xeon, the example took less time than zefiro on 2 threads in all 84 measured cases.
-On Graviton4 with 4 threads, it took more than 5% more time than zefiro in 34 of 84 cases. [Thread comparison](../../benches/README.md#zstandard-frames-on-several-threads-at-f0a8356)
+At `5ed06d7` with 4 threads, the example took no more than 5% more time than zefiro in any of 84 cases, on Xeon and Graviton4, in the shipped and native builds.
+With 2 threads, it took more than 5% more time in 2 of 84 cases of the native Xeon build: 1 MiB `dickens` at levels 3 and 9. [Thread comparison](../../benches/README.md#zstandard-frames-on-several-threads-at-5ed06d7)
 
 ## Decode in Pieces
 
