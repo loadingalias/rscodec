@@ -977,7 +977,6 @@ fn the_stages_give_the_result_of_one_call_for_each_kind_of_dictionary() {
 }
 
 #[cfg(not(target_family = "wasm"))]
-#[cfg(not(target_family = "wasm"))]
 #[test]
 fn a_frame_with_its_checksum_on_a_second_thread_gives_the_result_of_one_call() {
     let frames = reference_frames();
@@ -1007,6 +1006,7 @@ fn a_frame_with_its_checksum_on_a_second_thread_gives_the_result_of_one_call() {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[test]
 fn a_frame_that_gets_the_job_of_another_frame_gives_the_result_of_one_call() {
     // Two frames of one size, each one block with no checksum. The first block of each has the same position.

@@ -508,14 +508,14 @@ mod check {
         /// The address of the output of the frame, and the output position that stage 3 writes no byte before.
         root: AtomicPtr<u8>,
         done: AtomicUsize,
+        /// The output bytes in the hash of `state`. Only the thread that set `busy` stores it.
+        hashed: AtomicUsize,
         state: UnsafeCell<State>,
     }
 
     struct State {
         /// A frame is in `frame`.
         attached: bool,
-        /// The output bytes in `hash`.
-        hashed: usize,
         hash: Option<Xxh64Hasher>,
     }
 
@@ -548,8 +548,8 @@ mod check {
         /// No frame has output for a reader.
         fn clear(&mut self) {
             self.0.done.store(0, Ordering::Release);
-            let state = self.state();
-            (state.hashed, state.hash) = (0, None);
+            self.0.hashed.store(0, Ordering::Relaxed);
+            self.state().hash = None;
         }
     }
 
@@ -578,9 +578,9 @@ mod check {
                 busy: AtomicBool::new(false),
                 root: AtomicPtr::new(ptr::null_mut()),
                 done: AtomicUsize::new(0),
+                hashed: AtomicUsize::new(0),
                 state: UnsafeCell::new(State {
                     attached: false,
-                    hashed: 0,
                     hash: None,
                 }),
             }
@@ -600,7 +600,10 @@ mod check {
                 if let Some(held) = self.take() {
                     return held;
                 }
-                hint::spin_loop();
+                // A waiter only reads `busy`: the thread that clears it then needs no exchange for the line.
+                while self.busy.load(Ordering::Relaxed) {
+                    hint::spin_loop();
+                }
             }
         }
 
@@ -639,22 +642,28 @@ mod check {
         /// as match sources. Gives false when it hashed nothing: no frame has that much output, or another thread
         /// hashes.
         pub fn hash(&self, behind: usize) -> bool {
+            // A thread with nothing to hash only reads, so it does not take the line of `busy` from a thread with
+            // work.
+            let ready = self.done.load(Ordering::Relaxed).saturating_sub(behind);
+            if ready <= self.hashed.load(Ordering::Relaxed) || self.busy.load(Ordering::Relaxed) {
+                return false;
+            }
             let Some(mut held) = self.take() else {
                 return false;
             };
             let done = self.done.load(Ordering::Acquire).saturating_sub(behind);
-            let state = held.state();
-            let more = state.hashed < done;
+            let hashed = self.hashed.load(Ordering::Relaxed);
+            let more = hashed < done;
             if more {
                 // SAFETY: `done` is not zero, so a frame is in `frame`, which borrows its output until it clears
                 // `done` with the state held. `root` is the address of that output, and `done` is a position in
                 // it. Stage 3 writes no byte before `done` after it stores it.
                 let bytes = unsafe {
                     let root = self.root.load(Ordering::Acquire).cast_const();
-                    slice::from_raw_parts(root.add(state.hashed), done - state.hashed)
+                    slice::from_raw_parts(root.add(hashed), done - hashed)
                 };
-                state.hash.get_or_insert_with(Xxh64Hasher::new).write(bytes);
-                state.hashed = done;
+                held.state().hash.get_or_insert_with(Xxh64Hasher::new).write(bytes);
+                self.hashed.store(done, Ordering::Relaxed);
             }
             more
         }
@@ -667,10 +676,10 @@ mod check {
         /// The checksum of the first `end` bytes of the output. No thread reads the output after this call.
         pub(super) fn digest(&self, room: &Room<'_>, end: usize) -> u64 {
             let mut held = self.hold();
-            let state = held.state();
-            let digest = match state.hash.take() {
+            let hashed = self.hashed.load(Ordering::Relaxed);
+            let digest = match held.state().hash.take() {
                 Some(mut hash) => {
-                    hash.write(room.range(state.hashed..end));
+                    hash.write(room.range(hashed..end));
                     hash.finish()
                 }
                 None => Xxh64::hash_with_seed(0, room.range(0..end)),
