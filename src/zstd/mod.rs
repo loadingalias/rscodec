@@ -4,6 +4,8 @@
 mod block;
 mod entropy;
 mod session;
+#[cfg(target_has_atomic = "64")]
+pub use block::stage::{Frame, Job, Sequence, Worker};
 pub use session::Session;
 
 use crate::stream::{Progress, Status};
@@ -215,6 +217,13 @@ impl FrameHeader {
             Self::Data { window_bytes, .. } => usize::try_from(window_bytes).unwrap_or(usize::MAX).min(BLOCK_MAX),
             Self::Skippable { .. } => 0,
         }
+    }
+
+    /// The sequences of the largest block of this frame: the length of the slice that a [`Job`] needs for each block.
+    #[cfg(target_has_atomic = "64")]
+    #[must_use]
+    pub fn sequences_max(self) -> usize {
+        self.literal_bytes_max() / 3
     }
 }
 

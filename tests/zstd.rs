@@ -2,8 +2,8 @@
 
 #![cfg(feature = "zstd")]
 
-use rscodec::stream::Status;
-use rscodec::zstd::{Decoder, Dictionary, ErrorKind, FrameHeader, Limits};
+use rscodec::stream::{Progress, Status};
+use rscodec::zstd::{Decoder, Dictionary, Error, ErrorKind, Frame, FrameHeader, Job, Limits, Sequence, Worker};
 
 const LIMITS: Limits = Limits {
     window_bytes_max: 8 << 20,
@@ -690,5 +690,273 @@ fn reference_encoder_frames_decode_at_each_level_in_one_call_and_in_sessions() {
             assert_eq!((at, written), (frame.len(), input.len()));
             assert!(output == *input, "session at level {level}");
         }
+    }
+}
+
+/// The workspace of the jobs of one staged decode, and the workers of its stage 2.
+struct Stages {
+    literal_bytes: usize,
+    sequences: usize,
+    jobs: usize,
+    workers: Vec<Worker>,
+    /// The blocks that stage 3 ran in the last decode.
+    executed: usize,
+}
+
+impl Stages {
+    /// The workspace that holds each block of `frame`, for `jobs` jobs in flight and `workers` workers in turn.
+    fn of(frame: &[u8], jobs: usize, workers: usize) -> Self {
+        let header = FrameHeader::read(frame, u64::MAX);
+        Self {
+            literal_bytes: header.map_or(1 << 17, FrameHeader::literal_bytes_max),
+            sequences: header.map_or((1 << 17) / 3, FrameHeader::sequences_max),
+            jobs,
+            workers: (0..workers).map(|_| Worker::new()).collect(),
+            executed: 0,
+        }
+    }
+
+    /// Runs the three stages of one frame on this thread. Each planned block takes the next worker, so a block
+    /// that repeats a table of an earlier block finds another table in its worker.
+    fn decode(
+        &mut self,
+        frame: &[u8],
+        output: &mut [u8],
+        dictionary: Dictionary<'_>,
+        limits: Limits,
+    ) -> Result<Progress, Error> {
+        let mut literals = vec![vec![0; self.literal_bytes]; self.jobs];
+        let mut sequences = vec![vec![Sequence::default(); self.sequences]; self.jobs];
+        let mut jobs: Vec<Job<'_>> = literals
+            .iter_mut()
+            .zip(&mut sequences)
+            .map(|(literals, sequences)| Job::new(literals, sequences))
+            .collect();
+        let mut stages = Frame::new(frame, output, dictionary, limits);
+        let (mut planned, mut executed) = (0, 0);
+        loop {
+            while planned - executed < self.jobs && stages.plan(&mut jobs[planned % self.jobs]) {
+                let worker = planned % self.workers.len();
+                jobs[planned % self.jobs].decode(&mut self.workers[worker]);
+                planned += 1;
+            }
+            if executed == planned || !stages.execute(&mut jobs[executed % self.jobs]) {
+                break;
+            }
+            executed += 1;
+        }
+        self.executed = executed;
+        stages.finish(&mut self.workers[0], &mut jobs[0])
+    }
+}
+
+/// The frames of the staged tests: each Brotli test file and all of them as one input of several blocks, at
+/// each level, with a checksum.
+#[cfg(not(target_family = "wasm"))]
+fn reference_frames() -> Vec<(Vec<u8>, Vec<u8>)> {
+    let data = std::path::Path::new("tests/data/fetched/brotli");
+    let read = |name: &str| std::fs::read(data.join(name)).expect("fetch the Brotli vectors of tests/data/README.md");
+    let mut inputs: Vec<Vec<u8>> = [
+        "alice29.txt",
+        "compressed_repeated",
+        "mapsdatazrh",
+        "random_org_10k.bin",
+        "zeros",
+    ]
+    .into_iter()
+    .map(read)
+    .collect();
+    inputs.push(inputs.concat());
+    let mut frames = Vec::new();
+    for input in inputs {
+        for level in [-5, 1, 3, 9, 19] {
+            let mut compressor = zstd::bulk::Compressor::new(level).expect("level");
+            compressor
+                .set_parameter(zstd::zstd_safe::CParameter::ChecksumFlag(true))
+                .expect("checksum");
+            frames.push((compressor.compress(&input).expect("reference frame"), input.clone()));
+        }
+    }
+    frames
+}
+
+const UNBOUNDED: Limits = Limits {
+    work_max: u64::MAX,
+    ..LIMITS
+};
+
+/// The result of the one-thread decoder and its output up to the written count.
+fn one_call(
+    frame: &[u8],
+    capacity: usize,
+    dictionary: Dictionary<'_>,
+    limits: Limits,
+) -> (Result<Progress, Error>, Vec<u8>) {
+    let mut output = vec![0; capacity];
+    let mut literals = vec![0; 1 << 17];
+    let result = Decoder::new().decode(frame, &mut output, &mut literals, dictionary, limits);
+    output.truncate(result.map_or(0, |progress| progress.written));
+    (result, output)
+}
+
+/// The result of the stages and their output up to the written count.
+fn staged(
+    stages: &mut Stages,
+    frame: &[u8],
+    capacity: usize,
+    dictionary: Dictionary<'_>,
+    limits: Limits,
+) -> (Result<Progress, Error>, Vec<u8>) {
+    let mut output = vec![0; capacity];
+    let result = stages.decode(frame, &mut output, dictionary, limits);
+    output.truncate(result.map_or(0, |progress| progress.written));
+    (result, output)
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn the_stages_give_the_bytes_of_the_reference_input_with_each_count_of_jobs_and_workers() {
+    for (frame, input) in reference_frames() {
+        for (jobs, workers) in [(1, 1), (2, 3), (5, 2)] {
+            let mut stages = Stages::of(&frame, jobs, workers);
+            let (result, output) = staged(&mut stages, &frame, input.len(), Dictionary::None, UNBOUNDED);
+            let done = result.expect("the stages decode a reference frame");
+            assert_eq!(
+                (done.read, done.written, done.status),
+                (frame.len(), input.len(), Status::Done)
+            );
+            assert!(output == input, "{jobs} jobs and {workers} workers");
+            // Stage 3 ran each block: libzstd writes blocks of at most 128 KiB.
+            assert!(stages.executed >= input.len().div_ceil(128 << 10).max(1));
+        }
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn the_stages_give_the_refusal_of_one_call_for_each_damaged_frame() {
+    let frames = reference_frames();
+    // The input of several blocks at level 3, and the text at level 19, whose blocks repeat tables.
+    for (frame, input) in [&frames[27], &frames[4]] {
+        let mut stages = Stages::of(frame, 3, 2);
+        let mut compare = |damaged: &[u8], capacity: usize| {
+            let expected = one_call(damaged, capacity, Dictionary::None, UNBOUNDED);
+            let actual = staged(&mut stages, damaged, capacity, Dictionary::None, UNBOUNDED);
+            assert!(actual == expected, "the stages and one call differ");
+        };
+        // Each short prefix, and each longer prefix in steps.
+        for len in (0..64).chain((64..frame.len()).step_by(977)) {
+            compare(&frame[..len], input.len());
+        }
+        // One changed byte at each early position, and at later positions in steps.
+        for at in (0..96).chain((96..frame.len()).step_by(211)) {
+            let mut damaged = frame.clone();
+            damaged[at] ^= 0x41;
+            compare(&damaged, input.len());
+        }
+        // An output one byte short, and an output with room to spare.
+        compare(frame, input.len() - 1);
+        compare(frame, input.len() + 4096);
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn the_stages_stop_at_the_work_limit_of_one_call() {
+    let frames = reference_frames();
+    let (frame, input) = &frames[27];
+    let limits = |work_max| Limits { work_max, ..LIMITS };
+    // The least work that one call decodes the frame with.
+    let (mut refused, mut enough) = (0u64, 64 << 20);
+    while enough - refused > 1 {
+        let middle = refused + (enough - refused) / 2;
+        if one_call(frame, input.len(), Dictionary::None, limits(middle)).0.is_ok() {
+            enough = middle;
+        } else {
+            refused = middle;
+        }
+    }
+    let mut stages = Stages::of(frame, 3, 2);
+    for work in [
+        0,
+        1,
+        17,
+        enough / 3,
+        enough / 2,
+        enough - 4097,
+        refused,
+        enough,
+        enough + 1,
+    ] {
+        let expected = one_call(frame, input.len(), Dictionary::None, limits(work));
+        let actual = staged(&mut stages, frame, input.len(), Dictionary::None, limits(work));
+        assert!(
+            actual == expected,
+            "the stages and one call differ at a work limit of {work}"
+        );
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn a_workspace_too_small_for_a_block_gives_the_result_of_one_call() {
+    let frames = reference_frames();
+    let (frame, input) = &frames[27];
+    let expected = one_call(frame, input.len(), Dictionary::None, UNBOUNDED);
+    // One sequence of room: each block with more sequences sends the frame to the one-thread decoder.
+    let mut stages = Stages {
+        sequences: 1,
+        ..Stages::of(frame, 2, 1)
+    };
+    assert!(staged(&mut stages, frame, input.len(), Dictionary::None, UNBOUNDED) == expected);
+    // No room for the literals: the one-thread decoder names the bytes that the section needs.
+    let mut stages = Stages {
+        literal_bytes: 16,
+        ..Stages::of(frame, 2, 1)
+    };
+    let (result, _) = staged(&mut stages, frame, input.len(), Dictionary::None, UNBOUNDED);
+    let mut output = vec![0; input.len()];
+    let refusal = Decoder::new().decode(frame, &mut output, &mut [0; 16], Dictionary::None, UNBOUNDED);
+    assert!(matches!(
+        refusal,
+        Err(Error {
+            kind: ErrorKind::Workspace { .. },
+            ..
+        })
+    ));
+    assert_eq!(result, refusal);
+}
+
+#[test]
+fn the_stages_give_the_result_of_one_call_for_each_kind_of_dictionary() {
+    let raw = records(90, 12);
+    for (frame, dictionary) in [
+        (WITH_ID, Dictionary::Formatted(TRAINED)),
+        (NO_ID, Dictionary::Formatted(TRAINED)),
+        (WITH_ID, Dictionary::None),
+        (RAW, Dictionary::Raw(&raw)),
+        (RAW, Dictionary::Raw(&raw[..7])),
+        (RAW, Dictionary::None),
+        (RECORDS, Dictionary::None),
+    ] {
+        let mut stages = Stages::of(frame, 2, 2);
+        let actual = staged(&mut stages, frame, 1 << 18, dictionary, LIMITS);
+        assert!(actual == one_call(frame, 1 << 18, dictionary, LIMITS));
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn a_worker_decodes_frames_in_turn_without_a_table_of_the_frame_before() {
+    let frames = reference_frames();
+    // One worker and one job serve each frame in turn, also after a refusal sent a frame to one call.
+    let mut stages = Stages::of(&frames[27].0, 1, 1);
+    for (frame, input) in frames.iter().chain(&frames[..4]) {
+        let (result, output) = staged(&mut stages, frame, input.len(), Dictionary::None, UNBOUNDED);
+        assert!(result.is_ok() && output == *input);
+        let damaged = &frame[..frame.len() - 5];
+        staged(&mut stages, damaged, input.len(), Dictionary::None, UNBOUNDED)
+            .0
+            .unwrap_err();
     }
 }

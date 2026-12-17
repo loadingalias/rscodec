@@ -1,13 +1,13 @@
-//! Decodes each input as a Zstandard frame in two ways: one call, and a session of short pieces and outputs. Both
-//! ways must end in the same way and give the same bytes. libzstd must accept each frame that this crate accepts,
-//! at the same byte with the same bytes. The README gives each rule.
+//! Decodes each input as a Zstandard frame in three ways: one call, a session of short pieces and outputs, and the
+//! three stages of a frame. Each way must end in the same way and give the same bytes. libzstd must accept each
+//! frame that this crate accepts, at the same byte with the same bytes. The README gives each rule.
 
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
 use rscodec::{
-    stream::Status,
-    zstd::{Decoder, Dictionary, ErrorKind, FrameHeader, Limits},
+    stream::{Progress, Status},
+    zstd::{Decoder, Dictionary, Error, ErrorKind, Frame, FrameHeader, Job, Limits, Sequence, Worker},
 };
 
 /// The longest frame of a run.
@@ -37,10 +37,20 @@ fuzz_target!(|frame: &[u8]| {
     if frame.len() > INPUT_MAX {
         return;
     }
-    let (out, end) = once(frame);
+    let (out, result) = once(frame);
+    let end = match result {
+        Ok(done) => End::Done(done.read, done.written),
+        Err(error) => End::Error(error.kind),
+    };
     let (other, other_end) = session(frame);
     assert_eq!(other_end, end, "the session ends as one call does");
     assert!(other == out, "the session gives the bytes of one call");
+    let (other, other_result) = stages(frame);
+    assert_eq!(
+        other_result, result,
+        "the stages end as one call does, at the same offset"
+    );
+    assert!(other == out, "the stages give the bytes of one call");
 
     let theirs = reference(frame);
     match (end, theirs) {
@@ -63,17 +73,51 @@ fuzz_target!(|frame: &[u8]| {
 });
 
 /// One call with the whole input and an output of `OUTPUT_MAX` bytes.
-fn once(frame: &[u8]) -> (Vec<u8>, End) {
+fn once(frame: &[u8]) -> (Vec<u8>, Result<Progress, Error>) {
     let mut out = vec![0; OUTPUT_MAX];
     let mut literals = vec![0; literals(frame)];
-    match Decoder::new().decode(frame, &mut out, &mut literals, Dictionary::None, LIMITS) {
-        Ok(done) => {
-            assert_eq!(done.status, Status::Done, "one call ends the frame");
-            out.truncate(done.written);
-            (out, End::Done(done.read, done.written))
-        }
-        Err(error) => (Vec::new(), End::Error(error.kind)),
+    let result = Decoder::new().decode(frame, &mut out, &mut literals, Dictionary::None, LIMITS);
+    if let Ok(done) = result {
+        assert_eq!(done.status, Status::Done, "one call ends the frame");
     }
+    out.truncate(result.map_or(0, |done| done.written));
+    (out, result)
+}
+
+/// The three stages of the frame on this thread, with the output of `once`. Two jobs are in flight, and each
+/// block takes the other of two workers, so a block that repeats a table finds another table in its worker.
+fn stages(frame: &[u8]) -> (Vec<u8>, Result<Progress, Error>) {
+    let header = FrameHeader::read(frame, LIMITS.window_bytes_max);
+    let mut out = vec![0; OUTPUT_MAX];
+    let mut workspaces = [(); 2].map(|()| {
+        (
+            vec![0; literals(frame)],
+            vec![Sequence::default(); header.map_or(0, FrameHeader::sequences_max)],
+        )
+    });
+    let [first, second] = &mut workspaces;
+    let mut jobs = [
+        Job::new(&mut first.0, &mut first.1),
+        Job::new(&mut second.0, &mut second.1),
+    ];
+    let mut workers = [Worker::new(), Worker::new()];
+    let mut stages = Frame::new(frame, &mut out, Dictionary::None, LIMITS);
+    let (mut planned, mut executed) = (0, 0);
+    loop {
+        while planned - executed < 2 && stages.plan(&mut jobs[planned % 2]) {
+            jobs[planned % 2].decode(&mut workers[planned % 2]);
+            planned += 1;
+        }
+        if executed == planned || !stages.execute(&mut jobs[executed % 2]) {
+            break;
+        }
+        executed += 1;
+    }
+    let [worker, _] = &mut workers;
+    let [job, _] = &mut jobs;
+    let result = stages.finish(worker, job);
+    out.truncate(result.map_or(0, |done| done.written));
+    (out, result)
 }
 
 /// A session of `PIECE`-byte input pieces and `SLICE`-byte outputs, with the output limit of `once`. Each call gets

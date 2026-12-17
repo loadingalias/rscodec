@@ -8,6 +8,9 @@ mod kernel;
 mod kernel;
 use super::{ErrorKind, Work, byte, le, padded, take};
 
+#[cfg(target_has_atomic = "64")]
+pub(super) mod stage;
+
 type Result<T> = core::result::Result<T, ErrorKind>;
 
 const LL: Fse<64> = Fse::predefined(

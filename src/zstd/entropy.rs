@@ -273,6 +273,11 @@ impl<const N: usize> Fse<N> {
         Ok(())
     }
 
+    /// Read normalized counts and build no table: stage 1 of a frame passes each description this way.
+    pub(super) fn skip(input: &mut &[u8], codes: &Codes, work: &mut Work) -> Result<()> {
+        read_counts(input, codes.count - 1, N, &mut [0; SYMBOLS], work).map(|_| ())
+    }
+
     /// The cell of a state. Each state is below the table size, so the mask keeps it and removes the bounds check.
     #[inline(always)]
     pub(super) fn cell(&self, state: usize) -> &Cell {

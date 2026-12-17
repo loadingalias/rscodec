@@ -1,0 +1,737 @@
+//! One frame in three stages, so that a caller can decode its blocks on several threads.
+//!
+//! Stage 1, [`Frame::plan`], reads the block headers and the table descriptions in order. Stage 2, [`Job::decode`],
+//! decodes the literals and the sequences of one block into the workspace of its job, on any thread. Stage 3,
+//! [`Frame::execute`], runs the copies in order. No stage starts a thread or allocates.
+//!
+//! The one-thread decoder gives the result of each frame that the stages do not complete: [`Frame::finish`] calls
+//! it for a refusal, a skippable frame, a formatted dictionary, and a workspace that is too small. So each frame
+//! gives the bytes, the error kind, and the offset of [`Decoder::decode`].
+
+use core::fmt;
+use core::hash::Hasher as _;
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use rscrypto::{FastHash, Xxh64, Xxh64Hasher};
+
+use super::super::entropy::{Fse, Reverse, choose_pairs};
+use super::super::{
+    Block as Header, Decoder, Dictionary, Error, ErrorKind, FrameHeader, Limits, Work, byte, le, padded, take,
+};
+use super::{
+    Fast, LL, LL_CODES, Literals, ML, ML_CODES, OF, OF_CODES, Output, Result, SHORT_SHARE, Tables, WILD, exact, repeat,
+    wild,
+};
+use crate::stream::{Progress, Status};
+
+/// The identity of the next table description. Each description of each frame takes one, so a worker never takes
+/// the tables of another frame for those of its block. Zero is the identity of no description.
+static DESCRIPTIONS: AtomicU64 = AtomicU64::new(1);
+
+fn description() -> u64 {
+    DESCRIPTIONS.fetch_add(1, Ordering::Relaxed)
+}
+
+/// One sequence of a block between stage 2 and stage 3: its literals, its match length, and its offset value.
+/// A caller lends a slice of them to each [`Job`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sequence {
+    literals: u32,
+    length: u32,
+    offset: u32,
+}
+
+/// The Huffman tree of a block: the literals section that describes it, and whether that block built the two-symbol
+/// table.
+#[derive(Clone, Copy, Debug)]
+struct Tree<'a> {
+    section: &'a [u8],
+    double: bool,
+}
+
+/// The source of one sequence table of a block.
+#[derive(Clone, Copy, Debug)]
+enum Source<'a> {
+    /// No block of the frame gave the table yet.
+    None,
+    /// The table of RFC 8878.
+    Standard,
+    /// One code for each sequence.
+    One(u8),
+    /// The normalized counts start this slice.
+    Described(&'a [u8]),
+}
+
+/// What stage 1 reads of one block.
+#[derive(Clone, Copy, Debug)]
+struct Plan<'a> {
+    /// The position of the block in its frame.
+    index: u64,
+    kind: u8,
+    /// The decoded size of a block of one repeated byte.
+    size: usize,
+    body: &'a [u8],
+    last: bool,
+    /// The largest block of the frame.
+    maximum: usize,
+    /// The tree of a block that describes none, with its identity.
+    tree: Option<Tree<'a>>,
+    tree_id: u64,
+    /// The literal length, offset, and match length tables, with their identities.
+    tables: [Source<'a>; 3],
+    table_ids: [u64; 3],
+    /// The sequences of the block.
+    count: usize,
+    /// The offset in the body of the byte with the modes of the three tables.
+    modes: usize,
+}
+
+impl Plan<'_> {
+    const EMPTY: Self = Self {
+        index: 0,
+        kind: 0,
+        size: 0,
+        body: &[],
+        last: false,
+        maximum: 0,
+        tree: None,
+        tree_id: 0,
+        tables: [Source::None; 3],
+        table_ids: [0; 3],
+        count: 0,
+        modes: 0,
+    };
+}
+
+/// Where stage 2 leaves the literals of a block.
+#[derive(Clone, Copy, Debug)]
+enum Stored {
+    /// One repeated byte.
+    Run { value: u8, len: usize },
+    /// The first bytes of the workspace of the job.
+    Workspace { end: usize },
+    /// Bytes of the block, from `at`.
+    Block { at: usize, end: usize },
+}
+
+/// What stage 2 gives stage 3.
+#[derive(Clone, Copy, Debug)]
+struct Decoded {
+    literals: Stored,
+    /// The work that the one-thread decoder charges for the literals and the tables of the block.
+    work: u64,
+    /// The offset table gives short distances often enough for the straight copy.
+    straight: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum State {
+    Idle,
+    Planned,
+    Decoded(Decoded),
+    Refused,
+}
+
+/// One block between the stages, with the workspace that the caller lends it.
+///
+/// [`FrameHeader::literal_bytes_max`] and [`FrameHeader::sequences_max`] give the workspace that holds each block
+/// of a frame. With less, a block that needs more sends its frame to the one-thread decoder.
+pub struct Job<'a> {
+    literals: &'a mut [u8],
+    sequences: &'a mut [Sequence],
+    plan: Plan<'a>,
+    state: State,
+}
+
+impl fmt::Debug for Job<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Job")
+            .field("block", &self.plan.index)
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The entropy tables of one thread for stage 2. A thread keeps its worker across blocks and frames.
+pub struct Worker {
+    decoder: Decoder,
+    /// The identities of the tree and of the three sequence tables that the worker holds.
+    held: [u64; 4],
+}
+
+impl fmt::Debug for Worker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Worker")
+            .field("held", &self.held)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for Worker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Worker {
+    /// A worker with no table.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            decoder: Decoder::new(),
+            held: [0; 4],
+        }
+    }
+}
+
+impl<'a> Job<'a> {
+    /// A job with its workspace: room for the literals and for the sequences of one block.
+    #[must_use]
+    pub const fn new(literals: &'a mut [u8], sequences: &'a mut [Sequence]) -> Self {
+        Self {
+            literals,
+            sequences,
+            plan: Plan::EMPTY,
+            state: State::Idle,
+        }
+    }
+
+    /// Stage 2: decodes the literals and the sequences of the planned block into the workspace, on any thread.
+    /// A refusal stays in the job, and [`Frame::execute`] reads it.
+    pub fn decode(&mut self, worker: &mut Worker) {
+        if !matches!(self.state, State::Planned) || self.plan.kind != 2 {
+            return;
+        }
+        self.state = match self.streams(worker) {
+            Ok(decoded) => State::Decoded(decoded),
+            Err(_) => State::Refused,
+        };
+    }
+
+    fn streams(&mut self, worker: &mut Worker) -> Result<Decoded> {
+        let plan = self.plan;
+        let tables = &mut worker.decoder.tables;
+        let held = &mut worker.held;
+        // The work of a table that an earlier block described is not the work of this block.
+        let mut spare = Work(u64::MAX);
+        let kind = plan.body.first().ok_or(ErrorKind::Data)? & 3;
+        if kind == 3 && held[0] != plan.tree_id {
+            let tree = plan.tree.ok_or(ErrorKind::Data)?;
+            held[0] = 0;
+            tables.huff.load(&mut { tree.section }, &mut spare, tree.double)?;
+            held[0] = plan.tree_id;
+        }
+        if kind == 2 {
+            held[0] = 0;
+        }
+        let mut work = Work(u64::MAX);
+        let mut input = plan.body;
+        let workspace = self.literals.as_ptr();
+        let literals = match tables.literals(&mut input, self.literals, plan.maximum, &mut work)? {
+            Literals::Run { value, left } => Stored::Run { value, len: left },
+            Literals::Bytes { src, end, .. } if core::ptr::eq(src.as_ptr(), workspace) => Stored::Workspace { end },
+            Literals::Bytes { src, end, .. } => Stored::Block {
+                at: src.as_ptr().addr() - plan.body.as_ptr().addr(),
+                end,
+            },
+        };
+        if kind == 2 {
+            held[0] = plan.tree_id;
+        }
+        let mut straight = false;
+        if plan.count != 0 {
+            // Stage 1 read the count of the sequences. The byte with the modes follows it.
+            let mut input = plan.body.get(plan.modes..).ok_or(ErrorKind::Data)?;
+            let mode = byte(&mut input)?;
+            let modes = [mode >> 6, (mode >> 4) & 3, (mode >> 2) & 3];
+            Self::table(
+                &mut tables.ll,
+                &LL,
+                &LL_CODES,
+                modes[0],
+                &mut input,
+                &mut work,
+                &plan,
+                0,
+                held,
+            )?;
+            Self::table(
+                &mut tables.of,
+                &OF,
+                &OF_CODES,
+                modes[1],
+                &mut input,
+                &mut work,
+                &plan,
+                1,
+                held,
+            )?;
+            Self::table(
+                &mut tables.ml,
+                &ML,
+                &ML_CODES,
+                modes[2],
+                &mut input,
+                &mut work,
+                &plan,
+                2,
+                held,
+            )?;
+            straight = tables.of.short_share() >= SHORT_SHARE;
+            let room = self.sequences.len();
+            let out = self
+                .sequences
+                .get_mut(..plan.count)
+                .ok_or(ErrorKind::Workspace { required: room })?;
+            sequences(tables, input, out)?;
+        }
+        Ok(Decoded {
+            literals,
+            work: u64::MAX - work.0,
+            straight,
+        })
+    }
+
+    /// Gives a worker the table `which` of the block: the table that the block describes, or the table of an
+    /// earlier block, which the worker builds again if it holds another one.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one call for each of three tables of different sizes"
+    )]
+    fn table<const N: usize, const D: usize>(
+        table: &mut Fse<N>,
+        standard: &Fse<D>,
+        codes: &super::super::entropy::Codes,
+        mode: u8,
+        input: &mut &[u8],
+        work: &mut Work,
+        plan: &Plan<'_>,
+        which: usize,
+        held: &mut [u64; 4],
+    ) -> Result<()> {
+        let id = plan.table_ids[which];
+        if mode != 3 {
+            held[which + 1] = 0;
+            table.select(mode, input, standard, codes, work)?;
+            held[which + 1] = id;
+        } else if held[which + 1] != id {
+            held[which + 1] = 0;
+            let mut spare = Work(u64::MAX);
+            match plan.tables[which] {
+                Source::None => return Err(ErrorKind::Data),
+                Source::Standard => table.select(0, &mut &[][..], standard, codes, &mut spare)?,
+                Source::One(code) => table.select(1, &mut &[code][..], standard, codes, &mut spare)?,
+                Source::Described(mut counts) => table.select(2, &mut counts, standard, codes, &mut spare)?,
+            }
+            held[which + 1] = id;
+        }
+        Ok(())
+    }
+}
+
+/// Decodes each sequence of a stream into `out`, as the one-thread decoder reads them, without a copy.
+fn sequences(tables: &Tables, stream: &[u8], out: &mut [Sequence]) -> Result<()> {
+    let mut bits = Reverse::new(stream)?;
+    let mut ls = bits.read(tables.ll.log) as usize;
+    let mut os = bits.read(tables.of.log) as usize;
+    let mut ms = bits.read(tables.ml.log) as usize;
+    bits.reload();
+    let mut left = out.len();
+    for sequence in out {
+        left -= 1;
+        let ll = tables.ll.cell(ls);
+        let of = tables.of.cell(os);
+        let ml = tables.ml.cell(ms);
+        // Each base leaves room for its extra bits below 2^32.
+        let offset = of.base().wrapping_add(bits.read(of.extra()));
+        let length = ml.base().wrapping_add(bits.read(ml.extra()));
+        // After a reload, the fields and three states of a sequence fit 57 bits unless the extra bits exceed 31.
+        if u32::from(of.extra()) + u32::from(ml.extra()) + u32::from(ll.extra()) > 31 {
+            bits.reload();
+        }
+        let literals = ll.base().wrapping_add(bits.read(ll.extra()));
+        if left != 0 {
+            ls = ll.state(&mut bits);
+            ms = ml.state(&mut bits);
+            os = of.state(&mut bits);
+            bits.reload();
+        }
+        if bits.overflow() {
+            return Err(ErrorKind::Data);
+        }
+        *sequence = Sequence {
+            literals,
+            length,
+            offset,
+        };
+    }
+    if bits.finished() { Ok(()) } else { Err(ErrorKind::Data) }
+}
+
+/// Stage 1 and stage 3 of one frame, on the thread that owns the output.
+///
+/// Call [`plan`](Self::plan) for each job that is free, [`Job::decode`] for each planned job on any thread, and
+/// [`execute`](Self::execute) for each decoded job in the order of the plans. Then [`finish`](Self::finish) gives
+/// the result of the frame.
+///
+/// The jobs borrow the input, and the frame borrows the output. So one set of jobs serves each frame of one input
+/// buffer, and each frame takes its own output.
+pub struct Frame<'a, 'o> {
+    input: &'a [u8],
+    out: Output<'o>,
+    dictionary: Dictionary<'o>,
+    limits: Limits,
+    /// The input offset of the next block header.
+    at: usize,
+    planned: u64,
+    executed: u64,
+    /// Stage 1 read the last block.
+    closed: bool,
+    /// The one-thread decoder gives the result of the frame.
+    serial: bool,
+    checksum: bool,
+    content: Option<u64>,
+    hash: Option<Xxh64Hasher>,
+    work: Work,
+    repeats: [usize; 3],
+    tree: Option<Tree<'a>>,
+    tree_id: u64,
+    tables: [Source<'a>; 3],
+    table_ids: [u64; 3],
+}
+
+impl fmt::Debug for Frame<'_, '_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Frame")
+            .field("planned", &self.planned)
+            .field("executed", &self.executed)
+            .field("serial", &self.serial)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a, 'o> Frame<'a, 'o> {
+    /// Reads the header of the frame at the start of `input`. `output` holds the decoded frame, and its contents
+    /// are provisional until [`finish`](Self::finish) succeeds.
+    #[must_use]
+    pub fn new(input: &'a [u8], output: &'o mut [u8], dictionary: Dictionary<'o>, limits: Limits) -> Self {
+        let mut work = Work(limits.work_max);
+        // A frame that the stages do not take keeps `serial`, and `finish` gives its result.
+        let mut taken = None;
+        if let Ok(header) = FrameHeader::parse(input, limits.window_bytes_max)
+            && let FrameHeader::Data {
+                header_bytes,
+                window_bytes,
+                content_bytes,
+                dictionary_id: 0,
+                checksum,
+            } = header
+            && content_bytes.is_none_or(|n| n <= output.len() as u64)
+            && work.charge(header_bytes).is_ok()
+        {
+            let history = match dictionary {
+                Dictionary::None => Some(&[][..]),
+                Dictionary::Raw(bytes) if bytes.len() >= 8 => Some(bytes),
+                _ => None,
+            };
+            if let Some(history) = history {
+                taken = Some((
+                    header_bytes,
+                    window_bytes,
+                    content_bytes,
+                    checksum,
+                    header.literal_bytes_max(),
+                    history,
+                ));
+            }
+        }
+        let (at, window, content, checksum, maximum, history) = taken.unwrap_or((0, 0, None, false, 0, &[]));
+        Self {
+            input,
+            out: Output {
+                limit: output.len(),
+                buf: output,
+                prior: 0,
+                ring: 0,
+                pos: 0,
+                start: 0,
+                maximum,
+                declared: content.unwrap_or(u64::MAX),
+                window,
+                dictionary: history,
+            },
+            dictionary,
+            limits,
+            at,
+            planned: 0,
+            executed: 0,
+            closed: false,
+            serial: taken.is_none(),
+            checksum,
+            content,
+            hash: None,
+            work,
+            repeats: [1, 4, 8],
+            tree: None,
+            tree_id: 0,
+            tables: [Source::None; 3],
+            table_ids: [0; 3],
+        }
+    }
+
+    /// Stage 1: reads the next block into `job`. Gives false when the frame has no further block for the stages.
+    pub fn plan(&mut self, job: &mut Job<'a>) -> bool {
+        if self.serial || self.closed {
+            return false;
+        }
+        match self.read() {
+            Ok(plan) => {
+                self.planned += 1;
+                self.closed = plan.last;
+                (job.plan, job.state) = (plan, State::Planned);
+                true
+            }
+            Err(_) => {
+                self.serial = true;
+                false
+            }
+        }
+    }
+
+    fn read(&mut self) -> Result<Plan<'a>> {
+        let mut rest = self.input.get(self.at..).ok_or(ErrorKind::Truncated)?;
+        let field = le(rest, 3).ok_or(ErrorKind::Truncated)?;
+        rest = &rest[3..];
+        let header = Header::read(u32::try_from(field).unwrap_or(u32::MAX), self.out.maximum)?;
+        let body = take(&mut rest, header.encoded()).map_err(|_| ErrorKind::Truncated)?;
+        let mut plan = Plan {
+            index: self.planned,
+            kind: header.kind,
+            size: header.size,
+            body,
+            last: header.last,
+            maximum: self.out.maximum,
+            ..Plan::EMPTY
+        };
+        if header.kind == 2 {
+            self.sections(&mut plan)?;
+        }
+        self.at = self.input.len() - rest.len();
+        Ok(plan)
+    }
+
+    /// Reads the section headers of a compressed block: the tree and the tables that it describes, in order.
+    fn sections(&mut self, plan: &mut Plan<'a>) -> Result<()> {
+        let mut input = plan.body;
+        let first = *input.first().ok_or(ErrorKind::Data)?;
+        let (kind, format) = (first & 3, (first >> 2) & 3);
+        let (bytes, shift, width) = if kind >= 2 {
+            let n = usize::from(format.saturating_sub(1));
+            (3 + n, 4, 10 + 4 * n)
+        } else if format & 1 == 0 {
+            (1, 3, 5)
+        } else {
+            let bytes = 2 + usize::from(format == 3);
+            (bytes, 4, bytes * 8 - 4)
+        };
+        let fields = le(input, bytes).ok_or(ErrorKind::Data)? >> shift;
+        input = &input[bytes..];
+        let regenerated = usize::try_from(fields & ((1 << width) - 1)).map_err(|_| ErrorKind::Data)?;
+        let section = match kind {
+            0 => regenerated,
+            1 => 1,
+            _ => usize::try_from(fields >> width).map_err(|_| ErrorKind::Data)?,
+        };
+        let section = take(&mut input, section)?;
+        if kind == 2 {
+            self.tree = Some(Tree {
+                section,
+                double: format != 0 && choose_pairs(regenerated, section.len()),
+            });
+            self.tree_id = description();
+        }
+        (plan.tree, plan.tree_id) = (self.tree, self.tree_id);
+        plan.count = match byte(&mut input)? {
+            0 => 0,
+            v @ 1..128 => usize::from(v),
+            255 => usize::from(u16::from_le_bytes(padded(take(&mut input, 2)?))) + 0x7f00,
+            v => (usize::from(v - 128) << 8) + usize::from(byte(&mut input)?),
+        };
+        if plan.count != 0 {
+            plan.modes = plan.body.len() - input.len();
+            let mode = byte(&mut input)?;
+            // The work of a description counts in stage 2, where its block builds the table.
+            let mut spare = Work(u64::MAX);
+            for (which, mode) in [mode >> 6, (mode >> 4) & 3, (mode >> 2) & 3].into_iter().enumerate() {
+                let source = match mode {
+                    0 => Source::Standard,
+                    1 => Source::One(byte(&mut input)?),
+                    2 => {
+                        let counts = input;
+                        match which {
+                            0 => Fse::<512>::skip(&mut input, &LL_CODES, &mut spare)?,
+                            1 => Fse::<256>::skip(&mut input, &OF_CODES, &mut spare)?,
+                            _ => Fse::<512>::skip(&mut input, &ML_CODES, &mut spare)?,
+                        }
+                        Source::Described(counts)
+                    }
+                    _ => continue,
+                };
+                (self.tables[which], self.table_ids[which]) = (source, description());
+            }
+        }
+        (plan.tables, plan.table_ids) = (self.tables, self.table_ids);
+        Ok(())
+    }
+
+    /// Stage 3: runs the copies of `job`, which must be the next job in the order of the plans. Gives false when
+    /// the stages stop: call [`finish`](Self::finish) then.
+    pub fn execute(&mut self, job: &mut Job<'a>) -> bool {
+        if self.serial || job.plan.index != self.executed || self.executed == self.planned {
+            self.serial = true;
+            return false;
+        }
+        let ran = self.run(job);
+        job.state = State::Idle;
+        self.executed += 1;
+        self.serial = ran.is_err();
+        ran.is_ok()
+    }
+
+    fn run(&mut self, job: &Job<'a>) -> Result<()> {
+        let plan = &job.plan;
+        self.work.charge(3 + plan.body.len())?;
+        self.out.start = self.out.pos;
+        match (plan.kind, job.state) {
+            (0, State::Planned) => self.out.put(plan.body, &mut self.work)?,
+            (1, State::Planned) => self.out.fill(plan.body[0], plan.size, &mut self.work)?,
+            (2, State::Decoded(decoded)) => {
+                self.work
+                    .charge(usize::try_from(decoded.work).map_err(|_| ErrorKind::Work)?)?;
+                let mut literals = match decoded.literals {
+                    Stored::Run { value, len } => Literals::Run { value, left: len },
+                    Stored::Workspace { end } => Literals::Bytes {
+                        src: job.literals,
+                        at: 0,
+                        end,
+                    },
+                    Stored::Block { at, end } => Literals::Bytes {
+                        src: &plan.body[at..],
+                        at: 0,
+                        end,
+                    },
+                };
+                let sequences = &job.sequences[..plan.count];
+                if decoded.straight {
+                    self.copies::<true>(sequences, &mut literals)?;
+                } else {
+                    self.copies::<false>(sequences, &mut literals)?;
+                }
+                let end = self.out.end(literals.len(), &mut self.work)?;
+                literals.copy(&mut self.out.buf[self.out.pos..end])?;
+                self.out.pos = end;
+            }
+            _ => return Err(ErrorKind::Data),
+        }
+        if !plan.last && self.checksum {
+            self.work.charge(self.out.pos - self.out.start)?;
+            self.hash
+                .get_or_insert_with(Xxh64Hasher::new)
+                .write(&self.out.buf[self.out.start..self.out.pos]);
+        }
+        Ok(())
+    }
+
+    /// Runs each sequence of a block, as the one-thread decoder runs it: a sequence away from every limit takes
+    /// fixed-width copies, and any other takes the exact path.
+    fn copies<const STRAIGHT: bool>(&mut self, sequences: &[Sequence], literals: &mut Literals<'_>) -> Result<()> {
+        let (out, work) = (&mut self.out, &mut self.work);
+        let window = usize::try_from(out.window).unwrap_or(usize::MAX);
+        let mut repeats = self.repeats;
+        let (lits, mut at) = match *literals {
+            Literals::Bytes { src, at, end } => (&src[..(end + WILD).min(src.len())], at),
+            Literals::Run { .. } => (&[][..], 0),
+        };
+        let mut fast = Fast::new(out, work);
+        let mut rest = sequences.iter();
+        while !rest.as_slice().is_empty() {
+            let Some(mut cursor) = wild::Cursor::new(out.buf, fast.end, out.pos, lits, at) else {
+                break;
+            };
+            let mut pending = None;
+            for sequence in rest.by_ref() {
+                let distance = repeat(&mut repeats, sequence.offset as usize, sequence.literals as usize)?;
+                if distance > window || !cursor.sequence::<STRAIGHT>(sequence.literals, distance, sequence.length) {
+                    pending = Some([sequence.literals as usize, sequence.length as usize, distance]);
+                    break;
+                }
+            }
+            (out.pos, at) = cursor.positions();
+            if let Some(sequence) = pending {
+                (at, fast) = exact(literals, out, work, fast, at, sequence)?;
+            }
+        }
+        literals.seek(at);
+        fast.charge(out.pos, work)?;
+        // The last sequences of the block, each with a check of each limit and with copies of its exact length.
+        for sequence in rest {
+            let distance = repeat(&mut repeats, sequence.offset as usize, sequence.literals as usize)?;
+            let end = out.end(sequence.literals as usize + sequence.length as usize, work)?;
+            let after_literals = end - sequence.length as usize;
+            literals.copy(&mut out.buf[out.pos..after_literals])?;
+            out.pos = after_literals;
+            out.copy(distance, end)?;
+        }
+        self.repeats = repeats;
+        Ok(())
+    }
+
+    /// Gives the result of the frame: its content size and checksum after the stages ran each block, and else
+    /// the result of the one-thread decoder, which decodes the frame again from its start. `worker` and `job`
+    /// lend that decoder its tables and its literal workspace. No job of the frame can be in use.
+    ///
+    /// # Errors
+    ///
+    /// The frame has the refusal that [`Decoder::decode`] gives for it. The output is then incomplete.
+    pub fn finish(mut self, worker: &mut Worker, job: &mut Job<'_>) -> core::result::Result<Progress, Error> {
+        if !self.serial
+            && self.closed
+            && self.executed == self.planned
+            && let Ok(progress) = self.close()
+        {
+            return Ok(progress);
+        }
+        worker.held = [0; 4];
+        worker
+            .decoder
+            .decode(self.input, self.out.buf, job.literals, self.dictionary, self.limits)
+    }
+
+    fn close(&mut self) -> Result<Progress> {
+        let out = &self.out;
+        if self.content.is_some_and(|n| n != out.pos as u64) {
+            return Err(ErrorKind::ContentSize);
+        }
+        let mut rest = &self.input[self.at..];
+        if self.checksum {
+            let expected = take(&mut rest, 4)?;
+            let from = if self.hash.is_some() { out.start } else { 0 };
+            self.work.charge(4 + (out.pos - from))?;
+            let digest = match self.hash.take() {
+                Some(mut hash) => {
+                    hash.write(&out.buf[from..out.pos]);
+                    hash.finish()
+                }
+                None => Xxh64::hash_with_seed(0, &out.buf[..out.pos]),
+            };
+            if digest.to_le_bytes()[..4] != *expected {
+                return Err(ErrorKind::Checksum);
+            }
+        }
+        Ok(Progress {
+            read: self.input.len() - rest.len(),
+            written: out.pos,
+            status: Status::Done,
+        })
+    }
+}

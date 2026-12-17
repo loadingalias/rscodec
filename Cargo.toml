@@ -124,6 +124,10 @@ required-features = ["gzip"]
 name = "xz_stream"
 required-features = ["xz"]
 
+[[example]]
+name = "zstd_threads"
+required-features = ["zstd"]
+
 [[bench]]
 name = "base_n"
 harness = false
