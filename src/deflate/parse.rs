@@ -331,7 +331,43 @@ const fn better(len: u32, dist: u32, next_len: u32, next_dist: u32) -> bool {
 /// The smallest alphabet for which three independent literals need more than 22 bits.
 const BROAD: usize = 162;
 
-/// On a short stream a dominant byte makes literals cheap. On a longer stream, count only recurring symbols.
+/// The positions of a sample that must repeat three bytes of an earlier position, with another fourth byte, for
+/// the compact index to pay on a longer stream. Data with a broad alphabet and fewer such positions has no
+/// structure that a three-byte match can use, as compressed data has none.
+const TRIPLES_MIN: usize = SAMPLE / 16;
+
+/// The bits of the hash of 3 bytes in [`repeats_triples`].
+const TRIPLE_BITS: u32 = 12;
+
+/// Whether [`TRIPLES_MIN`] positions of `sample` repeat the three bytes of an earlier position with another
+/// fourth byte. Only the compact index finds these matches. The table holds the last position of each hash.
+fn repeats_triples(sample: &[u8]) -> bool {
+    let mut last = [u16::MAX; 1 << TRIPLE_BITS];
+    let mut found = 0;
+    for (at, bytes) in sample.array_windows::<4>().enumerate() {
+        let word = u32::from_le_bytes(*bytes);
+        let slot = &mut last[((word << 8).wrapping_mul(0x1e35_a7bd) >> (32 - TRIPLE_BITS)) as usize];
+        if let Some(earlier) = sample.get(usize::from(*slot)..)
+            && let Some(bytes) = earlier.first_chunk::<4>()
+        {
+            let diff = u32::from_le_bytes(*bytes) ^ word;
+            if diff << 8 == 0 && diff != 0 {
+                found += 1;
+                if found == TRIPLES_MIN {
+                    return true;
+                }
+            }
+        }
+        #[expect(clippy::cast_possible_truncation, reason = "a sample has at most 4,096 positions")]
+        {
+            *slot = at as u16;
+        }
+    }
+    false
+}
+
+/// On a short stream a dominant byte makes literals cheap. On a longer stream, count only recurring symbols,
+/// and take the compact index only when the sample repeats three-byte prefixes.
 fn prefer_triples(sample: &[u8], rest: usize) -> bool {
     let mut counts = [0_u16; 256];
     for &byte in sample {
@@ -340,7 +376,7 @@ fn prefer_triples(sample: &[u8], rest: usize) -> bool {
     if rest < SHORT_5 {
         counts.iter().all(|&count| 3 * usize::from(count) <= sample.len())
     } else {
-        counts.iter().filter(|&&count| count >= 3).count() >= BROAD
+        counts.iter().filter(|&&count| count >= 3).count() >= BROAD && repeats_triples(sample)
     }
 }
 
@@ -1322,11 +1358,14 @@ mod tests {
 
     #[test]
     fn a_longer_copy_after_a_three_byte_match_takes_priority_even_at_a_greater_distance() {
-        // A narrow header precedes a body that uses every byte value.
+        // A narrow header precedes a body with a broad alphabet. Each record of the body repeats the three bytes
+        // of the record 80 before it, with another fourth byte, so the stream takes the compact index.
         let mut data = [0; 8192];
         data[..21].copy_from_slice(b"0BCDE1234567ABCxABCDE");
-        for (byte, value) in data[4096..].iter_mut().zip((0..=u8::MAX).cycle()) {
-            *byte = value;
+        let records = data[4096..].as_chunks_mut::<4>().0.iter_mut();
+        for (turn, (record, prefix)) in records.zip((0..80u8).cycle()).enumerate() {
+            let last = 241 + u8::try_from(turn / 80).expect("the body has 13 turns");
+            *record = [3 * prefix, 3 * prefix + 1, 3 * prefix + 2, last];
         }
         // At byte 16, ABC is four bytes back. At byte 17, BCDE is 16 bytes back.
         let mut matcher = Matcher::NEW;
