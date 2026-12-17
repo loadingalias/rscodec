@@ -878,6 +878,28 @@ fn the_stages_refuse_a_repeat_offset_before_the_output_as_one_call_does() {
     assert!(actual == expected, "the stages and one call differ");
 }
 
+/// Three empty raw blocks, then a compressed block with no sequence and 9 bytes after its count: the `zstd_decode`
+/// fuzz target found it. Then the frame of `a_repeat_offset_of_zero_returns_an_error` with a reserved bit of the
+/// modes. One call refuses each header, and so must the stages.
+#[test]
+fn the_stages_refuse_a_sequence_header_that_one_call_refuses() {
+    let trailing = [
+        0x28, 0xb5, 0x2f, 0xfd, 0, 0x62, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x5d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0x1d, 0xdf, 0x8f,
+    ];
+    let mut reserved = vec![
+        0x28, 0xb5, 0x2f, 0xfd, 0, 0, 2, 0x20, 0, 0x7a, 0x35, 1, 0, 0, 0x10, 0, 0x38, 0, 0x70, 0, 0xe0, 0, 0xc0, 1,
+        0x80, 3, 0, 7, 0, 0x0e, 0, 0x1c, 0, 0x38, 0, 0x70, 0, 0xe0, 0, 0xc0, 1, 0x80, 3, 0, 7, 0, 0x0e, 0, 0xc0, 5, 2,
+    ];
+    reserved[15] = 1;
+    for frame in [&trailing[..], &reserved] {
+        let expected = one_call(frame, 1072, Dictionary::None, LIMITS);
+        assert_eq!(expected.0.map_err(|error| error.kind), Err(ErrorKind::Data));
+        let actual = staged(&mut Stages::of(frame, 2, 1), frame, 1072, Dictionary::None, LIMITS);
+        assert!(actual == expected, "the stages and one call differ");
+    }
+}
+
 #[test]
 fn the_stages_give_the_refusal_of_one_call_for_each_damaged_frame() {
     let frames = reference_frames();

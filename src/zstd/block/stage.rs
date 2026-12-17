@@ -15,14 +15,12 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use rscrypto::{FastHash, Xxh64, Xxh64Hasher};
 
 use super::super::entropy::{Fse, Reverse, choose_pairs};
-use super::super::{
-    Block as Header, Decoder, Dictionary, Error, ErrorKind, FrameHeader, Limits, Work, byte, le, padded, take,
-};
+use super::super::{Block as Header, Decoder, Dictionary, Error, ErrorKind, FrameHeader, Limits, Work, byte, le, take};
 #[cfg(any(all(target_arch = "aarch64", target_endian = "little"), target_arch = "x86_64"))]
 use super::{Exit, kernel};
 use super::{
     Fast, LL, LL_CODES, Literals, ML, ML_CODES, OF, OF_CODES, Output, Result, Room, SHORT_SHARE, Tables, WILD, exact,
-    repeat, wild,
+    repeat, sequence_header, wild,
 };
 use crate::stream::{Progress, Status};
 
@@ -896,15 +894,9 @@ impl<'a, 'o> Frame<'a, 'o> {
             self.tree_id = identity();
         }
         (plan.tree, plan.tree_id) = (self.tree, self.tree_id);
-        plan.count = match byte(&mut input)? {
-            0 => 0,
-            v @ 1..128 => usize::from(v),
-            255 => usize::from(u16::from_le_bytes(padded(take(&mut input, 2)?))) + 0x7f00,
-            v => (usize::from(v - 128) << 8) + usize::from(byte(&mut input)?),
-        };
-        if plan.count != 0 {
-            plan.modes = plan.body.len() - input.len();
-            let mode = byte(&mut input)?;
+        if let Some((count, mode)) = sequence_header(&mut input, plan.maximum)? {
+            // The byte of the modes ends the header.
+            (plan.count, plan.modes) = (count, plan.body.len() - input.len() - 1);
             // The work of a description counts in stage 2, where its block builds the table.
             let mut spare = Work(u64::MAX);
             for (which, mode) in [mode >> 6, (mode >> 4) & 3, (mode >> 2) & 3].into_iter().enumerate() {

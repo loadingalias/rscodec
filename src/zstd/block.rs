@@ -55,6 +55,33 @@ pub(super) struct Tables {
     straight: bool,
 }
 
+/// The count of the sequences of a compressed block and the byte of their table modes, after its literals. A block
+/// with no sequence ends after its count. A block holds at most a third of its maximum as sequences, and the two low
+/// bits of the modes are reserved. One call and stage 1 of the stages read each block with these rules.
+pub(super) fn sequence_header(input: &mut &[u8], maximum: usize) -> Result<Option<(usize, u8)>> {
+    let count = match byte(input)? {
+        0 => 0,
+        v @ 1..128 => usize::from(v),
+        255 => usize::from(u16::from_le_bytes(padded(take(input, 2)?))) + 0x7f00,
+        v => (usize::from(v - 128) << 8) + usize::from(byte(input)?),
+    };
+    if count == 0 {
+        return if input.is_empty() {
+            Ok(None)
+        } else {
+            Err(ErrorKind::Data)
+        };
+    }
+    if count > maximum / 3 {
+        return Err(ErrorKind::Data);
+    }
+    let mode = byte(input)?;
+    if mode & 3 != 0 {
+        return Err(ErrorKind::Data);
+    }
+    Ok(Some((count, mode)))
+}
+
 impl Tables {
     pub(super) const EMPTY: Self = Self {
         huff: Huffman::EMPTY,
@@ -99,24 +126,7 @@ impl Tables {
     ) -> Result<()> {
         let block = input;
         let mut literals = self.literals(&mut input, scratch, out.maximum, work)?;
-        let count = match byte(&mut input)? {
-            0 => 0,
-            v @ 1..128 => usize::from(v),
-            255 => usize::from(u16::from_le_bytes(padded(take(&mut input, 2)?))) + 0x7f00,
-            v => (usize::from(v - 128) << 8) + usize::from(byte(&mut input)?),
-        };
-        if count == 0 {
-            if !input.is_empty() {
-                return Err(ErrorKind::Data);
-            }
-        } else {
-            if count > out.maximum / 3 {
-                return Err(ErrorKind::Data);
-            }
-            let mode = byte(&mut input)?;
-            if mode & 3 != 0 {
-                return Err(ErrorKind::Data);
-            }
+        if let Some((count, mode)) = sequence_header(&mut input, out.maximum)? {
             self.ll.select(mode >> 6, &mut input, &LL, &LL_CODES, work)?;
             self.of.select((mode >> 4) & 3, &mut input, &OF, &OF_CODES, work)?;
             if (mode >> 4) & 3 != 3 {
