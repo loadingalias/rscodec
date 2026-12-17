@@ -3,27 +3,38 @@
 //! frame back to its input.
 //! libzstd 1.6.0 writes each frame at levels 1, 3, 9, and 19, with the content size and the checksum.
 //! Each destination has the exact content size, as an archive reader that trusts the declared size allocates it.
+//!
+//! With a filter that names the group `zstd-decode-threads`, the bench measures the threaded rows of C319 and no
+//! other row. A threaded row decodes frames of 1 MiB and of 8 MiB on 2 and on 4 threads: rscodec with the pool of
+//! the `zstd_threads` example, whose threads the row starts, and zefiro with its own threads.
 
 #[path = "../common/mod.rs"]
 mod common;
 #[path = "../common/corpus.rs"]
 mod corpus;
+#[path = "../../examples/zstd_threads/pool.rs"]
+mod pool;
 
-use core::error::Error;
-use std::{ffi::OsString, sync::LazyLock, time::Instant};
+use core::{error::Error, mem::DropGuard};
+use std::{ffi::OsString, sync::LazyLock, thread, time::Instant};
 
 use common::Group;
-use corpus::{Aligned, CHUNKS, CUTS, INPUTS};
+use corpus::{Aligned, CHUNKS, CUTS, FILES, INPUTS};
 use criterion::{Criterion, Throughput};
+use pool::Pool;
 use rscodec::{
     stream::Status,
-    zstd::{Decoder, Dictionary, FrameHeader, Limits},
+    zstd::{Decoder, Dictionary, FrameHeader, Limits, Sequence},
 };
 
 /// The compression levels of the frames (the user, 2026-12-12).
 const LEVELS: [i32; 4] = [1, 3, 9, 19];
 /// The input and the output of each session call.
 const PIECE_BYTES: usize = 4096;
+/// The group of the threaded rows.
+const THREADS_GROUP: &str = "zstd-decode-threads";
+/// The frame of a long threaded cell: the first bytes of a file that has them.
+const LONG_BYTES: usize = 8 << 20;
 /// Admits each window of the profile. A one-call decode uses the destination as its history.
 const LIMITS: Limits = Limits {
     window_bytes_max: 1 << 30,
@@ -73,6 +84,14 @@ impl Cell {
         })
     }
 
+    /// The workspaces of `jobs` jobs of the stages: room for the literals and the sequences of each block.
+    fn workspaces(&self, jobs: usize) -> Vec<(Vec<u8>, Vec<Sequence>)> {
+        let (literals, sequences) = (self.literal_bytes(), self.header_max(|header| header.sequences_max()));
+        (0..jobs)
+            .map(|_| (vec![0; literals], vec![Sequence::default(); sequences]))
+            .collect()
+    }
+
     fn header_max(&self, bytes: impl Fn(FrameHeader) -> usize) -> usize {
         self.frames
             .iter()
@@ -95,6 +114,23 @@ static REPEATED: LazyLock<Vec<Cell>> = LazyLock::new(|| {
     INPUTS
         .iter()
         .flat_map(|input| LEVELS.map(|level| Cell::new(&input.label, input.bytes.len(), level, vec![input.bytes])))
+        .collect()
+});
+
+/// The cells of the threaded rows, at each level: the rotation of 1 MiB chunks of each file, and the first 8 MiB of
+/// each file that has them, as one frame that a row decodes again.
+static THREADED: LazyLock<Vec<Cell>> = LazyLock::new(|| {
+    let rotations = CHUNKS
+        .iter()
+        .filter(|chunks| chunks.cut == 1 << 20)
+        .map(|chunks| (chunks.label.clone(), chunks.cut, chunks.chunks.clone()));
+    let long = FILES
+        .iter()
+        .filter(|(_, bytes)| bytes.len() >= LONG_BYTES)
+        .map(|(name, bytes)| (format!("{name}-{LONG_BYTES}"), LONG_BYTES, vec![&bytes[..LONG_BYTES]]));
+    rotations
+        .chain(long)
+        .flat_map(|(label, cut, chunks)| LEVELS.map(|level| Cell::new(&label, cut, level, chunks.clone())))
         .collect()
 });
 
@@ -178,6 +214,21 @@ impl Zefiro {
 impl Decode for Zefiro {
     fn new(_: &Cell) -> Self {
         Self(Self::new_decoder())
+    }
+
+    fn decode(&mut self, frame: &[u8], out: &mut [u8]) -> usize {
+        self.0.decompress_into(frame, out).expect("zefiro decodes the frame")
+    }
+}
+
+/// zefiro's decoder with `THREADS` threads, which it starts at its first frame and keeps.
+struct ZefiroThreads<const THREADS: usize>(zefiro::Decoder);
+
+impl<const THREADS: usize> Decode for ZefiroThreads<THREADS> {
+    fn new(_: &Cell) -> Self {
+        let mut decoder = zefiro::Decoder::new();
+        decoder.set_threads(THREADS);
+        Self(decoder)
     }
 
     fn decode(&mut self, frame: &[u8], out: &mut [u8]) -> usize {
@@ -397,6 +448,49 @@ fn rows(criterion: &mut Criterion, name: &str, cells: &'static [Cell]) {
     }
 }
 
+/// One row of rscodec on `threads` threads: this thread and the threads that the row starts for the pool. The row
+/// keeps them across its frames, as zefiro keeps its threads.
+fn pooled(group: &mut Group<'_>, codec: &'static str, cell: &'static Cell, threads: usize) {
+    let mut workspaces = cell.workspaces(pool::jobs(threads));
+    let pool = Pool::new(&mut workspaces);
+    thread::scope(|scope| {
+        let _close = DropGuard::new((), |()| pool.close());
+        for _ in 1..threads {
+            scope.spawn(|| pool.serve());
+        }
+        group.row(
+            codec,
+            &cell.label,
+            outputs(cell),
+            |outputs| {
+                let frames = cell.frames.iter().zip(outputs);
+                frames
+                    .map(|(frame, out)| {
+                        let progress = pool.decode(frame, out, LIMITS).expect("rscodec decodes the frame");
+                        assert_eq!(progress.status, Status::Done, "the stages decode the whole frame");
+                        progress.written
+                    })
+                    .sum::<usize>()
+            },
+            |_, outputs| check(cell, outputs, codec),
+        );
+    });
+}
+
+fn threads(criterion: &mut Criterion) {
+    let mut group = Group::new(criterion, THREADS_GROUP);
+    for cell in THREADED.iter() {
+        let bytes = cell.chunks.iter().map(|chunk| chunk.len()).sum::<usize>();
+        group.throughput(Throughput::Bytes(u64::try_from(bytes).unwrap_or(u64::MAX)));
+        row::<Rscodec>(&mut group, "rscodec", cell);
+        row::<Zefiro>(&mut group, "zefiro", cell);
+        pooled(&mut group, "rscodec-2", cell, 2);
+        row::<ZefiroThreads<2>>(&mut group, "zefiro-2", cell);
+        pooled(&mut group, "rscodec-4", cell, 4);
+        row::<ZefiroThreads<4>>(&mut group, "zefiro-4", cell);
+    }
+}
+
 fn decode(criterion: &mut Criterion) {
     rows(criterion, "zstd-decode", &ROTATIONS);
     rows(criterion, "zstd-decode-repeated", &REPEATED);
@@ -486,6 +580,14 @@ pub(super) fn main() -> Result<(), Box<dyn Error>> {
         && flag == "--once"
     {
         return once(rest);
+    }
+    // The threaded cells take long frames, so only a filter that names their group makes them.
+    if args
+        .iter()
+        .any(|arg| arg.to_str().is_some_and(|arg| arg.contains(THREADS_GROUP)))
+    {
+        common::run(&[threads]);
+        return Ok(());
     }
     cross_check();
     common::run(&[decode]);

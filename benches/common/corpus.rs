@@ -24,7 +24,7 @@ pub(crate) struct Input {
 }
 
 /// Each corpus file and its name.
-static FILES: LazyLock<Vec<(&str, Aligned)>> = LazyLock::new(|| {
+pub(crate) static FILES: LazyLock<Vec<(&str, Aligned)>> = LazyLock::new(|| {
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("benches/data/fetched");
     let silesia = SILESIA.map(|name| (name, data.join("silesia").join(name)));
     let json = JSON.map(|name| (name, data.join(format!("{name}.json"))));
