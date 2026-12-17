@@ -11,7 +11,7 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use rscodec::stream::Progress;
-use rscodec::zstd::{Check, Dictionary, Error, Job, Limits, Sequence, Worker};
+use rscodec::zstd::{Check, Dictionary, Error, Frame, Job, Limits, Sequence, Worker};
 
 /// The jobs in flight for each thread, and the threads that count. More jobs give stage 3 colder sequences.
 const JOBS_PER_THREAD: usize = 6;
@@ -27,6 +27,11 @@ const HASH_FIRST_THREADS: usize = 4;
 
 /// With fewer threads, the output that the caller leaves to the other threads, before it hashes older output itself.
 const BEHIND: usize = 1 << 19;
+
+/// With fewer threads, the other threads hash only on AArch64. Elsewhere stage 3 hashes each block after its copies.
+/// With 2 threads, each rule led zefiro on one host only, at eight stack positions: on Graviton4 by up to 13.9% with
+/// the other threads, and on Xeon by 5.2% to 13.0% with stage 3. A lag of 256 KiB or 512 KiB helped neither host.
+const SHARE_HASH_BELOW: bool = cfg!(target_arch = "aarch64");
 
 /// With more threads, the blocks that the hash stays behind stage 3 at most, in blocks of at most 128 KiB. Stage 3
 /// reads that output as match sources. Near the start and the end of a frame, the hash stays closer.
@@ -55,6 +60,7 @@ pub(crate) struct Pool<'a> {
     /// The checksum of the frame, and the output that a thread leaves unhashed behind stage 3.
     check: Check,
     hash_first: bool,
+    share_hash: bool,
     behind: AtomicUsize,
     /// The thread that decodes a frame: its tables for stage 2, and the count of its frames.
     caller: Mutex<(Worker, u64)>,
@@ -83,6 +89,7 @@ impl<'a> Pool<'a> {
             closed: AtomicBool::new(false),
             check: Check::new(),
             hash_first: threads >= HASH_FIRST_THREADS,
+            share_hash: threads >= HASH_FIRST_THREADS || SHARE_HASH_BELOW,
             behind: AtomicUsize::new(0),
             caller: Mutex::new((Worker::new(), 0)),
         }
@@ -151,7 +158,7 @@ impl<'a> Pool<'a> {
         self.planned.store(count, SeqCst);
         self.taken.store(count, SeqCst);
         self.behind.store(0, SeqCst);
-        self.check.frame(frame, output, Dictionary::None, limits, |mut stages| {
+        let mut run = |mut stages: Frame<'a, '_>| {
             let (mut planned, mut executed, mut closed) = (0, 0, false);
             loop {
                 // Stage 1: each free job takes the next block.
@@ -204,6 +211,11 @@ impl<'a> Pool<'a> {
             }
             // No thread uses a job now. The result is that of the one-thread decoder.
             stages.finish(worker, &mut lock(&self.jobs[0]))
-        })
+        };
+        if self.share_hash {
+            self.check.frame(frame, output, Dictionary::None, limits, run)
+        } else {
+            run(Frame::new(frame, output, Dictionary::None, limits))
+        }
     }
 }
