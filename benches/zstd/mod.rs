@@ -452,7 +452,7 @@ fn rows(criterion: &mut Criterion, name: &str, cells: &'static [Cell]) {
 /// keeps them across its frames, as zefiro keeps its threads.
 fn pooled(group: &mut Group<'_>, codec: &'static str, cell: &'static Cell, threads: usize) {
     let mut workspaces = cell.workspaces(pool::jobs(threads));
-    let pool = Pool::new(&mut workspaces);
+    let pool = Pool::new(&mut workspaces, threads);
     thread::scope(|scope| {
         let _close = DropGuard::new((), |()| pool.close());
         for _ in 1..threads {

@@ -41,7 +41,7 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
             )
         })
         .collect();
-    let pool = Pool::new(&mut workspaces);
+    let pool = Pool::new(&mut workspaces, threads);
     let done = thread::scope(|scope| {
         for _ in 1..threads {
             scope.spawn(|| pool.serve());

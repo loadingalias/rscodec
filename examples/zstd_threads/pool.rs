@@ -2,8 +2,8 @@
 //!
 //! The thread that calls [`Pool::decode`] reads the block headers and runs the copies, in order. Each thread that
 //! calls [`Pool::serve`] decodes the literals and the sequences of the blocks that wait, and the caller does the
-//! same while its next block is not ready. A thread with no block computes the checksum of the output that the
-//! copies have left. A pool serves each frame of one input buffer, one frame at a time.
+//! same while its next block is not ready. The threads also compute the checksum of the output that the copies have
+//! left. A pool serves each frame of one input buffer, one frame at a time.
 
 use core::hint;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
@@ -20,9 +20,18 @@ const JOB_THREADS_MAX: usize = 4;
 /// The turns that a thread waits for a job before it sleeps or gives its turn to the system.
 const SPINS: u32 = 4096;
 
-/// The output that the caller leaves to the other threads for the checksum, before it hashes older output itself.
-/// On Graviton4 and Xeon, this rule gave 4 threads less time than threads that hash only while they wait.
+/// From this count of threads, a thread hashes the output before it decodes a block, and the caller hashes only
+/// while it waits. Then the hash keeps up with stage 3. When the caller hashed what the others left, the hash took a
+/// fifth of its time on Graviton4. With 2 threads, stage 2 has no time to spare: a hash first cost Xeon up to 10%.
+const HASH_FIRST_THREADS: usize = 4;
+
+/// With fewer threads, the output that the caller leaves to the other threads, before it hashes older output itself.
 const BEHIND: usize = 1 << 19;
+
+/// With more threads, the blocks that the hash stays behind stage 3 at most, in blocks of at most 128 KiB. Stage 3
+/// reads that output as match sources. Near the start and the end of a frame, the hash stays closer.
+const LAG_BLOCKS: usize = 8;
+const BLOCK_BYTES: usize = 1 << 17;
 
 /// The jobs of a pool for a count of threads.
 pub(crate) fn jobs(threads: usize) -> usize {
@@ -43,8 +52,10 @@ pub(crate) struct Pool<'a> {
     asleep: Mutex<()>,
     wake: Condvar,
     closed: AtomicBool,
-    /// The checksum of the frame, for each thread that has no block.
+    /// The checksum of the frame, and the output that a thread leaves unhashed behind stage 3.
     check: Check,
+    hash_first: bool,
+    behind: AtomicUsize,
     /// The thread that decodes a frame: its tables for stage 2, and the count of its frames.
     caller: Mutex<(Worker, u64)>,
 }
@@ -56,7 +67,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl<'a> Pool<'a> {
     /// A pool with one job for each workspace: room for the literals and for the sequences of one block.
     /// `FrameHeader::literal_bytes_max` and `FrameHeader::sequences_max` give the room that holds each block.
-    pub(crate) fn new(workspaces: &'a mut [(Vec<u8>, Vec<Sequence>)]) -> Self {
+    /// `threads` counts the caller and each thread that calls [`serve`](Self::serve).
+    pub(crate) fn new(workspaces: &'a mut [(Vec<u8>, Vec<Sequence>)], threads: usize) -> Self {
         Self {
             decoded: workspaces.iter().map(|_| AtomicBool::new(false)).collect(),
             jobs: workspaces
@@ -70,6 +82,8 @@ impl<'a> Pool<'a> {
             wake: Condvar::new(),
             closed: AtomicBool::new(false),
             check: Check::new(),
+            hash_first: threads >= HASH_FIRST_THREADS,
+            behind: AtomicUsize::new(0),
             caller: Mutex::new((Worker::new(), 0)),
         }
     }
@@ -89,12 +103,13 @@ impl<'a> Pool<'a> {
         true
     }
 
-    /// Stage 2 on this thread, with its own tables, until the pool closes.
+    /// Stage 2 and the checksum on this thread, with its own tables, until the pool closes.
     pub(crate) fn serve(&self) {
         let mut worker = Worker::new();
         let mut idle = 0;
         while !self.closed.load(SeqCst) {
-            if self.take(&mut worker) || self.check.hash(0) {
+            let behind = self.behind.load(SeqCst);
+            if self.hash_first && self.check.hash(behind) || self.take(&mut worker) || self.check.hash(behind) {
                 idle = 0;
             } else if idle < SPINS {
                 idle += 1;
@@ -135,8 +150,9 @@ impl<'a> Pool<'a> {
         let count = *frames << 32;
         self.planned.store(count, SeqCst);
         self.taken.store(count, SeqCst);
+        self.behind.store(0, SeqCst);
         self.check.frame(frame, output, Dictionary::None, limits, |mut stages| {
-            let (mut planned, mut executed) = (0, 0);
+            let (mut planned, mut executed, mut closed) = (0, 0, false);
             loop {
                 // Stage 1: each free job takes the next block.
                 while planned - executed < jobs && stages.plan(&mut lock(&self.jobs[planned % jobs])) {
@@ -148,6 +164,8 @@ impl<'a> Pool<'a> {
                         self.wake.notify_one();
                     }
                 }
+                // A job that stage 1 left free: the frame has no further block.
+                closed |= planned - executed < jobs;
                 if executed == planned {
                     break;
                 }
@@ -155,7 +173,7 @@ impl<'a> Pool<'a> {
                 let job = executed % jobs;
                 let mut idle = 0;
                 while !self.decoded[job].load(SeqCst) {
-                    if self.take(worker) {
+                    if self.take(worker) || self.hash_first && self.check.hash(self.behind.load(SeqCst)) {
                         idle = 0;
                     } else if idle < SPINS {
                         idle += 1;
@@ -168,8 +186,14 @@ impl<'a> Pool<'a> {
                     break;
                 }
                 executed += 1;
-                // This thread hashes the output that the other threads left, but not the last `BEHIND` bytes.
-                self.check.hash(BEHIND);
+                if self.hash_first {
+                    let left = if closed { planned - executed } else { LAG_BLOCKS };
+                    self.behind
+                        .store(LAG_BLOCKS.min(left).min(executed / 4) * BLOCK_BYTES, SeqCst);
+                } else {
+                    // This thread hashes the output that the other threads left, but not the last `BEHIND` bytes.
+                    self.check.hash(BEHIND);
+                }
             }
             // A stop leaves blocks in flight. No thread takes another one, and each one that a thread took ends.
             let taken = (self.taken.swap(count | planned as u64, SeqCst) & 0xffff_ffff) as usize;
