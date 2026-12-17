@@ -1053,6 +1053,115 @@ The first command returned an error for five unsupported lengths. The second com
 | Base64 kernels | The Xeon bulk encoder uses full vector loads until the tail. The Arm 32-byte URL decode lost across builds. The 4 KiB URL decode changed rank between earlier runs. These observations do not establish the remaining causes. |
 | Float writer | The random `f64` print times overlapped those of zmij on both Xeon builds at `34ec4e1`. The native time ratio fell from 1.054 to 1.014. |
 
+## DEFLATE Decode Comparison at `621b206`
+
+On 2026-12-17, Xeon 6975P-C (`c8i.xlarge`) and Graviton4 (`c8g.xlarge`) ran the decode cells of the shipped and native builds in two steps with the [driver](#run-the-benchmarks).
+Step 1 timed each of the 1,044 decode rotation cells of each host and build at one stack position, in 2 batches.
+Step 2 timed each cell whose gap in step 1 was over 1% at eight stack positions, 512 bytes apart.
+Each build ran alone on CPU 3 of its own host. Each rscodec row used zero heap after setup.
+A cell holds one input at one level in one format, in one call or in sessions. The 5% check compares the means of the eight medians.
+
+| Host | Build | Cells | At most 1% in step 1 | Step 2 | Over 5% | Largest gap |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Xeon | Shipped | 1,044 | 1,032 | 12 | 0 | +2.72% |
+| Xeon | Native | 1,044 | 1,028 | 16 | 0 | +3.92% |
+| Graviton4 | Shipped | 1,044 | 1,041 | 3 | 0 | +1.73% |
+| Graviton4 | Native | 1,044 | 1,043 | 1 | 0 | +0.54% |
+
+No decode cell is over 5%. In step 1, the rscodec median was below each rival median in 1,026 shipped and 1,020 native cells on Xeon, and in 1,038 cells of each build on Graviton4.
+Step 2 gave 28 losses and four ties. A loss needs each of the eight rscodec medians above each median of one rival.
+
+| Host | Build | Input and level | Cells | Gap | Fastest rival |
+| --- | --- | --- | ---: | --- | --- |
+| Xeon | Shipped | `mozilla` 1 MiB, level 1, in one call and in zlib sessions | 4 | +2.62% to +2.72% | sirocco |
+| Xeon | Shipped | `mozilla` 64 KiB, level 1, in one call | 3 | +1.12% to +1.48% | sirocco |
+| Xeon | Shipped | `x-ray` 512 B, level 9, in one call | 3 | +1.24% to +2.42%, one tie | sirocco |
+| Xeon | Shipped | `citm_catalog` 64 KiB, levels 6 and 9, raw in one call | 2 | −0.27% and +0.30%, both ties | libdeflate |
+| Xeon | Native | `x-ray` 512 B, level 9, in one call | 3 | +1.94% to +3.92% | sirocco |
+| Xeon | Native | `mozilla` 1 MiB, level 1, in one call and in zlib sessions | 4 | +1.31% to +2.73% | sirocco |
+| Xeon | Native | `citm_catalog` 64 KiB, level 6, in one call | 3 | +2.09% to +2.64% | libdeflate |
+| Xeon | Native | `sao` 512 B, levels 1 and 6, in gzip and zlib sessions | 3 | +1.39% to +1.84% | sirocco |
+| Xeon | Native | `mozilla` 64 KiB, level 1, in one call | 3 | +1.06% to +1.57% | sirocco |
+| Graviton4 | Shipped | `citm_catalog` 512 B, level 1, gzip and zlib in one call | 2 | +1.27% and +1.73% | libdeflate |
+| Graviton4 | Shipped | `x-ray` 512 B, level 6, in zlib sessions | 1 | −1.47%, a tie | sirocco |
+| Graviton4 | Native | `citm_catalog` 512 B, level 1, gzip in one call | 1 | +0.54% | libdeflate |
+
+In step 1 of each build, the 25 cells that were over 5% at [`9a697fc`](#deflate-release-comparison-at-9a697fc) were 4.2% or more ahead of their fastest rival. The [kernels](#deflate-kernels-that-read-both-next-entries) give the cause.
+At `621b206`, each host also passed 196 tests, 188 tests without `std`, and 11 doctests, and ran the [fuzz target](../fuzz/README.md#raw-deflate) for 600 s.
+Step 1 rows: [Xeon shipped](results/c321-deflate-621b206-xeon-shipped-screen.csv) · [Xeon native](results/c321-deflate-621b206-xeon-native-screen.csv) · [Graviton4 shipped](results/c321-deflate-621b206-graviton4-shipped-screen.csv) · [Graviton4 native](results/c321-deflate-621b206-graviton4-native-screen.csv) · [Scores](results/c321-deflate-621b206-screen-scores.csv)
+Step 2 rows: [Xeon shipped](results/c321-deflate-621b206-xeon-shipped-near.csv) · [Xeon native](results/c321-deflate-621b206-xeon-native-near.csv) · [Graviton4 shipped](results/c321-deflate-621b206-graviton4-shipped-near.csv) · [Graviton4 native](results/c321-deflate-621b206-graviton4-native-near.csv) · [Scores](results/c321-deflate-621b206-near-scores.csv)
+
+## DEFLATE Kernels That Read Both Next Entries
+
+On December 17, 2026, four development runs compared decoder variants on Xeon 6975P-C (`c8i.xlarge`) and Graviton4 (`c8g.xlarge`).
+Each run linked the variants, libdeflate, and sirocco into one binary. The decoders took turns on the raw rotation of each cell, on CPU 3.
+Each turn had one pass without a timer and three timed passes. A ratio compares the medians of 90 or 120 passes, and a ratio below 1 means less time.
+These times decide between variants on one host. They are not the release comparison.
+
+Run 1 compared `main` at `09f2433` with the Rust loop that each kernel replaced.
+
+| Host | Cells | Rust loop against the kernel |
+| --- | --- | --- |
+| Xeon | `ooffice` at 64 KiB and 1 MiB, levels 6 and 9 | 0.971 to 0.979 |
+| Xeon | 1 MiB `dickens` and `x-ray` at level 9, `mr` and `canada` at level 6 | 1.028 to 1.066 |
+| Graviton4 | 16 dynamic cells at 64 KiB and 1 MiB | 1.004 to 1.081 |
+
+On these `ooffice` cells the kernel took 1.049 to 1.058 of the time of libdeflate.
+On 1 MiB `ooffice` at level 6, each decoder mispredicted 0.11 branches for each decoded byte.
+The kernel ran 1.87 branches for each byte, against 1.75 in the Rust loop and 1.62 in libdeflate. It jumped after one or two literals.
+On Graviton4, level-1 `reymont` and `canada` took 1.030 to 1.050 of the time of sirocco.
+zlib-rs writes these streams with fixed codes, which the Rust loop decoded. 74% to 78% of their matches follow no literal.
+An unchanged copy of `main` took 0.996 to 1.011 of `main` on Graviton4. On Xeon it took 0.997 to 1.015 on 35 of 37 cells, and 0.961 and 0.982 on `citm_catalog` at level 1.
+
+Run 2 tested a new block order of each kernel. Each change between literals and matches takes at most one taken branch, and a match has about five fewer instructions.
+
+- On Xeon the new order took 0.936 to 0.998 of `main` on 57 cells, and 0.936 to 0.942 on the `ooffice` cells.
+  A copy in 8-byte moves took a median 1.007 of the 16-byte copy, and at most 1.040.
+- On Graviton4 a fixed-code form of the kernel took 0.923 to 0.934 of `main` on level-1 `reymont` and `canada`, and 0.897 to 0.992 on 30 level-1 cells.
+  The new order took a median 1.005 of the old order on 27 dynamic cells, and at most 1.018.
+  Without the four-literal group, ten level-1 cells of 512 B and 4 KiB took 1.023 to 1.347.
+
+Run 3 tested the kernels that `f59be1c` holds. A step consumes an entry before the branch on its kind.
+Before that branch, it reads the next literal or length entry and the distance entry. After a wrong prediction, the entry of the right path is there.
+
+| Host | Cells | Against `main` | Against the kernel of run 2 |
+| --- | --- | --- | --- |
+| Xeon | 57 | 0.787 to 0.994, median 0.907 | 0.801 to 1.000, median 0.944 |
+| Xeon | `ooffice` at 64 KiB and 1 MiB, levels 6 and 9 | 0.821 to 0.839 | 0.878 to 0.893 |
+| Graviton4 | 57 | 0.874 to 0.998, median 0.937 | 0.918 to 1.019, median 0.960 |
+
+On Graviton4, two copies of this kernel differed by 0.986 to 1.009.
+On Xeon, the x86-64 kernel without its skip counter for the four-literal group took 0.832 and 0.854 on `osdb` at level 1, and 0.940 on `twitter`.
+1 MiB `citm_catalog`, `sao`, and `mozilla` at level 1 took 1.007 to 1.014. The kernel has no skip counter.
+
+Run 4 compared `f59be1c` with `main` on each file at 64 KiB and 1 MiB at each level, and at 512 B and 4 KiB at levels 1 and 6.
+The sessions used input pieces and output windows of 4 KiB, as the session rows of the benches do.
+
+| Host | Mode | Cells | `f59be1c` against `main`, median and range | Over 5% behind a rival: `main`, `f59be1c` | Largest ratio to a rival |
+| --- | --- | ---: | --- | --- | --- |
+| Xeon | One call | 144 | 0.914, 0.693 to 1.005 | 3, 0 | 1.023: 1 MiB `mozilla`, level 1, sirocco |
+| Xeon | Raw sessions | 48 | 0.925, 0.813 to 0.989 | 0, 0 | 0.987 |
+| Xeon | gzip sessions | 48 | 0.926, 0.814 to 0.988 | 0, 0 | 0.993 |
+| Graviton4 | One call | 144 | 0.951, 0.876 to 1.000 | 1, 0 | 0.984 |
+| Graviton4 | Raw sessions | 48 | 0.951, 0.895 to 0.997 | 0, 0 | 0.989 |
+| Graviton4 | gzip sessions | 48 | 0.952, 0.894 to 0.997 | 0, 0 | 0.996 |
+
+This harness gave `main` a gap of 3.9% on the gzip session of 64 KiB `citm_catalog` at level 1 on Graviton4, where the release bench gave 9.11%. So it does not replace the release bench for a session cell.
+The CRC-32 did not cause that gap. In pieces of 512 B to 64 KiB, the rscrypto CRC-32 of 64 KiB took 0.57 to 0.97 of the time of crc32fast on Xeon and 0.83 to 0.99 on Graviton4.
+[Paired rows](results/c321-deflate-kernel-paired.csv) · [Counters](results/c321-deflate-kernel-counters.csv) · [CRC-32 rows](results/c321-crc32-pieces.csv)
+
+The release bench then timed the 66 decode cells that were over 3% on either host at `9a697fc`. It used `f59be1c`, the shipped build, and two stack positions.
+
+| Host | Cells | Over 5% | Over 1% | Largest gap |
+| --- | ---: | ---: | ---: | --- |
+| Xeon | 66 | 0 | 3 | +2.61%: gzip 1 MiB `mozilla`, level 1, in one call, against sirocco |
+| Graviton4 | 66 | 0 | 2 | +1.98%: gzip 512 B `citm_catalog`, level 1, in one call, against libdeflate |
+
+Each of the 25 cells that were over 5% at `9a697fc` took less time than its fastest rival.
+The Xeon `ooffice` cells were 10.15% to 13.04% ahead of libdeflate, and 1 MiB `reymont` at level 9 was 9.15% to 9.75% ahead.
+The Graviton4 level-1 cells of `reymont` and `canada` were 7.55% to 10.16% ahead of sirocco, and the gzip session of `citm_catalog` was 6.64% ahead.
+[Xeon rows](results/c321-deflate-f59be1c-xeon-shipped-near.csv) · [Graviton4 rows](results/c321-deflate-f59be1c-graviton4-shipped-near.csv) · [Scores](results/c321-deflate-f59be1c-near-scores.csv)
+
 ## DEFLATE Release Comparison at `9a697fc`
 
 On 2026-12-17, Xeon 6975P-C (`c8i.xlarge`) and Graviton4 (`c8g.xlarge`) ran the shipped build in two steps with the [driver](#run-the-benchmarks).

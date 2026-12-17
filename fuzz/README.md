@@ -126,6 +126,10 @@ On Xeon 6975P-C at `7dea0c4`, one call ran the x86-64 kernel, with BMI2 and SSSE
 2,620,854 runs with a final corpus of 516 entries, and no input failed, ran out of memory, or timed out.
 At `13d59c3`, the kernel also decodes fixed-code blocks. The same run completed 2,724,831 runs with a final corpus of 466 entries, with no failure.
 
+At `621b206`, each kernel reads both entries that can follow an entry before the branch on its kind, and the AArch64 kernel also decodes fixed-code blocks.
+Under the same conditions, the target completed 4,962,599 runs on Graviton4, with a final corpus of 508 entries.
+On Xeon 6975P-C it completed 3,774,085 runs, with a final corpus of 507 entries. No input failed, ran out of memory, or timed out.
+
 ## Brotli
 
 The Brotli targets need no simdjson. Build them with `--no-default-features`.
