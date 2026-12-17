@@ -4186,6 +4186,46 @@ Three screens set the rules, each with zefiro in the same process. Each screen r
    With that order, 4 threads had 1 cell over 5% in the shipped build, 0 in the native build, and 0 on Xeon. With 2 threads, the same order put 6 Xeon cells over 5%, so it starts at 4 threads.
    [Graviton4 shipped](results/c323-zstd-threads-b3edd7c-graviton4-shipped-hash-first.csv) · [Graviton4 native](results/c323-zstd-threads-b3edd7c-graviton4-native-hash-first.csv) · [Xeon shipped](results/c323-zstd-threads-b3edd7c-xeon-shipped-hash-first.csv)
 
+### Zstandard Frames on Several Threads at `8cf1049`
+
+On 2026-12-17, the hosts and the method of the comparison at `5ed06d7` ran `8cf1049`.
+Below 4 threads, its pool lends a frame a `Check` only on AArch64. On x86-64, stage 3 hashes each block after its copies, as at `7414aa7`.
+
+| Host | Build | Threads | Cells over 1% at one position | Largest gap at eight positions |
+| --- | --- | --- | ---: | --- |
+| Xeon | shipped | 2 | 0 | — |
+| Xeon | shipped | 4 | 0 | — |
+| Xeon | native | 2 | 0 | — |
+| Xeon | native | 4 | 0 | — |
+| Graviton4 | shipped | 2 | 3 | +4.31%: 1 MiB `reymont`, level 9 |
+| Graviton4 | shipped | 4 | 4 | +6.27%: 1 MiB `mr`, level 19 |
+| Graviton4 | native | 2 | 0 | — |
+| Graviton4 | native | 4 | 2 | +1.92%: 8 MiB `x-ray`, level 19 |
+
+One cell does not meet the 5% limit: 1 MiB `mr` at level 19 with 4 threads in the shipped build on Graviton4. Each of its eight positions took more time than zefiro.
+Its 4-thread pool is the pool of `848cad2` and `5ed06d7`, where other Graviton4 hosts gave +4.41% and +0.93%.
+[Xeon shipped](results/c323-zstd-threads-8cf1049-xeon-shipped-screen.csv) · [Xeon native](results/c323-zstd-threads-8cf1049-xeon-native-screen.csv) ·
+[Graviton4 shipped](results/c323-zstd-threads-8cf1049-graviton4-shipped-screen.csv) ([eight positions](results/c323-zstd-threads-8cf1049-graviton4-shipped-near.csv)) ·
+[Graviton4 native](results/c323-zstd-threads-8cf1049-graviton4-native-screen.csv) ([eight positions](results/c323-zstd-threads-8cf1049-graviton4-native-near.csv))
+
+#### The Hash with 2 Threads on Each Host
+
+At `5ed06d7`, one process on each host timed pools with 2 threads against zefiro, at eight stack positions. Xeon ran the native build, and Graviton4 the shipped build.
+With the shared hash, a worker hashes when no block waits, and the caller hashes the output more than 512 KiB behind stage 3. Without it, stage 3 hashes each block.
+
+| Cell | Xeon, shared hash | Xeon, stage 3 | Graviton4, shared hash | Graviton4, stage 3 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 MiB `dickens`, level 3 | +6.68% | −7.48% | −8.70% | −0.97% |
+| 1 MiB `dickens`, level 9 | +5.34% | −8.49% | −4.73% | +0.96% |
+| 1 MiB `reymont`, level 3 | +3.17% | −9.57% | −6.86% | +0.25% |
+| 1 MiB `mozilla`, level 9 | −21.12% | −5.17% | −13.92% | +5.66% |
+| Largest of 8 cells | +6.68% | −5.17% | +2.36% | +5.66% |
+
+A worker lag of 256 KiB or 512 KiB helped neither host. Their largest gaps were +8.05% and +4.49% on Xeon, and +8.31% and +6.88% on Graviton4.
+A profile of 1 MiB `dickens` at level 3 on Xeon found the cost in stage 3. With the shared hash, its copies took about 40% more time for each frame.
+[Xeon](results/c323-zstd-threads-5ed06d7-xeon-native-2-thread-lags.csv) · [Graviton4](results/c323-zstd-threads-5ed06d7-graviton4-shipped-2-thread-lags.csv) ·
+[Xeon, first run](results/c323-zstd-threads-5ed06d7-xeon-native-2-threads.csv) · [Graviton4, first run](results/c323-zstd-threads-5ed06d7-graviton4-shipped-2-threads.csv)
+
 ## DEFLATE Final Block Checks
 
 Levels 6 and 9 keep a block open within 5,000 bytes of a known end unless the sequence buffer fills.
