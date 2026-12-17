@@ -57,7 +57,10 @@ python3 -I benches/deflate/qualify.py measure decode-01 --build native
 ```
 
 `plan` lists each batch with its estimated time and its inputs. A `decode` or `encode` batch has the rotation rows of its inputs. A `repeat` batch has the repeated decode rows.
-The plan fills each batch to an estimate of at most 650 s. The estimates come from one loaded M1 Pro, and each position prints the elapsed time, so compare the first batch on a host with its estimate.
+The plan fills each batch to an estimate of at most 780 s. The estimates come from one loaded M1 Pro, and four batches on the hosts took 93% to 95% of them.
+`--positions 1` plans and measures one stack position: 2 decode batches and 3 encode batches hold each input.
+`measure decode --near <scores file>` measures only the cells of that operation whose gap in the scores file is over 1%. `--over` sets another limit.
+In 3,136 saved comparisons, the gap at one position was at most 2.93 points below the gap at eight positions. So one position screens each cell, and eight positions decide each cell over 1%.
 Each batch holds the one-call and session rows of raw DEFLATE, gzip, and zlib. The benchmark builds the streams of those inputs only.
 `check` builds the benchmark and runs each row of one batch one time, without timing. It runs on Linux and macOS.
 `measure` needs a Linux host with at least four CPUs and no change to a tracked file. `--build` selects the `shipped` build, which is the default, or the `native` build.
