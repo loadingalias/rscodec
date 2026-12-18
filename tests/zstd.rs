@@ -811,6 +811,7 @@ fn reference_frames() -> Vec<(Vec<u8>, Vec<u8>)> {
     frames
 }
 
+#[cfg(not(target_family = "wasm"))]
 const UNBOUNDED: Limits = Limits {
     work_max: u64::MAX,
     ..LIMITS
@@ -900,6 +901,7 @@ fn the_stages_refuse_a_sequence_header_that_one_call_refuses() {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[test]
 fn the_stages_give_the_refusal_of_one_call_for_each_damaged_frame() {
     let frames = reference_frames();
@@ -1072,6 +1074,7 @@ fn a_frame_that_gets_the_job_of_another_frame_gives_the_result_of_one_call() {
     assert!(progress.written == 100_000 && outputs[0] == inputs[1]);
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[test]
 fn a_worker_decodes_frames_in_turn_without_a_table_of_the_frame_before() {
     let frames = reference_frames();
