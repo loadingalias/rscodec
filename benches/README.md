@@ -4226,6 +4226,33 @@ A profile of 1 MiB `dickens` at level 3 on Xeon found the cost in stage 3. With 
 [Xeon](results/c323-zstd-threads-5ed06d7-xeon-native-2-thread-lags.csv) · [Graviton4](results/c323-zstd-threads-5ed06d7-graviton4-shipped-2-thread-lags.csv) ·
 [Xeon, first run](results/c323-zstd-threads-5ed06d7-xeon-native-2-threads.csv) · [Graviton4, first run](results/c323-zstd-threads-5ed06d7-graviton4-shipped-2-threads.csv)
 
+#### A Wake after Each Block at `d8fcf28`
+
+On 2026-12-18, the method of `5ed06d7` ran `d8fcf28`. After the last plan of a frame, its caller woke a sleeping thread after each block of stage 3.
+`d14564a` reverts it. Xeon had no cell over 1% in either build. Graviton4 had these cells over 5% at eight positions:
+
+| Build | Threads | Cell | Gap |
+| --- | ---: | --- | ---: |
+| native | 4 | 1 MiB `dickens`, level 3 | +12.80% |
+| native | 4 | 1 MiB `canada`, level 1 | +8.48% |
+| native | 4 | 1 MiB `osdb`, level 3 | +6.00% |
+| shipped | 4 | 1 MiB `mozilla`, level 19 | +5.25% |
+
+In the same process, the shipped build on Graviton4 also ran the pool of `8cf1049`, at eight positions:
+
+| Cell | Threads | `d8fcf28` | `8cf1049` |
+| --- | ---: | ---: | ---: |
+| 1 MiB `mr`, level 19 | 4 | +1.77% | +4.66% |
+| 1 MiB `mozilla`, level 19 | 4 | +2.87% | +1.42% |
+| 1 MiB `dickens`, level 19 | 4 | −3.83% | −5.86% |
+| 1 MiB `reymont`, level 9 | 4 | −9.23% | −20.27% |
+
+With 2 threads, the two pools differed by at most 1.3% on these cells. A `perf` profile of 1 MiB `mr` gave `Check::digest` on the caller 1.0% of the samples with both pools.
+So the wake did not move the hash off the caller. The probable cause of the gain is threads that stayed awake. Each wake cost the caller a system call.
+[Graviton4 shipped](results/c323-zstd-threads-d8fcf28-graviton4-shipped-screen.csv) ([eight positions](results/c323-zstd-threads-d8fcf28-graviton4-shipped-near.csv), [two pools](results/c323-zstd-threads-d8fcf28-graviton4-shipped-ab.csv)) ·
+[Graviton4 native](results/c323-zstd-threads-d8fcf28-graviton4-native-screen.csv) ([eight positions](results/c323-zstd-threads-d8fcf28-graviton4-native-near.csv)) ·
+[Xeon shipped](results/c323-zstd-threads-d8fcf28-xeon-shipped-screen.csv) · [Xeon native](results/c323-zstd-threads-d8fcf28-xeon-native-screen.csv)
+
 ## DEFLATE Final Block Checks
 
 Levels 6 and 9 keep a block open within 5,000 bytes of a known end unless the sequence buffer fills.
