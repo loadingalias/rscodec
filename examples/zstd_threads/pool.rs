@@ -52,7 +52,9 @@ pub(crate) struct Pool<'a> {
     /// each value counts the frames of the pool, so no thread takes a block with a count of the frame before.
     planned: AtomicU64,
     taken: AtomicU64,
-    /// The threads that sleep until a block waits.
+    /// The blocks that stage 3 ran after the last plan of each frame. Each one can leave output to hash.
+    executed: AtomicUsize,
+    /// The threads that sleep until a block waits or stage 3 runs a block after the last plan.
     sleepers: AtomicUsize,
     asleep: Mutex<()>,
     wake: Condvar,
@@ -83,6 +85,7 @@ impl<'a> Pool<'a> {
                 .collect(),
             planned: AtomicU64::new(0),
             taken: AtomicU64::new(0),
+            executed: AtomicUsize::new(0),
             sleepers: AtomicUsize::new(0),
             asleep: Mutex::new(()),
             wake: Condvar::new(),
@@ -115,6 +118,8 @@ impl<'a> Pool<'a> {
         let mut worker = Worker::new();
         let mut idle = 0;
         while !self.closed.load(SeqCst) {
+            // Read before each look for work: a block that stage 3 runs after it can leave output to hash.
+            let executed = self.executed.load(SeqCst);
             let behind = self.behind.load(SeqCst);
             if self.hash_first && self.check.hash(behind) || self.take(&mut worker) || self.check.hash(behind) {
                 idle = 0;
@@ -122,17 +127,28 @@ impl<'a> Pool<'a> {
                 idle += 1;
                 hint::spin_loop();
             } else {
-                // The caller wakes a sleeper after it plans a block. It reads `sleepers` after it writes
-                // `planned`, and this thread reads `planned` after it writes `sleepers`, so one sees the other.
+                // The caller wakes a sleeper after it writes `planned` or `executed`, then reads `sleepers`. This
+                // thread reads them after it writes `sleepers`, so one sees the other.
                 self.sleepers.fetch_add(1, SeqCst);
                 let mut asleep = lock(&self.asleep);
-                while self.taken.load(SeqCst) >= self.planned.load(SeqCst) && !self.closed.load(SeqCst) {
+                while self.taken.load(SeqCst) >= self.planned.load(SeqCst)
+                    && self.executed.load(SeqCst) == executed
+                    && !self.closed.load(SeqCst)
+                {
                     asleep = self.wake.wait(asleep).unwrap_or_else(PoisonError::into_inner);
                 }
                 drop(asleep);
                 self.sleepers.fetch_sub(1, SeqCst);
                 idle = 0;
             }
+        }
+    }
+
+    /// Wakes a thread that sleeps in [`serve`](Self::serve), if one does.
+    fn rouse(&self) {
+        if self.sleepers.load(SeqCst) != 0 {
+            drop(lock(&self.asleep));
+            self.wake.notify_one();
         }
     }
 
@@ -166,10 +182,7 @@ impl<'a> Pool<'a> {
                     self.decoded[planned % jobs].store(false, SeqCst);
                     planned += 1;
                     self.planned.store(count | planned as u64, SeqCst);
-                    if self.sleepers.load(SeqCst) != 0 {
-                        drop(lock(&self.asleep));
-                        self.wake.notify_one();
-                    }
+                    self.rouse();
                 }
                 // A job that stage 1 left free: the frame has no further block.
                 closed |= planned - executed < jobs;
@@ -200,6 +213,11 @@ impl<'a> Pool<'a> {
                 } else {
                     // This thread hashes the output that the other threads left, but not the last `BEHIND` bytes.
                     self.check.hash(BEHIND);
+                }
+                // After the last plan, only this wake lets a sleeper hash the output. Else `finish` hashes it here.
+                if closed && self.share_hash {
+                    self.executed.fetch_add(1, SeqCst);
+                    self.rouse();
                 }
             }
             // A stop leaves blocks in flight. No thread takes another one, and each one that a thread took ends.
