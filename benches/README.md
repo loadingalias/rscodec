@@ -56,6 +56,7 @@ cargo bench --locked --bench brotli -- 'brotli-decode-rotation/.*/dickens-65536-
 cargo bench --locked --bench xz -- 'xz-decode/.*/dickens-65536$'
 cargo bench --locked --bench zstd -- 'zstd-decode/.*/dickens-65536-l3$'
 cargo bench --locked --bench zstd -- 'zstd-decode-threads/.*/dickens-8388608-l3$'
+cargo bench --locked --bench xml -- 'xml-read/.*/s3-1000$'
 ```
 
 For the DEFLATE release comparison, a driver measures one batch of inputs. It stops the benchmark processes of a batch at 870 s.
@@ -103,6 +104,9 @@ Base64 and hex benchmarks require a host that can run `with_dit`. Fetch the thre
 | `*-encode-rotation`, `*-session-encode-rotation` | Encode the same chunks in turn, in each format that rscodec writes. These rows set the encode gate. |
 | `brotli-decode`, `brotli-decode-rotation`, `brotli-session-decode-rotation` | Decode the stream that `mbrotli` writes at quality 0, 2, 5, 8, or 11 and window 22 or 24. `mbrotli` states that it writes the bytes of Google's encoder. |
 | `brotli-encode-rotation`, `brotli-session-encode-rotation` | Encode the chunks in turn at quality 4, 5, or 6 and window 22. Each row prints the sum of its stream sizes. |
+| `xml-read` | Read one document. rscodec and quick-xml give each token and decode each text and attribute value. roxmltree builds its tree. |
+| `xml-typed` | Read the fields of each object of one S3 or Azure list page into the same page type. |
+| `xml-write` | Write one request body from a prepared tree. |
 
 Base64 and hex rows share 64-byte-aligned buffers. Base64 and hex output must match the reference bytes.
 Brotli timings align compressed inputs, output buffers, and the rscodec history and prefix table buffers to 64 bytes.
@@ -4802,3 +4806,86 @@ Adding profitable reference matches where compact emitted three adjacent literal
 The 64 KiB `sao` projection still exceeds libdeflate level 2 by 1,111 bytes. Compact used 1,154 fewer matches of four or more bytes on that rotation.
 The calculation keeps each original block and code table. It includes padding separately for each stream. It uses libdeflate matches only where the compact table has both codes.
 [Per-chunk price calculations](results/c312-deflate-three-byte-prices-graviton4.csv)
+
+## Check the XML Comparisons
+
+Fetch and [verify the Silesia corpus](data/README.md#silesia-corpus). Run the correctness checks without timing.
+
+```sh
+cargo test --locked --bench xml
+```
+
+The [benchmark](xml.rs) generates the list pages and the request bodies. It also reads each document of Silesia `xml` that rscodec admits.
+The rivals are quick-xml 0.42.0, roxmltree 0.21.3, and aws-smithy-xml 0.64.3. None has native code, and none enters the library.
+
+| Operation | Cells | Rows | What the harness checks |
+| --- | ---: | ---: | --- |
+| Token visit and tree read | 18 | 53 | Each row gives the events of rscodec: the names, the decoded text, and the decoded attribute values. |
+| Typed read | 6 | 24 | Each reader gives the page of the generator: the key, time, ETag, size, and class of each object, and the next marker. |
+| Write | 9 | 27 | Each writer starts with the same tree. rscodec reads each output back to the events of the tree. |
+
+The list pages have the form that the services write. An S3 `ListObjectsV2` page holds 1, 100, or 1,000 objects. An Azure `List Blobs` page holds 1, 100, or 5,000 blobs.
+One key in 16 holds `&`, and one key in 64 is not ASCII. Each S3 ETag is in `&quot;`. So each reader decodes part of the text.
+The request bodies are S3 `CompleteMultipartUpload` with 1, 100, and 10,000 parts, S3 `DeleteObjects` with 1, 100, and 1,000 keys, and Azure `Put Block List` with 1, 100, and 50,000 blocks.
+
+Silesia `xml` is a tar archive of 21 documents. rscodec admits 12 of them. It refuses the `DOCTYPE` of `play1`, `play2`, `play3`, and `stats2`.
+It refuses the ISO-8859-1 encoding of `w3c1` to `w3c5`, which also have a `DOCTYPE`. The benchmark prints each document that it leaves out.
+
+- The harness joins adjacent text and CDATA, sorts the attributes of each tag, and drops whitespace outside the root element.
+  The timed visit and the checked visit run the same function with another sink. So a row cannot pass its check with less work than it times.
+- The roxmltree visit row times the build of its tree. Its check walks the tree. roxmltree refuses `weblog`, whose prefix `CLF` has no namespace, so that cell has no roxmltree row.
+- Each rival reads bytes, as rscodec does. Its timed operation includes `core::str::from_utf8`.
+- quick-xml uses its defaults, which check end tags and repeated attributes. Its row resolves each reference event and normalizes each attribute value.
+  A copy of the row without that decoding failed its check on `s3-1`.
+- xmlparser has no row. It gives raw text and decodes no reference, and the decoder of aws-smithy-xml 0.64.3 is private.
+- Each typed reader writes the text of a page to one reused `String`, and each object to one reused `Vec`. So a typed row measures the reader, not the allocator.
+- aws-smithy-xml reads and writes with the scoped decoder and the writer of the AWS SDK for Rust. Its writer writes into a `String`.
+- No rscodec row allocates. The rival rows record their allocations and their peak heap.
+
+## XML Comparison at `9da7bc0`
+
+The first comparison measured the portable reference of `9da7bc0` with the benchmark of C403 on 2026-12-18. rscodec lost all 132 cells.
+quick-xml was the fastest rival in 119 cells, and roxmltree in 13 Silesia reads on Xeon. No rscodec row allocated memory.
+[All 132 scores](results/c403-xml-scores.csv) · [All 416 medians and heap measurements](results/c403-xml-rows.csv) · [Profiles of the slowest cells](results/c403-xml-profile.csv)
+
+| rscodec time against the fastest rival, median (range) | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | --- | --- | --- | --- |
+| Token visit, 18 cells | 1.60 (1.35–2.04) | 1.49 (1.24–1.89) | 1.87 (1.66–2.45) | 1.91 (1.71–2.59) |
+| Typed read, 6 cells | 2.29 (2.10–2.49) | 1.94 (1.83–2.06) | 2.91 (2.67–3.18) | 3.09 (2.77–3.36) |
+| Write, 9 cells | 1.42 (1.27–2.39) | 1.35 (1.22–2.12) | 1.41 (1.11–2.30) | 1.41 (1.14–2.25) |
+
+Each host ran each build at one stack position, on CPU 3 of a Xeon 6975P-C (`c8i.xlarge`) or a Graviton4 (`c8g.xlarge`), with address randomization off.
+Each row used 10 samples, 0.1 s of warm-up, and 0.3 s of measurement. The native build added `-C target-cpu=native`.
+A cell is a loss when the confidence interval of the rscodec median is above that of the fastest rival.
+All 132 cells were losses. Each run took about 10 minutes from the start to the deletion of its host.
+
+Among the rivals, quick-xml led each typed read and each write. In the shipped build, aws-smithy-xml read the pages in 1.33 to 3.05 times the time of quick-xml.
+It wrote the bodies in 1.24 to 3.83 times that time. roxmltree built its tree in 0.90 to 1.87 times the time of the quick-xml visit.
+
+### Profile of the Slowest Cells
+
+On each host, `perf stat` and `perf record` measured the two cells of each group with the highest ratio, in the shipped build.
+Each profile sampled 4 s of one row at 10 kHz, after a delay of 1.5 s. The time per byte multiplies the median by the measured clock rate.
+
+| Cell | Host | rscodec cycles per byte | quick-xml cycles per byte | Names | `Char` check | Scans | Tokens and walk |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Visit `azure-100` | Xeon | 13.31 | 6.79 | 28.1% | 18.7% | 5.2% | 40.6% |
+| Visit `silesia-weblog` | Xeon | 13.74 | 6.73 | 21.1% | 23.2% | 7.6% | 39.6% |
+| Typed `azure-5000` | Xeon | 15.49 | 6.20 | 26.7% | 16.5% | 4.2% | 43.4% |
+| Visit `azure-100` | Graviton4 | 12.82 | 5.22 | 37.5% | 18.4% | 4.6% | 32.2% |
+| Visit `azure-5000` | Graviton4 | 12.89 | 5.27 | 37.5% | 19.4% | 4.1% | 31.9% |
+| Typed `azure-5000` | Graviton4 | 14.94 | 4.71 | 35.6% | 16.5% | 4.3% | 37.7% |
+
+- Names are `name_len`, which decodes each character and tests it against the `NameStartChar` and `NameChar` ranges.
+- The `Char` check is the pass of `Reader::new` that tests each character of the input. UTF-8 validation took less than 1% of the samples.
+- Tokens and walk are `Reader::next`, `markup`, the visit callback, and the typed walk.
+  In the Graviton4 visit of `azure-100`, 12.4% of the samples were at the `?` operator of `Result` in core (`result.rs:2183`).
+- Both readers retired 4.6 to 5.6 instructions per cycle. So rscodec lost by its instruction count: 66 to 76 instructions per byte against 26 to 33 for quick-xml.
+- The writer spent 18% to 36% of its samples in `name_len` and 24% to 31% in `Writer::escape`. quick-xml checks no name.
+
+### The Bound of C404
+
+If the name check, the `Char` check, and the scans cost nothing, the rest of the visit takes 6.39 to 6.61 cycles per byte on Xeon. On Graviton4 it takes 5.03 to 5.06.
+quick-xml takes 6.73 to 6.79 and 5.22 to 5.27. So to stay within 5% of quick-xml, the classification kernels of C404 have at most 0.46 cycles per byte on Xeon and 0.42 on Graviton4.
+The typed read cannot reach the limit with kernels alone. Without classification, its tokens and walk take 8.15 cycles per byte on Xeon and 6.51 on Graviton4.
+quick-xml takes 6.20 and 4.71. So the token path and the walk must also give at least 1.64 and 1.57 cycles per byte, plus the cost of the kernels.

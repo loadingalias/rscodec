@@ -139,7 +139,8 @@ One case took more than 5% longer than lzma-turbo, a tie at +5.29% with one slow
 
 ## XML Reader
 
-The `xml` feature reads and writes one document with its portable reference. It has no SIMD kernel, and no comparison has measured its speed. [Guide](xml.md)
+The `xml` feature reads and writes one document with its portable reference. It has no SIMD kernel, and its speed is not qualified. [Guide](xml.md)
+The first comparison measured the reference on Xeon and Graviton4 at `9da7bc0`. It took 1.11 to 3.36 times the time of the fastest rival in each of its 132 cells. [Comparison](../../benches/README.md#xml-comparison-at-9da7bc0)
 
 | Target | Run evidence |
 | --- | --- |

@@ -97,6 +97,10 @@ rust-zstd = { version = "=0.4.2", default-features = false }
 structured-zstd = { version = "=0.4.4", default-features = false, features = ["hash", "std", "kernel-scalar", "kernel-sse", "kernel-bmi2", "kernel-avx2", "kernel-neon", "kernel-sve", "kernel-simd128"] }
 zefiro = "=1.1.0"
 zstd = { version = "=0.14.5", default-features = false }
+# The XML rivals of C403 (the user, 2026-12-18): rivals in `benches/xml.rs`.
+aws-smithy-xml = "=0.64.3"
+quick-xml = "=0.42.0"
+roxmltree = "=0.21.3"
 
 [[example]]
 name = "base64url"
@@ -156,6 +160,10 @@ harness = false
 
 [[bench]]
 name = "zstd"
+harness = false
+
+[[bench]]
+name = "xml"
 harness = false
 
 [workspace]
