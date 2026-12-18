@@ -34,7 +34,9 @@ const BEHIND: usize = 1 << 19;
 const SHARE_HASH_BELOW: bool = cfg!(target_arch = "aarch64");
 
 /// With more threads, the blocks that the hash stays behind stage 3 at most, in blocks of at most 128 KiB. Stage 3
-/// reads that output as match sources. Near the start and the end of a frame, the hash stays closer.
+/// reads that output as match sources. Near the start of a frame, the hash stays closer. With one block left, it takes
+/// the output before that block, so `finish` hashes only the last block. A lag of one block there made `finish` wait
+/// for a thread that hashed the block before: 1 MiB frames on 4 threads lost up to 6.27% on Graviton4.
 const LAG_BLOCKS: usize = 8;
 const BLOCK_BYTES: usize = 1 << 17;
 
@@ -194,7 +196,11 @@ impl<'a> Pool<'a> {
                 }
                 executed += 1;
                 if self.hash_first {
-                    let left = if closed { planned - executed } else { LAG_BLOCKS };
+                    let left = if closed {
+                        (planned - executed).saturating_sub(1)
+                    } else {
+                        LAG_BLOCKS
+                    };
                     self.behind
                         .store(LAG_BLOCKS.min(left).min(executed / 4) * BLOCK_BYTES, SeqCst);
                 } else {
