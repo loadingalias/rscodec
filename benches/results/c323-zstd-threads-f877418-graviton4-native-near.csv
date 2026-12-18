@@ -1,0 +1,17 @@
+position,stack,group,codec,input,median_ns,allocations
+0,0xfffffffff810,zstd-decode-threads,rscodec-4,x-ray-8388608-l19,7730798.333333334,0
+0,0xfffffffff810,zstd-decode-threads,zefiro-4,x-ray-8388608-l19,7376765.0,19
+1,0xfffffffff610,zstd-decode-threads,rscodec-4,x-ray-8388608-l19,7429351.666666666,0
+1,0xfffffffff610,zstd-decode-threads,zefiro-4,x-ray-8388608-l19,7396495.666666666,17
+2,0xfffffffff410,zstd-decode-threads,rscodec-4,x-ray-8388608-l19,7664765.0,0
+2,0xfffffffff410,zstd-decode-threads,zefiro-4,x-ray-8388608-l19,7559885.166666667,18
+3,0xfffffffff210,zstd-decode-threads,rscodec-4,x-ray-8388608-l19,7631692.25,0
+3,0xfffffffff210,zstd-decode-threads,zefiro-4,x-ray-8388608-l19,7263470.5,18
+4,0xfffffffff010,zstd-decode-threads,rscodec-4,x-ray-8388608-l19,7682744.5,0
+4,0xfffffffff010,zstd-decode-threads,zefiro-4,x-ray-8388608-l19,7192102.333333333,17
+5,0xffffffffee10,zstd-decode-threads,rscodec-4,x-ray-8388608-l19,7266131.833333334,0
+5,0xffffffffee10,zstd-decode-threads,zefiro-4,x-ray-8388608-l19,7124858.25,17
+6,0xffffffffec10,zstd-decode-threads,rscodec-4,x-ray-8388608-l19,7321132.333333334,0
+6,0xffffffffec10,zstd-decode-threads,zefiro-4,x-ray-8388608-l19,7099068.166666666,18
+7,0xffffffffea10,zstd-decode-threads,rscodec-4,x-ray-8388608-l19,7271867.0,0
+7,0xffffffffea10,zstd-decode-threads,zefiro-4,x-ray-8388608-l19,6943797.166666666,18

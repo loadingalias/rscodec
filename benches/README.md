@@ -4255,7 +4255,7 @@ So the wake did not move the hash off the caller. The probable cause of the gain
 
 #### A Spin of 500 µs at `56a59d9`
 
-On 2026-12-18, the same method ran `56a59d9` on branch `blocked/C323`. A thread with no work spun for 500 µs before it slept, in place of 4096 turns.
+On 2026-12-18, the same method ran `56a59d9`, which no branch keeps. A thread with no work spun for 500 µs before it slept, in place of 4096 turns.
 Xeon had no cell over 1% in either build. On Graviton4, seven cases lost more than 5% at eight positions, all on 4 threads:
 
 | Build | Cell | Gap |
@@ -4272,6 +4272,41 @@ Xeon had no cell over 1% in either build. On Graviton4, seven cases lost more th
 [Graviton4 shipped](results/c323-zstd-threads-56a59d9-graviton4-shipped-screen.csv) ([eight positions](results/c323-zstd-threads-56a59d9-graviton4-shipped-near.csv)) ·
 [Graviton4 native](results/c323-zstd-threads-56a59d9-graviton4-native-screen.csv) ([eight positions](results/c323-zstd-threads-56a59d9-graviton4-native-near.csv)) ·
 [Xeon shipped](results/c323-zstd-threads-56a59d9-xeon-shipped-screen.csv) · [Xeon native](results/c323-zstd-threads-56a59d9-xeon-native-screen.csv)
+
+### Zstandard Frames on Several Threads at `f877418`
+
+On 2026-12-18, the hosts and the method of the comparison at `5ed06d7` ran `f877418`. Each threaded case met the 5% limit on both hosts and in both builds.
+With one block left in a frame, the pool now lets its threads hash all the output before that block. `finish` then hashes only the last block.
+
+| Host | Build | Threads | Cells over 1% at one position | Largest gap at eight positions |
+| --- | --- | --- | ---: | --- |
+| Xeon | shipped | 2 | 0 | — |
+| Xeon | shipped | 4 | 0 | — |
+| Xeon | native | 2 | 0 | — |
+| Xeon | native | 4 | 0 | — |
+| Graviton4 | shipped | 2 | 4 | +4.45%: 1 MiB `reymont`, level 9 |
+| Graviton4 | shipped | 4 | 2 | +3.39%: 1 MiB `mr`, level 19 |
+| Graviton4 | native | 2 | 0 | — |
+| Graviton4 | native | 4 | 1 | +3.52%: 8 MiB `x-ray`, level 19 |
+
+A profile of the pool of `8cf1049` found the cause. On 1 MiB `mr` at level 19, the hash took 5.6% of the samples of the caller, and zefiro's caller 0.3%.
+With a lag of one block there, `finish` waited for a thread that hashed the block before the last one, then hashed the last block.
+In one process on each Graviton4 host, both pools ran at eight positions on 4 threads. Each gap compares the pool with zefiro:
+
+| Build | Cell | `f877418` | `8cf1049` |
+| --- | --- | ---: | ---: |
+| shipped | 1 MiB `mr`, level 19 | +1.12% | +4.96% |
+| shipped | 1 MiB `mozilla`, level 19 | +1.33% | +4.87% |
+| shipped | 1 MiB `dickens`, level 19 | −6.39% | −4.89% |
+| native | 1 MiB `canada`, level 1 | −10.92% | −7.82% |
+| native | 1 MiB `dickens`, level 3 | −9.39% | −7.89% |
+| native | 1 MiB `osdb`, level 3 | −7.30% | −5.01% |
+| native | 1 MiB `reymont`, level 3 | −5.98% | −4.34% |
+
+A third pool, whose caller did not hash while it waited, was within 1.8% of `f877418` in each cell.
+[Xeon shipped](results/c323-zstd-threads-f877418-xeon-shipped-screen.csv) · [Xeon native](results/c323-zstd-threads-f877418-xeon-native-screen.csv) ·
+[Graviton4 shipped](results/c323-zstd-threads-f877418-graviton4-shipped-screen.csv) ([eight positions](results/c323-zstd-threads-f877418-graviton4-shipped-near.csv), [two pools](results/c323-zstd-threads-f877418-graviton4-shipped-ab.csv)) ·
+[Graviton4 native](results/c323-zstd-threads-f877418-graviton4-native-screen.csv) ([eight positions](results/c323-zstd-threads-f877418-graviton4-native-near.csv), [two pools](results/c323-zstd-threads-f877418-graviton4-native-ab.csv))
 
 ## DEFLATE Final Block Checks
 

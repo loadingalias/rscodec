@@ -52,6 +52,7 @@ One `Check` serves one frame at a time. A frame that starts while it has another
 
 The [example](../../examples/zstd_threads/main.rs) and its [pool](../../examples/zstd_threads/pool.rs) keep the threads, the jobs, and one `Check` across frames.
 A thread with no block hashes the output, or waits a short time, then sleeps. From 4 threads, a thread hashes before it decodes a block, and the caller hashes only while it waits.
+With one block left in a frame, the other threads hash all the output before that block, so `finish` hashes only the last block.
 With fewer threads, the pool lends a `Check` only on AArch64. On Xeon, the hash in step 5 took less time with 2 threads.
 To decode a frame from standard input on 4 threads, run this command from the source checkout:
 
@@ -59,8 +60,8 @@ To decode a frame from standard input on 4 threads, run this command from the so
 cargo run --release --example zstd_threads --features zstd -- 4 < frame.zst > frame
 ```
 
-At `8cf1049`, the example took no more than 5% more time than zefiro in 671 of 672 cases: 84 cases on 2 and on 4 threads, on Xeon and Graviton4, in the shipped and native builds.
-The other case is 1 MiB of `mr` at level 19 on 4 threads, shipped on Graviton4: 6.27% more time. [Thread comparison](../../benches/README.md#zstandard-frames-on-several-threads-at-8cf1049)
+At `f877418`, the example took no more than 5% more time than zefiro in each of 672 cases: 84 cases on 2 and on 4 threads, on Xeon and Graviton4, in the shipped and native builds.
+The largest gap was 4.45%: 1 MiB of `reymont` at level 9 on 2 threads, shipped on Graviton4. [Thread comparison](../../benches/README.md#zstandard-frames-on-several-threads-at-f877418)
 
 ## Decode in Pieces
 

@@ -83,8 +83,8 @@ The [stages of a frame](zstd.md#decode-one-frame-on-several-threads) decode one 
 At `5ed06d7`, M1 Pro passed the 29 Zstd tests. They compare the stages with one call on reference frames, damaged frames, sequence headers, work limits, small workspaces, dictionaries, and a job of another frame.
 They also compare the stages with a checksum on a second thread. The same tests passed under Rosetta with and without `ROSETTA_ADVERTISE_AVX=1`, and on Xeon 6975P-C and Graviton4 under Linux.
 For 614 s on each host, the `zstd_decode` fuzz target compared the stages, with and without a `Check`, with one call, a session, and libzstd. No input failed. [Fuzz runs](../../fuzz/README.md#zstandard)
-At `8cf1049`, both hosts decoded each frame of the [thread comparison](../../benches/README.md#zstandard-frames-on-several-threads-at-8cf1049) to its input, on 2 and 4 threads.
-One of its 672 cases was more than 5% behind zefiro: 1 MiB `mr` at level 19 on 4 threads, shipped on Graviton4, at 6.27%.
+At `f877418`, both hosts decoded each frame of the [thread comparison](../../benches/README.md#zstandard-frames-on-several-threads-at-f877418) to its input, on 2 and 4 threads.
+None of its 672 cases was more than 5% behind zefiro. The largest gap was 4.45%: 1 MiB `reymont` at level 9 on 2 threads, shipped on Graviton4.
 
 ## Brotli Decoder
 
