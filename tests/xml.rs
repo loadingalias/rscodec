@@ -77,6 +77,7 @@ fn each_well_formedness_constraint_refuses_at_its_offset() {
         // A check of the length alone accepts this end tag.
         (b"<ab></ba>", ErrorKind::EndTag, 4),
         (b"<a b=\"1\" b=\"2\"/>", ErrorKind::Duplicate, 9),
+        (b"<a c=\"1\" b=\"2\" a=\"3\" b=\"4\"/>", ErrorKind::Duplicate, 21),
         (b"<a b=\"1\"c=\"2\"/>", ErrorKind::Syntax, 8),
         (b"<a b=\"<\"/>", ErrorKind::Syntax, 6),
         (b"<a>&foo;</a>", ErrorKind::Entity, 3),

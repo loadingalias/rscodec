@@ -267,17 +267,17 @@ impl<'a, 's> Reader<'a, 's> {
                 if self.attributes == usize::from(self.limits.attributes_max) {
                     return Err(Error::new(ErrorKind::Limit(Limit::Attributes), at));
                 }
-                let used = self.depth + self.attributes;
-                let (earlier, free) = self.scratch.split_at_mut(used.min(self.scratch.len()));
-                let slot = free.first_mut().ok_or_else(|| Error::new(ErrorKind::Scratch, at))?;
-                let same = |earlier: &Slot| {
-                    let other = &self.text.as_bytes()[earlier.at as usize..][..earlier.len as usize];
-                    other.len() == name.len() && other.last() == name.as_bytes().last() && other == name.as_bytes()
-                };
-                if earlier[self.depth..].iter().any(same) {
+                // The names of the tag stay sorted, so one binary search finds a repeated name.
+                let names = self.scratch.get_mut(self.depth..=self.depth + self.attributes);
+                let names = names.ok_or_else(|| Error::new(ErrorKind::Scratch, at))?;
+                let text = self.text.as_bytes();
+                let key = |slot: &Slot| &text[slot.at as usize..][..slot.len as usize];
+                let (earlier, _) = names.split_at(self.attributes);
+                let Err(place) = earlier.binary_search_by(|slot| key(slot).cmp(name.as_bytes())) else {
                     return Err(Error::new(ErrorKind::Duplicate, at));
-                }
-                *slot = Slot {
+                };
+                names.copy_within(place..self.attributes, place + 1);
+                names[place] = Slot {
                     at: index(at),
                     len: index(name.len()),
                 };
