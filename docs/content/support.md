@@ -139,9 +139,9 @@ One case took more than 5% longer than lzma-turbo, a tie at +5.29% with one slow
 
 ## XML Reader
 
-The `xml` feature reads one document with its portable reference. It has no SIMD kernel, and no comparison has measured its speed. [Guide](xml.md)
+The `xml` feature reads and writes one document with its portable reference. It has no SIMD kernel, and no comparison has measured its speed. [Guide](xml.md)
 
 | Target | Run evidence |
 | --- | --- |
-| macOS AArch64 | On 2026-12-18, M1 Pro passed the 9 XML tests with and without `std`, also the 1,926 tests of the W3C suite that apply to the reader. Each of the 3,078 suite documents ran through the `xml_read` fuzz target with no failure. |
-| WebAssembly | On 2026-12-18, Wasmtime passed 8 XML tests with SIMD128 enabled and disabled. The W3C test reads files, so it does not run there. |
+| macOS AArch64 | On 2026-12-18, M1 Pro passed the 14 XML tests with and without `std`, also the 1,926 tests of the W3C suite that apply to the reader, and the rewrite of its 555 accepted documents. Each of the 3,078 suite documents ran through the `xml_read` fuzz target with no failure. |
+| WebAssembly | On 2026-12-18, Wasmtime passed 12 XML tests with SIMD128 enabled and disabled. The two tests of the W3C suite read files, so they do not run there. |

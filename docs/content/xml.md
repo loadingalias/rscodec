@@ -1,8 +1,8 @@
 # XML
 
-The `xml` feature reads one XML 1.0 (Fifth Edition) document in UTF-8 from a slice. It allocates nothing.
+The `xml` feature reads one XML 1.0 (Fifth Edition) document in UTF-8 from a slice, and writes one into a slice. It allocates nothing.
 It checks each well-formedness constraint that applies without a DTD, and it refuses a DTD. So no entity expands and no external resource loads.
-The reader is in the source checkout. Its speed is not qualified yet. [Support](support.md#xml-reader)
+The reader and the writer are in the source checkout. Their speed is not qualified yet. [Support](support.md#xml-reader)
 
 ## Read a Document
 
@@ -50,6 +50,37 @@ A limit gives `ErrorKind::Limit` at the first byte past it. An input over `input
 Lend one `Slot` for each open element and for each attribute of one tag: the largest sum of the depth and the attributes of one tag.
 Initialize each slot with `Slot::EMPTY`. Too few slots give `ErrorKind::Scratch` at the start tag or the attribute.
 
+## Write a Document
+
+`xml::write(out, |doc| ...)` writes one compact document and returns its length. Call `doc.element(name, |element| ...)` for the root.
+In the closure, call `attribute` first, then `text`, `u64`, or `element` for each child. An element with no content closes as `<name/>`.
+`doc.declaration()` writes `<?xml version="1.0" encoding="UTF-8"?>` before the root.
+
+```rust
+use rscodec::xml;
+
+fn main() -> Result<(), xml::Error> {
+    let mut out = [0; 256];
+    let len = xml::write(&mut out, |doc| {
+        doc.element("CompleteMultipartUpload", |upload| {
+            upload.attribute("xmlns", "http://s3.amazonaws.com/doc/2006-03-01/")?;
+            upload.element("Part", |part| {
+                part.element("ETag", |etag| etag.text("\"a54357aff0632cce46d942af68356b38\""))?;
+                part.element("PartNumber", |number| number.u64(1))
+            })
+        })
+    })?;
+    assert!(out[..len].ends_with(b"<PartNumber>1</PartNumber></Part></CompleteMultipartUpload>"));
+    Ok(())
+}
+```
+
+The writer escapes `<`, `&`, and `>` in text, and also `"`, tab, line feed, and carriage return in values. So the reader gives each text and value back.
+It refuses a bad name, a character outside XML 1.0, a repeated attribute, and content in the wrong place.
+An element reserves room for its end tag. A short output gives `ErrorKind::Full`. A failed element restores the length from before it.
+The [tests](../../tests/xml.rs) write this body, a `DeleteObjects` body of 1,000 keys, and an Azure `Put Block List` body of 50,000 IDs, and read each back.
+They also write the 555 documents of the W3C suite that the reader accepts, and read each back to the same elements, attributes, and text.
+
 ## Errors
 
 Each `xml::Error` has a kind and a byte offset. At the same offset, invalid UTF-8 comes before a syntax error.
@@ -66,7 +97,8 @@ Each `xml::Error` has a kind and a byte offset. At the same offset, invalid UTF-
 | `Entity` | The reference names an entity other than the five that XML defines. |
 | `Doctype` | The document has a document type declaration. |
 | `Encoding` | The declaration names an encoding other than UTF-8. |
-| `Limit`, `Scratch`, `Output`, `Type` | A limit, the scratch, the buffer of a decode, or the type that the call reads. |
+| `Limit`, `Scratch`, `Output`, `Type` | A limit, the scratch, the buffer of a decode, or the type that the call reads. The writer gives `Type` for content in the wrong place. |
+| `Full` | The writer has no room for the next bytes and the end tags of the open elements. |
 
 ## Conformance
 

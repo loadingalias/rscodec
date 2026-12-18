@@ -32,7 +32,7 @@ The repository tests `nightly-2026-11-02`.
 | `hex`     | Lowercase hex.                                                                     |
 | `json`    | Read borrowed tokens or typed values. Reject duplicate keys. Write compact JSON.   |
 | `zlib`    | The same operations for zlib, which is HTTP `deflate`, with its Adler-32 check. Not in 0.1.0. |
-| `xml`     | Read XML 1.0 documents in UTF-8: tokens with offsets, or a typed walk of elements. Refuse a DTD. Speed not qualified. In the source checkout. [XML guide](docs/content/xml.md) |
+| `xml`     | Read XML 1.0 documents in UTF-8: tokens with offsets, or a typed walk of elements. Refuse a DTD. Write compact XML. Speed not qualified. In the source checkout. [XML guide](docs/content/xml.md) |
 | `xz`      | Decode LZMA2 streams in XZ. Block checks are required by default. Experimental in the source checkout. [XZ guide](docs/content/xz.md) |
 | `zstd`    | Decode archive frames and dictionaries with bounded work, also on threads that you start. Available in the source checkout. [Archive guide](docs/content/zstd.md) |
 

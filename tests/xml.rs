@@ -396,3 +396,191 @@ fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
     ];
     assert_eq!((ran, left_out), (1926, expected), "the counts of the suite");
 }
+
+#[test]
+fn the_writer_escapes_what_the_reader_would_change() {
+    let mut out = [0; 128];
+    let len = xml::write(&mut out, |doc| {
+        doc.element("a", |a| {
+            a.attribute("v", "\"\t\n\r<&>")?;
+            // A writer that escapes only `<` and `&` writes `]]>`, which text cannot hold.
+            a.text("x<y&z>]]>\rw")
+        })
+    });
+    assert_eq!(
+        len.map(|len| &out[..len]),
+        Ok(&b"<a v=\"&quot;&#9;&#10;&#13;&lt;&amp;&gt;\">x&lt;y&amp;z&gt;]]&gt;&#13;w</a>"[..])
+    );
+}
+
+/// The S3 `CompleteMultipartUpload` body of the published example.
+fn complete(doc: &mut xml::Writer<'_>, parts: u64) -> Result<(), Error> {
+    doc.element("CompleteMultipartUpload", |upload| {
+        upload.attribute("xmlns", "http://s3.amazonaws.com/doc/2006-03-01/")?;
+        (1..=parts).try_for_each(|number| {
+            upload.element("Part", |part| {
+                part.element("ETag", |etag| etag.text("\"a54357aff0632cce46d942af68356b38\""))?;
+                part.element("PartNumber", |n| n.u64(number))
+            })
+        })
+    })
+}
+
+#[test]
+fn the_writer_gives_the_published_s3_body_and_short_outputs_refuse() {
+    let expected: &[u8] = b"<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Part>\
+<ETag>\"a54357aff0632cce46d942af68356b38\"</ETag><PartNumber>1</PartNumber></Part></CompleteMultipartUpload>";
+    let mut out = vec![0; expected.len()];
+    assert_eq!(xml::write(&mut out, |doc| complete(doc, 1)), Ok(expected.len()));
+    assert_eq!(out, expected);
+    for len in 0..expected.len() {
+        let error = xml::write(&mut out[..len], |doc| complete(doc, 1)).expect_err("the output is short");
+        assert!(
+            error.kind() == ErrorKind::Full && error.offset() <= len,
+            "{len}: {error}"
+        );
+    }
+}
+
+#[test]
+fn the_three_request_bodies_read_back_at_their_largest_sizes() {
+    let limits = Limits {
+        input_bytes_max: 1 << 21,
+        ..LIMITS
+    };
+    let count = |body: &[u8], name: &str| {
+        xml::read(body, &limits, &mut [Slot::EMPTY; 4], |reader| {
+            let (mut children, mut found) = (reader.root()?.children(), 0);
+            while let Some(child) = children.next()? {
+                found += usize::from(child.name() == name);
+            }
+            Ok(found)
+        })
+    };
+    let mut out = vec![0; 1 << 21];
+    let len = xml::write(&mut out, |doc| complete(doc, 10_000)).expect("the body fits");
+    assert_eq!(count(&out[..len], "Part"), Ok(10_000));
+    let len = xml::write(&mut out, |doc| {
+        doc.element("Delete", |delete| {
+            delete.element("Quiet", |quiet| quiet.text("true"))?;
+            (0..1_000_u64)
+                .try_for_each(|key| delete.element("Object", |object| object.element("Key", |name| name.u64(key))))
+        })
+    });
+    assert_eq!(count(&out[..len.expect("the body fits")], "Object"), Ok(1_000));
+    let len = xml::write(&mut out, |doc| {
+        doc.declaration()?;
+        doc.element("BlockList", |list| {
+            (0..50_000).try_for_each(|_| list.element("Latest", |id| id.text("QmxvY2tJZDAwMDAx")))
+        })
+    });
+    assert_eq!(count(&out[..len.expect("the body fits")], "Latest"), Ok(50_000));
+}
+
+#[test]
+fn the_writer_refuses_each_document_that_a_reader_would_refuse() {
+    let mut out = [0; 64];
+    let mut refuse = |document: fn(&mut xml::Writer<'_>) -> Result<(), Error>| {
+        xml::write(&mut out, document).map_err(|error| (error.kind(), error.offset()))
+    };
+    assert_eq!(refuse(|doc| doc.element("1a", |_| Ok(()))), Err((ErrorKind::Name, 0)));
+    assert_eq!(
+        refuse(|doc| doc.element("a", |a| a.text("\u{1}"))),
+        Err((ErrorKind::Character, 3))
+    );
+    assert_eq!(
+        refuse(|doc| doc.element("a", |a| a.attribute("b", "1").and_then(|()| a.attribute("b", "2")))),
+        Err((ErrorKind::Duplicate, 8))
+    );
+    assert_eq!(
+        refuse(|doc| doc.element("a", |a| a.text("t").and_then(|()| a.attribute("b", "1")))),
+        Err((ErrorKind::Type, 4))
+    );
+    assert_eq!(
+        refuse(|doc| doc.element("a", |_| Ok(())).and_then(|()| doc.element("b", |_| Ok(())))),
+        Err((ErrorKind::Type, 4))
+    );
+    assert_eq!(refuse(|doc| doc.text("t")), Err((ErrorKind::Type, 0)));
+    assert_eq!(refuse(|_| Ok(())), Err((ErrorKind::Type, 0)));
+    // A failed child restores the length, so the parent closes as an empty element.
+    let len = xml::write(&mut out, |doc| {
+        doc.element("a", |a| a.element("b", |b| b.text("\u{1}")).or(Ok(())))
+    });
+    assert_eq!(len.map(|len| &out[..len]), Ok(&b"<a/>"[..]));
+}
+
+/// The elements, attributes, and text of a document, with adjacent text joined.
+#[cfg(not(target_family = "wasm"))]
+fn content(input: &[u8]) -> Result<Vec<String>, Error> {
+    let mut out: Vec<String> = Vec::new();
+    let mut buf = vec![0; input.len()];
+    xml::visit(input, &LIMITS, &mut [Slot::EMPTY; 64], |_, token| {
+        match token {
+            Token::Start(name) | Token::End(name) => out.push(format!("<{name}")),
+            Token::Attribute(name, value) => out.push(format!("{name}={}", value.decode(&mut buf)?)),
+            Token::Text(text) | Token::Cdata(text) => match out.last_mut() {
+                Some(last) if last.starts_with('"') => last.push_str(text.decode(&mut buf)?),
+                _ => out.push(format!("\"{}", text.decode(&mut buf)?)),
+            },
+            Token::Comment(_) | Token::Instruction(..) => {}
+        }
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+/// Writes the document of `reader` again with the writer.
+#[cfg(not(target_family = "wasm"))]
+fn rewrite(
+    reader: &mut xml::Reader<'_, '_>,
+    writer: &mut xml::Writer<'_>,
+    name: &str,
+    buf: &mut [u8],
+) -> Result<(), Error> {
+    writer.element(name, |element| {
+        loop {
+            match reader.next()? {
+                Some((_, Token::Attribute(name, value))) => element.attribute(name, value.decode(buf)?)?,
+                Some((_, Token::Text(text) | Token::Cdata(text))) => element.text(text.decode(buf)?)?,
+                Some((_, Token::Start(child))) => rewrite(reader, element, child, buf)?,
+                Some((_, Token::End(_))) | None => return Ok(()),
+                Some(_) => {}
+            }
+        }
+    })
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn each_document_of_the_suite_that_reads_writes_back_to_the_same_content() {
+    let (mut rewritten, mut directories) = (0, vec![std::path::PathBuf::from("tests/data/fetched/xmlconf")]);
+    let mut documents = Vec::new();
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(directory).expect("fetch the XML suite of tests/data/README.md") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                directories.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "xml") {
+                documents.push(path);
+            }
+        }
+    }
+    for path in documents {
+        let input = std::fs::read(path).expect("a document");
+        let Ok(expected) = content(&input) else { continue };
+        let mut out = vec![0; input.len() * 6 + 64];
+        let mut buf = vec![0; input.len()];
+        let len = xml::write(&mut out, |writer| {
+            xml::read(&input, &LIMITS, &mut [Slot::EMPTY; 64], |reader| {
+                loop {
+                    if let Some((_, Token::Start(name))) = reader.next()? {
+                        return rewrite(reader, writer, name, &mut buf);
+                    }
+                }
+            })
+        });
+        assert_eq!(content(&out[..len.expect("the document writes")]), Ok(expected));
+        rewritten += 1;
+    }
+    assert_eq!(rewritten, 555, "the documents of the suite that the reader accepts");
+}

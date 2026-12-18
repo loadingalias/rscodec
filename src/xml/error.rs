@@ -16,7 +16,7 @@ pub enum ErrorKind {
     /// outside the `Char` production of XML 1.0: a control character other than tab, line feed, and
     /// carriage return, or U+FFFE or U+FFFF.
     Character,
-    /// No name of XML 1.0 starts at the offset.
+    /// No name of XML 1.0 starts at the offset, or the writer has a name that is not a name of XML 1.0.
     Name,
     /// The end tag at the offset does not name the open element.
     EndTag,
@@ -39,8 +39,12 @@ pub enum ErrorKind {
     /// The buffer of a decode is too short. The offset is the length of the decoded text, and the
     /// recovery is a buffer of that length.
     Output,
-    /// The element at the offset holds an element, and the call reads its text.
+    /// The element at the offset holds an element, and the call reads its text. The writer: the
+    /// content does not belong at its place, for example text outside the root or a second root.
     Type,
+    /// The writer: the output has no room for the next bytes and the end tags of the open elements.
+    /// The offset is the written length before the failed write.
+    Full,
 }
 
 /// The limit of [`Limits`](super::Limits) that the input passes. A later release can add a limit.

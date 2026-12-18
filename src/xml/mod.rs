@@ -1,14 +1,16 @@
-//! A bounded reader of XML 1.0 documents in UTF-8, for caller-owned storage.
+//! A bounded reader and writer of XML 1.0 documents in UTF-8, for caller-owned storage.
 //!
 //! [`visit`] gives each token of one document with its offset. [`read`] walks its elements by name.
-//! Neither allocates. The reader checks each well-formedness constraint that applies without a
+//! [`write()`] writes a compact document. None allocates. The reader checks each well-formedness constraint that applies without a
 //! DTD, and it refuses a document type declaration, so no entity expands and no resource loads.
 
 mod error;
 mod reader;
+mod write;
 
 pub use error::{Error, ErrorKind, Limit};
 pub use reader::{Children, Element, Reader};
+pub use write::{Writer, write};
 
 /// Resource limits for one document. Set all five for the input you accept.
 /// Exceeding a limit gives [`ErrorKind::Limit`] with its offset.
