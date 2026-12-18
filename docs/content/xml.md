@@ -2,7 +2,8 @@
 
 The `xml` feature reads one XML 1.0 (Fifth Edition) document in UTF-8 from a slice, and writes one into a slice. It allocates nothing.
 It checks each well-formedness constraint that applies without a DTD, and it refuses a DTD. So no entity expands and no external resource loads.
-The reader and the writer are in the source checkout. Their speed is not qualified yet. [Support](support.md#xml-reader)
+The reader and the writer are in the source checkout. The reader selects a SIMD kernel for each document, and each kernel gives the same tokens, errors, and offsets.
+The speed of the reader and the writer is not qualified yet. [Support](support.md#xml-reader)
 
 ## Read a Document
 

@@ -4889,3 +4889,22 @@ If the name check, the `Char` check, and the scans cost nothing, the rest of the
 quick-xml takes 6.73 to 6.79 and 5.22 to 5.27. So to stay within 5% of quick-xml, the classification kernels of C404 have at most 0.46 cycles per byte on Xeon and 0.42 on Graviton4.
 The typed read cannot reach the limit with kernels alone. Without classification, its tokens and walk take 8.15 cycles per byte on Xeon and 6.51 on Graviton4.
 quick-xml takes 6.20 and 4.71. So the token path and the walk must also give at least 1.64 and 1.57 cycles per byte, plus the cost of the kernels.
+
+## XML Read Kernels of C404
+
+On 2026-12-18 the reader of C404 read the 24 cells of C403 on Xeon and Graviton4, in both builds, at one stack position. rscodec won all 96 cells.
+No rscodec row allocated memory. The hosts measured the source of the C404 commit. Each other setting is that of the [C403 comparison](#xml-comparison-at-9da7bc0).
+[All 96 scores](results/c404-xml-scores.csv) · [All 308 medians and heap measurements](results/c404-xml-rows.csv)
+
+| rscodec time against the fastest rival, median (range) | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | --- | --- | --- | --- |
+| Token visit, 18 cells | 0.54 (0.44–0.67) | 0.56 (0.45–0.69) | 0.57 (0.54–0.67) | 0.58 (0.55–0.69) |
+| Typed read, 6 cells | 0.61 (0.59–0.62) | 0.64 (0.63–0.66) | 0.82 (0.77–0.84) | 0.85 (0.81–0.86) |
+
+- The reader chooses AVX-512 BW on Xeon and Neon on Graviton4. Each XML test passed on both hosts, also the comparison of each kernel of the CPU with the portable kernel.
+- One kernel pass before the parse finds each block of 64 bytes with a control byte or the byte 0xef. Only such a block goes to the scalar `Char` check.
+- A scan classifies each block once into three masks: text, attribute value, and name end. A name of ASCII bytes ends at the first set bit, with no loop for each byte.
+- On the M1 Pro, the kernels and the changes to the token path took a list-page visit from about 70 to 19 or 20 instructions for each byte. quick-xml retired 29 to 30.
+- The first run of the kernels lost each typed read on Graviton4 by 1.02 to 1.17. A token, the masks, and an element passed through the stack in pieces of other widths, so each load after them waited.
+  One step of the reader inlined into each loop, masks that the kernel stores in place, and an element of two words gave the results above.
+- The write cells are the task of C406. C405 times the cells at eight positions.

@@ -4,9 +4,10 @@
     reason = "each load or store accesses only bytes of the reference that it takes, and each other instruction uses only registers"
 )]
 pub(crate) mod x86 {
+    #[cfg(any(feature = "base64", feature = "hex", feature = "json"))]
+    use core::arch::x86_64::_mm_storeu_si128;
     use core::arch::x86_64::{
-        __m128i, __m256i, __m512i, _mm_loadu_si128, _mm_storeu_si128, _mm256_loadu_si256, _mm512_loadu_si512,
-        _mm512_mask_loadu_epi8,
+        __m128i, __m256i, __m512i, _mm_loadu_si128, _mm256_loadu_si256, _mm512_loadu_si512, _mm512_mask_loadu_epi8,
     };
     #[cfg(any(feature = "base64", feature = "hex"))]
     use core::arch::x86_64::{_mm256_storeu_si256, _mm512_mask_storeu_epi8, _mm512_storeu_si512};
@@ -42,6 +43,7 @@ pub(crate) mod x86 {
         unsafe { _mm_loadu_si128(src.as_ptr().add(AT).cast()) }
     }
 
+    #[cfg(any(feature = "base64", feature = "hex", feature = "json"))]
     #[inline]
     pub(crate) fn store16<const AT: usize, const N: usize>(dst: &mut [u8; N], value: __m128i) {
         const { assert!(AT + 16 <= N) };
@@ -252,7 +254,7 @@ pub(crate) mod aarch64 {
         unsafe { vld1q_u8(src.as_ptr().add(AT)) }
     }
 
-    #[cfg(any(feature = "base64", feature = "hex", target_feature = "neon"))]
+    #[cfg(any(feature = "base64", feature = "hex", all(feature = "json", target_feature = "neon")))]
     #[inline]
     /// # Safety
     /// The CPU must support Neon.

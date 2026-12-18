@@ -1,5 +1,7 @@
 use super::{
-    Error, ErrorKind, Limit, Limits, Mode, Slot, Text, Token, decoded, from, is_char, name_len, part, reference, space,
+    Error, ErrorKind, Limit, Limits, Mode, NAME_CHAR, NAME_START, Slot, Text, Token, decoded, from, holds,
+    kernel::{Class, Classify, Kernel, Masks},
+    name_len, name_rest, part, reference, space,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,17 +33,19 @@ pub struct Reader<'a, 's> {
     /// The attributes of the open tag. Their names follow the open elements in `scratch`.
     attributes: usize,
     state: State,
+    /// The classifier of the kernel, or `None` for scans that test each byte.
+    classify: Option<Classify>,
+    /// The start of the block of `masks`, a multiple of 64, or `usize::MAX` before the first block.
+    block: usize,
+    masks: Masks,
 }
 
 /// An element after its start tag. Read it with [`children`](Self::children), [`text`](Self::text),
 /// or [`skip`](Self::skip). Dropping it skips it.
 #[derive(Debug)]
 pub struct Element<'a, 'r, 's> {
+    /// The reader at the end of the start tag. Its slot `depth - 1` holds the name.
     reader: &'r mut Reader<'a, 's>,
-    name: &'a str,
-    at: usize,
-    /// The start tag after the name.
-    tag: &'a str,
     depth: usize,
 }
 
@@ -54,7 +58,12 @@ pub struct Children<'a, 'r, 's> {
 }
 
 impl<'a, 's> Reader<'a, 's> {
-    pub(super) fn new(input: &'a [u8], limits: &Limits, scratch: &'s mut [Slot]) -> Result<Self, Error> {
+    pub(super) fn new(
+        input: &'a [u8],
+        kernel: Kernel,
+        limits: &Limits,
+        scratch: &'s mut [Slot],
+    ) -> Result<Self, Error> {
         let max = limits.input_bytes_max as usize;
         if input.len() > max {
             return Err(Error::new(ErrorKind::Limit(Limit::InputBytes), max));
@@ -66,8 +75,8 @@ impl<'a, 's> Reader<'a, 's> {
                 ErrorKind::Utf8,
             ),
         };
-        let text = match valid.char_indices().find(|&(_, c)| !is_char(c)) {
-            Some((at, _)) => {
+        let text = match kernel.non_char(valid) {
+            Some(at) => {
                 bad = ErrorKind::Character;
                 part(valid, 0, at)
             }
@@ -83,6 +92,9 @@ impl<'a, 's> Reader<'a, 's> {
             depth: 0,
             attributes: 0,
             state: State::Prolog,
+            classify: kernel.masks(),
+            block: usize::MAX,
+            masks: [0; 3],
         };
         if from(text, at)
             .strip_prefix("<?xml")
@@ -103,6 +115,13 @@ impl<'a, 's> Reader<'a, 's> {
         reason = "a refusal ends the walk, which an `Iterator` of results cannot express"
     )]
     pub fn next(&mut self) -> Result<Option<(usize, Token<'a>)>, Error> {
+        self.step()
+    }
+
+    /// [`next`](Self::next), for the loops of a visit and of the walk: each loop holds its own copy, so its
+    /// tokens stay in registers.
+    #[inline(always)]
+    pub(super) fn step(&mut self) -> Result<Option<(usize, Token<'a>)>, Error> {
         loop {
             let token = match self.state {
                 State::Done => return Ok(None),
@@ -142,59 +161,98 @@ impl<'a, 's> Reader<'a, 's> {
             return Err(Error::new(ErrorKind::Type, self.at));
         }
         loop {
-            if let Some((at, Token::Start(name))) = self.next()? {
-                return self.element(at, name);
+            if let Some((_, Token::Start(_))) = self.next()? {
+                return self.element();
             }
         }
     }
 
-    fn element(&mut self, at: usize, name: &'a str) -> Result<Element<'a, '_, 's>, Error> {
-        let start = at + 1 + name.len();
+    /// The element of the `Start` token before the cursor.
+    #[inline(always)]
+    fn element(&mut self) -> Result<Element<'a, '_, 's>, Error> {
         while self.state == State::Tag {
             self.attribute()?;
         }
         let depth = self.depth;
-        let tag = part(self.text, start, self.at);
-        Ok(Element {
-            reader: self,
-            name,
-            at,
-            tag,
-            depth,
-        })
+        Ok(Element { reader: self, depth })
     }
 
+    #[inline(always)]
     fn markup(&mut self) -> Result<(usize, Token<'a>), Error> {
         let at = self.at;
         let rest = from(self.text, at);
         let content = self.state == State::Content;
-        if rest.starts_with("</") && content {
-            self.at += 2;
-            let name = self.name()?;
-            let open = self.scratch[self.depth - 1];
-            if name != self.open(open) {
-                return Err(Error::new(ErrorKind::EndTag, at));
-            }
-            self.at = space(self.text, self.at);
-            self.expect(">")?;
-            Ok(self.close(at))
-        } else if rest.starts_with("<?") {
-            self.at += 2;
-            let target = self.name()?;
-            if target.eq_ignore_ascii_case("xml") {
-                return Err(Error::new(ErrorKind::Syntax, at + 2));
-            }
-            let data = if from(self.text, self.at).starts_with("?>") {
-                self.at += 2;
-                ""
-            } else if space(self.text, self.at) > self.at {
+        match rest.as_bytes().get(1) {
+            Some(b'/') if content => {
+                let open = self.open(self.scratch[self.depth - 1]);
+                let after = at + 2 + open.len();
+                // The name of the open element, then a byte that ends a name, gives that name.
+                if from(rest, 2).starts_with(open)
+                    && self
+                        .text
+                        .as_bytes()
+                        .get(after)
+                        .is_none_or(|&byte| byte.is_ascii() && !holds(NAME_CHAR, byte))
+                {
+                    self.at = after;
+                } else {
+                    self.at += 2;
+                    if self.name()? != open {
+                        return Err(Error::new(ErrorKind::EndTag, at));
+                    }
+                }
                 self.at = space(self.text, self.at);
-                self.until("?>")?
-            } else {
-                return Err(Error::new(ErrorKind::Syntax, self.at));
-            };
-            Ok((at, Token::Instruction(target, data)))
-        } else if let Some(rest) = rest.strip_prefix("<!--") {
+                self.expect(">")?;
+                Ok(self.close(at))
+            }
+            Some(b'?') => {
+                self.at += 2;
+                let target = self.name()?;
+                if target.eq_ignore_ascii_case("xml") {
+                    return Err(Error::new(ErrorKind::Syntax, at + 2));
+                }
+                let data = if from(self.text, self.at).starts_with("?>") {
+                    self.at += 2;
+                    ""
+                } else if space(self.text, self.at) > self.at {
+                    self.at = space(self.text, self.at);
+                    self.until("?>")?
+                } else {
+                    return Err(Error::new(ErrorKind::Syntax, self.at));
+                };
+                Ok((at, Token::Instruction(target, data)))
+            }
+            Some(b'!') => self.comment_or_cdata(at, rest, content),
+            // The input ends in `<` or `</`.
+            None => Err(self.end()),
+            Some(b'/') if rest.len() == 2 => Err(self.end()),
+            Some(b'/') => Err(Error::new(ErrorKind::Syntax, at)),
+            Some(_) if self.state == State::Epilog => Err(Error::new(ErrorKind::Syntax, at)),
+            Some(_) => {
+                self.at += 1;
+                let name = self.name()?;
+                if self.depth == usize::from(self.limits.depth_max) {
+                    return Err(Error::new(ErrorKind::Limit(Limit::Depth), at));
+                }
+                let slot = Slot {
+                    at: index(at + 1),
+                    len: index(name.len()),
+                };
+                *self
+                    .scratch
+                    .get_mut(self.depth)
+                    .ok_or_else(|| Error::new(ErrorKind::Scratch, at))? = slot;
+                self.depth += 1;
+                self.attributes = 0;
+                self.state = State::Tag;
+                Ok((at, Token::Start(name)))
+            }
+        }
+    }
+
+    /// The markup from `<!` at `at`: a comment, a CDATA section in content, or a refusal.
+    fn comment_or_cdata(&mut self, at: usize, rest: &'a str, content: bool) -> Result<(usize, Token<'a>), Error> {
+        if let Some(rest) = rest.strip_prefix("<!--") {
             self.at += 4;
             let Some(len) = rest.find("--") else {
                 self.limit(self.at, rest.len())?;
@@ -207,44 +265,21 @@ impl<'a, 's> Reader<'a, 's> {
         } else if rest.starts_with("<![CDATA[") && content {
             self.at += 9;
             let data = self.until("]]>")?;
-            Ok((
-                at,
-                Token::Cdata(Text {
-                    raw: data,
-                    mode: Mode::Cdata,
-                }),
-            ))
+            Ok((at, Token::Cdata(Text::new(data, Mode::Cdata))))
         } else if rest.starts_with("<!DOCTYPE") && self.state == State::Prolog {
             Err(Error::new(ErrorKind::Doctype, at))
-        } else if ["<!--", "<![CDATA[", "<!DOCTYPE", "</"]
+        } else if ["<!--", "<![CDATA[", "<!DOCTYPE"]
             .iter()
             .any(|form| form.starts_with(rest))
         {
             Err(self.end())
-        } else if rest.starts_with("<!") || rest.starts_with("</") || self.state == State::Epilog {
-            Err(Error::new(ErrorKind::Syntax, at))
         } else {
-            self.at += 1;
-            let name = self.name()?;
-            if self.depth == usize::from(self.limits.depth_max) {
-                return Err(Error::new(ErrorKind::Limit(Limit::Depth), at));
-            }
-            let slot = Slot {
-                at: index(at + 1),
-                len: index(name.len()),
-            };
-            *self
-                .scratch
-                .get_mut(self.depth)
-                .ok_or_else(|| Error::new(ErrorKind::Scratch, at))? = slot;
-            self.depth += 1;
-            self.attributes = 0;
-            self.state = State::Tag;
-            Ok((at, Token::Start(name)))
+            Err(Error::new(ErrorKind::Syntax, at))
         }
     }
 
     /// The next attribute of the open tag, or `None` at the end of the tag.
+    #[inline(always)]
     fn attribute(&mut self) -> Result<Option<(usize, Token<'a>)>, Error> {
         let at = space(self.text, self.at);
         let spaced = at > self.at;
@@ -290,16 +325,18 @@ impl<'a, 's> Reader<'a, 's> {
                     return Err(Error::new(ErrorKind::Syntax, self.at));
                 }
                 let start = self.at + 1;
-                let end = self.scan(start, Some(quote))?;
+                let (end, plain) = self.scan(start, Some(quote))?;
                 self.limit(start, end - start)?;
                 self.at = end + 1;
+                let raw = part(self.text, start, end);
                 Ok(Some((
                     at,
                     Token::Attribute(
                         name,
                         Text {
-                            raw: part(self.text, start, end),
+                            raw,
                             mode: Mode::Value,
+                            plain,
                         },
                     ),
                 )))
@@ -308,6 +345,7 @@ impl<'a, 's> Reader<'a, 's> {
     }
 
     /// Closes the open element with the `End` token at `at`.
+    #[inline(always)]
     fn close(&mut self, at: usize) -> (usize, Token<'a>) {
         self.depth -= 1;
         let open = self.scratch[self.depth];
@@ -315,9 +353,10 @@ impl<'a, 's> Reader<'a, 's> {
         (at, Token::End(self.open(open)))
     }
 
+    #[inline(always)]
     fn data(&mut self) -> Result<(usize, Token<'a>), Error> {
         let at = self.at;
-        let end = self.scan(at, None)?;
+        let (end, plain) = self.scan(at, None)?;
         self.limit(at, end - at)?;
         self.at = end;
         Ok((
@@ -325,27 +364,68 @@ impl<'a, 's> Reader<'a, 's> {
             Token::Text(Text {
                 raw: part(self.text, at, end),
                 mode: Mode::Data,
+                plain,
             }),
         ))
     }
 
-    /// The end of character data from `at`: the next `<`, or the closing `quote` of a value.
-    fn scan(&self, mut at: usize, quote: Option<u8>) -> Result<usize, Error> {
+    /// The offset of the first byte of `class` from `at`, or the length of the text.
+    #[inline(always)]
+    #[expect(
+        unsafe_code,
+        reason = "the classifier of a `Kernel` runs only on a CPU that has the features of the kernel"
+    )]
+    fn find(&mut self, mut at: usize, class: Class) -> usize {
+        let text = self.text.as_bytes();
+        let Some(classify) = self.classify else {
+            let rest = text.get(at..).unwrap_or_default();
+            return at + rest.iter().position(|&byte| class.has(byte)).unwrap_or(rest.len());
+        };
         loop {
+            let block = at & !63;
+            if block >= text.len() {
+                return text.len();
+            }
+            if block != self.block {
+                // SAFETY: as above.
+                unsafe { classify(text, block, &mut self.masks) };
+                self.block = block;
+            }
+            let bits = self.masks[class as usize] >> (at - block);
+            if bits != 0 {
+                return at + bits.trailing_zeros() as usize;
+            }
+            at = block + 64;
+        }
+    }
+
+    /// The end of character data from `at`: the next `<`, or the closing `quote` of a value. Also
+    /// whether decoding leaves the text as it is.
+    fn scan(&mut self, mut at: usize, quote: Option<u8>) -> Result<(usize, bool), Error> {
+        let mut plain = true;
+        loop {
+            at = self.find(at, if quote.is_some() { Class::Value } else { Class::Text });
             let Some(&byte) = self.text.as_bytes().get(at) else {
-                return if quote.is_some() { Err(self.end()) } else { Ok(at) };
+                return if quote.is_some() {
+                    Err(self.end())
+                } else {
+                    Ok((at, plain))
+                };
             };
             match byte {
-                b'<' if quote.is_none() => return Ok(at),
+                b'<' if quote.is_none() => return Ok((at, plain)),
                 b'<' => return Err(Error::new(ErrorKind::Syntax, at)),
                 b'&' => {
                     let (_, len) = reference(from(self.text, at + 1)).map_err(|kind| Error::new(kind, at))?;
                     at += len + 2;
+                    plain = false;
                 }
                 b']' if quote.is_none() && from(self.text, at).starts_with("]]>") => {
                     return Err(Error::new(ErrorKind::Syntax, at));
                 }
-                _ if Some(byte) == quote => return Ok(at),
+                _ if Some(byte) == quote => return Ok((at, plain)),
+                b'\r' => (at, plain) = (at + 1, false),
+                b'\t' | b'\n' if quote.is_some() => (at, plain) = (at + 1, false),
                 _ => at += 1,
             }
         }
@@ -366,7 +446,13 @@ impl<'a, 's> Reader<'a, 's> {
 
     fn name(&mut self) -> Result<&'a str, Error> {
         let start = self.at;
-        let len = name_len(from(self.text, start));
+        let len = match self.text.as_bytes().get(start) {
+            Some(&byte) if holds(NAME_START, byte) => {
+                let ascii = self.find(start + 1, Class::NameEnd) - start;
+                name_rest(from(self.text, start), ascii)
+            }
+            _ => name_len(from(self.text, start)),
+        };
         if len == 0 {
             return Err(if start == self.text.len() {
                 self.end()
@@ -475,20 +561,29 @@ impl<'a, 'r, 's> Element<'a, 'r, 's> {
     /// The name of the element, as written.
     #[must_use]
     pub const fn name(&self) -> &'a str {
-        self.name
+        let Slot { at, len } = self.reader.scratch[self.depth - 1];
+        match self.reader.text.split_at_checked(at as usize) {
+            Some((_, rest)) => match rest.split_at_checked(len as usize) {
+                Some((name, _)) => name,
+                None => "",
+            },
+            None => "",
+        }
     }
 
     /// The byte offset of the start tag.
     #[must_use]
     pub const fn offset(&self) -> usize {
-        self.at
+        self.reader.scratch[self.depth - 1].at as usize - 1
     }
 
     /// The value of the attribute with this name, as written.
     #[must_use]
     pub fn attribute(&self, name: &str) -> Option<Text<'a>> {
         let spaces = [' ', '\t', '\n', '\r'];
-        let mut rest = self.tag;
+        let Slot { at, len } = self.reader.scratch[self.depth - 1];
+        // The start tag after the name.
+        let mut rest = part(self.reader.text, (at + len) as usize, self.reader.at);
         loop {
             rest = rest.trim_start_matches(spaces);
             let (key, value) = rest.split_once('=')?;
@@ -496,10 +591,7 @@ impl<'a, 'r, 's> Element<'a, 'r, 's> {
             let quote = value.chars().next()?;
             let (value, after) = from(value, 1).split_once(quote)?;
             if key.trim_end_matches(spaces) == name {
-                return Some(Text {
-                    raw: value,
-                    mode: Mode::Value,
-                });
+                return Some(Text::new(value, Mode::Value));
             }
             rest = after;
         }
@@ -527,7 +619,7 @@ impl<'a, 'r, 's> Element<'a, 'r, 's> {
     {
         let (mut first, mut parts, mut len) = (None, 0, 0);
         while self.reader.depth >= self.depth {
-            match self.reader.next()? {
+            match self.reader.step()? {
                 Some((at, Token::Start(_))) => return Err(Error::new(ErrorKind::Type, at)),
                 // One part can borrow the input. From a second part, each part goes to `buf`.
                 Some((_, Token::Text(text) | Token::Cdata(text))) => {
@@ -557,7 +649,7 @@ impl<'a, 'r, 's> Element<'a, 'r, 's> {
     /// The first refusal of the document in the element.
     pub fn skip(self) -> Result<(), Error> {
         while self.reader.depth >= self.depth {
-            self.reader.next()?;
+            self.reader.step()?;
         }
         Ok(())
     }
@@ -576,9 +668,9 @@ impl<'a, 's> Children<'a, '_, 's> {
     )]
     pub fn next(&mut self) -> Result<Option<Element<'a, '_, 's>>, Error> {
         while self.reader.depth >= self.depth {
-            match self.reader.next()? {
-                Some((at, Token::Start(name))) if self.reader.depth == self.depth + 1 => {
-                    return self.reader.element(at, name).map(Some);
+            match self.reader.step()? {
+                Some((_, Token::Start(_))) if self.reader.depth == self.depth + 1 => {
+                    return self.reader.element().map(Some);
                 }
                 _ => {}
             }

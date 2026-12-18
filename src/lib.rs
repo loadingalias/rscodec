@@ -17,7 +17,7 @@
 #[cfg(feature = "std")]
 extern crate std;
 
-#[cfg(any(feature = "base64", feature = "hex", feature = "json"))]
+#[cfg(any(feature = "base64", feature = "hex", feature = "json", feature = "xml"))]
 mod cpu;
 #[cfg(any(feature = "base64", feature = "hex"))]
 mod ct;
@@ -31,7 +31,7 @@ mod ct;
 ))]
 mod simd;
 #[cfg(all(
-    any(feature = "base64", feature = "hex", feature = "json"),
+    any(feature = "base64", feature = "hex", feature = "json", feature = "xml"),
     any(
         target_arch = "x86_64",
         target_arch = "aarch64",

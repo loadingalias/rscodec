@@ -4,9 +4,18 @@
 //! [`write()`] writes a compact document. None allocates. The reader checks each well-formedness constraint that applies without a
 //! DTD, and it refuses a document type declaration, so no entity expands and no resource loads.
 
+#[cfg(target_arch = "aarch64")]
+mod aarch64;
 mod error;
+mod kernel;
 mod reader;
+#[cfg(test)]
+mod tests;
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+mod wasm32;
 mod write;
+#[cfg(target_arch = "x86_64")]
+mod x86;
 
 pub use error::{Error, ErrorKind, Limit};
 pub use reader::{Children, Element, Reader};
@@ -65,6 +74,8 @@ pub enum Token<'a> {
 pub struct Text<'a> {
     raw: &'a str,
     mode: Mode,
+    /// Whether decoding leaves `raw` as it is. The reader finds it in its scan.
+    plain: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,7 +106,7 @@ impl<'a> Text<'a> {
     where
         'a: 'b,
     {
-        if self.plain() {
+        if self.plain {
             return Ok(self.raw);
         }
         let mut len = 0;
@@ -103,13 +114,13 @@ impl<'a> Text<'a> {
         decoded(buf, len)
     }
 
-    fn plain(&self) -> bool {
-        let value = self.mode == Mode::Value;
-        let data = self.mode != Mode::Cdata;
-        !self
-            .raw
+    /// The text `raw` in `mode`, for a caller whose scan did not find whether it is plain.
+    fn new(raw: &'a str, mode: Mode) -> Self {
+        let (value, data) = (mode == Mode::Value, mode != Mode::Cdata);
+        let plain = !raw
             .bytes()
-            .any(|b| b == b'\r' || data && b == b'&' || value && matches!(b, b'\t' | b'\n'))
+            .any(|b| b == b'\r' || data && b == b'&' || value && matches!(b, b'\t' | b'\n'));
+        Self { raw, mode, plain }
     }
 
     /// Appends the characters to `buf` from `len`, and advances `len` past them, also past the end of `buf`.
@@ -171,8 +182,8 @@ pub fn visit<'a>(
     scratch: &mut [Slot],
     mut each: impl FnMut(usize, Token<'a>) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    let mut reader = Reader::new(input, limits, scratch)?;
-    while let Some((at, token)) = reader.next()? {
+    let mut reader = Reader::new(input, kernel::Kernel::of_cpu(), limits, scratch)?;
+    while let Some((at, token)) = reader.step()? {
         each(at, token)?;
     }
     Ok(())
@@ -191,7 +202,7 @@ pub fn read<'a, T>(
     scratch: &mut [Slot],
     decode: impl FnOnce(&mut Reader<'a, '_>) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    let mut reader = Reader::new(input, limits, scratch)?;
+    let mut reader = Reader::new(input, kernel::Kernel::of_cpu(), limits, scratch)?;
     let value = decode(&mut reader)?;
     while reader.next()?.is_some() {}
     Ok(value)
@@ -215,17 +226,75 @@ const fn is_name_char(c: char) -> bool {
     is_name_start(c) || matches!(c, '-' | '.' | '0'..='9' | '\u{b7}' | '\u{300}'..='\u{36f}' | '\u{203f}'..='\u{2040}')
 }
 
+/// A set of ASCII bytes, one bit for each byte.
+const fn ascii(ranges: &[(u8, u8)]) -> u128 {
+    let (mut set, mut index) = (0, 0);
+    while index < ranges.len() {
+        let (mut byte, last) = ranges[index];
+        while byte <= last {
+            set |= 1 << byte;
+            byte += 1;
+        }
+        index += 1;
+    }
+    set
+}
+
+/// The ASCII bytes of `NameStartChar`.
+const NAME_START: u128 = ascii(&[(b':', b':'), (b'A', b'Z'), (b'_', b'_'), (b'a', b'z')]);
+
+/// The ASCII bytes of `NameChar`.
+const NAME_CHAR: u128 = NAME_START | ascii(&[(b'-', b'.'), (b'0', b'9')]);
+
+/// Whether the ASCII byte set `set` holds `byte`. It holds no byte outside ASCII.
+const fn holds(set: u128, byte: u8) -> bool {
+    set.unbounded_shr(byte as u32) & 1 != 0
+}
+
 /// The length of the `Name` at the start of `text`, or zero when no name starts there.
 fn name_len(text: &str) -> usize {
-    let mut chars = text.char_indices();
-    match chars.next() {
-        Some((_, c)) if is_name_start(c) => chars.find(|&(_, c)| !is_name_char(c)).map_or(text.len(), |(at, _)| at),
+    let bytes = text.as_bytes();
+    match bytes.first() {
+        Some(&byte) if holds(NAME_START, byte) => name_rest(
+            text,
+            bytes
+                .iter()
+                .position(|&byte| !holds(NAME_CHAR, byte))
+                .unwrap_or(bytes.len()),
+        ),
+        _ if text.chars().next().is_some_and(is_name_start) => name_rest(text, 0),
         _ => 0,
     }
 }
 
+/// The length of the `Name` at the start of `text`, which starts with a `NameStartChar`. Its
+/// first `ascii` bytes are ASCII `NameChar` bytes, and the byte after them is not one.
+fn name_rest(text: &str, ascii: usize) -> usize {
+    if text.as_bytes().get(ascii).is_none_or(u8::is_ascii) {
+        return ascii;
+    }
+    // A character outside ASCII continues the name or ends it.
+    let rest = from(text, ascii);
+    ascii
+        + rest
+            .char_indices()
+            .find(|&(_, c)| !is_name_char(c))
+            .map_or(rest.len(), |(at, _)| at)
+}
+
 /// The character of the reference whose body, after its `&`, starts `rest`, and the length of the body.
 fn reference(rest: &str) -> Result<(char, usize), ErrorKind> {
+    for (body, c) in [
+        ("quot;", '"'),
+        ("amp;", '&'),
+        ("lt;", '<'),
+        ("gt;", '>'),
+        ("apos;", '\''),
+    ] {
+        if rest.starts_with(body) {
+            return Ok((c, body.len() - 1));
+        }
+    }
     let (radix, digits) = match (rest.strip_prefix("#x"), rest.strip_prefix('#')) {
         (Some(digits), _) => (16, digits),
         (None, Some(digits)) => (10, digits),
@@ -260,9 +329,11 @@ fn reference(rest: &str) -> Result<(char, usize), ErrorKind> {
 }
 
 /// The offset after the whitespace of XML at `at`.
-fn space(text: &str, at: usize) -> usize {
-    let rest = from(text, at);
-    at + rest.len() - rest.trim_start_matches([' ', '\t', '\n', '\r']).len()
+fn space(text: &str, mut at: usize) -> usize {
+    while matches!(text.as_bytes().get(at), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+        at += 1;
+    }
+    at
 }
 
 /// `text[at..]`. Each offset of the reader is at an ASCII byte or at an end of the text, so the slice exists.

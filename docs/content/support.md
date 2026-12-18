@@ -139,10 +139,16 @@ One case took more than 5% longer than lzma-turbo, a tie at +5.29% with one slow
 
 ## XML Reader
 
-The `xml` feature reads and writes one document with its portable reference. It has no SIMD kernel, and its speed is not qualified. [Guide](xml.md)
-The first comparison measured the reference on Xeon and Graviton4 at `9da7bc0`. It took 1.11 to 3.36 times the time of the fastest rival in each of its 132 cells. [Comparison](../../benches/README.md#xml-comparison-at-9da7bc0)
+The `xml` feature reads and writes one document. The reader selects one kernel for each document: AVX-512 BW, AVX2, Neon, SIMD128, or the portable reference.
+The AVX-512 kernel also needs VBMI2, which marks the CPUs that keep their clock with AVX-512. Without `std`, an x86-64 build uses only the kernels of its target features.
+Each kernel gives the tokens, the errors, and the offsets of the portable reference. The writer is portable code. [Guide](xml.md)
+
+The speed is not qualified. On 2026-12-18, the reader took 0.44 to 0.86 times the time of the fastest rival in each of the 24 read cells, at one stack position. [Read comparison](../../benches/README.md#xml-read-kernels-of-c404)
+The cells ran on Xeon and Graviton4, in the shipped and native builds. The writer took 1.11 to 2.39 times the time of its rival in the first comparison. [First comparison](../../benches/README.md#xml-comparison-at-9da7bc0)
 
 | Target | Run evidence |
 | --- | --- |
-| macOS AArch64 | On 2026-12-18, M1 Pro passed the 14 XML tests with and without `std`, also the 1,926 tests of the W3C suite that apply to the reader, and the rewrite of its 555 accepted documents. Each of the 3,078 suite documents ran through the `xml_read` fuzz target with no failure. |
-| WebAssembly | On 2026-12-18, Wasmtime passed 12 XML tests with SIMD128 enabled and disabled. The two tests of the W3C suite read files, so they do not run there. |
+| Linux x86-64 | On 2026-12-18, Xeon 6975P-C passed the 17 XML tests with `std`. Three of them compare the AVX-512 and AVX2 kernels with the portable kernel. |
+| Linux AArch64 | On 2026-12-18, Graviton4 passed the 17 XML tests with `std`. Three of them compare the Neon kernel with the portable kernel. |
+| macOS AArch64 | On 2026-12-18, M1 Pro passed the 17 XML tests with and without `std`, with the Neon kernel. They include the 1,926 tests of the W3C suite that apply to the reader, and the rewrite of its 555 accepted documents. Before the kernels, each of the 3,078 suite documents ran through the `xml_read` fuzz target with no failure. |
+| WebAssembly | On 2026-12-18, Wasmtime passed 14 XML tests with SIMD128 enabled and disabled. With SIMD128, two of them compare the SIMD128 kernel with the portable kernel. The three tests of the W3C suite read files, so they do not run there. |
