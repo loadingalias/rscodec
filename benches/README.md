@@ -4253,6 +4253,26 @@ So the wake did not move the hash off the caller. The probable cause of the gain
 [Graviton4 native](results/c323-zstd-threads-d8fcf28-graviton4-native-screen.csv) ([eight positions](results/c323-zstd-threads-d8fcf28-graviton4-native-near.csv)) ·
 [Xeon shipped](results/c323-zstd-threads-d8fcf28-xeon-shipped-screen.csv) · [Xeon native](results/c323-zstd-threads-d8fcf28-xeon-native-screen.csv)
 
+#### A Spin of 500 µs at `56a59d9`
+
+On 2026-12-18, the same method ran `56a59d9` on branch `blocked/C323`. A thread with no work spun for 500 µs before it slept, in place of 4096 turns.
+Xeon had no cell over 1% in either build. On Graviton4, seven cases lost more than 5% at eight positions, all on 4 threads:
+
+| Build | Cell | Gap |
+| --- | --- | ---: |
+| native | 1 MiB `canada`, level 1 | +11.24% |
+| native | 1 MiB `reymont`, level 3 | +8.25% |
+| native | 1 MiB `osdb`, level 3 | +5.96% |
+| shipped | 1 MiB `osdb`, level 3 | +8.32% |
+| shipped | 1 MiB `canada`, level 1 | +7.27% |
+| shipped | 1 MiB `mozilla`, level 19 | +6.75% |
+| shipped | 1 MiB `reymont`, level 3 | +6.18% |
+
+1 MiB `mr` at level 19 gave +4.58% in the shipped build. On Graviton4, threads that spin longer cost the short frames more than threads that sleep.
+[Graviton4 shipped](results/c323-zstd-threads-56a59d9-graviton4-shipped-screen.csv) ([eight positions](results/c323-zstd-threads-56a59d9-graviton4-shipped-near.csv)) ·
+[Graviton4 native](results/c323-zstd-threads-56a59d9-graviton4-native-screen.csv) ([eight positions](results/c323-zstd-threads-56a59d9-graviton4-native-near.csv)) ·
+[Xeon shipped](results/c323-zstd-threads-56a59d9-xeon-shipped-screen.csv) · [Xeon native](results/c323-zstd-threads-56a59d9-xeon-native-screen.csv)
+
 ## DEFLATE Final Block Checks
 
 Levels 6 and 9 keep a block open within 5,000 bytes of a known end unless the sequence buffer fills.
