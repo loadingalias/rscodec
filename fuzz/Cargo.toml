@@ -16,7 +16,7 @@ json = ["rscodec/json", "dep:serde_json", "dep:cc"]
 # Google's Brotli library is the independent decoder of the Brotli targets.
 brotlic = "=0.8.4"
 libfuzzer-sys = "=0.4.13"
-rscodec = { path = "..", features = ["brotli", "deflate", "xz", "zstd"] }
+rscodec = { path = "..", features = ["brotli", "deflate", "xml", "xz", "zstd"] }
 # Compare correctly rounded floats and check overflow syntax before converting the number.
 serde_json = { optional = true, version = "=1.0.154", features = ["float_roundtrip", "raw_value"] }
 
@@ -67,6 +67,12 @@ bench = false
 [[bin]]
 name = "xz_decode"
 path = "fuzz_targets/xz_decode.rs"
+doc = false
+bench = false
+
+[[bin]]
+name = "xml_read"
+path = "fuzz_targets/xml_read.rs"
 doc = false
 bench = false
 

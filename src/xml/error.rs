@@ -1,0 +1,96 @@
+use core::fmt;
+
+/// The cause of a refusal. A later release can add a kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ErrorKind {
+    /// The grammar of XML 1.0 does not allow the byte at the offset there. A second root element,
+    /// text outside the root, and `]]>` in text are examples.
+    Syntax,
+    /// The input ends before the root element ends. The offset is the length of the input.
+    End,
+    /// The bytes from the offset are not UTF-8. The offset is the `valid_up_to` of
+    /// [`core::str::from_utf8`].
+    Utf8,
+    /// The character at the offset, or the character that the reference at the offset names, is
+    /// outside the `Char` production of XML 1.0: a control character other than tab, line feed, and
+    /// carriage return, or U+FFFE or U+FFFF.
+    Character,
+    /// No name of XML 1.0 starts at the offset.
+    Name,
+    /// The end tag at the offset does not name the open element.
+    EndTag,
+    /// The attribute at the offset has the name of an earlier attribute of its tag.
+    Duplicate,
+    /// The reference at the offset names an entity other than `lt`, `gt`, `amp`, `apos`, and `quot`.
+    /// Without a DTD, no other entity exists.
+    Entity,
+    /// The document has a document type declaration at the offset. The reader reads no DTD, so no
+    /// entity expands and no external resource loads.
+    Doctype,
+    /// The XML declaration names an encoding other than UTF-8 at the offset.
+    Encoding,
+    /// The input passes a limit of [`Limits`](super::Limits). The offset is the first byte past
+    /// the limit.
+    Limit(Limit),
+    /// The scratch has no slot for the element or the attribute at the offset. The recovery is a
+    /// longer scratch: one slot for each open element and for each attribute of one tag.
+    Scratch,
+    /// The buffer of a decode is too short. The offset is the length of the decoded text, and the
+    /// recovery is a buffer of that length.
+    Output,
+    /// The element at the offset holds an element, and the call reads its text.
+    Type,
+}
+
+/// The limit of [`Limits`](super::Limits) that the input passes. A later release can add a limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Limit {
+    /// [`Limits::input_bytes_max`](super::Limits::input_bytes_max).
+    InputBytes,
+    /// [`Limits::depth_max`](super::Limits::depth_max).
+    Depth,
+    /// [`Limits::name_bytes_max`](super::Limits::name_bytes_max).
+    NameBytes,
+    /// [`Limits::attributes_max`](super::Limits::attributes_max).
+    Attributes,
+    /// [`Limits::text_bytes_max`](super::Limits::text_bytes_max).
+    TextBytes,
+}
+
+/// A refusal: its cause and the offset of the cause in the input. It holds no byte of the input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Error {
+    kind: ErrorKind,
+    offset: usize,
+}
+
+impl Error {
+    /// The refusal of `kind` at `offset`. A decoder that refuses a valid document, for example one
+    /// that lacks an element that its type needs, gives its own refusal with it.
+    #[must_use]
+    pub const fn new(kind: ErrorKind, offset: usize) -> Self {
+        Self { kind, offset }
+    }
+
+    /// The cause.
+    #[must_use]
+    pub const fn kind(&self) -> ErrorKind {
+        self.kind
+    }
+
+    /// The byte offset of the cause in the input.
+    #[must_use]
+    pub const fn offset(&self) -> usize {
+        self.offset
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "XML {:?} at byte {}", self.kind, self.offset)
+    }
+}
+
+impl core::error::Error for Error {}

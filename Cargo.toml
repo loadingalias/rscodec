@@ -25,6 +25,8 @@ base64 = []
 brotli = []
 hex = []
 json = []
+# The XML 1.0 reader. It reads no DTD.
+xml = []
 deflate = []
 # Each wrapper enables one rscrypto checksum: CRC-32 for gzip, Adler-32 for zlib.
 gzip = ["deflate", "dep:rscrypto", "rscrypto/crc32"]
@@ -39,7 +41,7 @@ workspace = true
 rscrypto = { version = "0.15.0", default-features = false, optional = true }
 
 [dev-dependencies]
-rscodec = { path = ".", default-features = false, features = ["base64", "brotli", "deflate", "gzip", "hex", "json", "xz", "zlib", "zstd"] }
+rscodec = { path = ".", default-features = false, features = ["base64", "brotli", "deflate", "gzip", "hex", "json", "xml", "xz", "zlib", "zstd"] }
 criterion = { version = "=0.8.2", default-features = false }
 base16ct = "=1.0.0"
 # `simd-unsafe`, a default feature, gives the `Simd` engine.
@@ -103,6 +105,10 @@ required-features = ["base64"]
 [[example]]
 name = "jose_header"
 required-features = ["json"]
+
+[[example]]
+name = "s3_list"
+required-features = ["xml"]
 
 [[example]]
 name = "sparse_index"

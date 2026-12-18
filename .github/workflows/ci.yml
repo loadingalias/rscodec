@@ -152,6 +152,17 @@ jobs:
           done
           sha256sum -c brotli.sha256
 
+      # The XML tests read the W3C XML Conformance Test Suite, which tests/data/README.md fetches.
+      - name: Fetch the XML suite
+        shell: bash
+        working-directory: tests/data
+        run: |
+          set -euo pipefail
+          mkdir -p fetched
+          curl -fsSL -o fetched/xmlts20130923.tar.gz https://www.w3.org/XML/Test/xmlts20130923.tar.gz
+          sha256sum -c xmlconf.sha256
+          tar -xzf fetched/xmlts20130923.tar.gz -C fetched
+
       - name: cargo xtask test
         shell: bash
         run: cargo xtask test

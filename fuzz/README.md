@@ -320,3 +320,21 @@ The portable sequence loop took up to 16 literals more than a corrupt block hold
 
 AddressSanitizer does not check the instructions of the assembly kernels. The targets check the results of a kernel
 against libzstd and against the body.
+
+## XML Reader
+
+The `xml_read` target needs no simdjson. Build it with `--no-default-features`. It has no independent parser until C403
+approves one, so it checks the reader against itself:
+
+1. The token visit and the typed walk give each input the same outcome: the same acceptance, or the same refusal at the same offset.
+2. Each decoded text, attribute value, and CDATA section fits a buffer of its raw length.
+
+Its seeds are the 3,078 documents of the W3C XML Conformance Test Suite, which [`tests/data/README.md`](../tests/data/README.md) fetches.
+From the repository root, replay each seed once:
+
+```sh
+cargo build --locked --release --manifest-path fuzz/Cargo.toml --no-default-features --bin xml_read
+find tests/data/fetched/xmlconf -name '*.xml' -print0 | xargs -0 ./fuzz/target/release/xml_read
+```
+
+On 2026-12-18, each of the 3,078 seeds ran with no failure on the M1 Pro. No campaign has run.

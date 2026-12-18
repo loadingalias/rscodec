@@ -3,7 +3,7 @@
 rscodec 0.1.0 requires Rust 1.101. The tested toolchain is `nightly-2026-11-02`.
 The lib uses no unstable Rust features. Before v1.0, minor releases can change (likely, will change) the API.
 
-`base64`, `brotli`, `deflate`, `hex`, `json`, `xz`, and `zstd` are independent codec features. `gzip` and `zlib` each turn on `deflate`. The default enables only `std`.
+`base64`, `brotli`, `deflate`, `hex`, `json`, `xml`, `xz`, and `zstd` are independent codec features. `gzip` and `zlib` each turn on `deflate`. The default enables only `std`.
 With default features disabled, the library uses only `core`. All codecs use caller-owned storage.
 
 | Target        | Run evidence                                                                                                                                                                                                                                                    |
@@ -136,3 +136,12 @@ The release comparison precedes `96a5749`, which makes the symbol loop two funct
 
 At `008656c`, the release comparison ran 936 cases on Xeon 6975P-C and Graviton4, in the shipped and native builds. rscodec won 631, tied 89, and lost 216.
 One case took more than 5% longer than lzma-turbo, a tie at +5.29% with one slow position. No rscodec row allocated memory after setup. [Full comparison and raw measurements](../../benches/README.md#xz-decoder-release-comparison-at-008656c)
+
+## XML Reader
+
+The `xml` feature reads one document with its portable reference. It has no SIMD kernel, and no comparison has measured its speed. [Guide](xml.md)
+
+| Target | Run evidence |
+| --- | --- |
+| macOS AArch64 | On 2026-12-18, M1 Pro passed the 9 XML tests with and without `std`, also the 1,926 tests of the W3C suite that apply to the reader. Each of the 3,078 suite documents ran through the `xml_read` fuzz target with no failure. |
+| WebAssembly | On 2026-12-18, Wasmtime passed 8 XML tests with SIMD128 enabled and disabled. The W3C test reads files, so it does not run there. |
