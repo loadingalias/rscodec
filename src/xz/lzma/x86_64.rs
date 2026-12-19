@@ -11,8 +11,6 @@ use super::{AFTER_LITERAL, LITERAL_CONTEXT_WORDS, LOOKAHEAD, Length, Model, Rang
 #[repr(C)]
 struct Context {
     reps: [usize; 4],
-    /// The byte before `op`: the literal context.
-    previous: usize,
     /// The address of the window, for the position of a byte. The kernel reads the window through `op`.
     window: usize,
     size: usize,
@@ -338,7 +336,6 @@ pub(super) fn symbols(
     let window = bytes.as_mut_ptr();
     let mut context = Context {
         reps: s.reps,
-        previous: usize::from(s.previous),
         window: window.addr(),
         size,
         offset_base: window.addr().wrapping_sub(s.position_base),
@@ -354,15 +351,16 @@ pub(super) fn symbols(
     };
     let mut ip = data.wrapping_add(range.at);
     let mut op = window.wrapping_add(s.at);
-    let length: usize;
+    let (length, previous): (usize, usize);
     // SAFETY: each symbol starts with at least `LOOKAHEAD` input bytes, and a symbol reads at most that many, so each
     // input read lies in `range.data`. Each symbol starts with room for a byte before `s.end`, and it writes one byte or a
     // copy that fits the room, so each write lies in `bytes`. A probability index lies in its array of the
     // model: the state is below `STATES`, the position is below 16, and each tree index is below the size of its tree.
     // A literal context is below `(lp + 1) << lc`, the count of `literals`. The index of `REVERSED` is a reverse tree
-    // index of at most five bits, below 64. A copy reads from `at - rep0 - 1` only when `rep0 < at`. The byte before a
-    // matched literal lies in the ring, because each repeated distance is below `size`: the asserts check them at
-    // entry, and the kernel keeps a new distance only when it is below `at`.
+    // index of at most five bits, below 64. A copy, and a fill at distance one that reads the byte before `op`, read
+    // from `at - rep0 - 1` only when `rep0 < at`. The byte before a matched literal lies in the ring, because each
+    // repeated distance is below `size`: the asserts check them at entry, and the kernel keeps a new distance only when
+    // it is below `at`.
     unsafe {
         asm!(
             "   .p2align 6",
@@ -381,17 +379,19 @@ pub(super) fn symbols(
             "   ja 90f",
             "   cmp {op}, qword ptr [{ctx} + {op_end}]",
             "   jae 90f",
-            // The probabilities of a literal: its context selects 0x300 of them. `{sym}` gets their address before the
-            // bit of a match, so a wrong prediction of that bit does not wait for it.
+            // The probabilities of a literal: its context, from the byte before `{op}` in `{sym}`, selects 0x300 of
+            // them. `{sym}` gets their address before the bit of a match, so a wrong prediction of that bit does not
+            // wait for it.
             "   mov ecx, dword ptr [{ctx} + {literal}]",
-            "   mov {sym}, {op}",
-            "   sub {sym}, qword ptr [{ctx} + {offset_base}]",
-            "   shl {sym:e}, 8",
-            "   add {sym:e}, dword ptr [{ctx} + {previous}]",
-            "   shl {sym:e}, cl",
-            "   and {sym:e}, ecx",
-            "   lea {sym}, [{sym} + {sym}*2]",
-            "   add {sym}, qword ptr [{ctx} + {literals}]",
+            "   mov {len}, {op}",
+            "   sub {len}, qword ptr [{ctx} + {offset_base}]",
+            "   shl {len:e}, 8",
+            "   add {len:e}, {sym:e}",
+            "   shl {len:e}, cl",
+            "   and {len:e}, ecx",
+            "   lea {len}, [{len} + {len}*2]",
+            "   add {len}, qword ptr [{ctx} + {literals}]",
+            "   mov {sym}, {len}",
             "   mov {base}, qword ptr [{ctx} + {model}]",
             branch!("[{base} + {c0}*2 + {is_match}]", "6f"),
             "   mov {base}, {sym}",
@@ -402,7 +402,6 @@ pub(super) fn symbols(
             "   mov byte ptr [{op}], {sym:l}",
             "   inc {op}",
             "   movzx {sym:e}, {sym:l}",
-            "   mov qword ptr [{ctx} + {previous}], {sym}",
             "   mov rcx, qword ptr [{ctx} + {after_literal}]",
             "   movzx {state:e}, byte ptr [rcx + {state}]",
             "   jmp 2b",
@@ -617,9 +616,8 @@ pub(super) fn symbols(
             "   jae 81f",
             "   mov rcx, {op}",
             "   sub rcx, {p}",
-            "   movzx {len:e}, byte ptr [rcx - 1]",
-            "   mov byte ptr [{op}], {len:l}",
-            "   mov qword ptr [{ctx} + {previous}], {len}",
+            "   movzx {sym:e}, byte ptr [rcx - 1]",
+            "   mov byte ptr [{op}], {sym:l}",
             "   inc {op}",
             "   jmp 2b",
             "81:",
@@ -709,12 +707,12 @@ pub(super) fn symbols(
             "   inc {len}",
             "   jnz 70b",
             "71:",
-            "   mov qword ptr [{ctx} + {previous}], {bnd}",
+            "   mov {sym:e}, {bnd:e}",
             "   jmp 8b",
             // At distance one, the previous byte repeats: eight copies at a time, and a last store that ends at the
             // end of the match.
             "72:",
-            "   mov {bnd}, qword ptr [{ctx} + {previous}]",
+            "   movzx {bnd:e}, byte ptr [{op} - 1]",
             "   cmp {len}, 8",
             "   jb 74f",
             "   mov rcx, 0x0101010101010101",
@@ -727,12 +725,14 @@ pub(super) fn symbols(
             "   jb 73b",
             "   mov qword ptr [{sym}], rcx",
             "   lea {op}, [{sym} + 8]",
+            "   mov {sym:e}, {bnd:e}",
             "   jmp 2b",
             "74:",
             "   mov byte ptr [{op}], {bnd:l}",
             "   inc {op}",
             "   dec {len}",
             "   jnz 74b",
+            "   mov {sym:e}, {bnd:e}",
             "   jmp 2b",
             "90:",
             "   xor {len:e}, {len:e}",
@@ -746,13 +746,12 @@ pub(super) fn symbols(
             ctx = in(reg) &raw mut context,
             p = out(reg) _,
             bnd = out(reg) _,
-            sym = out(reg) _,
+            sym = inout(reg) usize::from(s.previous) => previous,
             base = out(reg) _,
             c0 = out(reg) _,
             c1 = out(reg) _,
             out("rcx") _,
             reps = const offset_of!(Context, reps),
-            previous = const offset_of!(Context, previous),
             window = const offset_of!(Context, window),
             size = const offset_of!(Context, size),
             offset_base = const offset_of!(Context, offset_base),
@@ -791,6 +790,6 @@ pub(super) fn symbols(
     range.at = ip.addr() - data.addr();
     s.at = op.addr() - window.addr();
     s.reps = context.reps;
-    s.previous = context.previous.to_le_bytes()[0];
+    s.previous = previous.to_le_bytes()[0];
     length
 }
