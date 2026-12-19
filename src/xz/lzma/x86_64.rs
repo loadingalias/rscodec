@@ -33,112 +33,119 @@ struct Context {
     length: usize,
 }
 
-/// Normalizes the range: takes the next input byte while the range is below 2^24. Then the bound of `p` in `{bnd}`.
+/// Normalizes the range: takes the next input byte while the range is below 2^24. Then the bound of the probability
+/// in the operand `$p` in `{bnd}`.
 macro_rules! norm {
-    () => {
-        "   cmp {rng:e}, 0x1000000
-            jae 5f
-            movzx {len:e}, byte ptr [{ip}]
-            shl {code:e}, 8
-            or {code:e}, {len:e}
-            shl {rng:e}, 8
-            inc {ip}
-        5:
-            mov {bnd:e}, {rng:e}
-            shr {bnd:e}, 11
-            imul {bnd:e}, {p:e}
-        "
+    ($p:literal) => {
+        concat!(
+            "   cmp {rng:e}, 0x1000000
+                jae 5f
+                movzx {len:e}, byte ptr [{ip}]
+                shl {code:e}, 8
+                or {code:e}, {len:e}
+                shl {rng:e}, 8
+                inc {ip}
+            5:
+                mov {bnd:e}, {rng:e}
+                shr {bnd:e}, 11
+                imul {bnd:e}, {",
+            $p,
+            ":e}\n"
+        )
     };
 }
 
-/// Decodes a bit with the probability `p` without a branch on it. `$also` adds conditional moves on the bit, with the
-/// carry set for a zero. Then `ecx` holds the bit and `{len}` the operand of the moved probability.
+/// Decodes a bit with the probability in the operand `$p` without a branch on it. `$also` adds conditional moves on
+/// the bit, with the carry set for a zero. Then `ecx` holds the bit and `{len}` the operand of the moved probability.
 macro_rules! decide {
-    ($also:literal) => {
+    ($p:literal, $also:expr) => {
         concat!(
             "   xor ecx, ecx\n",
-            norm!(),
+            norm!($p),
             "   sub {rng:e}, {bnd:e}
                 mov {len:e}, {code:e}
                 sub {len:e}, {bnd:e}
                 cmovb {rng:e}, {bnd:e}
                 cmovae {code:e}, {len:e}
-                lea {len:e}, [{p} - 2017]
-                cmovae {len:e}, {p:e}
-            ",
+                lea {len:e}, [{",
+            $p,
+            "} - 2017]\n   cmovae {len:e}, {",
+            $p,
+            ":e}\n",
             $also,
             "   setae cl\n"
         )
     };
 }
 
-/// Stores the moved probability at `$slot` after `decide!`, and shifts the bit into `{sym}`.
+/// Stores the moved probability of the operand `$p` at `$slot` after `decide!`, and shifts the bit into `{sym}`.
 macro_rules! settle {
-    ($slot:literal) => {
+    ($p:literal, $slot:literal) => {
         concat!(
-            "   sar {len:e}, 5
-                sub {p:e}, {len:e}
-                mov word ptr ",
+            "   sar {len:e}, 5\n   sub {",
+            $p,
+            ":e}, {len:e}\n   mov word ptr ",
             $slot,
-            ", {p:x}
-                lea {sym:e}, [rcx + {sym}*2]
-            "
+            ", {",
+            $p,
+            ":x}\n   lea {sym:e}, [rcx + {sym}*2]\n"
         )
     };
 }
 
-/// One bit of a probability tree at `{base}`, most significant first. Both children load before the bit is known.
+/// One bit of a probability tree at `{base}`, most significant first, with its probability in the operand `$p`. Both
+/// children load before the bit is known, and the operand `$next` gets the probability of the next bit.
 macro_rules! tree_bit {
-    () => {
+    ($p:literal, $next:literal) => {
         concat!(
-            "   movzx {c0:e}, word ptr [{base} + {sym}*4]
-                movzx {c1:e}, word ptr [{base} + {sym}*4 + 2]
-            ",
-            decide!("   cmovae {c0:e}, {c1:e}\n"),
-            settle!("[{base} + {sym}*2]"),
-            "   mov {p:e}, {c0:e}\n"
+            "   movzx {",
+            $next,
+            ":e}, word ptr [{base} + {sym}*4]\n   movzx {c1:e}, word ptr [{base} + {sym}*4 + 2]\n",
+            decide!($p, concat!("   cmovae {", $next, ":e}, {c1:e}\n")),
+            settle!($p, "[{base} + {sym}*2]")
         )
     };
 }
 
-/// The last bit of a probability tree.
+/// The last bit of a probability tree, with its probability in the operand `$p`.
 macro_rules! tree_last {
-    () => {
-        concat!(decide!(""), settle!("[{base} + {sym}*2]"))
+    ($p:literal) => {
+        concat!(decide!($p, ""), settle!($p, "[{base} + {sym}*2]"))
     };
 }
-/// A tree of `2^n` probabilities at `{base}`: `{sym}` ends at its symbol plus `2^n`.
+/// A tree of `2^n` probabilities at `{base}`: `{sym}` ends at its symbol plus `2^n`. The probability of each bit
+/// alternates between `{p}` and `{c0}`, so no bit moves it.
 macro_rules! tree {
     (3) => {
         concat!(
             "   mov {sym:e}, 1\n   movzx {p:e}, word ptr [{base} + 2]\n",
-            tree_bit!(),
-            tree_bit!(),
-            tree_last!()
+            tree_bit!("p", "c0"),
+            tree_bit!("c0", "p"),
+            tree_last!("p")
         )
     };
     (6) => {
         concat!(
             "   mov {sym:e}, 1\n   movzx {p:e}, word ptr [{base} + 2]\n",
-            tree_bit!(),
-            tree_bit!(),
-            tree_bit!(),
-            tree_bit!(),
-            tree_bit!(),
-            tree_last!()
+            tree_bit!("p", "c0"),
+            tree_bit!("c0", "p"),
+            tree_bit!("p", "c0"),
+            tree_bit!("c0", "p"),
+            tree_bit!("p", "c0"),
+            tree_last!("c0")
         )
     };
     (8) => {
         concat!(
             "   mov {sym:e}, 1\n   movzx {p:e}, word ptr [{base} + 2]\n",
-            tree_bit!(),
-            tree_bit!(),
-            tree_bit!(),
-            tree_bit!(),
-            tree_bit!(),
-            tree_bit!(),
-            tree_bit!(),
-            tree_last!()
+            tree_bit!("p", "c0"),
+            tree_bit!("c0", "p"),
+            tree_bit!("p", "c0"),
+            tree_bit!("c0", "p"),
+            tree_bit!("p", "c0"),
+            tree_bit!("c0", "p"),
+            tree_bit!("p", "c0"),
+            tree_last!("c0")
         )
     };
 }
@@ -150,7 +157,7 @@ macro_rules! branch {
             "   movzx {p:e}, word ptr ",
             $slot,
             "\n",
-            norm!(),
+            norm!("p"),
             "   cmp {code:e}, {bnd:e}
                 jae ",
             $one,
@@ -186,9 +193,10 @@ macro_rules! update_one {
 /// A bit of the literal after a match while each bit has equaled the bit of the match byte. `{c0}` holds the address of
 /// its probability, which `{p}` holds, and the context holds the match byte with bit 8 set. While the bits stay equal,
 /// the symbol is the match byte shifted right by `$right` and the next address is known before the bit, so its load
-/// starts early. The first bit that differs goes to the tree bit `$tree` with offset zero.
+/// starts early. The first bit that differs goes to the tree bit `$tree` with offset zero, with its probability in the
+/// operand `$q` that the tree bit reads.
 macro_rules! matched_bit {
-    ($right:literal, $left:literal, $tree:literal) => {
+    ($right:literal, $left:literal, $tree:literal, $q:literal) => {
         concat!(
             "   mov {c1:e}, dword ptr [{ctx} + {matched}]
                 mov {len:e}, {c1:e}
@@ -202,9 +210,11 @@ macro_rules! matched_bit {
                 add {c1:e}, {len:e}
                 lea {c1}, [{base} + {c1}*2 + 0x200]
             ",
-            decide!(""),
-            settle!("[{c0}]"),
-            "   movzx {p:e}, word ptr [{base} + {sym}*2]
+            decide!("p", ""),
+            settle!("p", "[{c0}]"),
+            "   movzx {",
+            $q,
+            ":e}, word ptr [{base} + {sym}*2]
                 mov {len:e}, dword ptr [{ctx} + {matched}]
                 shr {len:e}, ",
             $right,
@@ -414,31 +424,31 @@ pub(super) fn symbols(
             "   lea {c0}, [{base} + {len}*2 + 0x202]",
             "   movzx {p:e}, word ptr [{c0}]",
             "   mov {sym:e}, 1",
-            matched_bit!("7", "2", "61f"),
-            matched_bit!("6", "3", "62f"),
-            matched_bit!("5", "4", "63f"),
-            matched_bit!("4", "5", "64f"),
-            matched_bit!("3", "6", "65f"),
-            matched_bit!("2", "7", "66f"),
-            matched_bit!("1", "8", "67f"),
-            decide!(""),
-            settle!("[{c0}]"),
+            matched_bit!("7", "2", "61f", "p"),
+            matched_bit!("6", "3", "62f", "c0"),
+            matched_bit!("5", "4", "63f", "p"),
+            matched_bit!("4", "5", "64f", "c0"),
+            matched_bit!("3", "6", "65f", "p"),
+            matched_bit!("2", "7", "66f", "c0"),
+            matched_bit!("1", "8", "67f", "p"),
+            decide!("p", ""),
+            settle!("p", "[{c0}]"),
             "   jmp 3b",
             // After the first bit that differs from the match byte, the offset is zero: the bits of a plain tree.
             "61:",
-            tree_bit!(),
+            tree_bit!("p", "c0"),
             "62:",
-            tree_bit!(),
+            tree_bit!("c0", "p"),
             "63:",
-            tree_bit!(),
+            tree_bit!("p", "c0"),
             "64:",
-            tree_bit!(),
+            tree_bit!("c0", "p"),
             "65:",
-            tree_bit!(),
+            tree_bit!("p", "c0"),
             "66:",
-            tree_bit!(),
+            tree_bit!("c0", "p"),
             "67:",
-            tree_last!(),
+            tree_last!("p"),
             "   jmp 3b",
             // A match.
             "6:",
@@ -510,11 +520,12 @@ pub(super) fn symbols(
             "   cmp {sym}, qword ptr [{ctx} + {matched}]",
             "   jae 39f",
             "34:",
-            tree_bit!(),
+            tree_bit!("p", "c0"),
+            "   mov {p:e}, {c0:e}",
             "   cmp {sym}, qword ptr [{ctx} + {matched}]",
             "   jb 34b",
             "39:",
-            tree_last!(),
+            tree_last!("p"),
             reversed!(),
             "   mov {p}, qword ptr [{ctx} + {reps}]",
             "   add {p}, {len}",
@@ -577,10 +588,10 @@ pub(super) fn symbols(
             "   shl {sym}, 4",
             "   add qword ptr [{ctx} + {reps}], {sym}",
             "   mov {sym:e}, 1",
-            tree_bit!(),
-            tree_bit!(),
-            tree_bit!(),
-            tree_last!(),
+            tree_bit!("p", "c0"),
+            tree_bit!("c0", "p"),
+            tree_bit!("p", "c0"),
+            tree_last!("c0"),
             reversed!(),
             "   mov {p}, qword ptr [{ctx} + {reps}]",
             "   add {p}, {len}",
