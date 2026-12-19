@@ -3794,6 +3794,29 @@ The host-CPU build is not faster on either host. The Xeon build had AVX-512, AVX
 So a second copy of the present code for a newer x86-64 level gives no gain. The gap to mbrotli on Xeon is in its explicit vector kernels, not in compiler flags.
 The two builds ran in separate processes at one stack position. [Times of both builds](results/c307-brotli-shipped-native.csv)
 
+## XZ Decoder Comparison at `6fb4328`
+
+`benches/qualify.py xz` timed the 936 cases of C303 on Xeon 6975P-C (`c8i.xlarge`) and Graviton4 (`c8g.xlarge`), with the bench on CPU 3.
+Each build timed each case at one stack position, then each case over 1% behind at eight positions. lzma-turbo 0.12.2 was the rival: it was the fastest rival in each case of C303.
+`e9a22dd` has the kernels of C303. At `6fb4328`, each kernel computes the address of the next probability before each branch on a decoded bit:
+the literal before the bit of a match, the next bit of a match before the loop of a copy, the low length tree before the choice, and the align tree before the direct bits.
+A table gives the value of a reverse tree on x86-64. Each copy takes one branch for two bytes.
+
+| Host | Build | One position at `e9a22dd` | One position at `6fb4328` | Eight positions at `6fb4328` |
+| --- | --- | ---: | ---: | ---: |
+| Xeon 6975P-C | shipped | 150 / 0 / 84 | 206 / 0 / 28 | 0 / 10 / 10 |
+| Xeon 6975P-C | native | 146 / 0 / 88 | 195 / 0 / 39 | 0 / 6 / 14 |
+| Graviton4 | shipped | 193 / 0 / 41 | 230 / 0 / 4 | 15 / 1 / 4 |
+| Graviton4 | native | 191 / 0 / 43 | 229 / 0 / 5 | 15 / 1 / 4 |
+
+Each cell gives wins / ties / losses. The eight-position step timed the 20 cases of each host and build that were over 1% on either host.
+On Xeon, 24 cases lose by 0.61% to 1.73%: `mozilla` at 64 KiB and 1 MiB, `sao` at 64 KiB, and repeated 64 KiB streams of `dickens`, `reymont`, and `webster`.
+On Graviton4, 8 cases of `mozilla` lose by 0.07% to 0.48%. C501 stays open.
+[Scores at `e9a22dd`](results/c501-xz-e9a22dd-scores.csv) · [rows](results/c501-xz-6fb4328-rows.csv) and [scores](results/c501-xz-6fb4328-scores.csv) at one position · [rows](results/c501-xz-6fb4328-near-rows.csv) and [scores](results/c501-xz-6fb4328-near-scores.csv) at eight positions
+
+A paired harness linked copies of `src` as separate crates, with lzma-turbo in the same process. Two identical copies gave 0.998 to 1.000 on Graviton4 and on 8 of 9 Xeon cells. `sao` at 64 KiB gave 0.976 on Xeon.
+A merge of the input byte into the low byte of the code, as 7-Zip does, cost Xeon up to 1.3%. The alternation of the tree registers at `71c0b8b` gave Xeon 0.993 to 0.997 on `mozilla`, `osdb`, and `samba`. The eight-position step precedes `71c0b8b`.
+
 ## XZ Decoder Release Comparison at `008656c`
 
 The decoder ran the release method on Xeon 6975P-C and Graviton4, in the shipped build and with `-C target-cpu=native`.
