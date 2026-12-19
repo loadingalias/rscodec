@@ -83,15 +83,6 @@ macro_rules! tree {
             tree_last!()
         )
     };
-    (4) => {
-        concat!(
-            "   mov {sym:w}, #1\n   ldrh {p:w}, [{base}, #2]\n",
-            tree_bit!(),
-            tree_bit!(),
-            tree_bit!(),
-            tree_last!()
-        )
-    };
     (6) => {
         concat!(
             "   mov {sym:w}, #1\n   ldrh {p:w}, [{base}, #2]\n",
@@ -197,14 +188,16 @@ macro_rules! matched_last {
     };
 }
 
-/// The length of a match, less 2, into `{len}`, from the probabilities of a length at `$at` in the model.
+/// The length of a match, less 2, into `{len}`, from the probabilities of a length at `$at` in the model. `{c0}` gets
+/// the address of the low tree before the choice, so a wrong prediction of the choice does not wait for it.
 macro_rules! length {
     ($choice:literal, $second:literal, $low:literal, $middle:literal, $high:literal, $l1:literal, $l2:literal, $done:literal) => {
         concat!(
-            branch!($choice, concat!($l1, "f")),
-            "   add {base}, {model}, {pos}, lsl #4\n   add {base}, {base}, #",
+            "   add {c0}, {model}, {pos}, lsl #4\n   add {c0}, {c0}, #",
             $low,
             "\n",
+            branch!($choice, concat!($l1, "f")),
+            "   mov {base}, {c0}\n",
             tree!(3),
             "   sub {len}, {sym}, #8\n   b ",
             $done,
@@ -213,9 +206,11 @@ macro_rules! length {
             ":\n",
             update_one!($choice),
             branch!($second, concat!($l2, "f")),
-            "   add {base}, {model}, {pos}, lsl #4\n   add {base}, {base}, #",
+            "   add {base}, {c0}, #(",
             $middle,
-            "\n",
+            " - ",
+            $low,
+            ")\n",
             tree!(3),
             "   mov {len}, {sym}\n   b ",
             $done,
@@ -319,27 +314,41 @@ pub(super) fn symbols(
     // copy that fits the room, so each write lies in `bytes`. A probability index lies in its array of the
     // model: the state is below `STATES`, the position is below 16, and each tree index is below the size of its tree.
     // A literal context is below `(lp + 1) << lc`, the count of `literals`. A copy reads from `at - rep0 - 1` only
-    // when `rep0 < at`. The byte before a matched literal lies in the ring, because each repeated distance is below
-    // `size`: the asserts check them at entry, and the kernel keeps a new distance only when it is below `at`.
+    // when `rep0 < at`. The byte at the last distance, which each symbol reads, lies in the ring, because each repeated
+    // distance is below `size`: the asserts check them at entry, and the kernel keeps a new distance only when it is
+    // below `at`.
     unsafe {
         asm!(
             "   .p2align 6",
-            // A symbol needs its input and room for a byte.
+            // `{t0}` gets the offset of the position, `{pos}` the position state, and `{c0}` the address of the bit of a
+            // match. A copy computes them before its loop, whose exit a branch can mispredict, and continues at 8.
             "2:",
-            "   cmp {ip}, {ip_end}",
-            "   ccmp {op}, {op_end}, #2, ls",
-            "   b.hs 90f",
             "   sub {t0}, {op}, {offset_base}",
             "   and {pos}, {t0}, {pb}",
             "   add {c0}, {pos}, {state}, lsl #4",
             "   add {c0}, {model}, {c0}, lsl #1",
-            branch!("[{c0}, #{is_match}]", "6f"),
-            // A literal: its context selects 0x300 probabilities.
+            // A symbol needs its input and room for a byte.
+            "8:",
+            "   cmp {ip}, {ip_end}",
+            "   ccmp {op}, {op_end}, #2, ls",
+            "   b.hs 90f",
+            // The probabilities of a literal: its context selects 0x300 of them. They take their address before the bit
+            // of a match, so a wrong prediction of that bit does not wait for it.
             "   add {t0:w}, {previous:w}, {t0:w}, lsl #8",
             "   lsl {t0:w}, {t0:w}, {literal:w}",
             "   and {t0:w}, {t0:w}, {literal:w}",
             "   add {base}, {literals}, {t0}",
             "   add {base}, {base}, {t0}, lsl #1",
+            // The byte at the last distance, which a literal after a match reads, also loads before the bit.
+            "   ldr {t2}, [{frame}, #{window}]",
+            "   sub {t0}, {op}, {t2}",
+            "   cmp {t0}, {rep0}",
+            "   sub {t1}, {op}, {rep0}",
+            "   ldr {t2}, [{frame}, #{size}]",
+            "   add {t2}, {t1}, {t2}",
+            "   csel {t1}, {t1}, {t2}, hi",
+            "   ldurb {c1:w}, [{t1}, #-1]",
+            branch!("[{c0}, #{is_match}]", "6f"),
             "   cmp {state}, #7",
             "   b.hs 40f",
             tree!(8),
@@ -354,15 +363,7 @@ pub(super) fn symbols(
             "   b 2b",
             // A literal after a match takes the probabilities of the byte at the last distance until a bit differs.
             "40:",
-            "   ldr {t2}, [{frame}, #{window}]",
-            "   sub {t0}, {op}, {t2}",
-            "   cmp {t0}, {rep0}",
-            "   sub {t1}, {op}, {rep0}",
-            "   ldr {t2}, [{frame}, #{size}]",
-            "   add {t2}, {t1}, {t2}",
-            "   csel {t1}, {t1}, {t2}, hi",
-            "   ldurb {pos:w}, [{t1}, #-1]",
-            "   orr {pos:w}, {pos:w}, #0x100",
+            "   orr {pos:w}, {c1:w}, #0x100",
             "   lsl {t0:w}, {pos:w}, #1",
             "   and {t0:w}, {t0:w}, #0x100",
             "   add {c0}, {base}, {t0:w}, uxtw #1",
@@ -441,10 +442,14 @@ pub(super) fn symbols(
             reverse!(),
             "   add {rep0}, {rep0}, {t0}",
             "   b 18f",
+            // The align tree and its first probability load before the direct bits, whose last bit a branch can
+            // mispredict.
+            "31:",
+            "   add {base}, {model}, #{align}",
+            "   ldrh {p:w}, [{base}, #2]",
             // After a normalization the range has eight low zero bits, so eight halvings are exact. While the code is
             // below the range, the portable loop then normalizes once in each eight bits and takes the same bits, so
             // the kernel normalizes before each eight. The first eight bits check the range before each bit.
-            "31:",
             "   sub {pos}, {pos}, #4",
             "   mov {c1:w}, #0",
             direct_first!(),
@@ -486,8 +491,11 @@ pub(super) fn symbols(
             "   b.ne 32b",
             "37:",
             "   add {rep0}, {c0}, {c1}, lsl #4",
-            "   add {base}, {model}, #{align}",
-            tree!(4),
+            "   mov {sym:w}, #1",
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_last!(),
             "   rbit {t0:w}, {sym:w}",
             "   lsr {t0:w}, {t0:w}, #28",
             "   add {rep0}, {rep0}, {t0}",
@@ -566,16 +574,28 @@ pub(super) fn symbols(
             "   cmp {len}, {t0}",
             "   b.hi 91f",
             // One byte at a time: a byte load of a recent byte store forwards, and a wider load of narrower stores
-            // waits for them. The previous byte stays in its register.
+            // waits for them. The previous byte stays in its register. One index counts up to zero for the source and
+            // the destination, and the loop takes one branch for two bytes.
             "   cbz {rep0}, 72f",
             "   sub {t1}, {op}, {rep0}",
             "   sub {t1}, {t1}, #1",
+            "   add {t1}, {t1}, {len}",
+            "   add {op}, {op}, {len}",
+            "   neg {len}, {len}",
+            "   sub {t0}, {op}, {offset_base}",
+            "   and {pos}, {t0}, {pb}",
+            "   add {c0}, {pos}, {state}, lsl #4",
+            "   add {c0}, {model}, {c0}, lsl #1",
             "70:",
-            "   ldrb {previous:w}, [{t1}], #1",
-            "   strb {previous:w}, [{op}], #1",
-            "   subs {len}, {len}, #1",
+            "   ldrb {previous:w}, [{t1}, {len}]",
+            "   strb {previous:w}, [{op}, {len}]",
+            "   adds {len}, {len}, #1",
+            "   b.eq 8b",
+            "   ldrb {previous:w}, [{t1}, {len}]",
+            "   strb {previous:w}, [{op}, {len}]",
+            "   adds {len}, {len}, #1",
             "   b.ne 70b",
-            "   b 2b",
+            "   b 8b",
             // At distance one, the previous byte repeats: eight copies at a time, and a last store that ends at the
             // end of the match.
             "72:",

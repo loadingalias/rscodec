@@ -117,15 +117,6 @@ macro_rules! tree {
             tree_last!()
         )
     };
-    (4) => {
-        concat!(
-            "   mov {sym:e}, 1\n   movzx {p:e}, word ptr [{base} + 2]\n",
-            tree_bit!(),
-            tree_bit!(),
-            tree_bit!(),
-            tree_last!()
-        )
-    };
     (6) => {
         concat!(
             "   mov {sym:e}, 1\n   movzx {p:e}, word ptr [{base} + 2]\n",
@@ -229,14 +220,16 @@ macro_rules! matched_bit {
     };
 }
 
-/// The length of a match, less 2, into `{len}`. `{base}` holds the model and `{c1}` the position state.
+/// The length of a match, less 2, into `{len}`. `{base}` holds the model and `{c1}` the position state. `{c0}` gets the
+/// address of the low tree before the choice, so a wrong prediction of the choice does not wait for it.
 macro_rules! length {
     ($choice:literal, $second:literal, $low:literal, $middle:literal, $high:literal, $l1:literal, $l2:literal, $done:literal) => {
         concat!(
-            branch!($choice, concat!($l1, "f")),
-            "   mov ecx, {c1:e}\n   shl ecx, 4\n   lea {base}, [{base} + rcx + ",
+            "   mov {c0:e}, {c1:e}\n   shl {c0:e}, 4\n   lea {c0}, [{base} + {c0} + ",
             $low,
             "]\n",
+            branch!($choice, concat!($l1, "f")),
+            "   mov {base}, {c0}\n",
             tree!(3),
             "   lea {len}, [{sym} - 8]\n   jmp ",
             $done,
@@ -245,8 +238,10 @@ macro_rules! length {
             ":\n",
             update_one!($choice),
             branch!($second, concat!($l2, "f")),
-            "   mov ecx, {c1:e}\n   shl ecx, 4\n   lea {base}, [{base} + rcx + ",
+            "   lea {base}, [{c0} + ",
             $middle,
+            " - ",
+            $low,
             "]\n",
             tree!(3),
             "   mov {len}, {sym}\n   jmp ",
@@ -266,15 +261,24 @@ macro_rules! length {
     };
 }
 
-/// Reverses the bits of `{sym}` below its leading one into `{len}`: the first bit of a reverse tree is its lowest.
+/// The bits of each index of a tree below its leading one, in reverse order: the value of a reverse tree, whose first
+/// bit is its lowest. A reverse tree of the kernel has at most five bits.
+static REVERSED: [u8; 64] = {
+    let mut table = [0; 64];
+    let mut index = 2_usize;
+    while index < 64 {
+        let bits = index.ilog2();
+        table[index] = ((index - (1 << bits)).reverse_bits() >> (usize::BITS - bits)).to_le_bytes()[0];
+        index += 1;
+    }
+    table
+};
+
+/// The value of the reverse tree whose index is in `{sym}`, into `{len}`.
 macro_rules! reversed {
     () => {
-        "   xor {len:e}, {len:e}
-        38:
-            shr {sym:e}, 1
-            adc {len:e}, {len:e}
-            cmp {sym:e}, 1
-            jne 38b
+        "   lea rcx, [rip + {reversed}]
+            movzx {len:e}, byte ptr [rcx + {sym}]
         "
     };
 }
@@ -345,38 +349,42 @@ pub(super) fn symbols(
     // input read lies in `range.data`. Each symbol starts with room for a byte before `s.end`, and it writes one byte or a
     // copy that fits the room, so each write lies in `bytes`. A probability index lies in its array of the
     // model: the state is below `STATES`, the position is below 16, and each tree index is below the size of its tree.
-    // A literal context is below `(lp + 1) << lc`, the count of `literals`. A copy reads from `at - rep0 - 1` only
-    // when `rep0 < at`. The byte before a matched literal lies in the ring, because each repeated distance is below
-    // `size`: the asserts check them at entry, and the kernel keeps a new distance only when it is below `at`.
+    // A literal context is below `(lp + 1) << lc`, the count of `literals`. The index of `REVERSED` is a reverse tree
+    // index of at most five bits, below 64. A copy reads from `at - rep0 - 1` only when `rep0 < at`. The byte before a
+    // matched literal lies in the ring, because each repeated distance is below `size`: the asserts check them at
+    // entry, and the kernel keeps a new distance only when it is below `at`.
     unsafe {
         asm!(
             "   .p2align 6",
-            // A symbol needs its input and room for a byte. `{c1}` gets the position state, and `{c0}`
-            // its index with the state.
+            // `{c1}` gets the position state, and `{c0}` its index with the state. A copy computes both before its loop,
+            // whose exit a branch can mispredict, and continues at 8.
             "2:",
-            "   cmp {ip}, qword ptr [{ctx} + {ip_end}]",
-            "   ja 90f",
-            "   cmp {op}, qword ptr [{ctx} + {op_end}]",
-            "   jae 90f",
             "   mov {c1}, {op}",
             "   sub {c1}, qword ptr [{ctx} + {offset_base}]",
             "   and {c1}, qword ptr [{ctx} + {pb}]",
             "   mov {c0}, {state}",
             "   shl {c0}, 4",
             "   add {c0}, {c1}",
+            // A symbol needs its input and room for a byte.
+            "8:",
+            "   cmp {ip}, qword ptr [{ctx} + {ip_end}]",
+            "   ja 90f",
+            "   cmp {op}, qword ptr [{ctx} + {op_end}]",
+            "   jae 90f",
+            // The probabilities of a literal: its context selects 0x300 of them. `{sym}` gets their address before the
+            // bit of a match, so a wrong prediction of that bit does not wait for it.
+            "   mov ecx, dword ptr [{ctx} + {literal}]",
+            "   mov {sym}, {op}",
+            "   sub {sym}, qword ptr [{ctx} + {offset_base}]",
+            "   shl {sym:e}, 8",
+            "   add {sym:e}, dword ptr [{ctx} + {previous}]",
+            "   shl {sym:e}, cl",
+            "   and {sym:e}, ecx",
+            "   lea {sym}, [{sym} + {sym}*2]",
+            "   add {sym}, qword ptr [{ctx} + {literals}]",
             "   mov {base}, qword ptr [{ctx} + {model}]",
             branch!("[{base} + {c0}*2 + {is_match}]", "6f"),
-            // A literal: its context selects 0x300 probabilities.
-            "   mov ecx, dword ptr [{ctx} + {literal}]",
-            "   mov {len}, {op}",
-            "   sub {len}, qword ptr [{ctx} + {offset_base}]",
-            "   shl {len:e}, 8",
-            "   add {len:e}, dword ptr [{ctx} + {previous}]",
-            "   shl {len:e}, cl",
-            "   and {len:e}, ecx",
-            "   lea {len}, [{len} + {len}*2]",
-            "   mov {base}, qword ptr [{ctx} + {literals}]",
-            "   add {base}, {len}",
+            "   mov {base}, {sym}",
             "   cmp {state}, 7",
             "   jae 40f",
             tree!(8),
@@ -466,6 +474,8 @@ pub(super) fn symbols(
             "   mov {base}, qword ptr [{ctx} + {model}]",
             "   lea {base}, [{base} + rcx + {slot}]",
             tree!(6),
+            // `{c1}` keeps the model for the trees after the slot, and it loads before the branches on the slot.
+            "   mov {c1}, qword ptr [{ctx} + {model}]",
             "   lea {len}, [{sym} - 64]",
             "   mov qword ptr [{ctx} + {reps}], {len}",
             "   mov {p}, {len}",
@@ -479,20 +489,30 @@ pub(super) fn symbols(
             "   or {p:e}, 2",
             "   shl {p:e}, cl",
             "   mov qword ptr [{ctx} + {reps}], {p}",
+            // The reverse tree of a slot below 14 and its first probability load before the branch to the direct bits.
+            // A slot of the direct bits loads from the model instead, so each load lies in the model.
+            "   mov {c0}, {p}",
+            "   sub {c0}, {len}",
+            "   lea {c0}, [{c1} + {c0}*2 + {special}]",
             "   cmp {len}, 14",
+            "   cmovae {c0}, {c1}",
+            "   movzx {sym:e}, word ptr [{c0} + 2]",
             "   jae 31f",
-            "   sub {p}, {len}",
-            "   mov {base}, qword ptr [{ctx} + {model}]",
-            "   lea {base}, [{base} + {p}*2 + {special}]",
-            "   mov qword ptr [{ctx} + {matched}], rcx",
+            "   mov {base}, {c0}",
+            // The bits before the last end when the index reaches `1 << (count - 1)`. The exit of the loop then waits
+            // only on the index, not on a counter in memory.
+            "   mov {bnd:e}, 1",
+            "   shl {bnd:e}, cl",
+            "   shr {bnd:e}, 1",
+            "   mov qword ptr [{ctx} + {matched}], {bnd}",
+            "   mov {p:e}, {sym:e}",
             "   mov {sym:e}, 1",
-            "   movzx {p:e}, word ptr [{base} + 2]",
-            "   dec qword ptr [{ctx} + {matched}]",
-            "   jz 39f",
+            "   cmp {sym}, qword ptr [{ctx} + {matched}]",
+            "   jae 39f",
             "34:",
             tree_bit!(),
-            "   dec qword ptr [{ctx} + {matched}]",
-            "   jnz 34b",
+            "   cmp {sym}, qword ptr [{ctx} + {matched}]",
+            "   jb 34b",
             "39:",
             tree_last!(),
             reversed!(),
@@ -500,10 +520,14 @@ pub(super) fn symbols(
             "   add {p}, {len}",
             "   mov qword ptr [{ctx} + {reps}], {p}",
             "   jmp 35f",
+            // The align tree and its first probability load before the direct bits, whose last bit a branch can
+            // mispredict.
+            "31:",
+            "   lea {base}, [{c1} + {align}]",
+            "   movzx {p:e}, word ptr [{base} + 2]",
             // After a normalization the range has eight low zero bits, so eight halvings are exact. While the code is
             // below the range, the portable loop then normalizes once in each eight bits and takes the same bits, so
             // the kernel normalizes before each eight. The first eight bits check the range before each bit.
-            "31:",
             "   sub ecx, 4",
             "   xor {sym:e}, {sym:e}",
             direct_first!(),
@@ -552,9 +576,11 @@ pub(super) fn symbols(
             "37:",
             "   shl {sym}, 4",
             "   add qword ptr [{ctx} + {reps}], {sym}",
-            "   mov {base}, qword ptr [{ctx} + {model}]",
-            "   add {base}, {align}",
-            tree!(4),
+            "   mov {sym:e}, 1",
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_last!(),
             reversed!(),
             "   mov {p}, qword ptr [{ctx} + {reps}]",
             "   add {p}, {len}",
@@ -647,8 +673,8 @@ pub(super) fn symbols(
             "   cmp {len}, rcx",
             "   ja 91f",
             // One byte at a time: a byte load of a recent byte store forwards, and a wider load of narrower stores
-            // waits for them.
-            // One index counts up to zero for both the source and the destination.
+            // waits for them. One index counts up to zero for both the source and the destination, and the loop takes
+            // one branch for two bytes.
             "   test {p}, {p}",
             "   jz 72f",
             "   mov rcx, {op}",
@@ -656,13 +682,24 @@ pub(super) fn symbols(
             "   lea rcx, [rcx + {len} - 1]",
             "   add {op}, {len}",
             "   neg {len}",
+            "   mov {c1}, {op}",
+            "   sub {c1}, qword ptr [{ctx} + {offset_base}]",
+            "   and {c1}, qword ptr [{ctx} + {pb}]",
+            "   mov {c0}, {state}",
+            "   shl {c0}, 4",
+            "   add {c0}, {c1}",
             "70:",
             "   movzx {bnd:e}, byte ptr [rcx + {len}]",
             "   mov byte ptr [{op} + {len}], {bnd:l}",
             "   inc {len}",
+            "   jz 71f",
+            "   movzx {bnd:e}, byte ptr [rcx + {len}]",
+            "   mov byte ptr [{op} + {len}], {bnd:l}",
+            "   inc {len}",
             "   jnz 70b",
+            "71:",
             "   mov qword ptr [{ctx} + {previous}], {bnd}",
-            "   jmp 2b",
+            "   jmp 8b",
             // At distance one, the previous byte repeats: eight copies at a time, and a last store that ends at the
             // end of the match.
             "72:",
@@ -736,6 +773,7 @@ pub(super) fn symbols(
             rep_low = const offset_of!(Model, rep_length) + offset_of!(Length, low),
             rep_middle = const offset_of!(Model, rep_length) + offset_of!(Length, middle),
             rep_high = const offset_of!(Model, rep_length) + offset_of!(Length, high),
+            reversed = sym REVERSED,
             options(nostack),
         );
     }
