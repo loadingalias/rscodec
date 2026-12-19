@@ -55,6 +55,11 @@ pub(super) const TEXT: [u8; 16] = by_low_nibble(b"<&]");
 pub(super) const VALUE: [u8; 16] = by_low_nibble(b"<&\"'\t\n\r");
 /// The control bytes of the `Char` production.
 pub(super) const ALLOWED: [u8; 16] = by_low_nibble(b"\t\n\r");
+/// The bytes other than control bytes that the writer escapes or checks in text: the lead byte 0xef of
+/// U+FFFE and U+FFFF, and carriage return, which a reader would change.
+pub(super) const ESCAPE_TEXT: [u8; 16] = by_low_nibble(b"<&>\r\xef");
+/// The bytes that the writer escapes or checks in an attribute value.
+pub(super) const ESCAPE_VALUE: [u8; 16] = by_low_nibble(b"<&>\"\t\n\r\xef");
 
 // An ASCII `NameChar` is a byte whose two entries share a bit. Bit 0: `A` to `O` and `a` to `o`. Bit 1:
 // `0` to `:`, `P` to `Z`, and `p` to `z`. Bit 2: `-` and `.`. Bit 3: `_`.
@@ -71,6 +76,10 @@ const _: () = {
         assert!((TEXT[low] == byte || byte == b'\r') == Class::Text.has(byte));
         assert!((VALUE[low] == byte) == Class::Value.has(byte));
         assert!((byte < 0x20 && ALLOWED[low] != byte) == (byte < 0x20 && !matches!(byte, b'\t' | b'\n' | b'\r')));
+        let control = byte < 0x20;
+        let text = ESCAPE_TEXT[low] == byte || control && ALLOWED[low] != byte;
+        assert!(text == super::write::special::<false>(byte));
+        assert!((ESCAPE_VALUE[low] == byte || control) == super::write::special::<true>(byte));
         if byte == u8::MAX {
             break;
         }

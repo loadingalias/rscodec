@@ -115,3 +115,62 @@ pub(super) fn suspect_avx512(bytes: &[u8]) -> usize {
     }
     64 * blocks.len()
 }
+
+/// The bytes of a block of 16 that the writer escapes, refuses, or checks, one bit each. Text has `<`, `&`, `>`,
+/// the byte 0xef, and each control byte other than tab and line feed. A value also has `"`, tab, and line feed.
+#[inline(always)]
+#[expect(unsafe_code, reason = "each x86_64 CPU has SSE2, the feature of `scan`")]
+pub(super) fn specials<const VALUE: bool>(block: &[u8; 16]) -> u64 {
+    // SAFETY: as above.
+    unsafe { scan::<VALUE>(block) }
+}
+
+#[inline(always)]
+/// # Safety
+/// The CPU must support SSE2.
+#[target_feature(enable = "sse2")]
+fn scan<const VALUE: bool>(block: &[u8; 16]) -> u64 {
+    let bytes = load16::<0, 16>(block);
+    let equal = |byte: u8| _mm_cmpeq_epi8(bytes, _mm_set1_epi8(byte.cast_signed()));
+    let control = _mm_cmpeq_epi8(_mm_min_epu8(bytes, _mm_set1_epi8(0x1f)), bytes);
+    let marks = _mm_or_si128(
+        _mm_or_si128(equal(b'<'), equal(b'&')),
+        _mm_or_si128(equal(b'>'), equal(0xef)),
+    );
+    let found = if VALUE {
+        _mm_or_si128(_mm_or_si128(marks, equal(b'"')), control)
+    } else {
+        _mm_or_si128(
+            marks,
+            _mm_andnot_si128(_mm_or_si128(equal(b'\t'), equal(b'\n')), control),
+        )
+    };
+    u64::from(_mm_movemask_epi8(found).cast_unsigned())
+}
+
+/// Whether each byte of the words `low` and `high` is an ASCII `NameChar`.
+#[inline(always)]
+#[expect(unsafe_code, reason = "each x86_64 CPU has SSE2, the feature of `name_scan`")]
+pub(super) fn name_chars(low: u64, high: u64) -> bool {
+    // SAFETY: as above.
+    unsafe { name_scan(_mm_set_epi64x(high.cast_signed(), low.cast_signed())) }
+}
+
+#[inline(always)]
+/// # Safety
+/// The CPU must support SSE2.
+#[target_feature(enable = "sse2")]
+fn name_scan(bytes: __m128i) -> bool {
+    // SSE2 has no byte shuffle, so each range of `NameChar` is two unsigned comparisons.
+    let set = |byte: u8| _mm_set1_epi8(byte.cast_signed());
+    let within = |bytes: __m128i, first: u8, last: u8| {
+        _mm_and_si128(
+            _mm_cmpeq_epi8(_mm_max_epu8(bytes, set(first)), bytes),
+            _mm_cmpeq_epi8(_mm_min_epu8(bytes, set(last)), bytes),
+        )
+    };
+    let letters = within(_mm_or_si128(bytes, set(0x20)), b'a', b'z');
+    let marks = _mm_or_si128(within(bytes, b'-', b'.'), _mm_cmpeq_epi8(bytes, set(b'_')));
+    let names = _mm_or_si128(_mm_or_si128(letters, within(bytes, b'0', b':')), marks);
+    _mm_movemask_epi8(names) == 0xffff
+}

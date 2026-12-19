@@ -2,7 +2,7 @@
 
 The `xml` feature reads one XML 1.0 (Fifth Edition) document in UTF-8 from a slice, and writes one into a slice. It allocates nothing.
 It checks each well-formedness constraint that applies without a DTD, and it refuses a DTD. So no entity expands and no external resource loads.
-The reader and the writer are in the source checkout. The reader selects a SIMD kernel for each document, and each kernel gives the same tokens, errors, and offsets.
+The reader and the writer are in the source checkout. Both scan with SIMD instructions where the target has them, and each path gives the same output, errors, and offsets.
 The speed of the reader and the writer is not qualified yet. [Support](support.md#xml-reader)
 
 ## Read a Document
@@ -76,7 +76,7 @@ fn main() -> Result<(), xml::Error> {
 }
 ```
 
-The writer escapes `<`, `&`, and `>` in text, and also `"`, tab, line feed, and carriage return in values. So the reader gives each text and value back.
+The writer escapes `<`, `&`, `>`, and carriage return in text and in values, and also `"`, tab, and line feed in values. So the reader gives each text and value back.
 It refuses a bad name, a character outside XML 1.0, a repeated attribute, and content in the wrong place.
 An element reserves room for its end tag. A short output gives `ErrorKind::Full`. A failed element restores the length from before it.
 The [tests](../../tests/xml.rs) write this body, a `DeleteObjects` body of 1,000 keys, and an Azure `Put Block List` body of 50,000 IDs, and read each back.

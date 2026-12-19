@@ -1,6 +1,6 @@
 use core::arch::wasm32::*;
 
-use super::kernel::{ALLOWED, Masks, NAME_HIGH, NAME_LOW, TEXT, VALUE};
+use super::kernel::{ALLOWED, ESCAPE_TEXT, ESCAPE_VALUE, Masks, NAME_HIGH, NAME_LOW, TEXT, VALUE};
 use crate::vector::wasm32::load16;
 
 #[inline(never)]
@@ -64,4 +64,35 @@ pub(super) fn suspect(bytes: &[u8]) -> usize {
         }
     }
     64 * blocks.len()
+}
+
+/// The bytes of a block of 16 that the writer escapes, refuses, or checks, one bit each. Text has `<`, `&`, `>`,
+/// the byte 0xef, and each control byte other than tab and line feed. A value also has `"`, tab, and line feed.
+#[inline(always)]
+pub(super) fn specials<const VALUE: bool>(block: &[u8; 16]) -> u64 {
+    let bytes = load16::<0, 16>(block);
+    let nibbles = v128_and(bytes, u8x16_splat(0x0f));
+    let control = u8x16_lt(bytes, u8x16_splat(0x20));
+    let found = if VALUE {
+        v128_or(
+            u8x16_eq(u8x16_swizzle(load16::<0, 16>(&ESCAPE_VALUE), nibbles), bytes),
+            control,
+        )
+    } else {
+        let allowed = u8x16_eq(u8x16_swizzle(load16::<0, 16>(&ALLOWED), nibbles), bytes);
+        v128_or(
+            u8x16_eq(u8x16_swizzle(load16::<0, 16>(&ESCAPE_TEXT), nibbles), bytes),
+            v128_andnot(control, allowed),
+        )
+    };
+    u64::from(u8x16_bitmask(found))
+}
+
+/// Whether each byte of the words `low` and `high` is an ASCII `NameChar`.
+#[inline(always)]
+pub(super) fn name_chars(low: u64, high: u64) -> bool {
+    let bytes = u64x2(low, high);
+    let low = u8x16_swizzle(load16::<0, 16>(&NAME_LOW), v128_and(bytes, u8x16_splat(0x0f)));
+    let high = u8x16_swizzle(load16::<0, 16>(&NAME_HIGH), u8x16_shr(bytes, 4));
+    u8x16_all_true(v128_and(low, high))
 }

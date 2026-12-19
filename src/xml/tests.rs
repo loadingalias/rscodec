@@ -157,3 +157,110 @@ fn each_kernel_gives_the_outcome_of_the_portable_kernel_on_the_w3c_suite() {
         check(&kernels, input);
     }
 }
+
+/// The output of the portable writer for `text`: each character that a reader would change goes as its
+/// reference. A character outside `Char` refuses at the length of the output before it.
+fn escaped(text: &str, value: bool, before: usize) -> Result<String, (super::ErrorKind, usize)> {
+    let mut out = String::new();
+    for c in text.chars() {
+        match c {
+            '<' => out.push_str("&lt;"),
+            '&' => out.push_str("&amp;"),
+            '>' => out.push_str("&gt;"),
+            '\r' => out.push_str("&#13;"),
+            '"' if value => out.push_str("&quot;"),
+            '\t' if value => out.push_str("&#9;"),
+            '\n' if value => out.push_str("&#10;"),
+            c if super::is_char(c) => out.push(c),
+            _ => return Err((super::ErrorKind::Character, before + out.len())),
+        }
+    }
+    Ok(out)
+}
+
+/// Checks that the writer gives the output of the portable writer for `text`, as text and as a value.
+fn check_text(text: &str) {
+    let mut out = vec![0; 8 * text.len() + 16];
+    for value in [false, true] {
+        let written = super::write(&mut out, |doc| {
+            doc.element("a", |a| if value { a.attribute("v", text) } else { a.text(text) })
+        });
+        let expected = if value {
+            escaped(text, true, 6).map(|text| format!("<a v=\"{text}\"/>"))
+        } else {
+            escaped(text, false, 3).map(|text| format!("<a>{text}</a>"))
+        };
+        let written = written
+            .map(|len| String::from_utf8_lossy(&out[..len]).into_owned())
+            .map_err(|error| (error.kind(), error.offset()));
+        assert_eq!(written, expected, "{text:?} as a value: {value}");
+    }
+}
+
+/// The scan of the writer finds each byte to escape or check at each position of a block of 16, also in the
+/// last block, which overlaps the block before it, and in text shorter than a block.
+#[test]
+fn the_writer_escapes_each_byte_at_each_position_as_the_portable_writer_does() {
+    const CHARS: [char; 14] = [
+        '<', '&', '>', '"', '\t', '\n', '\r', '\u{1}', '\u{1f}', '\u{f000}', '\u{fffd}', '\u{fffe}', '\u{ffff}', 'é',
+    ];
+    for len in 0..48 {
+        check_text(&"x".repeat(len));
+        for at in 0..len {
+            for c in CHARS {
+                let text: String = (0..len).map(|index| if index == at { c } else { 'x' }).collect();
+                check_text(&text);
+            }
+        }
+    }
+    let mut state: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut random = |below: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        usize::try_from(state % below as u64).unwrap_or_default()
+    };
+    for _ in 0..2000 {
+        let len = random(80);
+        let text: String = (0..len)
+            .map(|_| {
+                if random(4) == 0 {
+                    CHARS[random(CHARS.len())]
+                } else {
+                    'y'
+                }
+            })
+            .collect();
+        check_text(&text);
+    }
+}
+
+/// The name check of the writer gives the outcome of the `Name` production for each byte at each position of
+/// names of each length to 40, in blocks of 16 and in the last block.
+#[test]
+fn the_writer_checks_each_name_as_the_name_production_does() {
+    let chars = (0..128_u8)
+        .map(char::from)
+        .chain(['é', '·', '×', '\u{300}', '\u{203f}', '\u{37e}']);
+    let mut out = [0; 256];
+    for c in chars {
+        for len in 1..=40 {
+            for at in 0..len {
+                let name: String = (0..len).map(|index| if index == at { c } else { 'a' }).collect();
+                let mut each = name.chars();
+                let valid = each.next().is_some_and(super::is_name_start) && each.all(super::is_name_char);
+                let written = super::write(&mut out, |doc| doc.element(&name, |_| Ok(())));
+                let expected = if valid {
+                    Ok(name.len() + 3)
+                } else {
+                    Err((super::ErrorKind::Name, 0))
+                };
+                assert_eq!(
+                    written.map_err(|error| (error.kind(), error.offset())),
+                    expected,
+                    "{name:?}"
+                );
+            }
+        }
+    }
+}

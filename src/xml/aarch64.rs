@@ -1,6 +1,6 @@
 use core::arch::aarch64::*;
 
-use super::kernel::{ALLOWED, Masks, NAME_HIGH, NAME_LOW, TEXT, VALUE};
+use super::kernel::{ALLOWED, ESCAPE_TEXT, ESCAPE_VALUE, Masks, NAME_HIGH, NAME_LOW, TEXT, VALUE};
 use crate::vector::aarch64::{load16, table64};
 
 #[inline(never)]
@@ -71,4 +71,59 @@ pub(super) fn suspect(bytes: &[u8]) -> usize {
         }
     }
     64 * blocks.len()
+}
+
+/// The bytes of a block of 16 that the writer escapes, refuses, or checks, four bits each. Text has `<`, `&`, `>`,
+/// the byte 0xef, and each control byte other than tab and line feed. A value also has `"`, tab, and line feed.
+#[cfg(target_feature = "neon")]
+#[inline(always)]
+#[expect(unsafe_code, reason = "the build has Neon, the feature of `scan`")]
+pub(super) fn specials<const VALUE: bool>(block: &[u8; 16]) -> u64 {
+    // SAFETY: as above.
+    unsafe { scan::<VALUE>(block) }
+}
+
+#[cfg(target_feature = "neon")]
+#[inline(always)]
+/// # Safety
+/// The CPU must support Neon.
+#[target_feature(enable = "neon")]
+fn scan<const VALUE: bool>(block: &[u8; 16]) -> u64 {
+    let bytes = load16::<0, 16>(block);
+    let nibbles = vandq_u8(bytes, vdupq_n_u8(0x0f));
+    let control = vcltq_u8(bytes, vdupq_n_u8(0x20));
+    let found = if VALUE {
+        vorrq_u8(
+            vceqq_u8(vqtbl1q_u8(load16::<0, 16>(&ESCAPE_VALUE), nibbles), bytes),
+            control,
+        )
+    } else {
+        let allowed = vceqq_u8(vqtbl1q_u8(load16::<0, 16>(&ALLOWED), nibbles), bytes);
+        vorrq_u8(
+            vceqq_u8(vqtbl1q_u8(load16::<0, 16>(&ESCAPE_TEXT), nibbles), bytes),
+            vbicq_u8(control, allowed),
+        )
+    };
+    // Four bits for each byte: the narrowing shift keeps the middle byte of each 16-bit lane.
+    vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(vreinterpretq_u16_u8(found))))
+}
+
+/// Whether each byte of the words `low` and `high` is an ASCII `NameChar`.
+#[cfg(target_feature = "neon")]
+#[inline(always)]
+#[expect(unsafe_code, reason = "the build has Neon, the feature of `name_scan`")]
+pub(super) fn name_chars(low: u64, high: u64) -> bool {
+    // SAFETY: as above.
+    unsafe { name_scan(vreinterpretq_u8_u64(vcombine_u64(vcreate_u64(low), vcreate_u64(high)))) }
+}
+
+#[cfg(target_feature = "neon")]
+#[inline(always)]
+/// # Safety
+/// The CPU must support Neon.
+#[target_feature(enable = "neon")]
+fn name_scan(bytes: uint8x16_t) -> bool {
+    let low = vqtbl1q_u8(load16::<0, 16>(&NAME_LOW), vandq_u8(bytes, vdupq_n_u8(0x0f)));
+    let high = vqtbl1q_u8(load16::<0, 16>(&NAME_HIGH), vshrq_n_u8::<4>(bytes));
+    vminvq_u8(vtstq_u8(low, high)) == 0xff
 }

@@ -1,4 +1,40 @@
-use super::{Error, ErrorKind, is_char, name_len};
+use super::{Error, ErrorKind, NAME_START, holds, name_len, part};
+
+cfg_select! {
+    target_arch = "x86_64" => {
+        use super::x86::{name_chars, specials};
+        const BITS: u32 = 1;
+    }
+    all(target_arch = "aarch64", target_feature = "neon") => {
+        use super::aarch64::{name_chars, specials};
+        const BITS: u32 = 4;
+    }
+    all(target_arch = "wasm32", target_feature = "simd128") => {
+        use super::wasm32::{name_chars, specials};
+        const BITS: u32 = 1;
+    }
+    _ => {
+        use super::NAME_CHAR;
+
+        const BITS: u32 = 1;
+
+        #[inline(always)]
+        fn specials<const VALUE: bool>(block: &[u8; 16]) -> u64 {
+            block
+                .iter()
+                .enumerate()
+                .fold(0, |mask, (at, &byte)| mask | u64::from(special::<VALUE>(byte)) << at)
+        }
+
+        #[inline(always)]
+        fn name_chars(low: u64, high: u64) -> bool {
+            [low, high]
+                .iter()
+                .flat_map(|word| word.to_le_bytes())
+                .all(|byte| holds(NAME_CHAR, byte))
+        }
+    }
+}
 
 /// Writes one compact document and returns its byte length. Use only the returned prefix.
 /// A failed write can leave bytes in the output buffer after the returned length.
@@ -89,7 +125,9 @@ impl Writer<'_> {
             if self.tag.take().is_some() {
                 self.put("/>")
             } else {
-                ["</", name, ">"].into_iter().try_for_each(|part| self.put(part))
+                self.put("</")?;
+                self.put(name)?;
+                self.put(">")
             }
         });
         if written.is_err() {
@@ -116,8 +154,10 @@ impl Writer<'_> {
         if written.windows(name.len() + 3).any(found) {
             return Err(Error::new(ErrorKind::Duplicate, self.len));
         }
-        [" ", name, "=\""].into_iter().try_for_each(|part| self.put(part))?;
-        self.escape(value, true)?;
+        self.put(" ")?;
+        self.put(name)?;
+        self.put("=\"")?;
+        self.escape::<true>(value)?;
         self.put("\"")
     }
 
@@ -131,7 +171,7 @@ impl Writer<'_> {
             return Err(Error::new(ErrorKind::Type, self.len));
         }
         self.open()?;
-        self.escape(text, false)
+        self.escape::<false>(text)
     }
 
     /// Writes the decimal digits of `value` as character data.
@@ -163,47 +203,162 @@ impl Writer<'_> {
         }
     }
 
-    fn escape(&mut self, text: &str, value: bool) -> Result<(), Error> {
-        let mut rest = text;
-        while let Some(at) = rest.find(|c: char| {
-            matches!(c, '<' | '&' | '>' | '\r') || value && matches!(c, '"' | '\t' | '\n') || !is_char(c)
-        }) {
-            let (plain, tail) = rest.split_at_checked(at).unwrap_or_default();
-            self.put(plain)?;
-            let mut chars = tail.chars();
-            let escape = match chars.next() {
-                Some('<') => "&lt;",
-                Some('&') => "&amp;",
-                Some('>') => "&gt;",
-                Some('"') => "&quot;",
-                Some('\r') => "&#13;",
-                Some('\t') => "&#9;",
-                Some('\n') => "&#10;",
-                _ => return Err(Error::new(ErrorKind::Character, self.len)),
+    /// Writes `text` with each byte that a reader would change escaped. A `VALUE` is an attribute value.
+    fn escape<const VALUE: bool>(&mut self, text: &str) -> Result<(), Error> {
+        let bytes = text.as_bytes();
+        let (mut start, mut at) = (0, 0);
+        loop {
+            at = next_special::<VALUE>(bytes, at);
+            let Some(&byte) = bytes.get(at) else {
+                return self.put(part(text, start, at));
             };
+            let escape = match byte {
+                b'<' => "&lt;",
+                b'&' => "&amp;",
+                b'>' => "&gt;",
+                b'"' => "&quot;",
+                b'\r' => "&#13;",
+                b'\t' => "&#9;",
+                b'\n' => "&#10;",
+                // A character from U+F000 that is not U+FFFE or U+FFFF.
+                0xef if !matches!(bytes.get(at + 1..at + 3), Some([0xbf, 0xbe | 0xbf])) => {
+                    at += 1;
+                    continue;
+                }
+                _ => {
+                    self.put(part(text, start, at))?;
+                    return Err(Error::new(ErrorKind::Character, self.len));
+                }
+            };
+            self.put(part(text, start, at))?;
             self.put(escape)?;
-            rest = chars.as_str();
+            (start, at) = (at + 1, at + 1);
         }
-        self.put(rest)
     }
 
     /// Appends `text` when it fits before the room of the open end tags.
+    #[inline(always)]
     fn put(&mut self, text: &str) -> Result<(), Error> {
         let end = self.len + text.len();
         let room = self.out.len() - self.reserved.min(self.out.len());
         let out = self.out.get_mut(self.len..end).filter(|_| end <= room);
-        out.ok_or_else(|| Error::new(ErrorKind::Full, self.len))?
-            .copy_from_slice(text.as_bytes());
+        copy(
+            out.ok_or_else(|| Error::new(ErrorKind::Full, self.len))?,
+            text.as_bytes(),
+        );
         self.len = end;
         Ok(())
     }
 }
 
+/// Whether the writer escapes, refuses, or checks `byte` in text, or in an attribute value when `VALUE`: `<`,
+/// `&`, `>`, carriage return, each other control byte, and 0xef, the first byte of U+FFFE and U+FFFF. A value
+/// also has `"`, tab, and line feed. The other bytes of a `&str` are characters of XML.
+pub(super) const fn special<const VALUE: bool>(byte: u8) -> bool {
+    match byte {
+        b'<' | b'&' | b'>' | b'\r' | 0xef => true,
+        b'"' | b'\t' | b'\n' => VALUE,
+        ..0x20 => true,
+        _ => false,
+    }
+}
+
+/// The offset of the first byte of `text` from `at` for which [`special`] holds, or the length of `text`.
+#[inline(always)]
+fn next_special<const VALUE: bool>(text: &[u8], mut at: usize) -> usize {
+    while let Some(block) = text.get(at..).and_then(<[u8]>::first_chunk::<16>) {
+        let mask = specials::<VALUE>(block);
+        if mask != 0 {
+            return at + (mask.trailing_zeros() / BITS) as usize;
+        }
+        at += 16;
+    }
+    // The last 16 bytes of a longer text hold the rest after bytes that the loop tested.
+    match text.last_chunk::<16>() {
+        Some(block) if at < text.len() => {
+            let tested = u32::try_from(at + 16 - text.len()).unwrap_or_default();
+            let mask = specials::<VALUE>(block) >> (tested * BITS);
+            if mask == 0 {
+                text.len()
+            } else {
+                at + (mask.trailing_zeros() / BITS) as usize
+            }
+        }
+        _ => {
+            at + text[at..]
+                .iter()
+                .position(|&byte| special::<VALUE>(byte))
+                .unwrap_or(text.len() - at)
+        }
+    }
+}
+
+/// Copies `src` to `dest` of the same length. A name or a text of a request is short, and a call of `memcpy`
+/// for each one took more time than its copy. Two moves of a fixed size, which can overlap, copy each length to 32.
+#[inline(always)]
+fn copy(dest: &mut [u8], src: &[u8]) {
+    match src.len() {
+        16..=32 => copy_ends::<16>(dest, src),
+        8..16 => copy_ends::<8>(dest, src),
+        4..8 => copy_ends::<4>(dest, src),
+        len @ 1..4 => {
+            for at in [0, len / 2, len - 1] {
+                dest[at] = src[at];
+            }
+        }
+        0 => {}
+        _ => dest.copy_from_slice(src),
+    }
+}
+
+/// Copies the first and the last `N` bytes of `src`, which has `N` to `2 * N` bytes, to `dest`.
+#[inline(always)]
+fn copy_ends<const N: usize>(dest: &mut [u8], src: &[u8]) {
+    if let (Some(first), Some(last)) = (src.first_chunk::<N>(), src.last_chunk::<N>()) {
+        if let Some(head) = dest.first_chunk_mut::<N>() {
+            *head = *first;
+        }
+        if let Some(tail) = dest.last_chunk_mut::<N>() {
+            *tail = *last;
+        }
+    }
+}
+
 /// A refusal of a name that is not a `Name` of XML 1.0.
+#[inline(always)]
 fn check(name: &str, at: usize) -> Result<(), Error> {
-    if name.is_empty() || name_len(name) != name.len() {
-        Err(Error::new(ErrorKind::Name, at))
-    } else {
+    let bytes = name.as_bytes();
+    // A name of ASCII bytes passes in blocks of 16. Another name takes the check of each character.
+    let ascii = bytes.first().is_some_and(|&first| holds(NAME_START, first))
+        && bytes.chunks(16).all(|block| {
+            let (low, high) = words(block);
+            name_chars(low, high)
+        });
+    if ascii || !name.is_empty() && name_len(name) == name.len() {
         Ok(())
+    } else {
+        Err(Error::new(ErrorKind::Name, at))
+    }
+}
+
+/// The bytes of `block`, which has 1 to 16 bytes, in two words, then `a`, an ASCII `NameChar`. Loads that can
+/// overlap fill each word, so no byte goes through memory.
+#[inline(always)]
+fn words(block: &[u8]) -> (u64, u64) {
+    const PAD: u64 = u64::from_ne_bytes([b'a'; 8]);
+    let len = block.len();
+    let bits = |count: usize| u32::try_from(8 * count).unwrap_or(u32::MAX);
+    if let (Some(first), Some(last)) = (block.first_chunk::<8>(), block.last_chunk::<8>()) {
+        let last = u64::from_le_bytes(*last).unbounded_shr(bits(16 - len));
+        (u64::from_le_bytes(*first), last | PAD.unbounded_shl(bits(len - 8)))
+    } else if let (Some(first), Some(last)) = (block.first_chunk::<4>(), block.last_chunk::<4>()) {
+        let (first, last) = (u32::from_le_bytes(*first), u32::from_le_bytes(*last));
+        (
+            u64::from(first) | u64::from(last) << bits(len - 4) | PAD.unbounded_shl(bits(len)),
+            PAD,
+        )
+    } else {
+        let low = block.iter().rev().fold(0, |word, &byte| word << 8 | u64::from(byte));
+        (low | PAD.unbounded_shl(bits(len)), PAD)
     }
 }

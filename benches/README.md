@@ -4908,3 +4908,21 @@ No rscodec row allocated memory. The hosts measured the source of the C404 commi
 - The first run of the kernels lost each typed read on Graviton4 by 1.02 to 1.17. A token, the masks, and an element passed through the stack in pieces of other widths, so each load after them waited.
   One step of the reader inlined into each loop, masks that the kernel stores in place, and an element of two words gave the results above.
 - The write cells are the task of C406. C405 times the cells at eight positions.
+
+## XML Writer Scans of C406
+
+On 2026-12-18 the writer of C406 and the reader of C404 ran all 33 cells of C403 on Xeon and Graviton4, in both builds, at one stack position.
+rscodec won all 132 cells. No rscodec row allocated memory. The hosts measured the source of the C406 commit.
+[All 132 scores](results/c406-xml-scores.csv) · [All 416 medians and heap measurements](results/c406-xml-rows.csv)
+
+| rscodec time against the fastest rival, median (range) | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | --- | --- | --- | --- |
+| Token visit, 18 cells | 0.54 (0.45–0.67) | 0.56 (0.46–0.71) | 0.57 (0.55–0.67) | 0.58 (0.56–0.69) |
+| Typed read, 6 cells | 0.60 (0.59–0.61) | 0.66 (0.63–0.68) | 0.82 (0.78–0.86) | 0.84 (0.81–0.86) |
+| Write, 9 cells | 0.41 (0.15–0.67) | 0.40 (0.14–0.64) | 0.41 (0.19–0.66) | 0.42 (0.20–0.68) |
+
+- quick-xml was the fastest rival of each write cell. In C403 rscodec took 1.11 to 2.39 times its time.
+- The writer finds each byte to escape or to check with a scan of 16 bytes: SSE2 on Xeon and Neon on Graviton4. The writer of C403 decoded each character and tested `Char`.
+- A name of ASCII bytes passes in blocks of 16. A short text goes into the output with two moves of a fixed size, not a call of `memcpy`.
+- On the M1 Pro, the copy saved 8% to 15% of the cycles of the large bodies. With the scan, the name test, and one call for each piece of a tag, `delete-1000` went from 5.94 to 1.94 cycles for each byte.
+- The ratio of each read cell moved by at most 0.031 from the run of C404. C406 did not change the reader.
