@@ -3794,30 +3794,43 @@ The host-CPU build is not faster on either host. The Xeon build had AVX-512, AVX
 So a second copy of the present code for a newer x86-64 level gives no gain. The gap to mbrotli on Xeon is in its explicit vector kernels, not in compiler flags.
 The two builds ran in separate processes at one stack position. [Times of both builds](results/c307-brotli-shipped-native.csv)
 
-## XZ Decoder Comparison at `cf674bb`
+## XZ Decoder Comparison at `e26b111`
 
 `benches/qualify.py xz` timed the 936 cases of C303 on Xeon 6975P-C (`c8i.xlarge`) and Graviton4 (`c8g.xlarge`), with the bench on CPU 3.
-Each build timed each case at one stack position, then each case over 1% behind at eight positions. lzma-turbo 0.12.2 was the rival: it was the fastest rival in each case of C303.
+Each build timed each case at one stack position. At `cf674bb`, each case over 1% behind then ran at eight positions. At `e26b111`, each case behind ran there.
+lzma-turbo 0.12.2 was the rival: it was the fastest rival in each case of C303. Each repeated case also gates C501 (the user, 2026-12-19).
 `e9a22dd` has the kernels of C303. At `6fb4328`, each kernel computes the address of the next probability before each branch on a decoded bit:
 the literal before the bit of a match, the next bit of a match before the loop of a copy, the low length tree before the choice, and the align tree before the direct bits.
 A table gives the value of a reverse tree on x86-64. Each copy takes one branch for two bytes. `cf674bb` alternates the registers of the x86-64 trees and keeps the byte before the output in a register.
+At `e26b111`, each kernel computes the probabilities of the next literal after the fourth bit of a plain literal. LZMA2 limits a literal context to four bits.
+Before, the first bit of the next literal waited for the address that the last bit of the byte gave.
 
-| Host | Build | One position at `e9a22dd` | One position at `6fb4328` | One position at `cf674bb` | Eight positions at `cf674bb` |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Xeon 6975P-C | shipped | 150 / 0 / 84 | 206 / 0 / 28 | 205 / 0 / 29 | 1 / 10 / 7 |
-| Xeon 6975P-C | native | 146 / 0 / 88 | 195 / 0 / 39 | 193 / 0 / 41 | 0 / 5 / 13 |
-| Graviton4 | shipped | 193 / 0 / 41 | 230 / 0 / 4 | 230 / 0 / 4 | No case over 1% |
-| Graviton4 | native | 191 / 0 / 43 | 229 / 0 / 5 | 229 / 0 / 5 | No case over 1% |
+| Host | Build | One position at `e9a22dd` | One position at `6fb4328` | One position at `cf674bb` | Eight positions at `cf674bb` | One position at `e26b111` | Eight positions at `e26b111` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C | shipped | 150 / 0 / 84 | 206 / 0 / 28 | 205 / 0 / 29 | 1 / 10 / 7 | 225 / 0 / 9 | 2 / 10 / 0 |
+| Xeon 6975P-C | native | 146 / 0 / 88 | 195 / 0 / 39 | 193 / 0 / 41 | 0 / 5 / 13 | 225 / 0 / 9 | 2 / 5 / 5 |
+| Graviton4 | shipped | 193 / 0 / 41 | 230 / 0 / 4 | 230 / 0 / 4 | No case over 1% | 234 / 0 / 0 | No case behind |
+| Graviton4 | native | 191 / 0 / 43 | 229 / 0 / 5 | 229 / 0 / 5 | No case over 1% | 234 / 0 / 0 | No case behind |
 
-Each cell gives wins / ties / losses. No case that won at C303 or at `e9a22dd` loses at `cf674bb`.
-On Xeon, 20 cases lose by 0.24% to 1.71% at eight positions: `mozilla` and `sao`, and repeated 64 KiB streams of `dickens` and `reymont`.
-On Graviton4, 9 cases of `mozilla` lose by 0.12% to 0.49% at one position. C501 stays open.
-[Rows](results/c501-xz-cf674bb-rows.csv) and [scores](results/c501-xz-cf674bb-scores.csv) at one position · [rows](results/c501-xz-cf674bb-near-rows.csv) and [scores](results/c501-xz-cf674bb-near-scores.csv) at eight positions ·
+Each cell gives wins / ties / losses. At eight positions, each input that lost at one position ran in both builds, in that operation.
+No case that won at C303 or at `e9a22dd` loses at `e26b111`. `mozilla` and `sao` lose in no case.
+In the native build on Xeon, 5 cases of 64 KiB `reymont` and `webster` lose by 0.15% to 0.78% at eight positions. C501 stays open.
+The shipped repeated 64 KiB `webster` stream was over 1% at one position, and tied at +0.10% in one call and −0.01% in a session at eight positions.
+[Rows](results/c501-xz-e26b111-rows.csv) and [scores](results/c501-xz-e26b111-scores.csv) at one position · [rows](results/c501-xz-e26b111-near-rows.csv) and [scores](results/c501-xz-e26b111-near-scores.csv) at eight positions ·
+[rows](results/c501-xz-cf674bb-rows.csv) and [scores](results/c501-xz-cf674bb-scores.csv) at `cf674bb`, and [at eight positions](results/c501-xz-cf674bb-near-scores.csv) ·
 [scores at `e9a22dd`](results/c501-xz-e9a22dd-scores.csv) · [scores at `6fb4328`](results/c501-xz-6fb4328-scores.csv) and [at eight positions](results/c501-xz-6fb4328-near-scores.csv)
 
 A paired harness linked copies of `src` as separate crates, with lzma-turbo in the same process. On Graviton4, two identical copies gave 0.998 to 1.000.
 On Xeon, two identical copies gave 0.976 on `mozilla` in one build and 1.000 in another. Six copies of `cf674bb` at six code alignments gave `mozilla` 1.007 to 1.009 of lzma-turbo, with one outlier at 1.032.
 A merge of the input byte into the low byte of the code, as 7-Zip does, cost Xeon up to 1.3%.
+Against three copies of `cf674bb` in the shipped build, three copies of `e26b111` took this part of the time:
+
+| Host | `mozilla` 64 KiB | `mozilla` 1 MiB | `mozilla` 1 MiB, repeated | `sao` 64 KiB | `sao` 1 MiB | `osdb` 64 KiB | 11 other cases |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Xeon 6975P-C | 0.941 | 0.929 | 0.941 | 0.979 | 0.972 | 0.977 | 0.995 to 1.010 |
+| Graviton4 | 0.929 | 0.925 | 0.930 | 0.971 | 0.971 | 0.971 | 0.984 to 1.001 |
+
+The case at 1.010 is repeated 64 KiB `reymont` on Xeon. Against lzma-turbo, the copies of `e26b111` gave 1.002 to 1.026, and those of `cf674bb` 1.000 to 1.002.
 
 ## XZ Decoder Release Comparison at `008656c`
 

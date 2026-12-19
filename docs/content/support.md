@@ -125,17 +125,17 @@ A unit test gives 16,000 generated decoder states to each assembly loop and to t
 
 | Target | Decoder evidence |
 | --- | --- |
-| macOS AArch64 | At `cf674bb`, M1 Pro passed the 14 XZ tests and the comparison with the portable loop. At `6fb4328`, it replayed the 11 seeds of `xz_decode`. At `96a5749`, it passed the test suites with and without `std`. |
-| macOS x86-64 under Rosetta | At `cf674bb`, the x86-64 loop passed the 14 XZ tests and the comparison with the portable loop. At `6fb4328`, it replayed the 11 seeds. |
-| Linux x86-64 | At `cf674bb`, Xeon 6975P-C passed the 14 XZ tests and the comparison with the portable loop, and replayed the 11 seeds. At `96a5749`, it passed the tests with and without `std`, and a fuzz run of 600 s compared one call with a session of 1-byte outputs on 2,353,497 inputs. |
-| Linux AArch64 | At `cf674bb`, Graviton4 passed the 14 XZ tests and the comparison with the portable loop, and replayed the 11 seeds. At `96a5749`, it passed the tests with and without `std`, and a fuzz run of 600 s compared one call with a session of 1-byte outputs on 2,488,397 inputs. |
+| macOS AArch64 | At `e26b111`, M1 Pro passed the 14 XZ tests and the comparison with the portable loop, and replayed the 11 seeds of `xz_decode`. At `96a5749`, it passed the test suites with and without `std`. |
+| macOS x86-64 under Rosetta | At `e26b111`, the x86-64 loop passed the 14 XZ tests and the comparison with the portable loop, with and without `ROSETTA_ADVERTISE_AVX=1`. At `6fb4328`, it replayed the 11 seeds. |
+| Linux x86-64 | At `e26b111`, Xeon 6975P-C passed the 14 XZ tests and the comparison with the portable loop, and replayed the 11 seeds. At `96a5749`, it passed the tests with and without `std`, and a fuzz run of 600 s compared one call with a session of 1-byte outputs on 2,353,497 inputs. |
+| Linux AArch64 | At `e26b111`, Graviton4 passed the 14 XZ tests and the comparison with the portable loop, and replayed the 11 seeds. At `96a5749`, it passed the tests with and without `std`, and a fuzz run of 600 s compared one call with a session of 1-byte outputs on 2,488,397 inputs. |
 | WebAssembly | At `96a5749`, Wasmtime passed the 14 XZ tests on 32-bit WebAssembly, with the portable loop. |
 
 Both ways of each fuzz run use the assembly loop, so those runs do not compare it with the portable loop. The unit test does. The fuzz runs precede the assembly loops of `6fb4328`.
 The 11 seeds are the files of `tests/data/xz`.
 
-At `cf674bb`, the comparison with lzma-turbo timed 936 cases on Xeon 6975P-C and Graviton4, in the shipped and native builds, at one stack position. rscodec won 857 and lost 79, and no rscodec row allocated memory after setup.
-At eight positions, 20 Xeon cases lose by at most 1.71%. No Graviton4 case is over 1% behind. [Comparison and raw measurements](../../benches/README.md#xz-decoder-comparison-at-cf674bb)
+At `e26b111`, the comparison with lzma-turbo timed 936 cases on Xeon 6975P-C and Graviton4, in the shipped and native builds, at one stack position. rscodec won 918 and lost 18, all on Xeon. No rscodec row allocated memory after setup.
+At eight positions, 5 cases of the native build on Xeon lose by 0.15% to 0.78%: 64 KiB `reymont` and `webster`. Graviton4 wins each case. [Comparison and raw measurements](../../benches/README.md#xz-decoder-comparison-at-e26b111)
 
 ## XML Reader
 
