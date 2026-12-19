@@ -1,6 +1,6 @@
 # Platform and Feature Support
 
-rscodec 0.1.0 requires Rust 1.101. The tested toolchain is `nightly-2026-11-02`.
+rscodec 0.2.0 requires Rust 1.101. The tested toolchain is `nightly-2026-11-02`.
 The lib uses no unstable Rust features. Before v1.0, minor releases can change (likely, will change) the API.
 
 `base64`, `brotli`, `deflate`, `hex`, `json`, `xml`, `xz`, and `zstd` are independent codec features. `gzip` and `zlib` each turn on `deflate`. The default enables only `std`.
@@ -88,7 +88,7 @@ None of its 672 cases was more than 5% behind zefiro. The largest gap was 4.45%:
 
 ## Brotli Decoder
 
-The source checkout provides the `brotli` feature with or without `std`.
+The `brotli` feature works with or without `std`.
 The decoder uses portable Rust. On x86-64, a build with `std` selects the BMI2 command loop when the CPU supports it.
 Without `std`, the build target selects that loop. [Decoder guide](brotli.md)
 

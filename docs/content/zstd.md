@@ -1,8 +1,13 @@
 # Zstandard Archive Frames
 
+```toml
+[dependencies]
+rscodec = { version = "0.2.0", features = ["zstd"] }
+```
+
 The `zstd` feature decodes one standard or skippable frame. Supply the input, destination, and workspace.
 The decoder accepts raw, run-length, and compressed blocks. It supports raw and trained dictionaries.
-The source checkout includes the archive reader, also on [several threads](#decode-one-frame-on-several-threads). It does not encode HTTP bodies. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html)
+The archive reader can use [several threads](#decode-one-frame-on-several-threads). It does not encode HTTP bodies. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html)
 
 ## Decode One Frame
 

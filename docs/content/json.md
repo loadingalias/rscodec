@@ -2,7 +2,7 @@
 
 ```toml
 [dependencies]
-rscodec = { version = "0.1.0", features = ["json"] }
+rscodec = { version = "0.2.0", features = ["json"] }
 ```
 
 ## Migrate a JSON Reader
@@ -10,7 +10,7 @@ rscodec = { version = "0.1.0", features = ["json"] }
 Check the duplicate policy first. Both [profiles](#select-the-profile) reject repeated decoded keys, including keys in skipped objects.
 Keep the existing reader if callers need every occurrence or depend on the last value.
 The [Linux measurements](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#json-comparison-at-48d75bd) cover the source at `48d75bd`.
-The [bound on duplicate comparisons](#set-the-limits) came after release 0.1.0.
+The [bound on duplicate comparisons](#set-the-limits) applies from version 0.2.0.
 
 1. Frame each document before parsing. For JSON Lines, pass one record at a time.
 2. Use [typed reads](#read-a-document) for known fields or [tokens](#read-the-tokens) for input order. Neither reader builds a tree.
@@ -161,7 +161,7 @@ Set all six fields of `Limits` for the documents you accept.
 | `members_max`, `elements_max` | Members per object and elements per array                               |
 | `number_digits_max`           | Digits across the integer, fraction, and exponent                       |
 
-In the unreleased reader, duplicate checks compare each decoded key byte at most 16 times, even when many keys share a long prefix.
+Duplicate checks compare each decoded key byte at most 16 times, even when many keys share a long prefix.
 This count excludes validation, fingerprint calculation, and sorting numeric values.
 The reader compares literal bytes in blocks after the last escape. It needs no extra slots or decoded key buffer.
 A `Duplicate` error identifies the opening quote of the first repeated key, even if another error follows.

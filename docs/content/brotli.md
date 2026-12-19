@@ -1,13 +1,13 @@
 # Brotli Streams
 
 The `brotli` feature decodes and encodes RFC 7932 streams with window bits from 10 to 24. The decoder and the encoder use caller-owned storage and allocate nothing.
-Use the source checkout for this feature. The shipped and native decoder builds passed the Linux speed comparison on Xeon and Graviton4. [Decoder comparison](../../benches/README.md#brotli-decoder-with-inlined-table-writes)
+The shipped and native decoder builds passed the Linux speed comparison on Xeon and Graviton4. [Decoder comparison](../../benches/README.md#brotli-decoder-with-inlined-table-writes)
 
-Use Rust 1.101 or later in the sibling Cargo project. Add the local checkout as a path dependency.
+Enable `brotli` in a project that uses Rust 1.101 or later.
 
 ```toml
 [dependencies]
-rscodec = { path = "../rscodec", default-features = false, features = ["brotli"] }
+rscodec = { version = "0.2.0", default-features = false, features = ["brotli"] }
 ```
 
 ## Decode Into One Buffer
@@ -81,7 +81,7 @@ The decoder uses the RFC static dictionary. Brotli streams carry no checksum. [P
 
 ## Encode a Stream
 
-The source checkout includes an encoder at qualities 4, 5, and 6.
+The encoder supports qualities 4, 5, and 6.
 At `1333c86`, the encoder won 1,382 of 1,392 Linux speed cases on Xeon and Graviton4. It tied six and lost four.
 The comparison uses the fastest measured Rust rival that writes no more bytes. If all write more, it uses the smallest output.
 All four losses were one-call 1 MiB `xml` on Xeon. The largest gap was 2.64%. [Encoder comparison](../../benches/README.md#brotli-encoder-release-comparison-at-1333c86)
