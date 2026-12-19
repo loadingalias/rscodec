@@ -68,7 +68,7 @@ def near(mode, path, over):
         cells = sorted({(row["group"], row["input"]) for row in csv.DictReader(stream)
                         if group_mode(row["group"]) == mode and float(row["gap_pct"]) > over})
     # Each decoder of a cell has the level of the stream in its name. Each encoder has its own level.
-    names = {f"{group}/[^/]+/{cell}" if mode == "decode" else f"{group}/[^/]+/{cell.rsplit('-', 1)[0]}-[0-9]+"
+    names = {f"{group}/[^/]+/{cell}" if mode != "encode" else f"{group}/[^/]+/{cell.rsplit('-', 1)[0]}-[0-9]+"
              for group, cell in cells}
     return sorted({cell.rsplit("-", 1)[0] for _, cell in cells}), f"^(?:{'|'.join(sorted(names))})$"
 
