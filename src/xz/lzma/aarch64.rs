@@ -15,6 +15,18 @@ struct Frame {
     rep3: usize,
 }
 
+/// The offset of the position into `{t0}`, the position state into `{pos}`, and the address of the bit of a match into
+/// `{c0}`.
+macro_rules! position {
+    () => {
+        "   sub {t0}, {op}, {offset_base}
+            and {pos}, {t0}, {pb}
+            add {c0}, {pos}, {state}, lsl #4
+            add {c0}, {model}, {c0}, lsl #1
+        "
+    };
+}
+
 /// Normalizes the range: takes the next input byte while the range is below 2^24.
 macro_rules! norm {
     () => {
@@ -293,7 +305,8 @@ pub(super) fn symbols(
     assert!(range.at <= range.data.len() && range.data.len() - range.at >= LOOKAHEAD);
     assert!(s.at < s.end && s.end <= size);
     assert!(s.state < STATES && s.reps.iter().all(|&rep| rep < size));
-    assert!(s.lc <= 8 && s.lp < 16 && s.pb < 16 && literals.len() >= (s.lp + 1) << s.lc);
+    // A plain literal takes the context of the next literal from the first four bits of its byte.
+    assert!(s.lc <= 4 && s.lp < 16 && s.pb < 16 && literals.len() >= (s.lp + 1) << s.lc);
     let data = range.data.as_ptr();
     let window = bytes.as_mut_ptr();
     let mut frame = Frame {
@@ -323,10 +336,7 @@ pub(super) fn symbols(
             // `{t0}` gets the offset of the position, `{pos}` the position state, and `{c0}` the address of the bit of a
             // match. A copy computes them before its loop, whose exit a branch can mispredict, and continues at 8.
             "2:",
-            "   sub {t0}, {op}, {offset_base}",
-            "   and {pos}, {t0}, {pb}",
-            "   add {c0}, {pos}, {state}, lsl #4",
-            "   add {c0}, {model}, {c0}, lsl #1",
+            position!(),
             // A symbol needs its input and room for a byte.
             "8:",
             "   cmp {ip}, {ip_end}",
@@ -348,10 +358,43 @@ pub(super) fn symbols(
             "   add {t2}, {t1}, {t2}",
             "   csel {t1}, {t1}, {t2}, hi",
             "   ldurb {c1:w}, [{t1}, #-1]",
+            "9:",
             branch!("[{c0}, #{is_match}]", "6f"),
             "   cmp {state}, #7",
             "   b.hs 40f",
-            tree!(8),
+            "   mov {sym:w}, #1",
+            "   ldrh {p:w}, [{base}, #2]",
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            // A literal context has at most four bits, so the first four bits of the byte give the probabilities of a
+            // literal after it, into `{len}`. So that literal does not wait for the last bit. The bit above them in
+            // `{sym}` adds one to the position.
+            "   sub {t0}, {op}, {offset_base}",
+            "   add {t0:w}, {sym:w}, {t0:w}, lsl #4",
+            "   lsl {t0:w}, {t0:w}, #4",
+            "   lsl {t0:w}, {t0:w}, {literal:w}",
+            "   and {t0:w}, {t0:w}, {literal:w}",
+            "   add {len}, {literals}, {t0}",
+            "   add {len}, {len}, {t0}, lsl #1",
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_last!(),
+            // The state after a plain literal: 0 from a state below 4, else 3 less. A literal after it is plain, so it
+            // needs no byte at the last distance.
+            "   strb {sym:w}, [{op}], #1",
+            "   and {previous}, {sym}, #0xff",
+            "   subs {t0}, {state}, #3",
+            "   csel {state}, xzr, {t0}, lo",
+            position!(),
+            "   cmp {ip}, {ip_end}",
+            "   ccmp {op}, {op_end}, #2, ls",
+            "   b.hs 90f",
+            "   mov {base}, {len}",
+            "   b 9b",
+            // The end of a literal after a match.
             "3:",
             "   strb {sym:w}, [{op}], #1",
             "   and {previous}, {sym}, #0xff",
@@ -582,10 +625,7 @@ pub(super) fn symbols(
             "   add {t1}, {t1}, {len}",
             "   add {op}, {op}, {len}",
             "   neg {len}, {len}",
-            "   sub {t0}, {op}, {offset_base}",
-            "   and {pos}, {t0}, {pb}",
-            "   add {c0}, {pos}, {state}, lsl #4",
-            "   add {c0}, {model}, {c0}, lsl #1",
+            position!(),
             "70:",
             "   ldrb {previous:w}, [{t1}, {len}]",
             "   strb {previous:w}, [{op}, {len}]",

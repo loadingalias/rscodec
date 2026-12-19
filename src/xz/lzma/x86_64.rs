@@ -29,6 +29,21 @@ struct Context {
     matched: usize,
     /// The length of a match, less 2, while the kernel decodes its distance.
     length: usize,
+    /// The probabilities of the literal after a plain literal. The first four bits of its byte give them.
+    next: usize,
+}
+
+/// The position state into `{c1}`, and its index with the state into `{c0}`.
+macro_rules! position {
+    () => {
+        "   mov {c1}, {op}
+            sub {c1}, qword ptr [{ctx} + {offset_base}]
+            and {c1}, qword ptr [{ctx} + {pb}]
+            mov {c0}, {state}
+            shl {c0}, 4
+            add {c0}, {c1}
+        "
+    };
 }
 
 /// Normalizes the range: takes the next input byte while the range is below 2^24. Then the bound of the probability
@@ -331,7 +346,8 @@ pub(super) fn symbols(
     assert!(range.at <= range.data.len() && range.data.len() - range.at >= LOOKAHEAD);
     assert!(s.at < s.end && s.end <= size);
     assert!(s.state < STATES && s.reps.iter().all(|&rep| rep < size));
-    assert!(s.lc <= 8 && s.lp < 16 && s.pb < 16 && literals.len() >= (s.lp + 1) << s.lc);
+    // A plain literal takes the context of the next literal from the first four bits of its byte.
+    assert!(s.lc <= 4 && s.lp < 16 && s.pb < 16 && literals.len() >= (s.lp + 1) << s.lc);
     let data = range.data.as_ptr();
     let window = bytes.as_mut_ptr();
     let mut context = Context {
@@ -348,6 +364,7 @@ pub(super) fn symbols(
         after_literal: AFTER_LITERAL.as_ptr(),
         matched: 0,
         length: 0,
+        next: 0,
     };
     let mut ip = data.wrapping_add(range.at);
     let mut op = window.wrapping_add(s.at);
@@ -367,12 +384,7 @@ pub(super) fn symbols(
             // `{c1}` gets the position state, and `{c0}` its index with the state. A copy computes both before its loop,
             // whose exit a branch can mispredict, and continues at 8.
             "2:",
-            "   mov {c1}, {op}",
-            "   sub {c1}, qword ptr [{ctx} + {offset_base}]",
-            "   and {c1}, qword ptr [{ctx} + {pb}]",
-            "   mov {c0}, {state}",
-            "   shl {c0}, 4",
-            "   add {c0}, {c1}",
+            position!(),
             // A symbol needs its input and room for a byte.
             "8:",
             "   cmp {ip}, qword ptr [{ctx} + {ip_end}]",
@@ -392,12 +404,51 @@ pub(super) fn symbols(
             "   lea {len}, [{len} + {len}*2]",
             "   add {len}, qword ptr [{ctx} + {literals}]",
             "   mov {sym}, {len}",
+            "9:",
             "   mov {base}, qword ptr [{ctx} + {model}]",
             branch!("[{base} + {c0}*2 + {is_match}]", "6f"),
             "   mov {base}, {sym}",
             "   cmp {state}, 7",
             "   jae 40f",
-            tree!(8),
+            "   mov {sym:e}, 1",
+            "   movzx {p:e}, word ptr [{base} + 2]",
+            tree_bit!("p", "c0"),
+            tree_bit!("c0", "p"),
+            tree_bit!("p", "c0"),
+            tree_bit!("c0", "p"),
+            // A literal context has at most four bits, so the first four bits of the byte give the probabilities of a
+            // literal after it. So that literal does not wait for the last bit. The bit above them in `{sym}` adds one
+            // to the position.
+            "   mov ecx, dword ptr [{ctx} + {literal}]",
+            "   mov {len}, {op}",
+            "   sub {len}, qword ptr [{ctx} + {offset_base}]",
+            "   shl {len:e}, 4",
+            "   add {len:e}, {sym:e}",
+            "   shl {len:e}, 4",
+            "   shl {len:e}, cl",
+            "   and {len:e}, ecx",
+            "   lea {len}, [{len} + {len}*2]",
+            "   add {len}, qword ptr [{ctx} + {literals}]",
+            "   mov qword ptr [{ctx} + {next}], {len}",
+            tree_bit!("p", "c0"),
+            tree_bit!("c0", "p"),
+            tree_bit!("p", "c0"),
+            tree_last!("c0"),
+            // The state after a plain literal: 0 from a state below 4, else 3 less.
+            "   mov byte ptr [{op}], {sym:l}",
+            "   inc {op}",
+            "   movzx {sym:e}, {sym:l}",
+            "   xor ecx, ecx",
+            "   sub {state}, 3",
+            "   cmovb {state}, rcx",
+            position!(),
+            "   cmp {ip}, qword ptr [{ctx} + {ip_end}]",
+            "   ja 90f",
+            "   cmp {op}, qword ptr [{ctx} + {op_end}]",
+            "   jae 90f",
+            "   mov {sym}, qword ptr [{ctx} + {next}]",
+            "   jmp 9b",
+            // The end of a literal after a match.
             "3:",
             "   mov byte ptr [{op}], {sym:l}",
             "   inc {op}",
@@ -691,12 +742,7 @@ pub(super) fn symbols(
             "   lea rcx, [rcx + {len} - 1]",
             "   add {op}, {len}",
             "   neg {len}",
-            "   mov {c1}, {op}",
-            "   sub {c1}, qword ptr [{ctx} + {offset_base}]",
-            "   and {c1}, qword ptr [{ctx} + {pb}]",
-            "   mov {c0}, {state}",
-            "   shl {c0}, 4",
-            "   add {c0}, {c1}",
+            position!(),
             "70:",
             "   movzx {bnd:e}, byte ptr [rcx + {len}]",
             "   mov byte ptr [{op} + {len}], {bnd:l}",
@@ -764,6 +810,7 @@ pub(super) fn symbols(
             after_literal = const offset_of!(Context, after_literal),
             matched = const offset_of!(Context, matched),
             length = const offset_of!(Context, length),
+            next = const offset_of!(Context, next),
             is_match = const offset_of!(Model, is_match),
             is_rep = const offset_of!(Model, is_rep),
             is_rep0 = const offset_of!(Model, is_rep0),
