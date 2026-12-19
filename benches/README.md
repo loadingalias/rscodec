@@ -53,33 +53,36 @@ cargo bench --locked --bench base_n -- 'base64-decode/.*/url-32$'
 cargo bench --locked --bench json -- 'json-typed/.*/a2-jose-header$'
 cargo bench --locked --bench deflate -- 'deflate-decode/.*/dickens-65536-6$'
 cargo bench --locked --bench brotli -- 'brotli-decode-rotation/.*/dickens-65536-q5-w22$'
-cargo bench --locked --bench xz -- 'xz-decode/.*/dickens-65536$'
+cargo bench --locked --bench xz -- 'xz-decode-rotation/.*/dickens-65536-6$'
 cargo bench --locked --bench zstd -- 'zstd-decode/.*/dickens-65536-l3$'
 cargo bench --locked --bench zstd -- 'zstd-decode-threads/.*/dickens-8388608-l3$'
 cargo bench --locked --bench xml -- 'xml-read/.*/s3-1000$'
 ```
 
-For the DEFLATE release comparison, a driver measures one batch of inputs. It stops the benchmark processes of a batch at 870 s.
+For the DEFLATE and XZ release comparisons, a driver measures one batch of inputs. Its first argument selects the benchmark.
+It stops the benchmark processes of a batch at 870 s.
 
 ```sh
-python3 -I benches/deflate/qualify.py plan
-python3 -I benches/deflate/qualify.py check decode-01
-python3 -I benches/deflate/qualify.py measure decode-01 --build native
+python3 -I benches/qualify.py deflate plan
+python3 -I benches/qualify.py deflate check decode-01
+python3 -I benches/qualify.py xz measure decode-01 --build native
 ```
 
 `plan` lists each batch with its estimated time and its inputs. A `decode` or `encode` batch has the rotation rows of its inputs. A `repeat` batch has the repeated decode rows.
 The plan fills each batch to an estimate of at most 780 s. The estimates come from one loaded M1 Pro, and four batches on the hosts took 93% to 95% of them.
-`--positions 1` plans and measures one stack position: 2 decode batches and 3 encode batches hold each input.
-`measure decode --near <scores file>` measures only the cells of that operation whose gap in the scores file is over 1%. `--over` sets another limit.
+`--positions 1` plans and measures one stack position: 2 decode batches and 3 encode batches hold each DEFLATE input. One batch of each operation holds each XZ input.
+`measure <operation> --near <scores file>` measures only the cells of that operation whose gap in the scores file is over 1%. `--over` sets another limit.
 In 3,136 saved comparisons, the gap at one position was at most 2.93 points below the gap at eight positions. So one position screens each cell, and eight positions decide each cell over 1%.
-Each batch holds the one-call and session rows of raw DEFLATE, gzip, and zlib. The benchmark builds the streams of those inputs only.
+A DEFLATE batch holds the one-call and session rows of raw DEFLATE, gzip, and zlib. An XZ batch holds the one-call and session rows of rscodec and the rows of lzma-turbo.
+The benchmark builds the streams of the inputs of the batch only.
 `check` builds the benchmark and runs each row of one batch one time, without timing. It runs on Linux and macOS.
 `measure` needs a Linux host with at least four CPUs and no change to a tracked file. `--build` selects the `shipped` build, which is the default, or the `native` build.
 It runs the batch on CPU 3 with address randomization off, at eight stack positions 512 bytes apart. Each row has 10 samples, 40 ms of warm-up, and 150 ms of measurement.
-The driver derives the expected rows from the `size` lines of the benchmark. It refuses a missing row, an unexpected row, a wrong stack position, and heap use by rscodec.
+The driver derives the expected rows from the inputs of the batch, and the rows of an encode batch also from the `size` lines of the benchmark.
+It refuses a missing row, an unexpected row, a wrong stack position, and heap use by rscodec.
 An encode batch scans the levels of each rival one time. Each later position reads the totals of that scan, and each timed row encodes its chunks again and compares the total.
-`measure` writes `rows.csv`, `host.txt`, and the output of each position to `benchmark_results/deflate-<machine>-<build>-<batch>/`. It writes the file `complete` only after the last position.
-`score` with a rows file prints the rank, the fastest rival, and the gap of each cell, with the rule of the gate. It reproduces the 176 scores of the [comparison at `a0461e1`](#deflate-direct-reads-at-a0461e1).
+`measure` writes `rows.csv`, `host.txt`, and the output of each position to `benchmark_results/<bench>-<machine>-<build>-<batch>-<positions>/`. It writes the file `complete` only after the last position.
+`score` with a rows file prints the rank, the fastest rival, and the gap of each rscodec row of each cell, with the rule of the gate. It reproduces the 176 scores of the [comparison at `a0461e1`](#deflate-direct-reads-at-a0461e1).
 
 For Zstd decoder development, time one decoder on one rotation. Select `rscodec`, `session`, `zefiro`, `structured`, `rust-zstd`, or `libzstd`, then the file, cut, level, and rounds.
 
@@ -100,6 +103,7 @@ Base64 and hex benchmarks require a host that can run `with_dit`. Fetch the thre
 | `deflate-encode`, `zlib-encode`, `gzip-encode` | Encode one input in one call at level 1, 6, or 9. Each row prints its stream size. |
 | `deflate-decode`, `zlib-decode`, `gzip-decode` | Decode, in one call, the stream that zlib-rs writes at that level. |
 | `*-session-decode`, `*-session-encode` | Take the input in 4 KiB pieces, and write each call into a 4 KiB window. |
+| `xz-decode`, `xz-decode-rotation` | Decode the stream that lzma-turbo writes at preset 6, in one call and in 4 KiB pieces (`rscodec-session`). The readers of the rivals decode the whole stream. |
 | `*-decode-rotation`, `*-session-decode-rotation` | Decode consecutive chunks of one file in turn, up to 1 MiB of input and at least two chunks. These rows set the decode gate. |
 | `*-encode-rotation`, `*-session-encode-rotation` | Encode the same chunks in turn, in each format that rscodec writes. These rows set the encode gate. |
 | `brotli-decode`, `brotli-decode-rotation`, `brotli-session-decode-rotation` | Decode the stream that `mbrotli` writes at quality 0, 2, 5, 8, or 11 and window 22 or 24. `mbrotli` states that it writes the bytes of Google's encoder. |

@@ -1,7 +1,8 @@
 //! The XZ rivals of C303. A rotating row decodes the streams of one rotation of the compression measurement profile
-//! in turn, and a repeated row decodes the stream of one input again. Before any timing, each decoder decodes each
-//! stream back to its input.
+//! in turn, and a repeated row decodes the stream of one input again. Before its timing, each row decodes each stream
+//! of its cell back to its input.
 //! lzma-turbo's encoder writes each stream at preset 6, with CRC-64/XZ and a dictionary of the cut, at least 4 KiB.
+//! A row names its input with the preset, as a DEFLATE row names it with the level.
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -28,6 +29,15 @@ const PIECE_BYTES: usize = 4096;
 
 const USAGE: &str =
     "use --once <rscodec|session|turbo|rust2> <file> <cut> <rounds>, or give a Criterion filter for qualification";
+
+// Criterion filters rows after setup. `benches/qualify.py` selects the inputs of a batch before the streams are built.
+static BATCH: LazyLock<Option<String>> = LazyLock::new(|| std::env::var("RSCODEC_BATCH").ok());
+
+fn selected(label: &str) -> bool {
+    BATCH
+        .as_deref()
+        .is_none_or(|batch| batch.split_ascii_whitespace().skip(1).any(|name| name == label))
+}
 
 fn dictionary(cut: usize) -> usize {
     cut.max(DICTIONARY_MIN)
@@ -72,6 +82,7 @@ impl Cell {
 static ROTATIONS: LazyLock<Vec<Cell>> = LazyLock::new(|| {
     CHUNKS
         .iter()
+        .filter(|chunks| selected(&chunks.label))
         .map(|chunks| Cell::new(&chunks.label, chunks.cut, chunks.chunks.clone()))
         .collect()
 });
@@ -80,6 +91,7 @@ static ROTATIONS: LazyLock<Vec<Cell>> = LazyLock::new(|| {
 static REPEATED: LazyLock<Vec<Cell>> = LazyLock::new(|| {
     INPUTS
         .iter()
+        .filter(|input| selected(&input.label))
         .map(|input| Cell::new(&input.label, input.bytes.len(), vec![input.bytes]))
         .collect()
 });
@@ -211,10 +223,18 @@ fn row<D: Decode + 'static>(group: &mut Group<'_>, codec: &'static str, cell: &'
     let state = (D::new(cell.cut), outputs(cell));
     group.row(
         codec,
-        &cell.label,
+        &format!("{}-{PRESET}", cell.label),
         state,
         |(decoder, outputs)| rotate(decoder, cell, outputs),
-        |_, (_, outputs)| check(cell, outputs, codec),
+        |written, (_, outputs)| {
+            assert_eq!(
+                written,
+                cell.chunks.len() * cell.cut,
+                "{codec} writes each chunk of {}",
+                cell.label
+            );
+            check(cell, outputs, codec);
+        },
     );
 }
 
@@ -226,29 +246,19 @@ fn rows(criterion: &mut Criterion, name: &str, cells: &'static [Cell]) {
         row::<Rscodec>(&mut group, "rscodec", cell);
         row::<Session>(&mut group, "rscodec-session", cell);
         row::<Turbo>(&mut group, "lzma-turbo", cell);
-        row::<Rust2>(&mut group, "lzma-rust2", cell);
-    }
-}
-
-fn decode(criterion: &mut Criterion) {
-    rows(criterion, "xz-decode", &ROTATIONS);
-    rows(criterion, "xz-decode-repeated", &REPEATED);
-}
-
-/// Before any timing, each decoder decodes each stream of each cell back to its chunk.
-fn cross_check() {
-    fn each<D: Decode>(codec: &str) {
-        for cell in ROTATIONS.iter().chain(REPEATED.iter()) {
-            let mut outputs = outputs(cell);
-            let written = rotate(&mut D::new(cell.cut), cell, &mut outputs);
-            assert_eq!(written, cell.chunks.len() * cell.cut);
-            check(cell, &outputs, codec);
+        // A batch times the rival of the gate. lzma-turbo was the fastest rival in each of the 936 cases of C303.
+        if BATCH.is_none() {
+            row::<Rust2>(&mut group, "lzma-rust2", cell);
         }
     }
-    each::<Rscodec>("rscodec");
-    each::<Session>("rscodec-session");
-    each::<Turbo>("lzma-turbo");
-    each::<Rust2>("lzma-rust2");
+}
+
+fn rotation(criterion: &mut Criterion) {
+    rows(criterion, "xz-decode-rotation", &ROTATIONS);
+}
+
+fn repeated(criterion: &mut Criterion) {
+    rows(criterion, "xz-decode", &REPEATED);
 }
 
 /// One timed measurement of one decoder on one rotation, for a development screen or a profile.
@@ -306,7 +316,27 @@ pub(super) fn main() -> Result<(), Box<dyn Error>> {
     {
         return once(rest);
     }
-    cross_check();
-    common::run(&[decode]);
+    let groups: &[fn(&mut Criterion)] = if let Some(batch) = BATCH.as_deref() {
+        let mut fields = batch.split_ascii_whitespace();
+        let (groups, available): (&[fn(&mut Criterion)], usize) = match fields.next() {
+            Some("decode") => (&[rotation], ROTATIONS.len()),
+            Some("repeat") => (&[repeated], REPEATED.len()),
+            _ => return Err("an XZ batch must start with decode or repeat".into()),
+        };
+        if available == 0 || available != fields.count() {
+            return Err("each XZ batch needs distinct inputs that support its operation".into());
+        }
+        #[expect(
+            clippy::print_stdout,
+            reason = "the driver checks the stack position before each batch"
+        )]
+        {
+            println!("stack {}", (&raw const args).addr() % 4096);
+        }
+        groups
+    } else {
+        &[rotation, repeated]
+    };
+    common::run(groups);
     Ok(())
 }

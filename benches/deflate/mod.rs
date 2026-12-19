@@ -55,7 +55,7 @@ const WINDOW_BYTES: usize = 4096;
 const MARGIN: usize = 64;
 
 // Criterion filters rows after setup. Select the inputs before building streams or scanning encoder levels.
-static BATCH: LazyLock<Option<String>> = LazyLock::new(|| std::env::var("RSCODEC_DEFLATE_BATCH").ok());
+static BATCH: LazyLock<Option<String>> = LazyLock::new(|| std::env::var("RSCODEC_BATCH").ok());
 
 fn selected(label: &str) -> bool {
     BATCH
