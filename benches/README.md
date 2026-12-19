@@ -4926,3 +4926,5 @@ rscodec won all 132 cells. No rscodec row allocated memory. The hosts measured t
 - A name of ASCII bytes passes in blocks of 16. A short text goes into the output with two moves of a fixed size, not a call of `memcpy`.
 - On the M1 Pro, the copy saved 8% to 15% of the cycles of the large bodies. With the scan, the name test, and one call for each piece of a tag, `delete-1000` went from 5.94 to 1.94 cycles for each byte.
 - The ratio of each read cell moved by at most 0.031 from the run of C404. C406 did not change the reader.
+- C405 qualifies XML with this run. Each cell is more than 1% ahead of its fastest rival, so no cell needs the step at eight positions.
+  So no cell is more than 5% behind, on either host or in either build. The [fuzz run](../fuzz/README.md#xml-reader) of C405 had no failure.

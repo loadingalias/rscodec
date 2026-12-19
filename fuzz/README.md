@@ -323,11 +323,14 @@ against libzstd and against the body.
 
 ## XML Reader
 
-The `xml_read` target needs no simdjson. Build it with `--no-default-features`. It has no independent parser until C403
-approves one, so it checks the reader against itself:
+The `xml_read` target needs no simdjson. Build it with `--no-default-features`. No independent parser checks every
+well-formedness constraint, so the target checks the reader against itself:
 
 1. The token visit and the typed walk give each input the same outcome: the same acceptance, or the same refusal at the same offset.
 2. Each decoded text, attribute value, and CDATA section fits a buffer of its raw length.
+
+The target uses the kernel that the CPU selects. The kernel tests in `src/xml/tests.rs` compare each kernel of the CPU
+with the portable kernel on changed documents and on the W3C suite.
 
 Its seeds are the 3,078 documents of the W3C XML Conformance Test Suite, which [`tests/data/README.md`](../tests/data/README.md) fetches.
 From the repository root, replay each seed once:
@@ -337,4 +340,18 @@ cargo build --locked --release --manifest-path fuzz/Cargo.toml --no-default-feat
 find tests/data/fetched/xmlconf -name '*.xml' -print0 | xargs -0 ./fuzz/target/release/xml_read
 ```
 
-On 2026-12-18, each of the 3,078 seeds ran with no failure on the M1 Pro. No campaign has run.
+For a campaign, copy the non-empty suite documents and the documents of Silesia `xml` into `corpus/xml_read` under
+distinct names. From `fuzz/`, run:
+
+```sh
+target=x86_64-unknown-linux-gnu
+cargo fuzz build xml_read --no-default-features --target "$target" --debug-assertions
+mkdir -p artifacts
+./target/"$target"/release/xml_read -fork=4 -max_total_time=600 -max_len=16384 \
+  -timeout=10 -artifact_prefix=artifacts/ corpus/xml_read
+```
+
+At `d1c6558`, cargo-fuzz 0.13.2 built the target with AddressSanitizer on Xeon 6975P-C, with 4 vCPUs and the AVX-512 kernel.
+The host ran each of the 3,096 non-empty seeds in full: 3,075 suite documents and 21 Silesia documents. Then it ran 600 s with `-fork=4`.
+The campaign completed 39,232,178 runs with a final corpus of 1,186 entries. No input failed, ran out of memory, or timed out.
+On the same host, the kernel tests passed with ten times their rounds of changed documents and texts.

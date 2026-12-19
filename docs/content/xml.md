@@ -3,7 +3,7 @@
 The `xml` feature reads one XML 1.0 (Fifth Edition) document in UTF-8 from a slice, and writes one into a slice. It allocates nothing.
 It checks each well-formedness constraint that applies without a DTD, and it refuses a DTD. So no entity expands and no external resource loads.
 The reader and the writer are in the source checkout. Both scan with SIMD instructions where the target has them, and each path gives the same output, errors, and offsets.
-The speed of the reader and the writer is not qualified yet. [Support](support.md#xml-reader)
+On Xeon and Graviton4, each read and write took 0.14 to 0.86 times the time of the fastest rival that the comparison measured. [Support](support.md#xml-reader)
 
 ## Read a Document
 

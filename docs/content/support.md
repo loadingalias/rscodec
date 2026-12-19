@@ -144,12 +144,13 @@ The AVX-512 kernel also needs VBMI2, which marks the CPUs that keep their clock 
 Each kernel gives the tokens, the errors, and the offsets of the portable reference.
 The writer scans its text in blocks of 16 bytes with the vector unit of the build: SSE2 on x86-64, Neon, or SIMD128. Other targets use scalar code. [Guide](xml.md)
 
-The speed is not qualified. On 2026-12-18, rscodec took 0.14 to 0.86 times the time of the fastest rival in each of the 33 cells of the comparison, at one stack position.
+The speed is qualified. At `d1c6558`, rscodec took 0.14 to 0.86 times the time of the fastest rival in each of the 33 cells of the comparison, at one stack position.
+No cell was within 1% of its rival, so no cell needed the step at eight stack positions.
 The cells ran on Xeon and Graviton4, in the shipped and native builds: 18 token visits, 6 typed reads, and 9 writes. [Comparison](../../benches/README.md#xml-writer-scans-of-c406)
 
 | Target | Run evidence |
 | --- | --- |
-| Linux x86-64 | On 2026-12-18, Xeon 6975P-C passed the 19 XML tests with `std`. Three of them compare the AVX-512 and AVX2 kernels with the portable kernel, and two check the SSE2 scans of the writer. |
+| Linux x86-64 | On 2026-12-18, Xeon 6975P-C passed the 19 XML tests with `std`. Three of them compare the AVX-512 and AVX2 kernels with the portable kernel, and two check the SSE2 scans of the writer. At `d1c6558`, a fuzz run of 600 s with AddressSanitizer ran 39,232,178 inputs on the AVX-512 kernel with no failure. [Fuzz run](../../fuzz/README.md#xml-reader) |
 | Linux AArch64 | On 2026-12-18, Graviton4 passed the 19 XML tests with `std`. Three of them compare the Neon kernel with the portable kernel, and two check the Neon scans of the writer. |
 | macOS AArch64 | On 2026-12-18, M1 Pro passed the 19 XML tests with and without `std`, with Neon. They include the 1,926 tests of the W3C suite that apply to the reader, and the rewrite of its 555 accepted documents. Before the kernels, each of the 3,078 suite documents ran through the `xml_read` fuzz target with no failure. |
 | macOS x86-64 | On 2026-12-18, the M1 Pro passed the 19 XML tests under Rosetta 2, which has SSE2 and no AVX2. So the reader used the portable kernel, and the writer used its SSE2 scans. |
