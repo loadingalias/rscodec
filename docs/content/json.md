@@ -2,7 +2,7 @@
 
 ```toml
 [dependencies]
-rscodec = { version = "0.2.0", features = ["json"] }
+rscodec = { version = "0.2.1", features = ["json"] }
 ```
 
 ## Migrate a JSON Reader

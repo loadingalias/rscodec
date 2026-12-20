@@ -4,7 +4,7 @@ Enable the codecs you need.
 
 ```toml
 [dependencies]
-rscodec = { version = "0.2.0", features = ["base64", "hex"] }
+rscodec = { version = "0.2.1", features = ["base64", "hex"] }
 ```
 
 | Format    | API                         | Accepted text                                           |

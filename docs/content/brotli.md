@@ -7,7 +7,7 @@ Enable `brotli` in a project that uses Rust 1.101 or later.
 
 ```toml
 [dependencies]
-rscodec = { version = "0.2.0", default-features = false, features = ["brotli"] }
+rscodec = { version = "0.2.1", default-features = false, features = ["brotli"] }
 ```
 
 ## Decode Into One Buffer

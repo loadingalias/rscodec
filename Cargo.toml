@@ -1,6 +1,6 @@
 [package]
 name = "rscodec"
-version = "0.2.0"
+version = "0.2.1"
 description = "Allocation-free base64, hex, JSON, XML, DEFLATE, gzip, zlib, Brotli, XZ and Zstandard codecs for no_std Rust."
 repository = "https://github.com/loadingalias/rscodec"
 edition.workspace = true
