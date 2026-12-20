@@ -5,7 +5,7 @@
 
 use core::{arch::asm, mem::offset_of, ptr};
 
-use super::{AFTER_LITERAL, LITERAL_CONTEXT_WORDS, LOOKAHEAD, Length, Model, Range, STATES, Symbols};
+use super::{LITERAL_CONTEXT_WORDS, LOOKAHEAD, Length, Model, Range, STATES, Symbols};
 
 /// The values that the kernel keeps in memory, because the registers hold the hot values.
 #[repr(C)]
@@ -23,14 +23,32 @@ struct Context {
     op_end: usize,
     model: *mut Model,
     literals: *mut u16,
-    /// The state after a literal, for each state.
-    after_literal: *const u8,
     /// The match byte of a literal after a match, with bit 8 set. The bits left of a reverse tree.
     matched: usize,
     /// The length of a match, less 2, while the kernel decodes its distance.
     length: usize,
     /// The probabilities of the literal after a plain literal. The first four bits of its byte give them.
     next: usize,
+}
+
+/// After the fourth bit of a literal, the probabilities of a literal after it into the context. A literal context has
+/// at most four bits, so the first four bits of the byte give them, and that literal does not wait for the last bit.
+/// The bit above them in `{sym}` adds one to the position.
+macro_rules! early {
+    () => {
+        "   mov ecx, dword ptr [{ctx} + {literal}]
+            mov {len}, {op}
+            sub {len}, qword ptr [{ctx} + {offset_base}]
+            shl {len:e}, 4
+            add {len:e}, {sym:e}
+            shl {len:e}, 4
+            shl {len:e}, cl
+            and {len:e}, ecx
+            lea {len}, [{len} + {len}*2]
+            add {len}, qword ptr [{ctx} + {literals}]
+            mov qword ptr [{ctx} + {next}], {len}
+        "
+    };
 }
 
 /// The position state into `{c1}`, and its index with the state into `{c0}`.
@@ -361,7 +379,6 @@ pub(super) fn symbols(
         op_end: window.addr() + s.end,
         model: ptr::from_mut(model),
         literals: literals.as_mut_ptr().cast(),
-        after_literal: AFTER_LITERAL.as_ptr(),
         matched: 0,
         length: 0,
         next: 0,
@@ -404,60 +421,14 @@ pub(super) fn symbols(
             "   lea {len}, [{len} + {len}*2]",
             "   add {len}, qword ptr [{ctx} + {literals}]",
             "   mov {sym}, {len}",
-            "9:",
+            // After a match, the bit of a match has its own copy, and a literal is a literal after a match. Only at the
+            // entry of the kernel can the state follow a literal.
+            "   cmp {state}, 7",
+            "   jb 9f",
             "   mov {base}, qword ptr [{ctx} + {model}]",
             branch!("[{base} + {c0}*2 + {is_match}]", "6f"),
             "   mov {base}, {sym}",
-            "   cmp {state}, 7",
-            "   jae 40f",
-            "   mov {sym:e}, 1",
-            "   movzx {p:e}, word ptr [{base} + 2]",
-            tree_bit!("p", "c0"),
-            tree_bit!("c0", "p"),
-            tree_bit!("p", "c0"),
-            tree_bit!("c0", "p"),
-            // A literal context has at most four bits, so the first four bits of the byte give the probabilities of a
-            // literal after it. So that literal does not wait for the last bit. The bit above them in `{sym}` adds one
-            // to the position.
-            "   mov ecx, dword ptr [{ctx} + {literal}]",
-            "   mov {len}, {op}",
-            "   sub {len}, qword ptr [{ctx} + {offset_base}]",
-            "   shl {len:e}, 4",
-            "   add {len:e}, {sym:e}",
-            "   shl {len:e}, 4",
-            "   shl {len:e}, cl",
-            "   and {len:e}, ecx",
-            "   lea {len}, [{len} + {len}*2]",
-            "   add {len}, qword ptr [{ctx} + {literals}]",
-            "   mov qword ptr [{ctx} + {next}], {len}",
-            tree_bit!("p", "c0"),
-            tree_bit!("c0", "p"),
-            tree_bit!("p", "c0"),
-            tree_last!("c0"),
-            // The state after a plain literal: 0 from a state below 4, else 3 less.
-            "   mov byte ptr [{op}], {sym:l}",
-            "   inc {op}",
-            "   movzx {sym:e}, {sym:l}",
-            "   xor ecx, ecx",
-            "   sub {state}, 3",
-            "   cmovb {state}, rcx",
-            position!(),
-            "   cmp {ip}, qword ptr [{ctx} + {ip_end}]",
-            "   ja 90f",
-            "   cmp {op}, qword ptr [{ctx} + {op_end}]",
-            "   jae 90f",
-            "   mov {sym}, qword ptr [{ctx} + {next}]",
-            "   jmp 9b",
-            // The end of a literal after a match.
-            "3:",
-            "   mov byte ptr [{op}], {sym:l}",
-            "   inc {op}",
-            "   movzx {sym:e}, {sym:l}",
-            "   mov rcx, qword ptr [{ctx} + {after_literal}]",
-            "   movzx {state:e}, byte ptr [rcx + {state}]",
-            "   jmp 2b",
             // A literal after a match takes the probabilities of the byte at the last distance until a bit differs.
-            "40:",
             "   mov {len}, {op}",
             "   sub {len}, qword ptr [{ctx} + {reps}]",
             "   mov rcx, qword ptr [{ctx} + {size}]",
@@ -478,12 +449,13 @@ pub(super) fn symbols(
             matched_bit!("6", "3", "62f", "c0"),
             matched_bit!("5", "4", "63f", "p"),
             matched_bit!("4", "5", "64f", "c0"),
+            early!(),
             matched_bit!("3", "6", "65f", "p"),
             matched_bit!("2", "7", "66f", "c0"),
             matched_bit!("1", "8", "67f", "p"),
             decide!("p", ""),
             settle!("p", "[{c0}]"),
-            "   jmp 3b",
+            "   jmp 41f",
             // After the first bit that differs from the match byte, the offset is zero: the bits of a plain tree.
             "61:",
             tree_bit!("p", "c0"),
@@ -492,6 +464,7 @@ pub(super) fn symbols(
             "63:",
             tree_bit!("p", "c0"),
             "64:",
+            early!(),
             tree_bit!("c0", "p"),
             "65:",
             tree_bit!("p", "c0"),
@@ -499,7 +472,45 @@ pub(super) fn symbols(
             tree_bit!("c0", "p"),
             "67:",
             tree_last!("p"),
-            "   jmp 3b",
+            // The state after a literal after a match: 3 less from 7, 8, or 9, and 6 less from 10 or 11.
+            "41:",
+            "   lea rcx, [{state} - 6]",
+            "   sub {state}, 3",
+            "   cmp {state}, 7",
+            "   cmovae {state}, rcx",
+            "   jmp 3f",
+            // After a literal: the bit of a match, then a plain literal.
+            "9:",
+            "   mov {base}, qword ptr [{ctx} + {model}]",
+            branch!("[{base} + {c0}*2 + {is_match}]", "6f"),
+            "   mov {base}, {sym}",
+            "   mov {sym:e}, 1",
+            "   movzx {p:e}, word ptr [{base} + 2]",
+            tree_bit!("p", "c0"),
+            tree_bit!("c0", "p"),
+            tree_bit!("p", "c0"),
+            tree_bit!("c0", "p"),
+            early!(),
+            tree_bit!("p", "c0"),
+            tree_bit!("c0", "p"),
+            tree_bit!("p", "c0"),
+            tree_last!("c0"),
+            // The state after a plain literal: 0 from a state below 4, else 3 less.
+            "   xor ecx, ecx",
+            "   sub {state}, 3",
+            "   cmovb {state}, rcx",
+            // The end of a literal: its byte, then the symbol after it, with the probabilities of `early!`.
+            "3:",
+            "   mov byte ptr [{op}], {sym:l}",
+            "   inc {op}",
+            "   movzx {sym:e}, {sym:l}",
+            position!(),
+            "   cmp {ip}, qword ptr [{ctx} + {ip_end}]",
+            "   ja 90f",
+            "   cmp {op}, qword ptr [{ctx} + {op_end}]",
+            "   jae 90f",
+            "   mov {sym}, qword ptr [{ctx} + {next}]",
+            "   jmp 9b",
             // A match.
             "6:",
             update_one!("[{base} + {c0}*2 + {is_match}]"),
@@ -807,7 +818,6 @@ pub(super) fn symbols(
             op_end = const offset_of!(Context, op_end),
             model = const offset_of!(Context, model),
             literals = const offset_of!(Context, literals),
-            after_literal = const offset_of!(Context, after_literal),
             matched = const offset_of!(Context, matched),
             length = const offset_of!(Context, length),
             next = const offset_of!(Context, next),

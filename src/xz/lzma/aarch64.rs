@@ -15,6 +15,22 @@ struct Frame {
     rep3: usize,
 }
 
+/// After the fourth bit of a literal, the probabilities of a literal after it into `{len}`. A literal context has at
+/// most four bits, so the first four bits of the byte give them, and that literal does not wait for the last bit. The
+/// bit above them in `{sym}` adds one to the position.
+macro_rules! early {
+    () => {
+        "   sub {t0}, {op}, {offset_base}
+            add {t0:w}, {sym:w}, {t0:w}, lsl #4
+            lsl {t0:w}, {t0:w}, #4
+            lsl {t0:w}, {t0:w}, {literal:w}
+            and {t0:w}, {t0:w}, {literal:w}
+            add {len}, {literals}, {t0}
+            add {len}, {len}, {t0}, lsl #1
+        "
+    };
+}
+
 /// The offset of the position into `{t0}`, the position state into `{pos}`, and the address of the bit of a match into
 /// `{c0}`.
 macro_rules! position {
@@ -174,20 +190,20 @@ macro_rules! matched_bit {
                 add {c1:w}, {c1:w}, {t0:w}
                 add {c1}, {base}, {c1:w}, uxtw #1
                 add {c1}, {c1}, #0x200
-                ldrh {len:w}, [{c1}]
+                ldrh {t0:w}, [{c1}]
             ",
             decide!("[{c0}]"),
             "   adc {sym:w}, {sym:w}, {sym:w}
                 ldrh {p:w}, [{base}, {sym}, lsl #1]
-                lsr {t0:w}, {pos:w}, #",
+                lsr {t1:w}, {pos:w}, #",
             $right,
             "
-                cmp {sym:w}, {t0:w}
+                cmp {sym:w}, {t1:w}
                 b.ne ",
             $tree,
             "
                 mov {c0}, {c1}
-                mov {p:w}, {len:w}
+                mov {p:w}, {t0:w}
             "
         )
     };
@@ -358,54 +374,12 @@ pub(super) fn symbols(
             "   add {t2}, {t1}, {t2}",
             "   csel {t1}, {t1}, {t2}, hi",
             "   ldurb {c1:w}, [{t1}, #-1]",
-            "9:",
-            branch!("[{c0}, #{is_match}]", "6f"),
+            // After a match, the bit of a match has its own copy, and a literal is a literal after a match. Only at the
+            // entry of the kernel can the state follow a literal.
             "   cmp {state}, #7",
-            "   b.hs 40f",
-            "   mov {sym:w}, #1",
-            "   ldrh {p:w}, [{base}, #2]",
-            tree_bit!(),
-            tree_bit!(),
-            tree_bit!(),
-            tree_bit!(),
-            // A literal context has at most four bits, so the first four bits of the byte give the probabilities of a
-            // literal after it, into `{len}`. So that literal does not wait for the last bit. The bit above them in
-            // `{sym}` adds one to the position.
-            "   sub {t0}, {op}, {offset_base}",
-            "   add {t0:w}, {sym:w}, {t0:w}, lsl #4",
-            "   lsl {t0:w}, {t0:w}, #4",
-            "   lsl {t0:w}, {t0:w}, {literal:w}",
-            "   and {t0:w}, {t0:w}, {literal:w}",
-            "   add {len}, {literals}, {t0}",
-            "   add {len}, {len}, {t0}, lsl #1",
-            tree_bit!(),
-            tree_bit!(),
-            tree_bit!(),
-            tree_last!(),
-            // The state after a plain literal: 0 from a state below 4, else 3 less. A literal after it is plain, so it
-            // needs no byte at the last distance.
-            "   strb {sym:w}, [{op}], #1",
-            "   and {previous}, {sym}, #0xff",
-            "   subs {t0}, {state}, #3",
-            "   csel {state}, xzr, {t0}, lo",
-            position!(),
-            "   cmp {ip}, {ip_end}",
-            "   ccmp {op}, {op_end}, #2, ls",
-            "   b.hs 90f",
-            "   mov {base}, {len}",
-            "   b 9b",
-            // The end of a literal after a match.
-            "3:",
-            "   strb {sym:w}, [{op}], #1",
-            "   and {previous}, {sym}, #0xff",
-            "   subs {t0}, {state}, #3",
-            "   csel {t0}, xzr, {t0}, lo",
-            "   sub {t2}, {state}, #6",
-            "   cmp {state}, #10",
-            "   csel {state}, {t2}, {t0}, hs",
-            "   b 2b",
+            "   b.lo 9f",
+            branch!("[{c0}, #{is_match}]", "6f"),
             // A literal after a match takes the probabilities of the byte at the last distance until a bit differs.
-            "40:",
             "   orr {pos:w}, {c1:w}, #0x100",
             "   lsl {t0:w}, {pos:w}, #1",
             "   and {t0:w}, {t0:w}, #0x100",
@@ -417,11 +391,12 @@ pub(super) fn symbols(
             matched_bit!("6", "3", "62f"),
             matched_bit!("5", "4", "63f"),
             matched_bit!("4", "5", "64f"),
+            early!(),
             matched_bit!("3", "6", "65f"),
             matched_bit!("2", "7", "66f"),
             matched_bit!("1", "8", "67f"),
             matched_last!(),
-            "   b 3b",
+            "   b 41f",
             // After the first bit that differs from the match byte, the offset is zero: the bits of a plain tree.
             "61:",
             tree_bit!(),
@@ -430,6 +405,7 @@ pub(super) fn symbols(
             "63:",
             tree_bit!(),
             "64:",
+            early!(),
             tree_bit!(),
             "65:",
             tree_bit!(),
@@ -437,7 +413,41 @@ pub(super) fn symbols(
             tree_bit!(),
             "67:",
             tree_last!(),
-            "   b 3b",
+            // The state after a literal after a match: 3 less from 7, 8, or 9, and 6 less from 10 or 11.
+            "41:",
+            "   sub {t0}, {state}, #3",
+            "   sub {t2}, {state}, #6",
+            "   cmp {state}, #10",
+            "   csel {state}, {t2}, {t0}, hs",
+            "   b 3f",
+            // After a literal: the bit of a match, then a plain literal.
+            "9:",
+            branch!("[{c0}, #{is_match}]", "6f"),
+            "   mov {sym:w}, #1",
+            "   ldrh {p:w}, [{base}, #2]",
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            early!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_bit!(),
+            tree_last!(),
+            // The state after a plain literal: 0 from a state below 4, else 3 less.
+            "   subs {t0}, {state}, #3",
+            "   csel {state}, xzr, {t0}, lo",
+            // The end of a literal: its byte, then the symbol after it, with the probabilities of `early!`. A literal
+            // after a literal is plain, so it needs no byte at the last distance.
+            "3:",
+            "   strb {sym:w}, [{op}], #1",
+            "   and {previous}, {sym}, #0xff",
+            position!(),
+            "   cmp {ip}, {ip_end}",
+            "   ccmp {op}, {op_end}, #2, ls",
+            "   b.hs 90f",
+            "   mov {base}, {len}",
+            "   b 9b",
             // A match.
             "6:",
             update_one!("[{c0}, #{is_match}]"),
