@@ -2,7 +2,7 @@
 
 ```toml
 [dependencies]
-rscodec = { version = "0.2.0", features = ["xml"] }
+rscodec = { version = "0.2.1", features = ["xml"] }
 ```
 
 The `xml` feature reads one XML 1.0 (Fifth Edition) document in UTF-8 from a slice, and writes one into a slice. It allocates nothing.
@@ -90,6 +90,7 @@ They also write the 555 documents of the W3C suite that the reader accepts, and 
 ## Errors
 
 Each `xml::Error` has a kind and a byte offset. At the same offset, invalid UTF-8 comes before a syntax error.
+From version 0.2.1, a byte after the root element that is not UTF-8, or not a character of XML, gives `Utf8` or `Character`. Version 0.2.0 accepted it.
 
 | Kind | Cause |
 | --- | --- |

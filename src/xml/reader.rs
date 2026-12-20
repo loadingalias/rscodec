@@ -135,7 +135,8 @@ impl<'a, 's> Reader<'a, 's> {
                 State::Prolog | State::Epilog => {
                     self.at = space(self.text, self.at);
                     match self.text.as_bytes().get(self.at) {
-                        None if self.state == State::Epilog => {
+                        // A byte that XML refuses can end the text after the root.
+                        None if self.state == State::Epilog && self.bad == ErrorKind::End => {
                             self.state = State::Done;
                             return Ok(None);
                         }

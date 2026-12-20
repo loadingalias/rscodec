@@ -1,6 +1,6 @@
 # Platform and Feature Support
 
-rscodec 0.2.0 requires Rust 1.101. The tested toolchain is `nightly-2026-11-02`.
+rscodec 0.2.1 requires Rust 1.101. The tested toolchain is `nightly-2026-11-02`.
 The library uses no unstable Rust features. Before 1.0, each minor release can change the API.
 
 `base64`, `brotli`, `deflate`, `hex`, `json`, `xml`, `xz`, and `zstd` are independent codec features. `gzip` and `zlib` each turn on `deflate`. The default enables only `std`.

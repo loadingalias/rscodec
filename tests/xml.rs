@@ -89,6 +89,8 @@ fn each_well_formedness_constraint_refuses_at_its_offset() {
         (b"<a>\x01</a>", ErrorKind::Character, 3),
         (b"<a>\xef\xbf\xbe</a>", ErrorKind::Character, 3),
         (b"<a>\xff</a>", ErrorKind::Utf8, 3),
+        (b"<a/>\xff", ErrorKind::Utf8, 4),
+        (b"<a/> \x01", ErrorKind::Character, 5),
         (b"<!-- a -- b --><a/>", ErrorKind::Syntax, 9),
         (b"<!-- a ---><a/>", ErrorKind::Syntax, 9),
         (b"<!DOCTYPE a><a/>", ErrorKind::Doctype, 0),
