@@ -3,7 +3,8 @@
 **DO NOT USE IN PRODUCTION.** This crate serves the projects of its author, and any release can change its API.
 
 rscodec encodes and decodes data formats in pure Rust, with no C. Each codec writes into a buffer that you lend, and
-allocates no memory.
+allocates no memory. A portable reference defines the output and the errors of each codec. Where a codec has SIMD or
+assembly kernels for x86-64 and AArch64, they give the same bytes, the same error, and the same error offset.
 
 | Feature        | Operations                                                                                    |
 | -------------- | --------------------------------------------------------------------------------------------- |
@@ -15,7 +16,7 @@ allocates no memory.
 | `gzip`, `zlib` | The same for gzip and zlib, with their checksums. Each turns on `deflate`.                    |
 | `brotli`       | Decode Brotli, and encode it at qualities 4, 5, and 6.                                        |
 | `zstd`         | Decode Zstandard frames, also on threads that you start.                                      |
-| `xz`           | Decode XZ streams of LZMA2 blocks.                                                            |
+| `xz`           | Decode one XZ stream of LZMA2 blocks. Experimental.                                           |
 
 ```rust
 use rscodec::base64::Profile;
@@ -26,6 +27,11 @@ fn main() -> Result<(), rscodec::base64::Error> {
     Ok(())
 }
 ```
+
+Each comparison times rscodec and its fastest measured rival in one process, on Xeon 6975P-C and Graviton4, in the
+shipped and native builds. The XZ decoder loses none of 936 cases to 7-Zip's assembly loop. Each XML read and write takes
+0.14 to 0.86 of the time of its fastest rival. The [benchmarks](https://github.com/loadingalias/rscodec/blob/main/benches/README.md)
+give each result, including each loss.
 
 Turn on only the features that you use. The default feature, `std`, detects the CPU at run time. Without it, the crate
 uses only `core`. The `gzip`, `zlib`, `xz`, and `zstd` features take their checksums from rscrypto.

@@ -1,7 +1,7 @@
 # Platform and Feature Support
 
 rscodec 0.2.0 requires Rust 1.101. The tested toolchain is `nightly-2026-11-02`.
-The lib uses no unstable Rust features. Before v1.0, minor releases can change (likely, will change) the API.
+The library uses no unstable Rust features. Before 1.0, each minor release can change the API.
 
 `base64`, `brotli`, `deflate`, `hex`, `json`, `xml`, `xz`, and `zstd` are independent codec features. `gzip` and `zlib` each turn on `deflate`. The default enables only `std`.
 With default features disabled, the library uses only `core`. All codecs use caller-owned storage.
@@ -77,7 +77,7 @@ The kernels run on AArch64 and on x86-64 CPUs with BMI2. Without `std`, an x86-6
 
 On Linux, both builds met the 5% limit against the fastest Rust rival in all 1,856 cells.
 On macOS 15.8.3, both virtual Apple M1 runners passed the 19 tests and met the same limit in all 928 cells.
-The archive decoder used no heap after setup in all 22,272 measured rscodec rows. HTTP encoding remains open. [Zstandard release comparison](../../benches/README.md#zstandard-release-comparison-at-8f2aa0c)
+The archive decoder used no heap after setup in all 22,272 measured rscodec rows. The crate has no Zstandard encoder. [Zstandard release comparison](../../benches/README.md#zstandard-release-comparison-at-8f2aa0c)
 
 The [stages of a frame](zstd.md#decode-one-frame-on-several-threads) decode one frame on the threads of the caller. They use the two halves of the same sequence kernels.
 At `5ed06d7`, M1 Pro passed the 29 Zstd tests. They compare the stages with one call on reference frames, damaged frames, sequence headers, work limits, small workspaces, dictionaries, and a job of another frame.
@@ -137,14 +137,14 @@ The 11 seeds are the files of `tests/data/xz`.
 At `7c70c7c`, the comparison with lzma-turbo timed 936 cases on Xeon 6975P-C and Graviton4, in the shipped and native builds, at one stack position. rscodec won 930 and lost 6, all on Xeon. No rscodec row allocated memory after setup.
 At eight positions, each of those 6 cases ties or wins: 64 KiB `reymont` and `webster`. No XZ decode case loses. [Comparison and raw measurements](../../benches/README.md#xz-decoder-comparison-at-7c70c7c)
 
-## XML Reader
+## XML Reader and Writer
 
 The `xml` feature reads and writes one document. The reader selects one kernel for each document: AVX-512 BW, AVX2, Neon, SIMD128, or the portable reference.
 The AVX-512 kernel also needs VBMI2, which marks the CPUs that keep their clock with AVX-512. Without `std`, an x86-64 build uses only the kernels of its target features.
 Each kernel gives the tokens, the errors, and the offsets of the portable reference.
 The writer scans its text in blocks of 16 bytes with the vector unit of the build: SSE2 on x86-64, Neon, or SIMD128. Other targets use scalar code. [Guide](xml.md)
 
-The speed is qualified. At `d1c6558`, rscodec took 0.14 to 0.86 times the time of the fastest rival in each of the 33 cells of the comparison, at one stack position.
+At `d1c6558`, rscodec took 0.14 to 0.86 times the time of the fastest rival in each of the 33 cells of the comparison, at one stack position.
 No cell was within 1% of its rival, so no cell needed the step at eight stack positions.
 The cells ran on Xeon and Graviton4, in the shipped and native builds: 18 token visits, 6 typed reads, and 9 writes. [Comparison](../../benches/README.md#xml-writer-scans-of-c406)
 

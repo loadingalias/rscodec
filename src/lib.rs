@@ -1,9 +1,9 @@
 //! Allocation-free codecs for caller-owned buffers.
 //!
 //! Enable `base64` for padded base64 and unpadded base64url, `hex` for lowercase hex,
-//! `json` for the JSON reader and writer, `xml` for the XML reader, or `deflate` for the raw DEFLATE encoder and decoder.
+//! `json` for the JSON reader and writer, `xml` for the XML reader and writer, or `deflate` for the raw DEFLATE encoder and decoder.
 //! `gzip` and `zlib` add the gzip and zlib wrappers of DEFLATE, with their checksums from rscrypto.
-//! `brotli` decodes Brotli streams. `zstd` decodes archive frames and dictionaries with the rscrypto XXH64 checksum.
+//! `brotli` decodes and encodes Brotli streams. `zstd` decodes archive frames and dictionaries with the rscrypto XXH64 checksum.
 //! `xz` decodes XZ streams with one LZMA2 filter and verifies their checks through rscrypto.
 //! The default feature, `std`, enables runtime CPU detection. Without it, the crate uses only
 //! `core` and build-time target features.

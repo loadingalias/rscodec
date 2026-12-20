@@ -8,7 +8,7 @@ rscodec = { version = "0.2.0", features = ["xml"] }
 The `xml` feature reads one XML 1.0 (Fifth Edition) document in UTF-8 from a slice, and writes one into a slice. It allocates nothing.
 It checks each well-formedness constraint that applies without a DTD, and it refuses a DTD. So no entity expands and no external resource loads.
 The reader and writer use SIMD instructions where available. Each path gives the same output, errors, and offsets.
-On Xeon and Graviton4, each read and write took 0.14 to 0.86 times the time of the fastest rival that the comparison measured. [Support](support.md#xml-reader)
+On Xeon and Graviton4, each read and write took 0.14 to 0.86 times the time of the fastest rival that the comparison measured. [Support](support.md#xml-reader-and-writer)
 
 ## Read a Document
 
