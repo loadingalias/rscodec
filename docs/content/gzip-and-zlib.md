@@ -1,10 +1,8 @@
 # Encode and Decode gzip and zlib
 
-The `gzip` and `zlib` features are on the Git `main` branch. Release 0.1.0 does not have them.
-
 ```toml
 [dependencies]
-rscodec = { git = "https://github.com/loadingalias/rscodec", features = ["gzip", "zlib"] }
+rscodec = { version = "0.2.0", features = ["gzip", "zlib"] }
 ```
 
 gzip ([RFC 1952](https://www.rfc-editor.org/rfc/rfc1952.html)) and zlib ([RFC 1950](https://www.rfc-editor.org/rfc/rfc1950.html)) put a header and a checksum around a raw DEFLATE stream.

@@ -1,10 +1,8 @@
 # Encode and Decode Raw DEFLATE
 
-The `deflate` feature is on the Git `main` branch. Release 0.1.0 does not have it.
-
 ```toml
 [dependencies]
-rscodec = { git = "https://github.com/loadingalias/rscodec", features = ["deflate"] }
+rscodec = { version = "0.2.0", features = ["deflate"] }
 ```
 
 `deflate::Encoder` writes raw DEFLATE streams ([RFC 1951](https://www.rfc-editor.org/rfc/rfc1951.html)), and `deflate::Decoder` reads them. A raw stream has no zlib or gzip header and no checksum.
@@ -55,7 +53,7 @@ To encode the next stream, call `reset` with its level. Reuse the same workspace
 ## Reproduce Compressed Bytes
 
 For a fixed encoder revision, input, level, and flush points, the input and output buffer sizes do not change the compressed bytes.
-At levels 6 and 9, this unreleased encoder prefers a longer match one byte later over a three-byte match.
+At levels 6 and 9, the encoder prefers a longer match one byte later over a three-byte match.
 This can change raw DEFLATE, gzip, and zlib bytes for the same input compared with revisions `a404e07` and `833fe0e`.
 For a stream of 8 KiB or more, it searches for three-byte matches only when a 4 KiB sample of the input repeats three-byte sequences.
 This can change the bytes for input with many byte values and few such repeats, such as compressed data, compared with revision `74dc029`.

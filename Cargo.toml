@@ -1,7 +1,7 @@
 [package]
 name = "rscodec"
-version = "0.1.0"
-description = "Allocation-free no_std base64, base64url, hex, and JSON with SIMD backends and constant-time functions for secrets."
+version = "0.2.0"
+description = "Allocation-free base64, hex, JSON, XML, DEFLATE, gzip, zlib, Brotli, XZ and Zstandard codecs for no_std Rust."
 repository = "https://github.com/loadingalias/rscodec"
 edition.workspace = true
 license.workspace = true
@@ -59,7 +59,7 @@ flexon = { version = "=0.4.9", features = ["nightly"] }
 # The `num-bigint` default feature only widens integers past i64.
 jiter = { version = "=0.19.0", default-features = false }
 ryu = "=1.0.23"
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 # Without float_roundtrip, serde_json misses correct rounding by 1 ULP for 11,975 of 111,080 canada.json floats.
 serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
 # Without runtime-detection, simd-json selects the native kernel at compile time.

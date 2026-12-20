@@ -1,5 +1,10 @@
 # Decode a Restricted XZ Stream
 
+```toml
+[dependencies]
+rscodec = { version = "0.2.0", features = ["xz"] }
+```
+
 The experimental `xz` feature decodes one XZ stream with an LZMA2 filter in each block.
 The default profile requires CRC-32, CRC-64/XZ, or SHA-256. The decoder verifies each block check, the index, and the footer.
 The caller supplies the dictionary and output buffers. The decoder allocates no memory. [XZ format](https://tukaani.org/xz/xz-file-format.txt)
