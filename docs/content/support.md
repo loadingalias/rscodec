@@ -1,6 +1,6 @@
 # Platform and Feature Support
 
-rscodec 0.2.1 requires Rust 1.101. The tested toolchain is `nightly-2026-11-02`.
+rscodec 0.2.2 requires Rust 1.101. The tested toolchain is `nightly-2026-11-02`.
 The library uses no unstable Rust features. Before 1.0, each minor release can change the API.
 
 `base64`, `brotli`, `deflate`, `hex`, `json`, `xml`, `xz`, and `zstd` are independent codec features. `gzip` and `zlib` each turn on `deflate`. The default enables only `std`.
@@ -94,7 +94,7 @@ Without `std`, the build target selects that loop. [Decoder guide](brotli.md)
 
 | Target | Decoder evidence |
 | --- | --- |
-| macOS AArch64 | M1 Pro passed all 18 Brotli tests with and without `std`, including the work limit on a stored stream. |
+| macOS AArch64 | M1 Pro passed all 19 Brotli tests with and without `std`, including the work limit on a stored stream and `window_bytes` at window bits 10 to 24. |
 | macOS x86-64 under Rosetta | At `999711f`, all 135 decodes of the 45 Google vectors matched the expected bytes. Progress matched `d035b60` across 163,695 calls. |
 | Linux x86-64 | Xeon 6975P-C matched 37,914 fragmented calls on 45 Google vectors and 6,570 stored-stream boundary checks. On 2026-12-15, all 18 Brotli tests passed with and without `std`. |
 | Linux AArch64 | On 2026-12-15, Graviton4 passed all 18 Brotli tests with and without `std`. |

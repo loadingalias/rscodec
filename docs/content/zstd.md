@@ -2,7 +2,7 @@
 
 ```toml
 [dependencies]
-rscodec = { version = "0.2.1", features = ["zstd"] }
+rscodec = { version = "0.2.2", features = ["zstd"] }
 ```
 
 The `zstd` feature decodes one standard or skippable frame. Supply the input, destination, and workspace.

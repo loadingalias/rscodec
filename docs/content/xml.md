@@ -2,7 +2,7 @@
 
 ```toml
 [dependencies]
-rscodec = { version = "0.2.1", features = ["xml"] }
+rscodec = { version = "0.2.2", features = ["xml"] }
 ```
 
 The `xml` feature reads one XML 1.0 (Fifth Edition) document from a slice, and writes one in UTF-8 into a slice. It allocates nothing.

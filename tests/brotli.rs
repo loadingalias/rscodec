@@ -280,6 +280,8 @@ fn a_window_larger_than_the_lent_window_refuses_before_the_tables() {
 
 #[cfg(not(target_family = "wasm"))]
 mod rivals {
+    use rscodec::brotli::window_bytes;
+
     use super::{
         CALLS_MAX, Decoder, Error, ErrorKind, Status, TABLES_MAX, WINDOW_MAX, WORK, decode_once, decode_session,
     };
@@ -608,5 +610,24 @@ mod rivals {
         // A window without the 16 bytes past the stream window refuses.
         let error = decode_session(&stream, 1000, 777, (1 << 16) - 1).expect_err("the window is 1 byte short");
         assert_eq!(error.kind(), ErrorKind::Window);
+    }
+
+    #[test]
+    fn the_first_byte_gives_the_window_that_decodes_the_stream() {
+        assert_eq!(window_bytes(&[]), Ok(None), "an empty prefix requests more input");
+        // 0010001 is the large window of RFC 9841.
+        let refusal = window_bytes(&[0x11]).map_err(|error| (error.kind(), error.offset()));
+        assert_eq!(refusal, Err((ErrorKind::Header, 0)));
+        let input = text();
+        for lgwin in 10..=24 {
+            let stream = google(&input, 5, lgwin);
+            let window = 1 << lgwin;
+            assert_eq!(window_bytes(&stream[..1]), Ok(Some(window)), "window bits {lgwin}");
+            assert_eq!(
+                decode_session(&stream, 1000, 777, window).as_deref(),
+                Ok(input.as_slice()),
+                "a window of {window} bytes"
+            );
+        }
     }
 }

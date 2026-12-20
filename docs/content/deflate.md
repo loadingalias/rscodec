@@ -2,7 +2,7 @@
 
 ```toml
 [dependencies]
-rscodec = { version = "0.2.1", features = ["deflate"] }
+rscodec = { version = "0.2.2", features = ["deflate"] }
 ```
 
 `deflate::Encoder` writes raw DEFLATE streams ([RFC 1951](https://www.rfc-editor.org/rfc/rfc1951.html)), and `deflate::Decoder` reads them. A raw stream has no zlib or gzip header and no checksum.

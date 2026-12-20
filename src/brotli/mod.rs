@@ -31,6 +31,25 @@ pub const TABLES_MAX: usize = 256 * (TABLE_LITERAL + TABLE_COMMAND + TABLE_DISTA
 /// `WBITS` needs `1 << WBITS` bytes, 16 more than its window, so a copy can move 16 bytes at a time.
 pub const WINDOW_MAX: usize = 1 << 24;
 
+/// Reads the first byte of a stream and gives the window that [`Decoder::decode`] needs for it: `1 << WBITS`
+/// bytes. It decodes nothing, so a caller can check the size against its limit and lend exactly that window.
+///
+/// `None` requests more input. Only an empty prefix gives it, because the first byte holds each window field.
+///
+/// # Errors
+///
+/// The refusal of the decoder for the reserved large-window field: [`ErrorKind::Header`] at byte 0.
+pub fn window_bytes(prefix: &[u8]) -> Result<Option<usize>, Error> {
+    let Some(&first) = prefix.first() else { return Ok(None) };
+    match window_header(u64::from(first)) {
+        (_, 0) => Err(Error {
+            kind: ErrorKind::Header,
+            offset: 0,
+        }),
+        (_, bits) => Ok(Some(1 << bits)),
+    }
+}
+
 /// The cause of a refusal. A later release can add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -453,8 +472,8 @@ where
 {
     /// A decoder with a table arena of any size and a window, each owned or borrowed: a `Vec`, a boxed slice,
     /// an array, or `&mut` of one. [`TABLES_MAX`] entries and [`WINDOW_MAX`] bytes serve each stream. A stream
-    /// with a smaller window needs `1 << WBITS` bytes for the `WBITS` of its header. A decoder that only calls
-    /// [`decode_at`](Self::decode_at) can take an empty window.
+    /// with a smaller window needs `1 << WBITS` bytes for the `WBITS` of its header, which [`window_bytes`]
+    /// reads from its first byte. A decoder that only calls [`decode_at`](Self::decode_at) can take an empty window.
     #[must_use]
     pub const fn new(tables: T, window: W) -> Self {
         Self {

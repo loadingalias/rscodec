@@ -7,7 +7,7 @@ Enable `brotli` in a project that uses Rust 1.101 or later.
 
 ```toml
 [dependencies]
-rscodec = { version = "0.2.1", default-features = false, features = ["brotli"] }
+rscodec = { version = "0.2.2", default-features = false, features = ["brotli"] }
 ```
 
 ## Decode Into One Buffer
@@ -58,6 +58,50 @@ Sliding frees space when the buffer holds more bytes than the stream window.
 Use `decode` when each call writes into a separate output buffer. Lend the decoder a history window at construction.
 The window needs `1 << WBITS` bytes for the window bits in the stream header. `brotli::WINDOW_MAX` is 16 MiB and serves every supported header.
 A smaller window sets a limit. The decoder reports `ErrorKind::Window` at the header if the stream exceeds it.
+
+To lend only the window that a stream declares, call `brotli::window_bytes` on the input before you make the decoder.
+It reads only the first byte, and it decodes and allocates nothing. Version 0.2.2 adds this call.
+
+| Result | Next action |
+| --- | --- |
+| `Ok(Some(len))` | Compare `len` with your limit. Then lend a window of exactly `len` bytes. |
+| `Ok(None)` | The input is empty. Wait for the first byte. |
+| `Err(error)` | The stream has the reserved large-window field. The decoder gives the same `ErrorKind::Header` at byte 0. |
+
+This example reads the window of Google's `10x10y` stream, 4 MiB, and decodes the stream through an 8-byte output buffer.
+
+```rust
+use rscodec::{
+    brotli::{Decoder, TABLES_MAX, window_bytes},
+    stream::Status,
+};
+
+fn main() -> Result<(), Box<dyn core::error::Error>> {
+    let stream = [0x1b, 0x13, 0x00, 0x00, 0xa4, 0xb0, 0xb2, 0xea, 0x81, 0x47, 0x02, 0x8a];
+    let window_limit = 4 << 20;
+    let Some(window_len) = window_bytes(&stream)? else {
+        return Err("the body ended before its first byte".into());
+    };
+    if window_len > window_limit {
+        return Err(format!("the stream needs a window of {window_len} bytes").into());
+    }
+    let mut decoder = Decoder::new(vec![0u32; TABLES_MAX], vec![0u8; window_len]);
+
+    let (mut input, mut output, mut decoded) = (&stream[..], [0u8; 8], Vec::new());
+    loop {
+        let progress = decoder.decode(input, &mut output, 32 * 1024)?;
+        decoded.extend_from_slice(&output[..progress.written]);
+        input = &input[progress.read..];
+        match progress.status {
+            Status::Output => {}
+            Status::Done => break,
+            Status::Input => return Err("the stream is truncated".into()),
+        }
+    }
+    assert_eq!(decoded, b"XXXXXXXXXXYYYYYYYYYY");
+    Ok(())
+}
+```
 
 Call `decoder.decode(input, output, work)` and follow the same status table. Each call writes into `output[..written]`.
 Track the total output size across calls. Keep the same entry point for the stream.
