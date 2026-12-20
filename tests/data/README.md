@@ -49,6 +49,22 @@ tar -xzf fetched/xmlts20130923.tar.gz -C fetched
 The suite comes from <https://www.w3.org/XML/Test/>, release 2013-09-23. Each part keeps the notice of its contributor,
 for example Sun Microsystems and OASIS. The fixture stays outside Git.
 
+Fetch the 24 unicode.org mapping files (280 KB) before testing. The XML tests read the character of each byte of each
+single-byte encoding from them.
+
+```sh
+cd tests/data
+mkdir -p fetched/unicode
+for name in $(sed 's|.*fetched/unicode/||' unicode.sha256); do
+  case $name in 8859-*) dir=ISO8859 ;; *) dir=VENDORS/MICSFT/WINDOWS ;; esac
+  curl -fsSL -o "fetched/unicode/$name" "https://www.unicode.org/Public/MAPPINGS/$dir/$name"
+done
+sha256sum -c unicode.sha256    # On macOS: shasum -a 256 -c unicode.sha256
+```
+
+The files come from `ISO8859/` and `VENDORS/MICSFT/WINDOWS/` of <https://www.unicode.org/Public/MAPPINGS/>, retrieved on
+2026-12-20, under the terms of use that each file cites (<http://www.unicode.org/terms_of_use.html>). They stay outside Git.
+
 The Brotli test vectors come from `tests/testdata/` of <https://github.com/google/brotli> at commit
 `db24a98aed38a16de78cc05ca15cdd8dc2a0d92d` (v1.2.1, 2026-10-21), under MIT. The list leaves out `bb.binast` and
 `random_chunks`, which have no stream.

@@ -1,5 +1,9 @@
+use core::cell::Cell;
+
 use super::{
-    Error, ErrorKind, Limit, Limits, Mode, NAME_CHAR, NAME_START, Slot, Text, Token, decoded, from, holds,
+    Error, ErrorKind, Limit, Limits, Mode, NAME_CHAR, NAME_START, Slot, Text, Token, decoded,
+    encoding::Encoding,
+    from, holds,
     kernel::{Class, Classify, Kernel, Masks},
     name_len, name_rest, part, reference, space,
 };
@@ -22,10 +26,14 @@ enum State {
 /// The cursor of one document. [`read`](super::read) lends it to the decoder.
 #[derive(Debug)]
 pub struct Reader<'a, 's> {
-    /// The input up to its first byte that is not UTF-8 or not a `Char`.
+    /// The input in UTF-8, up to its first byte that its encoding does not map or that is not a `Char`.
     text: &'a str,
     /// The refusal at the end of `text`: the input ends, or a byte that XML refuses starts there.
     bad: ErrorKind,
+    /// The bytes of the input for each UTF-16 unit of `text`, or 0 when `text` is the input.
+    unit_bytes: usize,
+    /// An offset of `text` that [`input`](Self::input) mapped, and its offset in the input.
+    cursor: Cell<(usize, usize)>,
     at: usize,
     limits: Limits,
     scratch: &'s mut [Slot],
@@ -60,6 +68,7 @@ pub struct Children<'a, 'r, 's> {
 impl<'a, 's> Reader<'a, 's> {
     pub(super) fn new(
         input: &'a [u8],
+        mut buf: &'a mut [u8],
         kernel: Kernel,
         limits: &Limits,
         scratch: &'s mut [Slot],
@@ -68,25 +77,17 @@ impl<'a, 's> Reader<'a, 's> {
         if input.len() > max {
             return Err(Error::new(ErrorKind::Limit(Limit::InputBytes), max));
         }
-        let (valid, mut bad) = match core::str::from_utf8(input) {
-            Ok(text) => (text, ErrorKind::End),
-            Err(error) => (
-                core::str::from_utf8(&input[..error.valid_up_to()]).unwrap_or_default(),
-                ErrorKind::Utf8,
-            ),
+        let utf16 = Encoding::utf16(input);
+        let (text, bad) = match utf16 {
+            Some(utf16) => utf16.convert(input, core::mem::take(&mut buf))?,
+            None => utf8(input),
         };
-        let text = match kernel.non_char(valid) {
-            Some(at) => {
-                bad = ErrorKind::Character;
-                part(valid, 0, at)
-            }
-            None => valid,
-        };
-        let at = if text.starts_with('\u{feff}') { 3 } else { 0 };
         let mut reader = Self {
             text,
             bad,
-            at,
+            unit_bytes: utf16.map_or(0, Encoding::unit_bytes),
+            cursor: Cell::new((0, 0)),
+            at: 0,
             limits: *limits,
             scratch,
             depth: 0,
@@ -96,13 +97,74 @@ impl<'a, 's> Reader<'a, 's> {
             block: usize::MAX,
             masks: [0; 3],
         };
-        if from(text, at)
+        reader.check(kernel);
+        let bom = reader.text.starts_with('\u{feff}');
+        reader.at = if bom { 3 } else { 0 };
+        let mut name = None;
+        if from(reader.text, reader.at)
             .strip_prefix("<?xml")
             .is_some_and(|rest| rest.starts_with([' ', '\t', '\n', '\r', '?']))
         {
-            reader.declaration()?;
+            let declaration = reader.declaration();
+            name = reader.mapped(declaration)?;
+        }
+        let encoding = Encoding::of(utf16, bom, name.map(|(_, name)| name));
+        let at = name.map_or(0, |(at, _)| reader.input(at));
+        let encoding = encoding.ok_or_else(|| Error::new(ErrorKind::Encoding, at))?;
+        // A single-byte document reads from the input up to its first byte outside ASCII that has a character.
+        if let Encoding::Single(_) = encoding
+            && let Some(at) = input.iter().position(|&byte| byte >= 0x80)
+        {
+            (reader.text, reader.bad) = if encoding.char(input[at]).is_some() {
+                reader.unit_bytes = encoding.unit_bytes();
+                encoding.convert(input, buf)?
+            } else {
+                (utf8(&input[..at]).0, ErrorKind::Unmapped)
+            };
+            reader.check(kernel);
         }
         Ok(reader)
+    }
+
+    /// Ends the text at its first character outside `Char`.
+    fn check(&mut self, kernel: Kernel) {
+        if let Some(at) = kernel.non_char(self.text) {
+            (self.text, self.bad) = (part(self.text, 0, at), ErrorKind::Character);
+        }
+    }
+
+    /// Whether the text is a conversion of the input, so that its offsets need [`input`](Self::input).
+    pub(super) const fn converted(&self) -> bool {
+        self.unit_bytes != 0
+    }
+
+    /// The offset in the input of the character at offset `at` of the text.
+    #[inline(always)]
+    fn input(&self, at: usize) -> usize {
+        if self.unit_bytes == 0 { at } else { self.count(at) }
+    }
+
+    /// [`input`](Self::input) for a conversion: the bytes of the UTF-16 units of the text before `at`.
+    fn count(&self, at: usize) -> usize {
+        let at = self.text.floor_char_boundary(at);
+        let (start, offset) = match self.cursor.get() {
+            (start, offset) if start <= at => (start, offset),
+            _ => (0, 0),
+        };
+        // Each byte that starts a character is one UTF-16 unit, and a first byte of four is a second one.
+        let units: usize = self.text.as_bytes()[start..at]
+            .iter()
+            .map(|&byte| usize::from((byte & 0xc0) != 0x80) + usize::from(byte >= 0xf0))
+            .sum();
+        let offset = offset + self.unit_bytes * units;
+        self.cursor.set((at, offset));
+        offset
+    }
+
+    /// `result`, with the offset of its refusal in the input.
+    #[inline(always)]
+    fn mapped<T>(&self, result: Result<T, Error>) -> Result<T, Error> {
+        result.map_err(|error| Error::new(error.kind(), self.input(error.offset())))
     }
 
     /// The next token and its offset, or `None` after the end of the document.
@@ -115,7 +177,8 @@ impl<'a, 's> Reader<'a, 's> {
         reason = "a refusal ends the walk, which an `Iterator` of results cannot express"
     )]
     pub fn next(&mut self) -> Result<Option<(usize, Token<'a>)>, Error> {
-        self.step()
+        let token = self.step();
+        Ok(self.mapped(token)?.map(|(at, token)| (self.input(at), token)))
     }
 
     /// [`next`](Self::next), for the loops of a visit and of the walk: each loop holds its own copy, so its
@@ -135,7 +198,8 @@ impl<'a, 's> Reader<'a, 's> {
                 State::Prolog | State::Epilog => {
                     self.at = space(self.text, self.at);
                     match self.text.as_bytes().get(self.at) {
-                        None if self.state == State::Epilog => {
+                        // A byte that XML refuses can end the text after the root.
+                        None if self.state == State::Epilog && self.bad == ErrorKind::End => {
                             self.state = State::Done;
                             return Ok(None);
                         }
@@ -158,20 +222,18 @@ impl<'a, 's> Reader<'a, 's> {
     /// The first refusal before the end of its start tag, or [`ErrorKind::Type`] after the root starts.
     pub fn root(&mut self) -> Result<Element<'a, '_, 's>, Error> {
         if self.state != State::Prolog {
-            return Err(Error::new(ErrorKind::Type, self.at));
+            return Err(Error::new(ErrorKind::Type, self.input(self.at)));
         }
-        loop {
-            if let Some((_, Token::Start(_))) = self.next()? {
-                return self.element();
-            }
-        }
+        while !matches!(self.next()?, Some((_, Token::Start(_)))) {}
+        self.element()
     }
 
     /// The element of the `Start` token before the cursor.
     #[inline(always)]
     fn element(&mut self) -> Result<Element<'a, '_, 's>, Error> {
         while self.state == State::Tag {
-            self.attribute()?;
+            let attribute = self.attribute();
+            self.mapped(attribute)?;
         }
         let depth = self.depth;
         Ok(Element { reader: self, depth })
@@ -489,19 +551,19 @@ impl<'a, 's> Reader<'a, 's> {
         Ok(())
     }
 
-    /// The XML declaration at the cursor: a version of 1.x, then an encoding of UTF-8 and a standalone
-    /// flag as options, in that order.
-    fn declaration(&mut self) -> Result<(), Error> {
+    /// The XML declaration at the cursor: a version of 1.x, then an encoding and a standalone flag as
+    /// options, in that order. Gives the offset and the name of the encoding.
+    fn declaration(&mut self) -> Result<Option<(usize, &'a str)>, Error> {
         self.at += 5;
         const NAMES: [&str; 3] = ["version", "encoding", "standalone"];
-        let mut next = 0;
+        let (mut next, mut encoding) = (0, None);
         loop {
             let at = space(self.text, self.at);
             let spaced = at > self.at;
             self.at = at;
             if from(self.text, at).starts_with("?>") && next > 0 {
                 self.at += 2;
-                return Ok(());
+                return Ok(encoding);
             }
             // The version comes first. Each name comes once, in the order of `NAMES`.
             let found = NAMES.iter().position(|name| from(self.text, at).starts_with(name));
@@ -532,10 +594,10 @@ impl<'a, 's> Reader<'a, 's> {
                 "version" => value
                     .strip_prefix("1.")
                     .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit())),
-                "encoding" if !value.eq_ignore_ascii_case("utf-8") => {
-                    return Err(Error::new(ErrorKind::Encoding, start));
+                "encoding" => {
+                    encoding = Some((start, value));
+                    true
                 }
-                "encoding" => true,
                 _ => value == "yes" || value == "no",
             };
             if !valid {
@@ -571,10 +633,11 @@ impl<'a, 'r, 's> Element<'a, 'r, 's> {
         }
     }
 
-    /// The byte offset of the start tag.
+    /// The byte offset of the start tag in the input.
     #[must_use]
-    pub const fn offset(&self) -> usize {
-        self.reader.scratch[self.depth - 1].at as usize - 1
+    #[inline]
+    pub fn offset(&self) -> usize {
+        self.reader.input(self.reader.scratch[self.depth - 1].at as usize - 1)
     }
 
     /// The value of the attribute with this name, as written.
@@ -619,8 +682,9 @@ impl<'a, 'r, 's> Element<'a, 'r, 's> {
     {
         let (mut first, mut parts, mut len) = (None, 0, 0);
         while self.reader.depth >= self.depth {
-            match self.reader.step()? {
-                Some((at, Token::Start(_))) => return Err(Error::new(ErrorKind::Type, at)),
+            let step = self.reader.step();
+            match self.reader.mapped(step)? {
+                Some((at, Token::Start(_))) => return Err(Error::new(ErrorKind::Type, self.reader.input(at))),
                 // One part can borrow the input. From a second part, each part goes to `buf`.
                 Some((_, Token::Text(text) | Token::Cdata(text))) => {
                     match (parts, first) {
@@ -649,7 +713,8 @@ impl<'a, 'r, 's> Element<'a, 'r, 's> {
     /// The first refusal of the document in the element.
     pub fn skip(self) -> Result<(), Error> {
         while self.reader.depth >= self.depth {
-            self.reader.step()?;
+            let step = self.reader.step();
+            self.reader.mapped(step)?;
         }
         Ok(())
     }
@@ -668,7 +733,8 @@ impl<'a, 's> Children<'a, '_, 's> {
     )]
     pub fn next(&mut self) -> Result<Option<Element<'a, '_, 's>>, Error> {
         while self.reader.depth >= self.depth {
-            match self.reader.step()? {
+            let step = self.reader.step();
+            match self.reader.mapped(step)? {
                 Some((_, Token::Start(_))) if self.reader.depth == self.depth + 1 => {
                     return self.reader.element().map(Some);
                 }
@@ -685,4 +751,15 @@ impl<'a, 's> Children<'a, '_, 's> {
 )]
 const fn index(at: usize) -> u32 {
     at as u32
+}
+
+/// The UTF-8 prefix of `input`, and the refusal at its end.
+fn utf8(input: &[u8]) -> (&str, ErrorKind) {
+    match core::str::from_utf8(input) {
+        Ok(text) => (text, ErrorKind::End),
+        Err(error) => (
+            core::str::from_utf8(&input[..error.valid_up_to()]).unwrap_or_default(),
+            ErrorKind::Utf8,
+        ),
+    }
 }

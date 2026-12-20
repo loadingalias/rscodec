@@ -302,7 +302,7 @@ pub(crate) fn rscodec<S: Schema>(
     page: &mut Page,
 ) -> Result<(), xml::Error> {
     page.clear();
-    xml::read(doc, &LIMITS, scratch, |reader| {
+    xml::read(doc, &LIMITS, scratch, &mut [], |reader| {
         rscodec_walk::<S>(reader.root()?.children(), buf, page, &mut None)
     })
 }

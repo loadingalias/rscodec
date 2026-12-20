@@ -1,11 +1,16 @@
-//! A bounded reader and writer of XML 1.0 documents in UTF-8, for caller-owned storage.
+//! A bounded reader and writer of XML 1.0 documents, for caller-owned storage.
 //!
 //! [`visit`] gives each token of one document with its offset. [`read`] walks its elements by name.
-//! [`write()`] writes a compact document. None allocates. The reader checks each well-formedness constraint that applies without a
-//! DTD, and it refuses a document type declaration, so no entity expands and no resource loads.
+//! [`write()`] writes a compact document in UTF-8. None allocates. The reader checks each well-formedness constraint that
+//! applies without a DTD, and it refuses a document type declaration, so no entity expands and no resource loads.
+//!
+//! The reader reads UTF-8, UTF-16 in both byte orders, US-ASCII, ISO-8859-1 to 16, and windows-1250 to 1258. It
+//! converts a document in another encoding to UTF-8 in a buffer that the caller lends, and each offset counts bytes
+//! of the input as written. A buffer of three times the input length holds each document. A UTF-8 document needs none.
 
 #[cfg(target_arch = "aarch64")]
 mod aarch64;
+mod encoding;
 mod error;
 mod kernel;
 mod reader;
@@ -89,7 +94,7 @@ enum Mode {
 }
 
 impl<'a> Text<'a> {
-    /// The text as written in the input.
+    /// The text as written in the input, in UTF-8.
     #[must_use]
     pub const fn raw(&self) -> &'a str {
         self.raw
@@ -169,40 +174,50 @@ fn decoded(buf: &[u8], len: usize) -> Result<&str, Error> {
 }
 
 /// Visits the tokens of one document in input order, each with its byte offset. Names, comments,
-/// and instructions borrow `input`. A successful return means that the whole document is
-/// well-formed. A callback can see tokens before a later error.
+/// and instructions borrow `input`, or `buf` for a document that needs a conversion to UTF-8. A
+/// successful return means that the whole document is well-formed. A callback can see tokens
+/// before a later error.
 ///
 /// # Errors
 ///
-/// The callback error or the reader error. Oversized input gives [`Limit::InputBytes`] before
-/// parsing.
+/// The callback error or the reader error. Oversized input gives [`Limit::InputBytes`] before parsing,
+/// and a short `buf` gives [`ErrorKind::Buffer`] before the first token.
 pub fn visit<'a>(
     input: &'a [u8],
     limits: &Limits,
     scratch: &mut [Slot],
+    buf: &'a mut [u8],
     mut each: impl FnMut(usize, Token<'a>) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    let mut reader = Reader::new(input, kernel::Kernel::of_cpu(), limits, scratch)?;
-    while let Some((at, token)) = reader.step()? {
-        each(at, token)?;
+    let mut reader = Reader::new(input, buf, kernel::Kernel::of_cpu(), limits, scratch)?;
+    if reader.converted() {
+        while let Some((at, token)) = reader.next()? {
+            each(at, token)?;
+        }
+    } else {
+        while let Some((at, token)) = reader.step()? {
+            each(at, token)?;
+        }
     }
     Ok(())
 }
 
 /// Reads one document with a typed decoder, which starts at [`Reader::root`]. After `decode`
-/// succeeds, the reader checks the rest of the document.
+/// succeeds, the reader checks the rest of the document. `buf` holds the conversion of a document
+/// in an encoding other than UTF-8, as for [`visit`].
 ///
 /// # Errors
 ///
-/// The decoder error or the reader error. Oversized input gives [`Limit::InputBytes`] before
-/// parsing.
+/// The decoder error or the reader error. Oversized input gives [`Limit::InputBytes`] before parsing,
+/// and a short `buf` gives [`ErrorKind::Buffer`] before the first token.
 pub fn read<'a, T>(
     input: &'a [u8],
     limits: &Limits,
     scratch: &mut [Slot],
+    buf: &'a mut [u8],
     decode: impl FnOnce(&mut Reader<'a, '_>) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    let mut reader = Reader::new(input, kernel::Kernel::of_cpu(), limits, scratch)?;
+    let mut reader = Reader::new(input, buf, kernel::Kernel::of_cpu(), limits, scratch)?;
     let value = decode(&mut reader)?;
     while reader.next()?.is_some() {}
     Ok(value)

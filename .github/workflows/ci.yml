@@ -152,16 +152,22 @@ jobs:
           done
           sha256sum -c brotli.sha256
 
-      # The XML tests read the W3C XML Conformance Test Suite, which tests/data/README.md fetches.
-      - name: Fetch the XML suite
+      # The XML tests read the W3C XML Conformance Test Suite and the unicode.org mapping files, which
+      # tests/data/README.md fetches.
+      - name: Fetch the XML suite and the mapping files
         shell: bash
         working-directory: tests/data
         run: |
           set -euo pipefail
-          mkdir -p fetched
+          mkdir -p fetched/unicode
           curl -fsSL -o fetched/xmlts20130923.tar.gz https://www.w3.org/XML/Test/xmlts20130923.tar.gz
           sha256sum -c xmlconf.sha256
           tar -xzf fetched/xmlts20130923.tar.gz -C fetched
+          for name in $(sed 's|.*fetched/unicode/||' unicode.sha256); do
+            case $name in 8859-*) dir=ISO8859 ;; *) dir=VENDORS/MICSFT/WINDOWS ;; esac
+            curl -fsSL -o "fetched/unicode/$name" "https://www.unicode.org/Public/MAPPINGS/$dir/$name"
+          done
+          sha256sum -c unicode.sha256
 
       - name: cargo xtask test
         shell: bash

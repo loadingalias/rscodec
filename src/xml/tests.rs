@@ -29,7 +29,7 @@ fn outcome(kernel: Kernel, input: &[u8]) -> Vec<String> {
     let mut scratch = [Slot::EMPTY; 32];
     let mut buf = vec![0; input.len()];
     let mut tokens = Vec::new();
-    let result = Reader::new(input, kernel, &LIMITS, &mut scratch).and_then(|mut reader| {
+    let result = Reader::new(input, &mut [], kernel, &LIMITS, &mut scratch).and_then(|mut reader| {
         while let Some((at, token)) = reader.next()? {
             let decoded = match token {
                 Token::Attribute(_, text) | Token::Text(text) | Token::Cdata(text) => {

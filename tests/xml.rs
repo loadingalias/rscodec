@@ -17,7 +17,7 @@ const LIMITS: Limits = Limits {
 fn tokens(input: &[u8], limits: &Limits, scratch: &mut [Slot]) -> Result<Vec<String>, Error> {
     let mut out = Vec::new();
     let mut buf = [0; 256];
-    xml::visit(input, limits, scratch, |at, token| {
+    xml::visit(input, limits, scratch, &mut vec![0; input.len() * 3], |at, token| {
         out.push(match token {
             Token::Start(name) => format!("{at} start {name}"),
             Token::Attribute(name, value) => format!("{at} attribute {name} {}", value.decode(&mut buf)?),
@@ -89,11 +89,13 @@ fn each_well_formedness_constraint_refuses_at_its_offset() {
         (b"<a>\x01</a>", ErrorKind::Character, 3),
         (b"<a>\xef\xbf\xbe</a>", ErrorKind::Character, 3),
         (b"<a>\xff</a>", ErrorKind::Utf8, 3),
+        (b"<a/>\xff", ErrorKind::Utf8, 4),
+        (b"<a/> \x01", ErrorKind::Character, 5),
         (b"<!-- a -- b --><a/>", ErrorKind::Syntax, 9),
         (b"<!-- a ---><a/>", ErrorKind::Syntax, 9),
         (b"<!DOCTYPE a><a/>", ErrorKind::Doctype, 0),
         (
-            b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a/>",
+            b"<?xml version=\"1.0\" encoding=\"Shift_JIS\"?><a/>",
             ErrorKind::Encoding,
             30,
         ),
@@ -224,7 +226,7 @@ const S3_LIST: &[u8] = br#"<?xml version="1.0" encoding="UTF-8"?>
 fn the_typed_walk_reads_the_published_s3_list() {
     let mut scratch = [Slot::EMPTY; 4];
     let (mut key, mut etag, mut size, mut truncated) = ([0; 64], [0; 64], 0_u64, true);
-    let key_len = xml::read(S3_LIST, &LIMITS, &mut scratch, |reader| {
+    let key_len = xml::read(S3_LIST, &LIMITS, &mut scratch, &mut [], |reader| {
         let mut key_len = 0;
         let mut fields = reader.root()?.children();
         while let Some(field) = fields.next()? {
@@ -265,7 +267,7 @@ fn the_typed_walk_reads_the_s3_error_and_the_azure_list() {
   <Resource>/mybucket/myfoto.jpg</Resource>
   <RequestId>4442587FB7D0A2F9</RequestId>
 </Error>"#;
-    let code = xml::read(error, &LIMITS, &mut [Slot::EMPTY; 2], |reader| {
+    let code = xml::read(error, &LIMITS, &mut [Slot::EMPTY; 2], &mut [], |reader| {
         let mut fields = reader.root()?.children();
         let first = fields.next()?.expect("a field");
         Ok((first.name() == "Code", first.text(&mut [0; 16])? == "NoSuchKey"))
@@ -277,7 +279,7 @@ fn the_typed_walk_reads_the_s3_error_and_the_azure_list() {
 <Blobs><Blob><Name>a b.txt</Name><Properties><Content-Length>12</Content-Length></Properties></Blob></Blobs>\
 <NextMarker /></EnumerationResults>";
     // Five open elements: `EnumerationResults` to `Content-Length`.
-    let read = xml::read(azure, &LIMITS, &mut [Slot::EMPTY; 5], |reader| {
+    let read = xml::read(azure, &LIMITS, &mut [Slot::EMPTY; 5], &mut [], |reader| {
         let root = reader.root()?;
         let container = root
             .attribute("ContainerName")
@@ -293,22 +295,26 @@ fn the_typed_walk_reads_the_s3_error_and_the_azure_list() {
 
 #[test]
 fn the_typed_walk_refuses_a_child_in_text_and_a_short_buffer() {
-    let child = xml::read(b"<a><b/></a>", &LIMITS, &mut [Slot::EMPTY; 2], |reader| {
+    let child = xml::read(b"<a><b/></a>", &LIMITS, &mut [Slot::EMPTY; 2], &mut [], |reader| {
         reader.root()?.text(&mut [0; 8]).map(|_| ())
     });
     assert_eq!(
         child.map_err(|error| (error.kind(), error.offset())),
         Err((ErrorKind::Type, 3))
     );
-    let short = xml::read(b"<a>&amp;&amp;</a>", &LIMITS, &mut [Slot::EMPTY; 1], |reader| {
-        reader.root()?.text(&mut [0; 1]).map(|_| ())
-    });
+    let short = xml::read(
+        b"<a>&amp;&amp;</a>",
+        &LIMITS,
+        &mut [Slot::EMPTY; 1],
+        &mut [],
+        |reader| reader.root()?.text(&mut [0; 1]).map(|_| ()),
+    );
     assert_eq!(
         short.map_err(|error| (error.kind(), error.offset())),
         Err((ErrorKind::Output, 2))
     );
     // After the walk, the reader checks the rest of the document.
-    let rest = xml::read(b"<a><b/></a><c/>", &LIMITS, &mut [Slot::EMPTY; 2], |reader| {
+    let rest = xml::read(b"<a><b/></a><c/>", &LIMITS, &mut [Slot::EMPTY; 2], &mut [], |reader| {
         reader.root().map(|_| ())
     });
     assert_eq!(
@@ -319,8 +325,9 @@ fn the_typed_walk_refuses_a_child_in_text_and_a_short_buffer() {
 
 /// The W3C XML Conformance Test Suite, which `tests/data/README.md` fetches. Each test leaves out its
 /// reason: an optional error, XML 1.1, a namespace constraint, or a rule of an edition before the fifth.
-/// A document with a DOCTYPE, or in an encoding other than UTF-8, gives a refusal. Without a DTD, a
-/// valid and an invalid document are both well-formed, so each is accepted, and each not-wf document refused.
+/// A document with a DOCTYPE gives a refusal. Without a DTD, a valid and an invalid document are both
+/// well-formed, so each is accepted, and each not-wf document refused. The documents in UTF-16 and
+/// ISO-8859-1 are counted.
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
@@ -334,7 +341,7 @@ fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
         let quote = value.chars().next()?;
         Some(value.get(1..)?.split_once(quote)?.0.to_owned())
     };
-    let (mut left_out, mut ran, mut wrong) = (BTreeMap::new(), 0, Vec::new());
+    let (mut left_out, mut ran, mut wrong, mut encoded) = (BTreeMap::new(), 0, Vec::new(), BTreeMap::new());
     for line in catalog.lines().filter(|line| line.contains("<!ENTITY")) {
         let path = root.join(line.split('"').nth(1).expect("a catalog path"));
         let tests = String::from_utf8(read(&path)).expect("UTF-8");
@@ -360,11 +367,17 @@ fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
                 continue;
             }
             let input = read(&path.parent().expect("a directory").join(get("URI")));
-            let text = String::from_utf8_lossy(&input);
-            let encoding = attribute(text.split("?>").next().unwrap_or_default(), "encoding");
-            let other_encoding = input.starts_with(&[0xfe, 0xff])
-                || input.starts_with(&[0xff, 0xfe])
-                || text.starts_with("<?xml") && encoding.is_some_and(|name| !name.eq_ignore_ascii_case("utf-8"));
+            let text = utf16(&input).unwrap_or_else(|| String::from_utf8_lossy(&input).into_owned());
+            let encoding = attribute(text.split("?>").next().unwrap_or_default(), "encoding").unwrap_or_default();
+            if utf16(&input).is_some() || encoding.eq_ignore_ascii_case("ISO-8859-1") {
+                *encoded
+                    .entry(if utf16(&input).is_some() {
+                        "UTF-16"
+                    } else {
+                        "ISO-8859-1"
+                    })
+                    .or_insert(0) += 1;
+            }
             // A DOCTYPE can follow only comments and instructions in the prolog.
             let mut prolog = text.trim_start_matches('\u{feff}');
             while let Some(close) = [("<!--", "-->"), ("<?", "?>")]
@@ -374,7 +387,7 @@ fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
                 prolog = prolog.split_once(close).map_or("", |(_, rest)| rest);
             }
             let doctype = prolog.trim_start().starts_with("<!DOCTYPE");
-            let accepted = !doctype && !other_encoding && get("TYPE") != "not-wf";
+            let accepted = !doctype && get("TYPE") != "not-wf";
             let outcome = tokens(&input, &LIMITS, &mut [Slot::EMPTY; 64]);
             if outcome.is_ok() != accepted {
                 wrong.push(format!("{} {}: {:?}", get("ID"), get("URI"), outcome.err()));
@@ -396,6 +409,230 @@ fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
         ("an optional error", 33),
     ];
     assert_eq!((ran, left_out), (1926, expected), "the counts of the suite");
+    assert_eq!(
+        encoded.into_iter().collect::<Vec<_>>(),
+        [("ISO-8859-1", 1), ("UTF-16", 42)]
+    );
+}
+
+/// The characters of a document in UTF-16 with a byte-order mark or a declaration, by XML 1.0 appendix F.
+#[cfg(not(target_family = "wasm"))]
+fn utf16(input: &[u8]) -> Option<String> {
+    let unit: fn([u8; 2]) -> u16 = match input {
+        [0xfe, 0xff, ..] | [0, b'<', 0, b'?', ..] => u16::from_be_bytes,
+        [0xff, 0xfe, ..] | [b'<', 0, b'?', 0, ..] => u16::from_le_bytes,
+        _ => return None,
+    };
+    Some(String::from_utf16_lossy(
+        &input.as_chunks().0.iter().map(|&pair| unit(pair)).collect::<Vec<_>>(),
+    ))
+}
+
+/// The unicode.org mapping file of each single-byte encoding, which `tests/data/README.md` fetches.
+#[cfg(not(target_family = "wasm"))]
+const SINGLE_BYTE: [(&str, &str); 24] = [
+    ("ISO-8859-1", "8859-1"),
+    ("ISO-8859-2", "8859-2"),
+    ("ISO-8859-3", "8859-3"),
+    ("ISO-8859-4", "8859-4"),
+    ("ISO-8859-5", "8859-5"),
+    ("ISO-8859-6", "8859-6"),
+    ("ISO-8859-7", "8859-7"),
+    ("ISO-8859-8", "8859-8"),
+    ("ISO-8859-9", "8859-9"),
+    ("ISO-8859-10", "8859-10"),
+    ("ISO-8859-11", "8859-11"),
+    ("ISO-8859-13", "8859-13"),
+    ("ISO-8859-14", "8859-14"),
+    ("ISO-8859-15", "8859-15"),
+    ("ISO-8859-16", "8859-16"),
+    ("windows-1250", "CP1250"),
+    ("windows-1251", "CP1251"),
+    ("windows-1252", "CP1252"),
+    ("windows-1253", "CP1253"),
+    ("windows-1254", "CP1254"),
+    ("windows-1255", "CP1255"),
+    ("windows-1256", "CP1256"),
+    ("windows-1257", "CP1257"),
+    ("windows-1258", "CP1258"),
+];
+
+/// The character of each byte from 0x80 that the mapping file maps. US-ASCII maps none.
+#[cfg(not(target_family = "wasm"))]
+fn mapping(file: &str) -> std::collections::BTreeMap<u8, char> {
+    let path = format!("tests/data/fetched/unicode/{file}.TXT");
+    let text = std::fs::read_to_string(path).expect("fetch the mapping files of tests/data/README.md");
+    let hex = |field: &str| u32::from_str_radix(field.strip_prefix("0x")?, 16).ok();
+    text.lines()
+        .filter_map(|line| {
+            let mut fields = line.split('#').next()?.split_whitespace();
+            let byte = u8::try_from(hex(fields.next()?)?).ok().filter(|&byte| byte >= 0x80)?;
+            Some((byte, char::from_u32(hex(fields.next()?)?)?))
+        })
+        .collect()
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn each_byte_of_each_single_byte_encoding_reads_as_its_mapping_file() {
+    for (name, file) in SINGLE_BYTE.into_iter().chain([("US-ASCII", "")]) {
+        let table = if file.is_empty() {
+            Default::default()
+        } else {
+            mapping(file)
+        };
+        for byte in 0x80..=0xff {
+            let mut input = format!("<?xml version='1.0' encoding='{name}'?><a>").into_bytes();
+            let at = input.len();
+            input.extend([byte, b'<', b'/', b'a', b'>']);
+            let expected = match table.get(&byte) {
+                Some(c) => Ok([
+                    format!("{} start a", at - 3),
+                    format!("{at} text {c}"),
+                    format!("{} end a", at + 1),
+                ]
+                .to_vec()),
+                None => Err((ErrorKind::Unmapped, at)),
+            };
+            let outcome =
+                tokens(&input, &LIMITS, &mut [Slot::EMPTY; 1]).map_err(|error| (error.kind(), error.offset()));
+            assert_eq!(outcome, expected, "{name} {byte:#x}");
+        }
+    }
+}
+
+/// A refusal and its offset.
+type Refusal = (ErrorKind, usize);
+
+/// Each token of a visit with its offset, then the refusal. No limit applies.
+#[cfg(not(target_family = "wasm"))]
+fn outcome(input: &[u8]) -> (Vec<(usize, String)>, Option<Refusal>) {
+    let wide = Limits {
+        input_bytes_max: u32::MAX,
+        depth_max: u16::MAX,
+        name_bytes_max: u32::MAX,
+        attributes_max: u16::MAX,
+        text_bytes_max: u32::MAX,
+    };
+    let mut tokens = Vec::new();
+    let mut scratch = vec![Slot::EMPTY; 1 << 16];
+    let result = xml::visit(
+        input,
+        &wide,
+        &mut scratch,
+        &mut vec![0; input.len() * 3],
+        |at, token| {
+            tokens.push((at, format!("{token:?}")));
+            Ok(())
+        },
+    );
+    (tokens, result.err().map(|error| (error.kind(), error.offset())))
+}
+
+/// Each document of the suite and the S3 page, without its declaration, in UTF-16 with and without a byte-order mark
+/// and in each single-byte encoding that has its characters, gives the tokens and the refusal of its UTF-8 form. Each
+/// offset is the offset in the encoded input of the same character, from the encoder of the test.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn each_document_in_each_encoding_gives_the_tokens_of_its_utf8_form_at_its_offsets() {
+    type Encode = Box<dyn Fn(char) -> Option<Vec<u8>>>;
+    let utf16 = |be: bool| -> Encode {
+        Box::new(move |c: char| {
+            let units = c.encode_utf16(&mut [0; 2]).to_vec();
+            Some(
+                units
+                    .into_iter()
+                    .flat_map(|unit| if be { unit.to_be_bytes() } else { unit.to_le_bytes() })
+                    .collect(),
+            )
+        })
+    };
+    let mut encodings: Vec<(Option<&str>, &[u8], Encode)> = vec![
+        (Some("UTF-16"), &[0xff, 0xfe], utf16(false)),
+        (Some("UTF-16"), &[0xfe, 0xff], utf16(true)),
+        (None, &[0xff, 0xfe], utf16(false)),
+        (None, &[0xfe, 0xff], utf16(true)),
+        (Some("UTF-16LE"), &[], utf16(false)),
+        (Some("UTF-16BE"), &[], utf16(true)),
+    ];
+    for (name, file) in SINGLE_BYTE.into_iter().chain([("US-ASCII", "")]) {
+        let bytes: std::collections::BTreeMap<char, u8> = if file.is_empty() {
+            Default::default()
+        } else {
+            mapping(file).into_iter().map(|(byte, c)| (c, byte)).collect()
+        };
+        let encode: Encode = Box::new(move |c| {
+            if c.is_ascii() {
+                Some(vec![c as u8])
+            } else {
+                Some(vec![*bytes.get(&c)?])
+            }
+        });
+        encodings.push((Some(name), &[], encode));
+    }
+    let (mut documents, mut directories) = (
+        vec![S3_LIST.to_vec()],
+        vec![std::path::PathBuf::from("tests/data/fetched/xmlconf")],
+    );
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(directory).expect("fetch the XML suite of tests/data/README.md") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                directories.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "xml") {
+                documents.push(std::fs::read(path).expect("a document"));
+            }
+        }
+    }
+    let (mut compared, mut converted) = (0, 0);
+    for document in &documents {
+        let Ok(text) = core::str::from_utf8(document) else {
+            continue;
+        };
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        let body = match text.strip_prefix("<?xml") {
+            Some(rest) if rest.starts_with(char::is_whitespace) => rest.split_once("?>").map_or("", |(_, body)| body),
+            _ => text,
+        };
+        if body.starts_with('\u{feff}') {
+            continue;
+        }
+        let (tokens, refusal) = outcome(body.as_bytes());
+        'encodings: for (name, bom, encode) in &encodings {
+            let mut input = bom.to_vec();
+            let declaration = name.map(|name| format!("<?xml version=\"1.0\" encoding=\"{name}\"?>"));
+            for c in declaration.unwrap_or_default().chars() {
+                input.extend(encode(c).expect("an ASCII character"));
+            }
+            let mut offsets = vec![usize::MAX; body.len() + 1];
+            for (at, c) in body.char_indices() {
+                offsets[at] = input.len();
+                let Some(bytes) = encode(c) else { continue 'encodings };
+                input.extend(bytes);
+            }
+            offsets[body.len()] = input.len();
+            let expected = (
+                tokens
+                    .iter()
+                    .map(|(at, token)| (offsets[*at], token.clone()))
+                    .collect::<Vec<_>>(),
+                refusal.map(|(kind, at)| (kind, offsets[at])),
+            );
+            assert_eq!(
+                outcome(&input),
+                expected,
+                "{name:?} {:?}",
+                String::from_utf8_lossy(&body.as_bytes()[..body.len().min(80)])
+            );
+            compared += 1;
+            converted += usize::from(!input.is_ascii() && bom.is_empty() && name != &Some("US-ASCII"));
+        }
+    }
+    assert_eq!(
+        (documents.len(), compared, converted),
+        (3079, 71578, 2050),
+        "the documents, the comparisons, and the conversions"
+    );
 }
 
 #[test]
@@ -450,7 +687,7 @@ fn the_three_request_bodies_read_back_at_their_largest_sizes() {
         ..LIMITS
     };
     let count = |body: &[u8], name: &str| {
-        xml::read(body, &limits, &mut [Slot::EMPTY; 4], |reader| {
+        xml::read(body, &limits, &mut [Slot::EMPTY; 4], &mut [], |reader| {
             let (mut children, mut found) = (reader.root()?.children(), 0);
             while let Some(child) = children.next()? {
                 found += usize::from(child.name() == name);
@@ -515,18 +752,24 @@ fn the_writer_refuses_each_document_that_a_reader_would_refuse() {
 fn content(input: &[u8]) -> Result<Vec<String>, Error> {
     let mut out: Vec<String> = Vec::new();
     let mut buf = vec![0; input.len()];
-    xml::visit(input, &LIMITS, &mut [Slot::EMPTY; 64], |_, token| {
-        match token {
-            Token::Start(name) | Token::End(name) => out.push(format!("<{name}")),
-            Token::Attribute(name, value) => out.push(format!("{name}={}", value.decode(&mut buf)?)),
-            Token::Text(text) | Token::Cdata(text) => match out.last_mut() {
-                Some(last) if last.starts_with('"') => last.push_str(text.decode(&mut buf)?),
-                _ => out.push(format!("\"{}", text.decode(&mut buf)?)),
-            },
-            Token::Comment(_) | Token::Instruction(..) => {}
-        }
-        Ok(())
-    })?;
+    xml::visit(
+        input,
+        &LIMITS,
+        &mut [Slot::EMPTY; 64],
+        &mut vec![0; input.len() * 3],
+        |_, token| {
+            match token {
+                Token::Start(name) | Token::End(name) => out.push(format!("<{name}")),
+                Token::Attribute(name, value) => out.push(format!("{name}={}", value.decode(&mut buf)?)),
+                Token::Text(text) | Token::Cdata(text) => match out.last_mut() {
+                    Some(last) if last.starts_with('"') => last.push_str(text.decode(&mut buf)?),
+                    _ => out.push(format!("\"{}", text.decode(&mut buf)?)),
+                },
+                Token::Comment(_) | Token::Instruction(..) => {}
+            }
+            Ok(())
+        },
+    )?;
     Ok(out)
 }
 
@@ -572,16 +815,114 @@ fn each_document_of_the_suite_that_reads_writes_back_to_the_same_content() {
         let mut out = vec![0; input.len() * 6 + 64];
         let mut buf = vec![0; input.len()];
         let len = xml::write(&mut out, |writer| {
-            xml::read(&input, &LIMITS, &mut [Slot::EMPTY; 64], |reader| {
-                loop {
-                    if let Some((_, Token::Start(name))) = reader.next()? {
-                        return rewrite(reader, writer, name, &mut buf);
+            xml::read(
+                &input,
+                &LIMITS,
+                &mut [Slot::EMPTY; 64],
+                &mut vec![0; input.len() * 3],
+                |reader| {
+                    loop {
+                        if let Some((_, Token::Start(name))) = reader.next()? {
+                            return rewrite(reader, writer, name, &mut buf);
+                        }
                     }
-                }
-            })
+                },
+            )
         });
         assert_eq!(content(&out[..len.expect("the document writes")]), Ok(expected));
         rewritten += 1;
     }
-    assert_eq!(rewritten, 555, "the documents of the suite that the reader accepts");
+    assert_eq!(rewritten, 559, "the documents of the suite that the reader accepts");
+}
+
+/// The refusals of XML 1.0 section 4.3.3 and of a short conversion buffer, each at its offset in the input.
+#[test]
+fn each_encoding_refusal_has_its_kind_and_its_input_offset() {
+    let le = |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+    let be = |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(u16::to_be_bytes).collect() };
+    let declared = |name: &str| format!("<?xml version='1.0' encoding='{name}'?><a/>");
+    let cases: Vec<(Vec<u8>, usize, Result<usize, Refusal>)> = vec![
+        // Each form of the declaration, each name case, and an alias. The tokens are `start a` and `end a`.
+        (le("\u{feff}<a/>"), 64, Ok(2)),
+        (be("\u{feff}<?xml version=\"1.0\" standalone='no'?><a/>"), 128, Ok(2)),
+        (le(&declared("utf-16le")), 128, Ok(2)),
+        (declared("Latin1").into_bytes(), 0, Ok(2)),
+        (declared("cp367").into_bytes(), 0, Ok(2)),
+        (
+            b"<?xml version='1.0' encoding='ISO_8859-1:1987' standalone='yes'?><a>\xe9</a>".to_vec(),
+            128,
+            Ok(3),
+        ),
+        // An odd length, a surrogate without its pair, and a lone second surrogate.
+        (
+            [le("\u{feff}<a/>"), vec![b' ']].concat(),
+            64,
+            Err((ErrorKind::Unmapped, 10)),
+        ),
+        (
+            [le("\u{feff}<a>"), vec![0x00, 0xd8], le("</a>")].concat(),
+            64,
+            Err((ErrorKind::Unmapped, 8)),
+        ),
+        (
+            [be("\u{feff}<a>"), vec![0xdc, 0x00], be("</a>")].concat(),
+            64,
+            Err((ErrorKind::Unmapped, 8)),
+        ),
+        // A byte that the encoding does not map refuses without a buffer.
+        (
+            b"<?xml version='1.0' encoding='US-ASCII'?><a>\xe9</a>".to_vec(),
+            0,
+            Err((ErrorKind::Unmapped, 44)),
+        ),
+        (
+            b"<?xml version='1.0' encoding='windows-1252'?><a>\x81</a>".to_vec(),
+            0,
+            Err((ErrorKind::Unmapped, 48)),
+        ),
+        // UTF-16 without a byte-order mark names its encoding, and each name agrees with the byte form.
+        (le("<?xml version='1.0'?><a/>"), 128, Err((ErrorKind::Encoding, 0))),
+        (
+            le(&format!("\u{feff}{}", declared("UTF-8"))),
+            128,
+            Err((ErrorKind::Encoding, 62)),
+        ),
+        (
+            le(&format!("\u{feff}{}", declared("UTF-16BE"))),
+            128,
+            Err((ErrorKind::Encoding, 62)),
+        ),
+        (
+            b"\xef\xbb\xbf<?xml version='1.0' encoding='ISO-8859-1'?><a/>".to_vec(),
+            0,
+            Err((ErrorKind::Encoding, 33)),
+        ),
+        (declared("UTF-16").into_bytes(), 0, Err((ErrorKind::Encoding, 30))),
+        // A short buffer refuses at the first character that it cannot hold, before parsing.
+        (le("\u{feff}<a>\u{10000}</a>"), 9, Err((ErrorKind::Buffer, 8))),
+        (
+            b"<?xml version='1.0' encoding='ISO-8859-1'?><a>\xe9</a>".to_vec(),
+            47,
+            Err((ErrorKind::Buffer, 46)),
+        ),
+        // A name limit refuses at the input offset of the character that holds the first byte past it.
+        (
+            le("\u{feff}<a\u{e9}\u{e9}/>"),
+            64,
+            Err((ErrorKind::Limit(Limit::NameBytes), 6)),
+        ),
+    ];
+    let limits = Limits {
+        name_bytes_max: 2,
+        ..LIMITS
+    };
+    for (input, len, expected) in cases {
+        let mut tokens = 0;
+        let outcome = xml::visit(&input, &limits, &mut [Slot::EMPTY; 1], &mut vec![0; len], |_, _| {
+            tokens += 1;
+            Ok(())
+        });
+        let outcome = outcome.map(|()| tokens).map_err(|error| (error.kind(), error.offset()));
+        assert_eq!(outcome, expected, "{:?}", String::from_utf8_lossy(&input));
+    }
 }

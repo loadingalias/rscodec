@@ -5,14 +5,16 @@
 rscodec = { version = "0.2.0", features = ["xml"] }
 ```
 
-The `xml` feature reads one XML 1.0 (Fifth Edition) document in UTF-8 from a slice, and writes one into a slice. It allocates nothing.
+The `xml` feature reads one XML 1.0 (Fifth Edition) document from a slice, and writes one in UTF-8 into a slice. It allocates nothing.
+The reader reads UTF-8, UTF-16, US-ASCII, ISO-8859-1 to 16, and windows-1250 to 1258.
 It checks each well-formedness constraint that applies without a DTD, and it refuses a DTD. So no entity expands and no external resource loads.
 The reader and writer use SIMD instructions where available. Each path gives the same output, errors, and offsets.
-On Xeon and Graviton4, each read and write took 0.14 to 0.86 times the time of the fastest rival that the comparison measured. [Support](support.md#xml-reader-and-writer)
+On Xeon and Graviton4, each read and write of UTF-8 took 0.14 to 0.87 times the time of the fastest rival that the comparison measured. [Support](support.md#xml-reader-and-writer)
 
 ## Read a Document
 
-Pass one document, its limits, scratch slots, and a closure to `xml::read`. Call `reader.root()?` for the root element.
+Pass one document, its limits, scratch slots, a conversion buffer, and a closure to `xml::read`. Call `reader.root()?` for the root element.
+A caller that reads only UTF-8 lends `&mut []` as the buffer. [Read Other Encodings](#read-other-encodings) gives its size.
 Then `element.children()` gives each child element by name, and `element.text(&mut buf)?` gives the text of a leaf.
 Text, comments, and instructions between child elements give nothing to `children`. An element that you do not read is checked and skipped.
 After the closure succeeds, the reader checks the rest of the document.
@@ -45,6 +47,37 @@ A `Text` holds the text as written. `text.decode(&mut buf)?` gives its character
 
 Text that needs no change borrows the input. Other text decodes into `buf`, which needs at most the length of the raw text.
 Names stay as written. The reader resolves no namespace, so compare the local name, or the whole name with its prefix.
+
+## Read Other Encodings
+
+The reader finds the encoding as XML 1.0 section 4.3.3 and appendix F require:
+
+1. A byte-order mark selects UTF-8 or UTF-16 in its byte order.
+2. Without a mark, `<?` in UTF-16 selects UTF-16. Its declaration must then name `UTF-16`, `UTF-16LE`, or `UTF-16BE`.
+3. Otherwise the `encoding` of the declaration selects the encoding. No declaration and no mark select UTF-8.
+
+The reader accepts the IANA names and aliases of each encoding, in any case, for example `ISO-8859-1`, `latin1`, and `windows-1252`.
+The byte tables are the mapping files of unicode.org. So ISO-8859-1 maps each byte to the character of its value, and windows-1252 does not map 0x81.
+
+A document in UTF-16, or a single-byte document with a byte outside ASCII, converts to UTF-8 in the buffer. Tokens then borrow the buffer.
+A buffer of three times the input length holds each document. A UTF-8 document and an ASCII document need no buffer.
+Each offset counts bytes of the input as written. The limits of names and text count bytes of the UTF-8 text that the tokens hold.
+
+```rust
+use rscodec::xml::{self, Limits, Slot, Token};
+
+fn main() -> Result<(), xml::Error> {
+    let input = b"<?xml version='1.0' encoding='ISO-8859-1'?><a>caf\xe9</a>";
+    let limits = Limits { input_bytes_max: 1024, depth_max: 8, name_bytes_max: 64, attributes_max: 8, text_bytes_max: 1024 };
+    let mut buf = vec![0; input.len() * 3];
+    xml::visit(input, &limits, &mut [Slot::EMPTY; 1], &mut buf, |at, token| {
+        if let Token::Text(text) = token {
+            assert_eq!((at, text.raw()), (46, "café"));
+        }
+        Ok(())
+    })
+}
+```
 
 ## Set the Limits
 
@@ -85,7 +118,7 @@ The writer escapes `<`, `&`, `>`, and carriage return in text and in values, and
 It refuses a bad name, a character outside XML 1.0, a repeated attribute, and content in the wrong place.
 An element reserves room for its end tag. A short output gives `ErrorKind::Full`. A failed element restores the length from before it.
 The [tests](../../tests/xml.rs) write this body, a `DeleteObjects` body of 1,000 keys, and an Azure `Put Block List` body of 50,000 IDs, and read each back.
-They also write the 555 documents of the W3C suite that the reader accepts, and read each back to the same elements, attributes, and text.
+They also write the 559 documents of the W3C suite that the reader accepts, and read each back to the same elements, attributes, and text.
 
 ## Errors
 
@@ -102,12 +135,19 @@ Each `xml::Error` has a kind and a byte offset. At the same offset, invalid UTF-
 | `Duplicate` | The attribute repeats a name of its tag. |
 | `Entity` | The reference names an entity other than the five that XML defines. |
 | `Doctype` | The document has a document type declaration. |
-| `Encoding` | The declaration names an encoding other than UTF-8. |
+| `Encoding` | The declaration names an encoding that the reader does not read, or one that contradicts the byte-order mark. |
+| `Unmapped` | The byte has no character in the encoding: an unmapped byte, a UTF-16 surrogate without its pair, or an odd last byte. |
+| `Buffer` | The conversion buffer cannot hold the UTF-8 form of the character. It comes before the first token. |
 | `Limit`, `Scratch`, `Output`, `Type` | A limit, the scratch, the buffer of a decode, or the type that the call reads. The writer gives `Type` for content in the wrong place. |
 | `Full` | The writer has no room for the next bytes and the end tags of the open elements. |
 
 ## Conformance
 
-On 2026-12-18, the 1,926 tests of the [W3C XML Conformance Test Suite](https://www.w3.org/XML/Test/) that apply to this reader gave the outcome of their catalog.
+On 2026-12-20, the 1,926 tests of the [W3C XML Conformance Test Suite](https://www.w3.org/XML/Test/) that apply to this reader gave the outcome of their catalog.
+They include 42 documents in UTF-16 and one in ISO-8859-1.
 The test leaves out 270 tests of XML 1.1, 48 of namespaces, 309 of editions before the fifth, and 33 optional errors.
-A document with a DOCTYPE, or in an encoding other than UTF-8, gives a refusal. [Test](../../tests/xml.rs)
+A document with a DOCTYPE gives a refusal. [Test](../../tests/xml.rs)
+
+Each of the 3,079 documents of the suite and the S3 page also gave the tokens and the refusal of its UTF-8 form, at the offsets of the input.
+The test wrote each one in UTF-16 with and without a byte-order mark, and in each single-byte encoding that has its characters: 71,578 inputs.
+Each byte of each single-byte encoding gave the character of its unicode.org mapping file.

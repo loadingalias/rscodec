@@ -4978,3 +4978,22 @@ rscodec won all 132 cells. No rscodec row allocated memory. The hosts measured t
 - The ratio of each read cell moved by at most 0.031 from the run of C404. C406 did not change the reader.
 - C405 qualifies XML with this run. Each cell is more than 1% ahead of its fastest rival, so no cell needs the step at eight positions.
   So no cell is more than 5% behind, on either host or in either build. The [fuzz run](../fuzz/README.md#xml-reader) of C405 had no failure.
+
+## XML Cells after the Encodings of C701
+
+On 2026-12-20 the reader of C701 ran the 33 cells of C406 on Xeon and Graviton4, in both builds, at one stack position. rscodec won all 132 cells.
+No rscodec row allocated memory. The settings are those of [C406](#xml-writer-scans-of-c406), on `c8i.xlarge` and `c8g.xlarge`.
+[All 132 scores](results/c701-xml-scores.csv) · [All 416 medians and heap measurements](results/c701-xml-rows.csv) · [The 24 typed scores of the final code](results/c701-xml-typed-scores.csv)
+
+| rscodec time against the fastest rival, median (range) | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | --- | --- | --- | --- |
+| Token visit, 18 cells | 0.54 (0.45–0.64) | 0.55 (0.44–0.68) | 0.58 (0.54–0.67) | 0.58 (0.56–0.70) |
+| Typed read, 6 cells, final code | 0.60 (0.58–0.62) | 0.66 (0.63–0.69) | 0.84 (0.78–0.87) | 0.81 (0.80–0.87) |
+| Write, 9 cells | 0.42 (0.15–0.63) | 0.40 (0.14–0.64) | 0.42 (0.19–0.66) | 0.40 (0.19–0.67) |
+
+- A UTF-8 document takes the loops of C406. `visit` has a second loop for a converted document, which maps each offset.
+- In the first run, `Element::offset` was a call that called `Reader::input`, for each field of a typed read.
+  The rscodec time of the typed cells on Graviton4 was 1.018 and 1.024 times that of C406, where the writer moved by less than 1%.
+- An inlined test of `Reader::input` for a converted text restored one load: the second run of the typed cells gave Graviton4 0.988 and 0.992 times the first.
+  Against C406, the rscodec time of each typed cell was 0.981 to 1.032, and the rival time 0.988 to 1.009 in medians.
+- The visit and the writer have no code of the second run, so the first run gives their cells.

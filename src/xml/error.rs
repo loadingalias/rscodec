@@ -28,8 +28,16 @@ pub enum ErrorKind {
     /// The document has a document type declaration at the offset. The reader reads no DTD, so no
     /// entity expands and no external resource loads.
     Doctype,
-    /// The XML declaration names an encoding other than UTF-8 at the offset.
+    /// The XML declaration names, at the offset, an encoding that the reader does not read, or one that contradicts
+    /// the byte-order mark or the byte form of the input. A document in UTF-16 without a byte-order mark gives it at
+    /// offset 0 when its declaration names no encoding.
     Encoding,
+    /// The byte at the offset has no character in the encoding of the document: a byte that a single-byte encoding
+    /// does not map, a UTF-16 surrogate without its pair, or the odd last byte of UTF-16.
+    Unmapped,
+    /// The conversion buffer cannot hold the UTF-8 form of the character at the offset. The recovery is a longer
+    /// buffer: three times the input length holds each document.
+    Buffer,
     /// The input passes a limit of [`Limits`](super::Limits). The offset is the first byte past
     /// the limit.
     Limit(Limit),

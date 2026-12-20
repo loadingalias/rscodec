@@ -23,7 +23,7 @@ fn main() -> Result<(), xml::Error> {
     let mut scratch = [Slot::EMPTY; 3];
     let mut buf = [0; 1024];
     let (mut bytes, mut truncated) = (0_u64, false);
-    xml::read(page, &limits, &mut scratch, |reader| {
+    xml::read(page, &limits, &mut scratch, &mut [], |reader| {
         let mut fields = reader.root()?.children();
         while let Some(field) = fields.next()? {
             match field.name() {

@@ -255,6 +255,7 @@ fn rscodec_visit(doc: &[u8], scratch: &mut [Slot], buf: &mut [u8], sink: &mut im
         doc,
         &LIMITS,
         scratch,
+        &mut [],
         #[inline(always)]
         |_, token| {
             match token {
