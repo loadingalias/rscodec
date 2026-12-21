@@ -5059,3 +5059,41 @@ The reader checks entity boundaries at end tags and looks for applicable default
 Against [C702](#xml-namespaces-of-c702), earlier token visits took a median of 5% longer on Xeon and 10% longer on Graviton4 across both builds.
 The largest increase was 25.5% on Graviton4 native for `treebank`. Typed reads took 8% and 9% longer.
 Namespace visits took 6% and 9% less time. The measurements compare separate runs at one position and do not isolate the cost of each check.
+
+## XML External Entities of C707
+
+On 2026-12-21, the reader of `6779d60` passed all 38 XML tests on Xeon 6975P-C and Graviton4 before timing.
+The settings are those of [C706](#xml-internal-dtds-of-c706), on `c8i.xlarge` and `c8g.xlarge`. Each cell ran at one stack position.
+[All 180 scores, and 12 rows without a rival](results/c707-xml-scores.csv) · [All 1,152 medians and heap measurements](results/c707-xml-rows.csv)
+
+rscodec won all 180 comparisons: 45 cells on two hosts in two builds. Its median confidence interval ended below that of the fastest rival.
+No cell was within 1% of its fastest rival, so no cell needed eight positions. No rscodec row allocated memory.
+
+| rscodec time against the fastest rival, median (range) | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | --- | --- | --- | --- |
+| Token visit, 21 cells | 0.67 (0.58–0.76) | 0.66 (0.57–0.76) | 0.73 (0.65–0.84) | 0.74 (0.68–0.84) |
+| Typed read, 6 cells | 0.72 (0.69–0.75) | 0.71 (0.69–0.74) | 0.88 (0.84–0.90) | 0.88 (0.84–0.91) |
+| Write, 9 cells | 0.46 (0.16–0.66) | 0.43 (0.15–0.66) | 0.39 (0.19–0.64) | 0.41 (0.19–0.67) |
+| Namespace visit, 6 cells | 0.64 (0.55–0.75) | 0.62 (0.57–0.76) | 0.64 (0.58–0.70) | 0.64 (0.58–0.68) |
+| Namespace typed read, 3 cells | 0.60 (0.55–0.60) | 0.55 (0.51–0.55) | 0.70 (0.61–0.71) | 0.72 (0.62–0.73) |
+
+The cells read no external entity: each passes `None` for the callback. They measure the cost of C707 for a document without the feature.
+Each host also built the benchmark of C706 at `777fb3f` and ran it after each run of C707, at the same stack offset.
+The rival code is the same in both binaries, so the rival rows show how much two builds differ with no change.
+
+| Time in the C707 binary against the C706 binary, median (range) | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | --- | --- | --- | --- |
+| rscodec read rows, 39 | 1.000 (0.927–1.031) | 0.990 (0.938–1.014) | 0.999 (0.917–1.017) | 0.996 (0.928–1.018) |
+| Rival read rows, 78 | 1.005 (0.960–1.062) | 0.988 (0.949–1.024) | 1.000 (0.967–1.020) | 1.002 (0.962–1.023) |
+| rscodec write rows, 9 | 1.040 (1.005–1.072) | 1.023 (1.008–1.066) | 1.003 (0.963–1.010) | 1.012 (1.000–1.046) |
+| Rival write rows, 18 | 0.977 (0.900–1.005) | 0.976 (0.852–1.039) | 0.993 (0.969–1.020) | 1.003 (0.981–1.038) |
+
+- The read rows of rscodec moved as the rival rows did. The measurement shows no cost of C707 for a document without an external entity.
+- `w3c5` took 0.92 to 0.96 of its C706 time. A default attribute now compares the element name with a stored length, with no scan of the name.
+- The writer source is the same in both commits. Its rows took 2% to 4% longer on Xeon, and the rival writers took 2% less time there.
+  So a difference of this size between two builds is not a change of the code.
+- On the M1 Pro, one probe binary for each version counted the instructions of one call for 33 read cells.
+  The median count was 0.999 times that of C706, from 0.914 for `w3c5` to 1.009. [Counts](results/c707-xml-instructions-m1.csv)
+  The first count gave the typed reads 1.2% more instructions: LLVM had put the DOCTYPE and the end of an entity into the walk loops.
+  Both are calls again, and the typed reads take 0.2% to 0.9% more.
+- `w3c1` and `w3c2` still have no cell. Silesia does not hold the DTD that declares their entities.
