@@ -6,13 +6,12 @@ rscodec = { version = "0.2.2", features = ["xml"] }
 ```
 
 The `xml` feature reads one XML 1.0 (Fifth Edition) document from a slice, and writes one in UTF-8 into a slice. It allocates nothing.
-The reader reads UTF-8, UTF-16, US-ASCII, ISO-8859-1 to 16, and windows-1250 to 1258.
+The reader reads UTF-8, UTF-16, US-ASCII, ISO-8859-1 to 16, and windows-1250 to 1258, and it resolves namespaces.
 It checks each well-formedness constraint that applies without a DTD, and it refuses a DTD. So no entity expands and no external resource loads.
-It resolves namespaces as Namespaces in XML 1.0 requires. [Resolve Namespaces](#resolve-namespaces)
+Each SIMD path gives the output, errors, and offsets of the portable reference.
+On Xeon and Graviton4, each read and write took 0.14 to 0.84 of the time of the fastest rival. [Support](support.md#xml-reader-and-writer)
 
-Namespaces are on `main` and are not in a release yet. They change the tokens, `Limits`, and the scratch size of version 0.2.2, which keeps names as written.
-The reader and writer use SIMD instructions where available. Each path gives the same output, errors, and offsets.
-On Xeon and Graviton4, each read and write of UTF-8 took 0.14 to 0.84 times the time of the fastest rival that the comparison measured, also with namespaces. [Support](support.md#xml-reader-and-writer)
+This page describes `main`. In 0.2.2, names stay as written, and `Limits` has no `bindings_max`.
 
 ## Read a Document
 
@@ -56,16 +55,16 @@ Text that needs no change borrows the input. Other text decodes into `buf`, whic
 
 ## Resolve Namespaces
 
-A declaration binds a prefix, or the default namespace, to a URI: `xmlns:p="urn:x"` or `xmlns="urn:x"`.
-The declaration is in scope in its own start tag, also for an attribute before it, and in the content of its element. A declaration in a child element hides it there.
+A declaration binds a prefix or the default namespace to a URI: `xmlns:p="urn:x"` or `xmlns="urn:x"`.
+It applies to its own start tag, also to an attribute before it, and to the content of its element. A child can declare the prefix again.
 
-- An element name with no prefix is in the default namespace in scope. `xmlns=""` takes the default namespace away.
+- An element name with no prefix is in the default namespace. `xmlns=""` removes the default namespace.
 - An attribute name with no prefix is in no namespace.
-- The prefix `xml` is in `http://www.w3.org/XML/1998/namespace`, with no declaration.
-- A declaration is also an `Attribute` token. `xmlns` and `xmlns:p` are in `http://www.w3.org/2000/xmlns/`.
-- Two URIs are equal when their characters are equal after decoding. So `urn:&#x71;` and `urn:q` are one namespace.
+- The prefix `xml` is bound to `http://www.w3.org/XML/1998/namespace`.
+- A declaration is an `Attribute` token in `http://www.w3.org/2000/xmlns/`.
+- URIs compare by their decoded characters: `urn:&#x71;` equals `urn:q`.
 
-A declaration can follow the attributes that it binds, so the reader reads a whole start tag before it gives its `Start` token.
+The reader reads a whole start tag before its `Start` token, because a declaration can follow the attributes that it binds.
 
 ```rust
 use rscodec::xml::{self, Limits, Slot, Token};
@@ -87,7 +86,7 @@ fn main() -> Result<(), xml::Error> {
 }
 ```
 
-The reader refuses a document that breaks a rule of Namespaces in XML 1.0:
+The reader refuses each break of a rule of Namespaces in XML 1.0:
 
 | Kind | Cause |
 | --- | --- |
@@ -96,8 +95,7 @@ The reader refuses a document that breaks a rule of Namespaces in XML 1.0:
 | `Name` | A colon is the first or last character of a name, a second colon, before a character that cannot start a name, or in an instruction target. |
 | `Duplicate` | Two attributes of a tag have the same namespace and local name, with different prefixes. |
 
-In a start tag, a refusal of XML 1.0 comes first. Then come an unbound prefix of the element, the first unbound prefix of an attribute, and a repeated attribute.
-A document that uses a prefix with no declaration, such as `<CLF:host>`, gives `Prefix`. Version 0.2.2 reads it with names as written.
+In one start tag, a refusal of XML 1.0 comes first. Then come an unbound element prefix, an unbound attribute prefix, and a repeated attribute.
 
 ## Read Other Encodings
 
@@ -138,8 +136,8 @@ A limit gives `ErrorKind::Limit` at the first byte past it. An input over `input
 
 ## Size the Scratch
 
-Lend one `Slot` for each open element, for each attribute of one tag, and for each namespace declaration in scope. That is the largest sum of the three at one tag.
-For example, an S3 list page declares its namespace on the root, so it needs one slot more than its depth.
+Lend one `Slot` for each open element, for each attribute of one tag, and for each namespace declaration in scope: the largest sum of the three at one tag.
+An S3 list page declares its namespace on the root, so it needs one slot more than its depth.
 Initialize each slot with `Slot::EMPTY`. Too few slots give `ErrorKind::Scratch` at the start tag, the attribute, or the declaration.
 
 ## Write a Document
