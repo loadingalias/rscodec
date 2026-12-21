@@ -33,6 +33,8 @@ pub(crate) const LIMITS: Limits = Limits {
     attributes_max: 256,
     text_bytes_max: 1 << 24,
     bindings_max: 256,
+    expansion_bytes_max: 1 << 24,
+    entity_depth_max: 64,
 };
 
 /// One slot for each open element, for each attribute of one tag, and for each declaration in scope, at the limits.
@@ -251,16 +253,17 @@ fn bytes(len: usize) -> Throughput {
 /// The events of one document, as rscodec reads them.
 fn events(doc: &[u8]) -> Result<Vec<Item>, xml::Error> {
     let mut canon = Canon::default();
-    rscodec_visit(doc, &mut [Slot::EMPTY; SLOTS], &mut vec![0; doc.len()], &mut canon)?;
+    rscodec_visit(doc, &mut [Slot::EMPTY; SLOTS], &mut vec![0; doc.len() * 5], &mut canon)?;
     Ok(canon.finish())
 }
 
 fn rscodec_visit(doc: &[u8], scratch: &mut [Slot], buf: &mut [u8], sink: &mut impl Sink) -> Result<(), xml::Error> {
+    let (buf, storage) = buf.split_at_mut(doc.len());
     xml::visit(
         doc,
         &LIMITS,
         scratch,
-        &mut [],
+        storage,
         #[inline(always)]
         |_, token| {
             match token {
@@ -314,7 +317,14 @@ fn quick_xml_start(tag: &BytesStart<'_>, sink: &mut impl Sink) -> Result<(), Fai
 }
 
 fn roxmltree_parse(doc: &[u8]) -> Result<roxmltree::Document<'_>, Failure> {
-    Ok(roxmltree::Document::parse(core::str::from_utf8(doc)?)?)
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..Default::default()
+    };
+    Ok(roxmltree::Document::parse_with_options(
+        core::str::from_utf8(doc)?,
+        options,
+    )?)
 }
 
 /// Gives the events of a roxmltree tree to `sink`. A namespace declaration of an element is an attribute.
@@ -444,9 +454,17 @@ fn read(criterion: &mut Criterion) {
         group.throughput(bytes(cell.doc.len()));
         let reader = Rscodec {
             scratch: vec![Slot::EMPTY; SLOTS],
-            buf: vec![0; cell.doc.len()],
+            buf: vec![0; cell.doc.len() * 5],
         };
         visit_row(&mut group, cell, "rscodec", reader);
+        // Both rival adapters take UTF-8. An ASCII-only sample can still declare another encoding.
+        if let Ok(Event::Decl(decl)) = quick_xml::Reader::from_reader(&cell.doc[..]).read_event()
+            && let Some(Ok(encoding)) = decl.encoding()
+            && !encoding.eq_ignore_ascii_case("utf-8")
+        {
+            note(&format!("no UTF-8 rivals for {}", cell.name));
+            continue;
+        }
         visit_row(&mut group, cell, "quick-xml", QuickXml);
         tree_row(&mut group, cell);
     }

@@ -25,7 +25,7 @@ base64 = []
 brotli = []
 hex = []
 json = []
-# The XML 1.0 reader. It reads no DTD.
+# The XML 1.0 reader and writer. The reader reads the internal subset.
 xml = []
 deflate = []
 # Each wrapper enables one rscrypto checksum: CRC-32 for gzip, Adler-32 for zlib.

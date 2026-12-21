@@ -11,6 +11,8 @@ const LIMITS: Limits = Limits {
     attributes_max: 16,
     text_bytes_max: u32::MAX,
     bindings_max: 64,
+    expansion_bytes_max: 1 << 20,
+    entity_depth_max: 64,
 };
 
 /// Each kernel of this CPU. The portable kernel, the reference, comes last.
@@ -27,21 +29,22 @@ fn kernels() -> Vec<Kernel> {
 
 /// The tokens of `input` with their offsets and decoded text, then the outcome of the walk.
 fn outcome(kernel: Kernel, input: &[u8]) -> Vec<String> {
-    let mut scratch = [Slot::EMPTY; 32];
+    let mut scratch = [Slot::EMPTY; 256];
     let mut buf = vec![0; input.len()];
     let mut tokens = Vec::new();
-    let result = Reader::new(input, &mut [], kernel, &LIMITS, &mut scratch).and_then(|mut reader| {
-        while let Some((at, token)) = reader.next()? {
-            let decoded = match token {
-                Token::Attribute(_, text) | Token::Text(text) | Token::Cdata(text) => {
-                    Some(text.decode(&mut buf).map(String::from))
-                }
-                _ => None,
-            };
-            tokens.push(format!("{at} {token:?} {decoded:?}"));
-        }
-        Ok(())
-    });
+    let result =
+        Reader::new(input, &mut vec![0; input.len() * 7], kernel, &LIMITS, &mut scratch).and_then(|mut reader| {
+            while let Some((at, token)) = reader.next()? {
+                let decoded = match token {
+                    Token::Attribute(_, text) | Token::Text(text) | Token::Cdata(text) => {
+                        Some(text.decode(&mut buf).map(String::from))
+                    }
+                    _ => None,
+                };
+                tokens.push(format!("{at} {token:?} {decoded:?}"));
+            }
+            Ok(())
+        });
     tokens.push(format!("{result:?}"));
     tokens
 }

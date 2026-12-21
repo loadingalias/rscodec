@@ -21,6 +21,8 @@ fn main() -> Result<(), xml::Error> {
         attributes_max: 1,
         text_bytes_max: 1024,
         bindings_max: 1,
+        expansion_bytes_max: 0,
+        entity_depth_max: 0,
     };
     // Three open elements, `ListBucketResult`, `Contents`, and one field, and the declaration of the root.
     let mut scratch = [Slot::EMPTY; 4];

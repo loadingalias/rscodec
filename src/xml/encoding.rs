@@ -66,7 +66,7 @@ impl Encoding {
     /// # Errors
     ///
     /// [`ErrorKind::Buffer`] at the first character that `buf` cannot hold.
-    pub(super) fn convert<'a>(self, input: &[u8], buf: &'a mut [u8]) -> Result<(&'a str, ErrorKind), Error> {
+    pub(super) fn convert<'a>(self, input: &[u8], buf: &mut &'a mut [u8]) -> Result<(&'a str, ErrorKind), Error> {
         let (units, odd) = input.as_chunks::<2>();
         let unit = |&pair: &[u8; 2]| match self {
             Self::Utf16Be => u16::from_be_bytes(pair),
@@ -91,24 +91,25 @@ impl Encoding {
 fn copy<'a>(
     chars: impl Iterator<Item = Option<char>>,
     unit_bytes: usize,
-    buf: &'a mut [u8],
+    buf: &mut &'a mut [u8],
 ) -> Result<(&'a str, ErrorKind), Error> {
     // Each offset of the reader fits in a `u32`.
-    let buf = buf.get_mut(..buf.len().min(u32::MAX as usize)).unwrap_or_default();
+    let capacity = buf.len().min(u32::MAX as usize);
     let (mut len, mut at, mut bad) = (0, 0, ErrorKind::End);
     for c in chars {
         let Some(c) = c else {
             bad = ErrorKind::Unmapped;
             break;
         };
-        let out = buf
+        let out = buf[..capacity]
             .get_mut(len..len + c.len_utf8())
             .ok_or_else(|| Error::new(ErrorKind::Buffer, at))?;
         len += c.encode_utf8(out).len();
         at += unit_bytes * c.len_utf16();
     }
-    let buf: &'a [u8] = buf;
-    Ok((core::str::from_utf8(&buf[..len]).unwrap_or_default(), bad))
+    let (text, remaining) = core::mem::take(buf).split_at_mut(len);
+    *buf = remaining;
+    Ok((core::str::from_utf8(text).unwrap_or_default(), bad))
 }
 
 /// The table of a single-byte encoding: each byte below `first` from 0x80 is the control character of its value,

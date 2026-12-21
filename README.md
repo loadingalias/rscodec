@@ -11,7 +11,7 @@ assembly kernels for x86-64 and AArch64, they give the same bytes, the same erro
 | `base64`       | Padded base64 and unpadded base64url, with constant-time functions for secret data.           |
 | `hex`          | Lowercase hex, with constant-time functions for secret data.                                  |
 | `json`         | Read JSON as tokens or typed values, and write compact JSON. Duplicate keys are refused.      |
-| `xml`          | Read XML 1.0 with namespaces in 26 encodings, and write it in UTF-8. A DTD is refused.        |
+| `xml`          | Read XML 1.0 with namespaces and internal DTDs in 26 encodings. Write UTF-8.                  |
 | `deflate`      | Encode raw DEFLATE at levels 1, 6, and 9, and decode it.                                      |
 | `gzip`, `zlib` | The same for gzip and zlib, with their checksums. Each turns on `deflate`.                    |
 | `brotli`       | Decode Brotli, and encode it at qualities 4, 5, and 6.                                        |

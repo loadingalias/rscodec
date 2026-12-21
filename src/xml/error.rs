@@ -7,7 +7,7 @@ pub enum ErrorKind {
     /// The grammar of XML 1.0 does not allow the byte at the offset there. A second root element,
     /// text outside the root, and `]]>` in text are examples.
     Syntax,
-    /// The input ends before the root element ends. The offset is the length of the input.
+    /// The input or an entity ends before the current construct ends.
     End,
     /// The bytes from the offset are not UTF-8. The offset is the `valid_up_to` of
     /// [`core::str::from_utf8`].
@@ -33,12 +33,12 @@ pub enum ErrorKind {
     /// binds `xml` to another URI, or binds another prefix or the default namespace to the URI of `xml` or `xmlns`. Or
     /// it gives a prefix an empty URI.
     Binding,
-    /// The reference at the offset names an entity other than `lt`, `gt`, `amp`, `apos`, and `quot`.
-    /// Without a DTD, no other entity exists.
+    /// An undeclared, unparsed, or forbidden entity, or a bad declaration of a predefined entity.
     Entity,
-    /// The document has a document type declaration at the offset. The reader reads no DTD, so no
-    /// entity expands and no external resource loads.
-    Doctype,
+    /// The entity at the reference contains a reference to itself, directly or through other entities.
+    Recursive,
+    /// The reference needs external data. The reader loads no external resource.
+    External,
     /// The XML declaration names, at the offset, an encoding that the reader does not read, or one that contradicts
     /// the byte-order mark or the byte form of the input. A document in UTF-16 without a byte-order mark gives it at
     /// offset 0 when its declaration names no encoding.
@@ -46,15 +46,12 @@ pub enum ErrorKind {
     /// The byte at the offset has no character in the encoding of the document: a byte that a single-byte encoding
     /// does not map, a UTF-16 surrogate without its pair, or the odd last byte of UTF-16.
     Unmapped,
-    /// The conversion buffer cannot hold the UTF-8 form of the character at the offset. The recovery is a longer
-    /// buffer: three times the input length holds each document.
+    /// The caller buffer has no room for the UTF-8 conversion or a DTD rewrite. Lend a larger buffer.
     Buffer,
     /// The input passes a limit of [`Limits`](super::Limits). The offset is the first byte past
     /// the limit.
     Limit(Limit),
-    /// The scratch has no slot for the element, the attribute, or the namespace declaration at the offset. The
-    /// recovery is a longer scratch: one slot for each open element, for each attribute of one tag, and for each
-    /// declaration in scope.
+    /// No scratch slot remains for a declaration, group, entity, element, or attribute. Lend more [`super::Slot`]s.
     Scratch,
     /// The buffer of a decode is too short. The offset is the length of the decoded text, and the
     /// recovery is a buffer of that length.
@@ -83,6 +80,10 @@ pub enum Limit {
     TextBytes,
     /// [`Limits::bindings_max`](super::Limits::bindings_max).
     Bindings,
+    /// [`Limits::expansion_bytes_max`](super::Limits::expansion_bytes_max).
+    ExpansionBytes,
+    /// [`Limits::entity_depth_max`](super::Limits::entity_depth_max).
+    EntityDepth,
 }
 
 /// A refusal: its cause and the offset of the cause in the input. It holds no byte of the input.

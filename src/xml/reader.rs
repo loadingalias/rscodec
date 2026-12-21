@@ -1,4 +1,9 @@
+mod dtd;
+mod storage;
+
 use core::cell::Cell;
+
+use dtd::Dtd;
 
 use super::{
     Error, ErrorKind, Limit, Limits, Mode, NAME_CHAR, NAME_START, Name, Slot, Text, Token, decoded,
@@ -16,6 +21,9 @@ const XMLNS: u32 = 2;
 const FIRST: u32 = 3;
 /// The bit of `Slot::link` that marks a value that decoding leaves as written.
 const PLAIN: u32 = 1 << 31;
+/// A default attribute follows each written attribute and has the offset of the tag.
+const DEFAULT: u32 = 1 << 30;
+const LINK: u32 = !(PLAIN | DEFAULT);
 /// The attributes of a tag that stay in input order, which a scan of each earlier name checks for a repeated name. From
 /// the next one, the names stay sorted, and one binary search checks each name.
 const LINEAR: usize = 8;
@@ -31,6 +39,13 @@ enum Colon {
     Prefix(u32),
     /// A name that Namespaces in XML 1.0 refuses: the offset of its first colon, and that of the colon it refuses.
     Refused(usize, usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spelling {
+    Plain,
+    Escaped,
+    Rewrite,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +100,7 @@ pub struct Reader<'a, 's> {
     /// The start of the block of `masks`, a multiple of 64, or `usize::MAX` before the first block.
     block: usize,
     masks: Masks,
+    dtd: Dtd<'a, 's>,
 }
 
 /// An element after its start tag. Read it with [`children`](Self::children), [`text`](Self::text),
@@ -118,7 +134,7 @@ impl<'a, 's> Reader<'a, 's> {
         }
         let utf16 = Encoding::utf16(input);
         let (text, bad) = match utf16 {
-            Some(utf16) => utf16.convert(input, core::mem::take(&mut buf))?,
+            Some(utf16) => utf16.convert(input, &mut buf)?,
             None => utf8(input),
         };
         let mut reader = Self {
@@ -142,6 +158,7 @@ impl<'a, 's> Reader<'a, 's> {
             classify: kernel.masks(),
             block: usize::MAX,
             masks: [0; 3],
+            dtd: Dtd::new(text, &mut [], limits),
         };
         reader.check(kernel);
         let bom = reader.text.starts_with('\u{feff}');
@@ -163,12 +180,13 @@ impl<'a, 's> Reader<'a, 's> {
         {
             (reader.text, reader.bad) = if encoding.char(input[at]).is_some() {
                 reader.unit_bytes = encoding.unit_bytes();
-                encoding.convert(input, buf)?
+                encoding.convert(input, &mut buf)?
             } else {
                 (utf8(&input[..at]).0, ErrorKind::Unmapped)
             };
             reader.check(kernel);
         }
+        reader.dtd.storage = storage::Storage::new(reader.text, buf);
         Ok(reader)
     }
 
@@ -179,26 +197,28 @@ impl<'a, 's> Reader<'a, 's> {
         }
     }
 
-    /// Whether the text is a conversion of the input, so that its offsets need [`input`](Self::input).
-    pub(super) const fn converted(&self) -> bool {
-        self.unit_bytes != 0
+    /// Once the root starts, a UTF-8 document with no declarations has no offset to translate.
+    pub(super) fn direct(&self) -> bool {
+        self.state != State::Prolog && self.unit_bytes == 0 && self.dtd.declarations().is_empty()
     }
 
     /// The offset in the input of the character at offset `at` of the text.
     #[inline(always)]
     fn input(&self, at: usize) -> usize {
+        let at = if self.dtd.depth == 0 { at } else { self.dtd.origin };
         if self.unit_bytes == 0 { at } else { self.count(at) }
     }
 
     /// [`input`](Self::input) for a conversion: the bytes of the UTF-16 units of the text before `at`.
     fn count(&self, at: usize) -> usize {
-        let at = self.text.floor_char_boundary(at);
+        let text = self.dtd.storage.text();
+        let at = text.floor_char_boundary(at);
         let (start, offset) = match self.cursor.get() {
             (start, offset) if start <= at => (start, offset),
             _ => (0, 0),
         };
         // Each byte that starts a character is one UTF-16 unit, and a first byte of four is a second one.
-        let units: usize = self.text.as_bytes()[start..at]
+        let units: usize = text.as_bytes()[start..at]
             .iter()
             .map(|&byte| usize::from((byte & 0xc0) != 0x80) + usize::from(byte >= 0xf0))
             .sum();
@@ -245,9 +265,13 @@ impl<'a, 's> Reader<'a, 's> {
                 }
                 State::Empty => Some(self.close(self.at - 2)),
                 State::Content => match self.text.as_bytes().get(self.at) {
+                    None if self.dtd.depth != 0 => {
+                        self.resume()?;
+                        None
+                    }
                     None => return Err(self.end()),
                     Some(b'<') => Some(self.markup()?),
-                    Some(_) => Some(self.data()?),
+                    Some(_) => self.data()?,
                 },
                 State::Prolog | State::Epilog => {
                     self.at = space(self.text, self.at);
@@ -258,6 +282,21 @@ impl<'a, 's> Reader<'a, 's> {
                             return Ok(None);
                         }
                         None => return Err(self.end()),
+                        Some(b'<')
+                            if self.state == State::Prolog && from(self.text, self.at).starts_with("<!DOCTYPE") =>
+                        {
+                            self.doctype().map_err(|error| {
+                                if self.dtd.depth == 0
+                                    && error.offset() == self.text.len()
+                                    && self.bad != ErrorKind::End
+                                {
+                                    self.end()
+                                } else {
+                                    error
+                                }
+                            })?;
+                            None
+                        }
                         Some(b'<') => Some(self.markup()?),
                         Some(_) => return Err(Error::new(ErrorKind::Syntax, self.at)),
                     }
@@ -304,6 +343,9 @@ impl<'a, 's> Reader<'a, 's> {
         let content = self.state == State::Content;
         match rest.as_bytes().get(1) {
             Some(b'/') if content => {
+                if self.dtd.depth != 0 && self.depth == self.dtd.height() {
+                    return Err(Error::new(ErrorKind::EndTag, at));
+                }
                 let open = self.open(self.scratch[self.depth - 1]);
                 let after = at + 2 + open.len();
                 // The name of the open element, then a byte that ends a name, gives that name.
@@ -379,6 +421,9 @@ impl<'a, 's> Reader<'a, 's> {
                 // A declaration binds the name and each attribute of its tag, also one before it. So the tag is
                 // read to its end before its first token, and XML 1.0 refuses before a namespace rule.
                 self.tag()?;
+                if self.dtd.attributes {
+                    self.defaults(at, name)?;
+                }
                 let (namespace, plain) = if prefix == 0 {
                     self.default
                 } else {
@@ -468,9 +513,76 @@ impl<'a, 's> Reader<'a, 's> {
             return Err(Error::new(ErrorKind::Syntax, self.at));
         }
         let start = self.at + 1;
-        let (end, plain) = self.scan(start, Some(quote))?;
+        let (end, spelling) = self.scan(start, Some(quote))?;
         self.limit(start, end - start)?;
         self.at = end + 1;
+        let tokenized = self.dtd.attributes && self.dtd.tokenized(self.open(self.scratch[self.depth - 1]), name);
+        let (start, end, plain) = if tokenized || spelling == Spelling::Rewrite {
+            let (start, end) = self.dtd.value(start, end, tokenized, &self.limits)?;
+            (start, end, true)
+        } else {
+            (index(start), index(end), spelling == Spelling::Plain)
+        };
+        let slot = Slot {
+            at: index(at),
+            len: index(name.len()),
+            prefix,
+            start,
+            end,
+            link: if plain { PLAIN } else { NONE },
+        };
+        self.record(place, name, slot)
+    }
+
+    /// Supply missing attributes before binding any name in the tag.
+    fn defaults(&mut self, at: usize, element: &str) -> Result<(), Error> {
+        let written = self.attributes;
+        for i in 0..self.dtd.declarations().len() {
+            let entry = self.dtd.declarations()[i];
+            if entry.start == 0 || !self.dtd.applies(entry, element) {
+                continue;
+            }
+            let name = self.open(entry);
+            let explicit = &self.scratch[self.depth..self.depth + written];
+            let supplied = if written > LINEAR {
+                explicit.binary_search_by(|&s| self.open(s).cmp(name)).is_ok()
+            } else {
+                explicit.iter().any(|&s| self.open(s) == name)
+            };
+            if supplied {
+                continue;
+            }
+            if self.attributes == usize::from(self.limits.attributes_max) {
+                return Err(Error::new(ErrorKind::Limit(Limit::Attributes), at));
+            }
+            if self.depth + self.attributes >= self.scratch.len() - self.bindings {
+                return Err(Error::new(ErrorKind::Scratch, at));
+            }
+            self.dtd.charge(entry.end - entry.start, at)?;
+            let slot = Slot {
+                prefix: name.find(':').map_or(0, index),
+                link: PLAIN | DEFAULT,
+                ..entry
+            };
+            self.attributes += 1;
+            self.record(self.attributes - 1, name, slot)?;
+            // The binding keeps the value. The replay slot points to its declaration for both value and order.
+            self.scratch[self.depth + self.attributes - 1].start = index(i);
+        }
+        Ok(())
+    }
+
+    fn attribute_offset(&self, slot: Slot) -> usize {
+        if slot.link & DEFAULT == 0 {
+            slot.at as usize
+        } else {
+            self.scratch[self.depth - 1].at as usize - 1
+        }
+    }
+
+    #[inline(always)]
+    fn record(&mut self, place: usize, name: &str, mut slot: Slot) -> Result<(), Error> {
+        let prefix = slot.prefix;
         let declaration = name
             .strip_prefix("xmlns")
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'));
@@ -486,38 +598,27 @@ impl<'a, 's> Reader<'a, 's> {
             self.prefixed += 1;
             NONE
         };
-        self.scratch[self.depth + place] = Slot {
-            at: index(at),
-            len: index(name.len()),
-            prefix,
-            start: index(start),
-            end: index(end),
-            link: link | if plain { PLAIN } else { NONE },
-        };
+        slot.link |= link;
+        self.scratch[self.depth + place] = slot;
         if declaration {
-            self.declare(at, name, prefix, start, end, plain)?;
+            self.declare(name, slot)?;
         }
         Ok(())
     }
 
-    /// Binds the prefix of the declaration `name` at `at`, `xmlns` or `xmlns:p`, to the URI at `start..end`.
-    fn declare(
-        &mut self,
-        at: usize,
-        name: &str,
-        prefix: u32,
-        start: usize,
-        end: usize,
-        plain: bool,
-    ) -> Result<(), Error> {
+    /// Bind the prefix of a written or default namespace declaration.
+    fn declare(&mut self, name: &str, attribute: Slot) -> Result<(), Error> {
+        let at = self.attribute_offset(attribute);
+        let (start, end) = (attribute.start as usize, attribute.end as usize);
+        let plain = attribute.link & PLAIN != 0;
         let declared = name.as_bytes().get(6..).unwrap_or_default();
-        let uri = self.text.as_bytes().get(start..end).unwrap_or_default();
+        let uri = self.dtd.storage.text().as_bytes().get(start..end).unwrap_or_default();
         // A plain URI compares as written. Another compares by its decoded characters.
         let is = |reserved: &str| {
             if plain {
                 uri == reserved.as_bytes()
             } else {
-                Text::new(part(self.text, start, end), Mode::Value).is(reserved)
+                Text::new(part(self.dtd.storage.text(), start, end), Mode::Value).is(reserved)
             }
         };
         let refused = match declared {
@@ -537,16 +638,11 @@ impl<'a, 's> Reader<'a, 's> {
             return Err(Error::new(ErrorKind::Scratch, at));
         }
         if declared.is_empty() {
-            (self.default, self.defined) = ((part(self.text, start, end), plain), Some(self.bindings));
+            (self.default, self.defined) = ((part(self.dtd.storage.text(), start, end), plain), Some(self.bindings));
         }
         self.scratch[slot] = Slot {
-            at: index(at),
-            len: index(name.len()),
-            prefix,
-            start: index(start),
-            end: index(end),
-            // `links` finds the first declaration in scope with the same URI when it needs it.
-            link: if plain { PLAIN } else { NONE },
+            link: attribute.link & PLAIN,
+            ..attribute
         };
         self.bindings += 1;
         Ok(())
@@ -557,23 +653,20 @@ impl<'a, 's> Reader<'a, 's> {
         self.scratch[self.scratch.len() - 1 - n]
     }
 
-    /// The namespace of the slot of an open element with a prefix. A declared URI never starts at offset 0.
-    fn linked_or_uri(&self, slot: Slot) -> (&'a str, bool) {
-        if slot.start == 0 {
-            self.linked(slot.link)
-        } else {
-            (
-                part(self.text, slot.start as usize, (slot.link & !PLAIN) as usize),
-                slot.link & PLAIN != 0,
-            )
-        }
-    }
-
     /// The URI of declaration `n`.
     fn uri(&self, n: usize) -> Text<'a> {
-        let slot = self.declared(n);
+        self.value(self.declared(n))
+    }
+
+    #[inline(always)]
+    fn value(&self, slot: Slot) -> Text<'a> {
+        let start = if slot.link & DEFAULT == 0 {
+            slot.start
+        } else {
+            self.dtd.declarations()[slot.start as usize].start
+        };
         Text {
-            raw: part(self.text, slot.start as usize, slot.end as usize),
+            raw: part(self.dtd.storage.text(), start as usize, slot.end as usize),
             mode: Mode::Value,
             plain: slot.link & PLAIN != 0,
         }
@@ -582,7 +675,7 @@ impl<'a, 's> Reader<'a, 's> {
     /// The link of the innermost declaration of `prefix`, or of the default namespace for an empty `prefix`.
     fn lookup(&self, prefix: &[u8]) -> Option<u32> {
         let (text, declarations) = (
-            self.text.as_bytes(),
+            self.dtd.storage.text().as_bytes(),
             &self.scratch[self.scratch.len() - self.bindings..],
         );
         // The prefix of a declaration follows `xmlns:`. `xmlns` alone declares the default namespace.
@@ -595,7 +688,7 @@ impl<'a, 's> Reader<'a, 's> {
 
     /// The namespace URI of `link`, as written, and whether decoding leaves it so.
     fn linked(&self, link: u32) -> (&'a str, bool) {
-        match link & !PLAIN {
+        match link & LINK {
             NONE => ("", true),
             XML => (XML_NAMESPACE, true),
             XMLNS => (XMLNS_NAMESPACE, true),
@@ -607,47 +700,55 @@ impl<'a, 's> Reader<'a, 's> {
     }
 
     /// The namespace of the open element, whose name has the prefix `prefix`, or `None` when no declaration binds it.
-    /// The slot of the element keeps the URI for its end: a declared URI as `start..link`, or the link of `xml`.
+    /// The declaration stays in scope until after the end token.
     fn bind(&mut self, prefix: &[u8]) -> Option<(&'a str, bool)> {
         let link = match prefix {
             b"xml" => XML,
             b"xmlns" => return None,
             prefix => self.lookup(prefix)?,
         };
-        let declaration = link.checked_sub(FIRST).map(|n| self.declared(n as usize));
-        let slot = &mut self.scratch[self.depth - 1];
-        (slot.start, slot.link) = match declaration {
-            Some(declaration) => (declaration.start, declaration.end | declaration.link & PLAIN),
-            None => (0, link),
-        };
-        let slot = *slot;
-        Some(self.linked_or_uri(slot))
+        self.scratch[self.depth - 1].link = link;
+        Some(self.linked(link))
     }
 
     /// Puts the attributes of the open tag in input order.
     fn sort(&mut self) {
-        self.scratch[self.depth..self.depth + self.attributes].sort_unstable_by_key(|slot| slot.at);
+        let attrs = &mut self.scratch[self.depth..self.depth + self.attributes];
+        if self.dtd.attributes {
+            attrs.sort_unstable_by_key(|slot| {
+                if slot.link & DEFAULT == 0 {
+                    (0, slot.at)
+                } else {
+                    (1, slot.start)
+                }
+            });
+        } else {
+            attrs.sort_unstable_by_key(|slot| slot.at);
+        }
     }
 
     /// Gives each attribute of the open tag with a prefix its namespace, refuses a repeated expanded name, and puts
     /// the attributes in input order.
     fn links(&mut self) -> Result<(), Error> {
         let mut unbound = None;
-        let text = self.text.as_bytes();
+        let text = self.dtd.storage.text().as_bytes();
         for index in self.depth..self.depth + self.attributes {
             let slot = self.scratch[index];
             // `store` gave the other attributes their namespaces.
-            if slot.prefix == 0 || slot.link & !PLAIN != NONE {
+            if slot.prefix == 0 || slot.link & LINK != NONE {
                 continue;
             }
             let prefix = &text[slot.at as usize..][..slot.prefix as usize];
             match self.lookup(prefix) {
                 Some(link) => self.scratch[index].link |= link,
-                None => unbound = Some(unbound.map_or(slot.at, |at: u32| at.min(slot.at))),
+                None => {
+                    let pos = self.attribute_offset(slot);
+                    unbound = Some(unbound.map_or(pos, |at: usize| at.min(pos)));
+                }
             }
         }
         if let Some(at) = unbound {
-            return Err(Error::new(ErrorKind::Prefix, at as usize));
+            return Err(Error::new(ErrorKind::Prefix, at));
         }
         if self.prefixed > 1 {
             self.repeated()?;
@@ -661,17 +762,18 @@ impl<'a, 's> Reader<'a, 's> {
     /// Refuses two attributes of the open tag with one namespace and local name, and sorts the attributes by them.
     fn repeated(&mut self) -> Result<(), Error> {
         for index in self.depth..self.depth + self.attributes {
-            let link = self.scratch[index].link & !PLAIN;
+            let link = self.scratch[index].link & LINK;
             if link >= FIRST {
                 self.first(link);
             }
         }
-        let text = self.text;
+        let text = self.dtd.storage.text();
+        let tag = self.scratch[self.depth - 1].at - 1;
         let (open, declarations) = self.scratch.split_at_mut(self.scratch.len() - self.bindings);
         let attributes = &mut open[self.depth..self.depth + self.attributes];
         // An expanded name is the local part and the link of the first declaration of its URI.
         let key = |slot: &Slot| {
-            let link = slot.link & !PLAIN;
+            let link = slot.link & LINK;
             let first = link.checked_sub(FIRST).map_or(link, |n| {
                 declarations[declarations.len() - 1 - n as usize].link & !PLAIN
             });
@@ -687,7 +789,7 @@ impl<'a, 's> Reader<'a, 's> {
         let repeated = attributes
             .array_windows()
             .filter(|[a, b]| key(a) == key(b))
-            .map(|[_, b]| b.at)
+            .map(|[a, b]| if (a.link | b.link) & DEFAULT == 0 { b.at } else { tag })
             .min();
         repeated.map_or(Ok(()), |at| Err(Error::new(ErrorKind::Duplicate, at as usize)))
     }
@@ -712,7 +814,7 @@ impl<'a, 's> Reader<'a, 's> {
         let (namespace, plain) = if slot.prefix == 0 {
             self.default
         } else {
-            self.linked_or_uri(slot)
+            self.linked(slot.link)
         };
         Name {
             written: self.open(slot),
@@ -725,13 +827,9 @@ impl<'a, 's> Reader<'a, 's> {
     /// The token of an attribute of the open tag.
     #[inline(always)]
     fn attribute(&self, slot: Slot) -> (usize, Token<'a>) {
-        let value = Text {
-            raw: part(self.text, slot.start as usize, slot.end as usize),
-            mode: Mode::Value,
-            plain: slot.link & PLAIN != 0,
-        };
+        let value = self.value(slot);
         // Most attributes are in no namespace. A call keeps the other case out of the loop of each token.
-        let (namespace, plain) = match slot.link & !PLAIN {
+        let (namespace, plain) = match slot.link & LINK {
             NONE => ("", true),
             link => self.linked_out(link),
         };
@@ -741,7 +839,7 @@ impl<'a, 's> Reader<'a, 's> {
             prefix: slot.prefix,
             plain,
         };
-        (slot.at as usize, Token::Attribute(name, value))
+        (self.attribute_offset(slot), Token::Attribute(name, value))
     }
 
     /// [`linked`](Self::linked), out of the loop of each token.
@@ -765,9 +863,16 @@ impl<'a, 's> Reader<'a, 's> {
         } else if rest.starts_with("<![CDATA[") && content {
             self.at += 9;
             let data = self.until("]]>")?;
-            Ok((at, Token::Cdata(Text::new(data, Mode::Cdata))))
-        } else if rest.starts_with("<!DOCTYPE") && self.state == State::Prolog {
-            Err(Error::new(ErrorKind::Doctype, at))
+            let text = if self.dtd.depth == 0 {
+                Text::new(data, Mode::Cdata)
+            } else {
+                Text {
+                    raw: data,
+                    mode: Mode::Cdata,
+                    plain: true,
+                }
+            };
+            Ok((at, Token::Cdata(text)))
         } else if ["<!--", "<![CDATA[", "<!DOCTYPE"]
             .iter()
             .any(|form| form.starts_with(rest))
@@ -803,19 +908,26 @@ impl<'a, 's> Reader<'a, 's> {
     }
 
     #[inline(always)]
-    fn data(&mut self) -> Result<(usize, Token<'a>), Error> {
+    fn data(&mut self) -> Result<Option<(usize, Token<'a>)>, Error> {
         let at = self.at;
-        let (end, plain) = self.scan(at, None)?;
+        let (end, spelling) = self.scan(at, None)?;
+        if end == at {
+            return self.expand();
+        }
         self.limit(at, end - at)?;
         self.at = end;
-        Ok((
+        Ok(Some((
             at,
             Token::Text(Text {
                 raw: part(self.text, at, end),
-                mode: Mode::Data,
-                plain,
+                mode: if self.dtd.depth == 0 {
+                    Mode::Data
+                } else {
+                    Mode::Replacement
+                },
+                plain: spelling == Spelling::Plain,
             }),
-        ))
+        )))
     }
 
     /// The offset of the first byte of `class` from `at`, or the length of the text.
@@ -848,34 +960,56 @@ impl<'a, 's> Reader<'a, 's> {
         }
     }
 
-    /// The end of character data from `at`: the next `<`, or the closing `quote` of a value. Also
-    /// whether decoding leaves the text as it is.
-    fn scan(&mut self, mut at: usize, quote: Option<u8>) -> Result<(usize, bool), Error> {
-        let mut plain = true;
+    /// The end of character data from `at`: the next `<`, or the closing `quote` of a value. The spelling
+    /// tells the caller whether to decode references or expand a general entity.
+    fn scan(&mut self, mut at: usize, quote: Option<u8>) -> Result<(usize, Spelling), Error> {
+        let mut spelling = Spelling::Plain;
         loop {
             at = self.find(at, if quote.is_some() { Class::Value } else { Class::Text });
             let Some(&byte) = self.text.as_bytes().get(at) else {
                 return if quote.is_some() {
                     Err(self.end())
                 } else {
-                    Ok((at, plain))
+                    Ok((at, spelling))
                 };
             };
             match byte {
-                b'<' if quote.is_none() => return Ok((at, plain)),
+                b'<' if quote.is_none() => return Ok((at, spelling)),
                 b'<' => return Err(Error::new(ErrorKind::Syntax, at)),
                 b'&' => {
-                    let (_, len) = reference(from(self.text, at + 1)).map_err(|kind| Error::new(kind, at))?;
+                    let rest = from(self.text, at + 1);
+                    let len = match reference(rest) {
+                        Ok((_, len)) => len,
+                        Err(ErrorKind::Entity) if self.dtd.seen => {
+                            if quote.is_none() {
+                                return Ok((at, spelling));
+                            }
+                            spelling = Spelling::Rewrite;
+                            name_len(rest)
+                        }
+                        Err(kind) => return Err(Error::new(kind, at)),
+                    };
                     at += len + 2;
-                    plain = false;
                 }
                 b']' if quote.is_none() && from(self.text, at).starts_with("]]>") => {
                     return Err(Error::new(ErrorKind::Syntax, at));
                 }
-                _ if Some(byte) == quote => return Ok((at, plain)),
-                b'\r' => (at, plain) = (at + 1, false),
-                b'\t' | b'\n' if quote.is_some() => (at, plain) = (at + 1, false),
-                _ => at += 1,
+                _ if Some(byte) == quote => return Ok((at, spelling)),
+                b'\r' => {
+                    // A pair from character references in a replacement gives two spaces in an attribute.
+                    if quote.is_some() && self.dtd.depth != 0 {
+                        spelling = Spelling::Rewrite;
+                    }
+                    at += 1;
+                }
+                b'\t' | b'\n' if quote.is_some() => at += 1,
+                _ => {
+                    at += 1;
+                    continue;
+                }
+            }
+            if spelling == Spelling::Plain {
+                spelling = Spelling::Escaped;
             }
         }
     }
@@ -1028,7 +1162,10 @@ impl<'a, 's> Reader<'a, 's> {
                     encoding = Some((start, value));
                     true
                 }
-                _ => value == "yes" || value == "no",
+                _ => {
+                    self.dtd.standalone = value == "yes";
+                    self.dtd.standalone || value == "no"
+                }
             };
             if !valid {
                 return Err(Error::new(ErrorKind::Syntax, start));
@@ -1040,27 +1177,23 @@ impl<'a, 's> Reader<'a, 's> {
 
     /// The name of an open element, of an attribute of the open tag, or of a declaration in scope.
     fn open(&self, slot: Slot) -> &'a str {
-        named(self.text, slot)
+        named(self.dtd.storage.text(), slot)
     }
 
     /// The refusal at the end of the text.
     fn end(&self) -> Error {
-        Error::new(self.bad, self.text.len())
+        Error::new(
+            if self.dtd.depth == 0 { self.bad } else { ErrorKind::End },
+            self.text.len(),
+        )
     }
 }
 
 impl<'a, 'r, 's> Element<'a, 'r, 's> {
     /// The name of the element, as written.
     #[must_use]
-    pub const fn name(&self) -> &'a str {
-        let Slot { at, len, .. } = self.reader.scratch[self.depth - 1];
-        match self.reader.text.split_at_checked(at as usize) {
-            Some((_, rest)) => match rest.split_at_checked(len as usize) {
-                Some((name, _)) => name,
-                None => "",
-            },
-            None => "",
-        }
+    pub fn name(&self) -> &'a str {
+        self.reader.open(self.reader.scratch[self.depth - 1])
     }
 
     /// The local part of the name: the name after its prefix and colon.
@@ -1093,21 +1226,11 @@ impl<'a, 'r, 's> Element<'a, 'r, 's> {
     /// The value of the attribute with this name, as written.
     #[must_use]
     pub fn attribute(&self, name: &str) -> Option<Text<'a>> {
-        let spaces = [' ', '\t', '\n', '\r'];
-        let Slot { at, len, .. } = self.reader.scratch[self.depth - 1];
-        // The start tag after the name.
-        let mut rest = part(self.reader.text, (at + len) as usize, self.reader.at);
-        loop {
-            rest = rest.trim_start_matches(spaces);
-            let (key, value) = rest.split_once('=')?;
-            let value = value.trim_start_matches(spaces);
-            let quote = value.chars().next()?;
-            let (value, after) = from(value, 1).split_once(quote)?;
-            if key.trim_end_matches(spaces) == name {
-                return Some(Text::new(value, Mode::Value));
-            }
-            rest = after;
-        }
+        let r = &self.reader;
+        let slot = r.scratch[self.depth..self.depth + r.attributes]
+            .iter()
+            .find(|&&s| r.open(s) == name)?;
+        Some(r.value(*slot))
     }
 
     /// The child elements.

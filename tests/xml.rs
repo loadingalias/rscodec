@@ -12,6 +12,8 @@ const LIMITS: Limits = Limits {
     attributes_max: 16,
     text_bytes_max: 1 << 16,
     bindings_max: 16,
+    expansion_bytes_max: 1 << 20,
+    entity_depth_max: 64,
 };
 
 /// A name as written, then its decoded namespace URI in parentheses.
@@ -26,7 +28,7 @@ fn named(name: Name<'_>, buf: &mut [u8]) -> Result<String, Error> {
 fn tokens(input: &[u8], limits: &Limits, scratch: &mut [Slot]) -> Result<Vec<String>, Error> {
     let mut out = Vec::new();
     let mut buf = [0; 256];
-    xml::visit(input, limits, scratch, &mut vec![0; input.len() * 3], |at, token| {
+    xml::visit(input, limits, scratch, &mut vec![0; input.len() * 7], |at, token| {
         out.push(match token {
             Token::Start(name) => format!("{at} start {}", named(name, &mut buf)?),
             Token::Attribute(name, value) => {
@@ -104,7 +106,8 @@ fn each_well_formedness_constraint_refuses_at_its_offset() {
         (b"<a/> \x01", ErrorKind::Character, 5),
         (b"<!-- a -- b --><a/>", ErrorKind::Syntax, 9),
         (b"<!-- a ---><a/>", ErrorKind::Syntax, 9),
-        (b"<!DOCTYPE a><a/>", ErrorKind::Doctype, 0),
+        (b"<!DOCTYPE a><!DOCTYPE a><a/>", ErrorKind::Syntax, 12),
+        (b"<!DOCTYPE a [<!ENTITY x '\x01'>]><a/>", ErrorKind::Character, 25),
         (
             b"<?xml version=\"1.0\" encoding=\"Shift_JIS\"?><a/>",
             ErrorKind::Encoding,
@@ -204,6 +207,8 @@ fn each_limit_refuses_at_the_first_byte_past_it() {
         attributes_max: 1,
         text_bytes_max: 3,
         bindings_max: 0,
+        expansion_bytes_max: 0,
+        entity_depth_max: 0,
     };
     tokens(b"<abc x=\"123\"><b>abc</b></abc>", &at_limits, &mut [Slot::EMPTY; 2]).unwrap();
     // One slot for the element, and none for its attribute.
@@ -485,11 +490,8 @@ fn the_typed_walk_refuses_a_child_in_text_and_a_short_buffer() {
     );
 }
 
-/// The W3C XML Conformance Test Suite, which `tests/data/README.md` fetches. Each test leaves out its
-/// reason: an optional error, XML 1.1, a reader without namespaces, or a rule of an edition before the fifth.
-/// A document with a DOCTYPE gives a refusal. Without a DTD, a valid and an invalid document are both
-/// well-formed, so each is accepted, and each not-wf document refused. The tests of Namespaces in XML 1.0
-/// and its errata run by the same rule. The documents in UTF-16 and ISO-8859-1 are counted.
+/// The W3C catalog requires a nonvalidating reader to accept valid and invalid documents.
+/// A test that needs external files has a separate count.
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
@@ -504,6 +506,7 @@ fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
         Some(value.get(1..)?.split_once(quote)?.0.to_owned())
     };
     let (mut left_out, mut ran, mut wrong, mut encoded) = (BTreeMap::new(), 0, Vec::new(), BTreeMap::new());
+    let (mut namespace_dtd, mut external, mut unread) = (0, 0, 0);
     for line in catalog.lines().filter(|line| line.contains("<!ENTITY")) {
         let path = root.join(line.split('"').nth(1).expect("a catalog path"));
         let tests = String::from_utf8(read(&path)).expect("UTF-8");
@@ -540,19 +543,44 @@ fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
                     })
                     .or_insert(0) += 1;
             }
-            // A DOCTYPE can follow only comments and instructions in the prolog.
-            let mut prolog = text.trim_start_matches('\u{feff}');
-            while let Some(close) = [("<!--", "-->"), ("<?", "?>")]
-                .into_iter()
-                .find_map(|(open, close)| prolog.trim_start().starts_with(open).then_some(close))
-            {
-                prolog = prolog.split_once(close).map_or("", |(_, rest)| rest);
+            let accepted = get("TYPE") != "not-wf";
+            let limits = Limits {
+                attributes_max: 256,
+                name_bytes_max: 1 << 16,
+                ..LIMITS
+            };
+            let outcome = xml::visit(
+                &input,
+                &limits,
+                &mut [Slot::EMPTY; 512],
+                &mut vec![0; input.len() * 7],
+                |_, _| Ok(()),
+            );
+            let files = matches!(get("ENTITIES").as_str(), "general" | "parameter" | "both");
+            if get("RECOMMENDATION").starts_with("NS1.0") && text.contains("<!DOCTYPE") {
+                namespace_dtd += 1;
             }
-            let doctype = prolog.trim_start().starts_with("<!DOCTYPE");
-            let accepted = !doctype && get("TYPE") != "not-wf";
-            let outcome = tokens(&input, &LIMITS, &mut [Slot::EMPTY; 64]);
-            if outcome.is_ok() != accepted {
-                wrong.push(format!("{} {}: {:?}", get("ID"), get("URI"), outcome.err()));
+            // An external file can contain the fault. A reference can also require its data.
+            if files && outcome.as_ref().is_err_and(|e| e.kind() == ErrorKind::External) {
+                external += 1;
+            } else if files && !accepted && outcome.is_ok() {
+                unread += 1;
+            } else if outcome.is_ok() != accepted
+                || outcome.is_err_and(|e| {
+                    matches!(
+                        e.kind(),
+                        ErrorKind::Limit(_) | ErrorKind::Scratch | ErrorKind::Buffer | ErrorKind::External
+                    )
+                })
+            {
+                wrong.push(format!(
+                    "{} {} {} {}: {:?}",
+                    get("ID"),
+                    get("URI"),
+                    get("TYPE"),
+                    get("ENTITIES"),
+                    outcome.err()
+                ));
             }
             ran += 1;
         }
@@ -571,6 +599,8 @@ fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
         ("an optional error", 33),
     ];
     assert_eq!((ran, left_out), (1965, expected), "the counts of the suite");
+    assert_eq!(namespace_dtd, 18);
+    assert_eq!((external, unread), (53, 45), "the tests that need external files");
     assert_eq!(
         encoded.into_iter().collect::<Vec<_>>(),
         [("ISO-8859-1", 1), ("UTF-16", 42)]
@@ -676,6 +706,8 @@ fn outcome(input: &[u8]) -> (Vec<(usize, String)>, Option<Refusal>) {
         attributes_max: u16::MAX,
         text_bytes_max: u32::MAX,
         bindings_max: u16::MAX,
+        expansion_bytes_max: 1 << 20,
+        entity_depth_max: 64,
     };
     let mut tokens = Vec::new();
     let mut scratch = vec![Slot::EMPTY; 1 << 16];
@@ -683,7 +715,7 @@ fn outcome(input: &[u8]) -> (Vec<(usize, String)>, Option<Refusal>) {
         input,
         &wide,
         &mut scratch,
-        &mut vec![0; input.len() * 3],
+        &mut vec![0; input.len() * 7],
         |at, token| {
             tokens.push((at, format!("{token:?}")));
             Ok(())
@@ -919,7 +951,7 @@ fn content(input: &[u8]) -> Result<Vec<String>, Error> {
         input,
         &LIMITS,
         &mut [Slot::EMPTY; 64],
-        &mut vec![0; input.len() * 3],
+        &mut vec![0; input.len() * 7],
         |_, token| {
             match token {
                 Token::Start(name) | Token::End(name) => out.push(format!("<{}", name.as_str())),
@@ -972,6 +1004,7 @@ fn each_document_of_the_suite_that_reads_writes_back_to_the_same_content() {
             }
         }
     }
+    assert_eq!(documents.len(), 3078, "the XML files of the W3C archive");
     for path in documents {
         let input = std::fs::read(path).expect("a document");
         let Ok(expected) = content(&input) else { continue };
@@ -982,7 +1015,7 @@ fn each_document_of_the_suite_that_reads_writes_back_to_the_same_content() {
                 &input,
                 &LIMITS,
                 &mut [Slot::EMPTY; 64],
-                &mut vec![0; input.len() * 3],
+                &mut vec![0; input.len() * 7],
                 |reader| {
                     loop {
                         if let Some((_, Token::Start(name))) = reader.next()? {
@@ -995,9 +1028,8 @@ fn each_document_of_the_suite_that_reads_writes_back_to_the_same_content() {
         assert_eq!(content(&out[..len.expect("the document writes")]), Ok(expected));
         rewritten += 1;
     }
-    // Namespaces refuse 20 documents that XML 1.0 alone accepts: the not-wf tests of Namespaces in XML, two tests
-    // for a reader without namespaces, and an attribute named `:`.
-    assert_eq!(rewritten, 539, "the documents of the suite that the reader accepts");
+    // This count also covers documents outside the catalog and editions before the fifth.
+    assert_eq!(rewritten, 1823, "the documents that read and write at these limits");
 }
 
 /// The refusals of XML 1.0 section 4.3.3 and of a short conversion buffer, each at its offset in the input.
@@ -1090,4 +1122,333 @@ fn each_encoding_refusal_has_its_kind_and_its_input_offset() {
         let outcome = outcome.map(|()| tokens).map_err(|error| (error.kind(), error.offset()));
         assert_eq!(outcome, expected, "{:?}", String::from_utf8_lossy(&input));
     }
+}
+
+/// Nine replacements of 40 bytes consume the full budget on the first path to a leaf.
+/// Stop at the first leaf even if a reader fails to charge a nested reference.
+#[test]
+fn nine_levels_of_ten_entities_stop_before_the_first_leaf() {
+    use core::fmt::Write;
+    let mut doc = String::from("<!DOCTYPE r [<!ENTITY e0 'x'>");
+    for level in 1..=9 {
+        let references = format!("&e{};", level - 1).repeat(10);
+        write!(doc, "<!ENTITY e{level} '{references}'>").unwrap();
+    }
+    doc.push_str("]><r>");
+    let at = doc.len();
+    doc.push_str("&e9;</r>");
+    let limits = Limits {
+        expansion_bytes_max: 9 * 40,
+        ..LIMITS
+    };
+    let outcome = xml::visit(
+        doc.as_bytes(),
+        &limits,
+        &mut [Slot::EMPTY; 21],
+        &mut [],
+        |pos, token| {
+            if matches!(token, Token::Text(_)) {
+                return Err(Error::new(ErrorKind::Type, pos));
+            }
+            Ok(())
+        },
+    );
+    assert_eq!(outcome, Err(Error::new(ErrorKind::Limit(Limit::ExpansionBytes), at)));
+}
+
+#[test]
+fn each_entity_reference_charges_its_bytes_and_depth_at_the_outer_reference() {
+    let doc = "<!DOCTYPE r [<!ENTITY a 'é'><!ENTITY b '&a;&a;'>]><r>&b;</r>";
+    let at = doc.find("&b;").unwrap();
+    let limits = Limits {
+        expansion_bytes_max: 10,
+        entity_depth_max: 2,
+        ..LIMITS
+    };
+    let mut scratch = [Slot::EMPTY; 8];
+    let output = tokens(doc.as_bytes(), &limits, &mut scratch).unwrap();
+    assert_eq!(&output[1..3], [format!("{at} text é"), format!("{at} text é")]);
+    for (limited, why) in [
+        (
+            Limits {
+                expansion_bytes_max: 9,
+                ..limits
+            },
+            Limit::ExpansionBytes,
+        ),
+        (
+            Limits {
+                entity_depth_max: 1,
+                ..limits
+            },
+            Limit::EntityDepth,
+        ),
+        (
+            Limits {
+                entity_depth_max: 0,
+                ..limits
+            },
+            Limit::EntityDepth,
+        ),
+    ] {
+        assert_eq!(refusal(doc.as_bytes(), &limited, 8), (ErrorKind::Limit(why), at));
+    }
+    let one = Limits {
+        expansion_bytes_max: 1,
+        ..LIMITS
+    };
+    for (doc, at) in [
+        ("<!DOCTYPE r [<!ENTITY a ''>]><r>&a;&a;</r>", "&a;</r>"),
+        ("<!DOCTYPE r [<!ENTITY a 'xx'>]><r v='&a;'/>", "&a;"),
+        ("<!DOCTYPE r [<!ENTITY % a '  '>%a;]><r/>", "%a;"),
+        ("<!DOCTYPE r [<!ATTLIST r a CDATA 'xy'>]><r/>", "<r/>"),
+    ] {
+        assert_eq!(
+            refusal(doc.as_bytes(), &one, 8),
+            (ErrorKind::Limit(Limit::ExpansionBytes), doc.find(at).unwrap())
+        );
+    }
+}
+
+#[test]
+fn nested_entities_keep_their_markup_scope_and_reference_offset() {
+    let doc = r#"<!DOCTYPE r [
+        <!ENTITY leaf "&#60;p:b v='&amp;'/>">
+        <!ENTITY pair "<p:a>&leaf;<!--ok--><?pi go?><![CDATA[&leaf;]]></p:a>">
+        ]><r xmlns:p="urn:p">before&pair;after</r>"#;
+    let at = doc.find("&pair;").unwrap();
+    let output = tokens(doc.as_bytes(), &LIMITS, &mut [Slot::EMPTY; 12]).unwrap();
+    let events = [
+        "start p:a (urn:p)",
+        "start p:b (urn:p)",
+        "attribute v &",
+        "end p:b (urn:p)",
+        "comment ok",
+        "instruction pi go",
+        "cdata &leaf;",
+        "end p:a (urn:p)",
+    ];
+    assert_eq!(output[3..11], events.map(|event| format!("{at} {event}")));
+    assert_eq!(output[11], format!("{} text after", at + 6));
+
+    xml::read(
+        doc.as_bytes(),
+        &LIMITS,
+        &mut [Slot::EMPTY; 12],
+        &mut [0; 512],
+        |reader| {
+            let mut children = reader.root()?.children();
+            let a = children.next()?.unwrap();
+            assert_eq!(a.offset(), at);
+            assert!(a.is("urn:p", "a"));
+            let mut inside = a.children();
+            let b = inside.next()?.unwrap();
+            assert_eq!(b.offset(), at);
+            assert!(b.is("urn:p", "b"));
+            let value = b.attribute("v").unwrap();
+            assert_eq!(value.raw(), "&amp;");
+            assert_eq!(value.decode(&mut [0])?, "&");
+            Ok(())
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn recursion_external_data_and_unbalanced_markup_refuse_at_the_reference() {
+    for (doc, spelling, cause) in [
+        (
+            "<!DOCTYPE r [<!ENTITY x '&x;'>]><r>&x;</r>",
+            "&x;",
+            ErrorKind::Recursive,
+        ),
+        (
+            "<!DOCTYPE r [<!ENTITY x '&y;'><!ENTITY y '&x;'>]><r a='&x;'/>",
+            "&x;",
+            ErrorKind::Recursive,
+        ),
+        (
+            "<!DOCTYPE r [<!ENTITY % x '&#37;x;'>%x;]><r/>",
+            "%x;",
+            ErrorKind::Recursive,
+        ),
+        (
+            "<!DOCTYPE r [<!ENTITY x '<b>'>]><r>&x;</b></r>",
+            "&x;",
+            ErrorKind::EndTag,
+        ),
+        (
+            "<!DOCTYPE r [<!ENTITY x '</r><r>'>]><r>&x;</r>",
+            "&x;",
+            ErrorKind::EndTag,
+        ),
+        (
+            "<!DOCTYPE r [<!ENTITY x SYSTEM 'file'>]><r>&x;</r>",
+            "&x;",
+            ErrorKind::External,
+        ),
+        (
+            "<!DOCTYPE r [<!ENTITY % x SYSTEM 'file'>%x;]><r/>",
+            "%x;",
+            ErrorKind::External,
+        ),
+        ("<!DOCTYPE r SYSTEM 'file'><r>&x;</r>", "&x;", ErrorKind::External),
+        (
+            "<?xml version='1.0' standalone='yes'?><!DOCTYPE r SYSTEM 'file'><r>&x;</r>",
+            "&x;",
+            ErrorKind::Entity,
+        ),
+        (
+            "<!DOCTYPE r [<!ENTITY x SYSTEM 'file'>]><r a='&x;'/>",
+            "&x;",
+            ErrorKind::Entity,
+        ),
+        (
+            "<!DOCTYPE r [<!ENTITY x SYSTEM 'file' NDATA img>]><r>&x;</r>",
+            "&x;",
+            ErrorKind::Entity,
+        ),
+    ] {
+        assert_eq!(
+            refusal(doc.as_bytes(), &LIMITS, 12),
+            (cause, doc.rfind(spelling).unwrap()),
+            "{doc}"
+        );
+    }
+}
+
+#[test]
+fn parameter_declarations_supply_defaults_before_namespace_resolution() {
+    let doc = r#"<!DOCTYPE p:r [
+        <!ENTITY u 'urn:x'>
+        <!ENTITY % defs "<!ATTLIST p:r p:n NMTOKENS '  x   y  ' xmlns:p CDATA '&u;' xmlns CDATA 'urn:d'>">
+        <!ATTLIST p:r first CDATA 'one'>
+        %defs;
+        <!ATTLIST p:r p:n CDATA 'ignored' a CDATA #FIXED 'unused'>
+        ]><p:r a='set' p:k='ok'><child/></p:r>"#;
+    let at = doc.find("<p:r ").unwrap();
+    let output = tokens(doc.as_bytes(), &LIMITS, &mut [Slot::EMPTY; 24]).unwrap();
+    let xmlns = "http://www.w3.org/2000/xmlns/";
+    assert_eq!(
+        output[..8],
+        [
+            format!("{at} start p:r (urn:x)"),
+            format!("{} attribute a set", at + 5),
+            format!("{} attribute p:k (urn:x) ok", at + 13),
+            format!("{at} attribute first one"),
+            format!("{at} attribute p:n (urn:x) x y"),
+            format!("{at} attribute xmlns:p ({xmlns}) urn:x"),
+            format!("{at} attribute xmlns ({xmlns}) urn:d"),
+            format!("{} start child (urn:d)", doc.find("<child").unwrap()),
+        ]
+    );
+    xml::read(
+        doc.as_bytes(),
+        &LIMITS,
+        &mut [Slot::EMPTY; 24],
+        &mut [0; 1024],
+        |reader| {
+            let root = reader.root()?;
+            assert!(root.is("urn:x", "r"));
+            assert_eq!(root.attribute("p:n").unwrap().decode(&mut [])?, "x y");
+            assert_eq!(root.attribute("a").unwrap().decode(&mut [])?, "set");
+            Ok(())
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn declared_types_normalize_spaces_after_entity_and_character_references() {
+    for kind in [
+        "CDATA",
+        "ID",
+        "IDREF",
+        "IDREFS",
+        "ENTITY",
+        "ENTITIES",
+        "NMTOKEN",
+        "NMTOKENS",
+        "(x|y)",
+        "NOTATION (x|y)",
+    ] {
+        let doc =
+            format!("<!DOCTYPE r [<!ENTITY w '&#13;&#10;'><!ATTLIST r a {kind} #IMPLIED>]><r a='  x&w;  y&#9; '/>");
+        let want = if kind == "CDATA" { "  x    y\t " } else { "x y\t" };
+        let output = tokens(doc.as_bytes(), &LIMITS, &mut [Slot::EMPTY; 8]).unwrap();
+        assert_eq!(
+            output[1],
+            format!("{} attribute a {want}", doc.find("a='").unwrap()),
+            "{kind}"
+        );
+    }
+    let doc = br#"<!DOCTYPE r [<!ENTITY item "<item a='x&#13;&#10;y'/>">]><r>&item;</r>"#;
+    let output = tokens(doc, &LIMITS, &mut [Slot::EMPTY; 6]).unwrap();
+    assert!(output[2].ends_with(" attribute a x  y"));
+    let doc = b"<!DOCTYPE r [<!ENTITY a '&#13;&amp;'>]><r>1&a;2</r>";
+    xml::read(doc, &LIMITS, &mut [Slot::EMPTY; 5], &mut [0; 128], |reader| {
+        assert_eq!(reader.root()?.text(&mut [0; 8])?, "1\r&2");
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_standalone_reference_needs_a_local_declaration_and_predefined_names_keep_their_meaning() {
+    let doc = r#"<?xml version="1.0" standalone="yes"?><!DOCTYPE r [<!ENTITY % p "<!ENTITY x 'v'>">%p;]><r>&x;</r>"#;
+    assert_eq!(
+        refusal(doc.as_bytes(), &LIMITS, 6),
+        (ErrorKind::Entity, doc.find("&x;").unwrap())
+    );
+    for declaration in ["amp '&#38;'", "lt '<'", "gt SYSTEM 'x'", "apos 'a'", "quot '&quot;'"] {
+        let doc = format!("<!DOCTYPE r [<!ENTITY {declaration}>]><r/>");
+        assert_eq!(
+            refusal(doc.as_bytes(), &LIMITS, 6),
+            (ErrorKind::Entity, doc.find(declaration).unwrap())
+        );
+    }
+    let doc = b"<!DOCTYPE r [<!ENTITY amp '&#38;#38;'><!ENTITY gt '>'>]><r a='&amp;&gt;'/>";
+    assert!(tokens(doc, &LIMITS, &mut [Slot::EMPTY; 2]).unwrap()[1].ends_with(" a &>"));
+}
+
+#[test]
+fn only_a_rewritten_value_needs_bytes_beside_the_declaration_and_frame_slots() {
+    let doc = b"<!DOCTYPE r [<!ENTITY x 'word'>]><r a='&amp;&#32;'>&x;</r>";
+    xml::read(doc, &LIMITS, &mut [Slot::EMPTY; 4], &mut [], |reader| {
+        let root = reader.root()?;
+        assert_eq!(root.attribute("a").unwrap().decode(&mut [0; 2])?, "& ");
+        assert_eq!(root.text(&mut [])?, "word");
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(refusal(doc, &LIMITS, 3).0, ErrorKind::Scratch);
+    let doc = b"<!DOCTYPE r [<!ENTITY x 'word'>]><r a='&x;'/>";
+    let mut bytes = [0; 64];
+    let error = xml::visit(
+        doc,
+        &LIMITS,
+        &mut [Slot::EMPTY; 4],
+        &mut bytes[..doc.len() + 3],
+        |_, _| Ok(()),
+    )
+    .unwrap_err();
+    assert_eq!(error, Error::new(ErrorKind::Buffer, doc.len() - 6));
+    let value = xml::read(
+        doc,
+        &LIMITS,
+        &mut [Slot::EMPTY; 4],
+        &mut bytes[..doc.len() + 4],
+        |reader| Ok(reader.root()?.attribute("a").unwrap().raw()),
+    )
+    .unwrap();
+    assert_eq!(value, "word");
+}
+
+#[test]
+fn a_default_prefix_cannot_duplicate_a_written_expanded_name() {
+    let doc = "<!DOCTYPE r [<!ATTLIST r xmlns:p CDATA 'u' p:a CDATA 'x'>]><r q:a='y' xmlns:q='u'/>";
+    assert_eq!(
+        refusal(doc.as_bytes(), &LIMITS, 12),
+        (ErrorKind::Duplicate, doc.find("<r ").unwrap())
+    );
 }

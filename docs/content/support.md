@@ -143,15 +143,18 @@ The `xml` feature reads and writes one document. The reader selects one kernel f
 The AVX-512 kernel also needs VBMI2, which marks the CPUs that keep their clock with AVX-512. Without `std`, an x86-64 build uses only the kernels of its target features.
 Each kernel gives the tokens, the errors, and the offsets of the portable reference.
 The writer scans its text in blocks of 16 bytes with the vector unit of the build: SSE2 on x86-64, Neon, or SIMD128. Other targets use scalar code. [Guide](xml.md)
-The conversion of UTF-16 and the 24 single-byte encodings, and the resolution of namespaces, are portable code. Namespaces are on `main`, not in 0.2.2.
+Portable code converts UTF-16 and the 24 single-byte encodings, resolves namespaces, and reads the internal subset of a DTD.
+Namespaces and internal DTDs require `main`. [DTD limits and storage](xml.md#read-an-internal-dtd)
 
-On 2026-12-20, at `03a7f0e`, rscodec took 0.14 to 0.84 of the time of the fastest rival in each of the 41 cells, on Xeon 6975P-C and Graviton4, in the shipped and native builds.
-No cell was within 1% of its rival. [Comparison](../../benches/README.md#xml-namespaces-of-c702)
+On 2026-12-21, rscodec led all 45 XML comparisons on Xeon 6975P-C and Graviton4 in both builds.
+On the four DOCTYPE inputs it took 58.0% to 75.4% of the fastest rival time over eight stack positions.
+Earlier token visits took a median of 5% longer on Xeon and 10% longer on Graviton4 than the previous reader.
+[Measurements](../../benches/README.md#xml-internal-dtds-of-c706)
 
 | Target | Run evidence |
 | --- | --- |
-| Linux x86-64 | On 2026-12-20, at `03a7f0e`, Xeon 6975P-C passed the 25 XML tests with `std`, with the AVX-512 kernel, and CI passed them on its runner. At `d1c6558`, a fuzz run of 600 s with AddressSanitizer ran 39,232,178 inputs on the AVX-512 kernel with no failure. [Fuzz run](../../fuzz/README.md#xml-reader) |
-| Linux AArch64 | On 2026-12-20, at `03a7f0e`, Graviton4 passed the 25 XML tests with `std`, with the Neon kernel. |
-| macOS AArch64 | On 2026-12-20, the M1 Pro passed the 25 XML tests with and without `std`, with Neon. They include the 1,965 tests of the W3C suite that apply, 71,578 encoded documents, and the rewrite of the 539 documents that the reader accepts. |
-| macOS x86-64 | On 2026-12-20, under Rosetta 2, the M1 Pro passed the 25 XML tests with the portable kernel, and with the AVX2 kernel when Rosetta reports AVX2. |
-| WebAssembly | On 2026-12-20, at `03a7f0e`, CI passed the 20 XML tests that read no file on Wasmtime, with SIMD128 enabled and disabled. The tests of the W3C suite read files, so they do not run there. |
+| Linux x86-64 | On 2026-12-21, Xeon 6975P-C passed all 34 XML tests with `std`, with the AVX-512 kernel. At `d1c6558`, a fuzz run of 600 s with AddressSanitizer ran 39,232,178 inputs on the AVX-512 kernel with no failure. [Fuzz run](../../fuzz/README.md#xml-reader) |
+| Linux AArch64 | On 2026-12-21, Graviton4 passed all 34 XML tests with `std`, with the Neon kernel. |
+| macOS AArch64 | On 2026-12-21, the M1 Pro passed all 34 XML tests with and without `std`, with Neon. They cover 1,965 [W3C cases](xml.md#conformance), 71,578 encoded inputs, and 1,823 rewrites. |
+| macOS x86-64 | On 2026-12-21, the M1 Pro passed all 34 XML tests under Rosetta 2. |
+| WebAssembly | On 2026-12-21, Wasmtime passed the 29 XML tests that read no files, with SIMD128 enabled and disabled. |

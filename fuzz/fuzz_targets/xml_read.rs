@@ -12,6 +12,8 @@ const LIMITS: Limits = Limits {
     attributes_max: 256,
     text_bytes_max: u32::MAX,
     bindings_max: 256,
+    expansion_bytes_max: 1 << 16,
+    entity_depth_max: 32,
 };
 
 #[cfg(not(test))]
@@ -19,7 +21,7 @@ libfuzzer_sys::fuzz_target!(|input: &[u8]| check(input));
 
 fn check(input: &[u8]) {
     let mut scratch = [Slot::EMPTY; 768];
-    let (mut buf, mut converted) = (vec![0; input.len()], vec![0; input.len() * 3]);
+    let (mut buf, mut converted) = (vec![0; input.len()], vec![0; input.len() * 7]);
     let visited = xml::visit(input, &LIMITS, &mut scratch, &mut converted, |_, token| {
         if let Token::Attribute(_, text) | Token::Text(text) | Token::Cdata(text) = token {
             // A reference and a CR LF are each longer than their characters.

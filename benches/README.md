@@ -4870,7 +4870,7 @@ The rivals are quick-xml 0.42.0, roxmltree 0.21.3, and aws-smithy-xml 0.64.3. No
 
 | Operation | Cells | Rows | What the harness checks |
 | --- | ---: | ---: | --- |
-| Token visit and tree read | 17 | 51 | Each row gives the events of rscodec: the names, the decoded text, and the decoded attribute values. |
+| Token visit and tree read | 24 | 66 | Each row gives the events of rscodec: the names, the decoded text, and the decoded attribute values. |
 | Typed read | 6 | 24 | Each reader gives the page of the generator: the key, time, ETag, size, and class of each object, and the next marker. |
 | Write | 9 | 27 | Each writer starts with the same tree. rscodec reads each output back to the events of the tree. |
 | Namespace visit and tree read | 6 | 18 | Each row gives the events of rscodec, with each element and attribute name as its namespace URI and local name. |
@@ -4883,13 +4883,16 @@ The namespace cells read the three S3 pages, whose elements are in a default nam
 Each entry has a link whose attribute `thr:count` comes before its declaration, a `media:thumbnail`, and XHTML content that declares another default namespace.
 One entry in eight declares `dc`. The namespace typed read takes the three S3 pages.
 
-Silesia `xml` is a tar archive of 21 documents. rscodec admits 11 of them. It refuses the `DOCTYPE` of `play1`, `play2`, `play3`, and `stats2`.
-It refuses the ISO-8859-1 encoding of `w3c1` to `w3c5`, which also have a `DOCTYPE`. The benchmark prints each document that it leaves out.
-From C702, rscodec refuses `weblog`, whose prefix `CLF` has no declaration, as roxmltree does. Before C702, the visit cells had 18 inputs.
+Silesia `xml` holds 21 documents. rscodec reads 18, including `play1` to `play3` and `stats2` with a DOCTYPE.
+The five `w3c` documents declare ISO-8859-1. The benchmark lends storage for conversion.
+`w3c1` and `w3c2` need entities from an external DTD. `w3c3` to `w3c5` have only a rscodec row.
+Both rival adapters take UTF-8. Even where the bytes fit ASCII, their events differ.
+For example, roxmltree includes a comment from the DTD of `w3c4` and `w3c5`. Its tree also omits repeated namespace declarations on `w3c5`.
+The prefix `CLF` in `weblog` has no declaration. Both rscodec and roxmltree refuse it.
 
 - The harness joins adjacent text and CDATA, sorts the attributes of each tag, and drops whitespace outside the root element.
   The timed visit and the checked visit run the same function with another sink. So a row cannot pass its check with less work than it times.
-- The roxmltree visit row times the build of its tree, which resolves each name. Its check walks the tree, and gives each declaration of an element as an attribute.
+- The roxmltree visit row times the build of its tree with `allow_dtd` enabled. The tree resolves each name. Its check walks the tree, and gives each declaration of an element as an attribute.
 - A namespace row of quick-xml uses its `NsReader`, and resolves each element and attribute name. quick-xml gives `xmlns` no namespace, so the row gives it the namespace of `xmlns:p`, as rscodec does.
 - The URIs of the namespace inputs have no reference. quick-xml compares a URI as written.
 - Each rival reads bytes, as rscodec does. Its timed operation includes `core::str::from_utf8`.
@@ -5028,3 +5031,30 @@ The settings are those of [C406](#xml-writer-scans-of-c406), on `c8i.xlarge` and
   The first eight attributes of a tag stay in input order with a scan for a repeated name, with no move and no sort.
   The attribute token is built in the token loop: a function that returned it through the stack made each Atom visit on Graviton4 wait.
 - rscodec refuses Silesia `weblog`, whose prefix `CLF` has no declaration, so the token visit has 17 cells.
+
+## XML Internal DTDs of C706
+
+On 2026-12-21, the reader passed all 34 XML tests on Xeon 6975P-C and Graviton4 before timing.
+Each host ran the shipped build and a build with `-C target-cpu=native` on CPU 3 with address randomization off.
+Criterion used 10 samples, 0.1 s of warm-up, and 0.3 s of measurement per row.
+The 41 earlier cells ran at one position. The four new cells ran at eight stack positions, 512 bytes apart.
+The three ISO-8859-1 rows without a rival have no score.
+[All 292 scores](results/c706-xml-scores.csv) · [All 912 medians and heap measurements](results/c706-xml-rows.csv)
+
+rscodec won every comparison. Its median confidence interval ended below that of the fastest rival. No rscodec row allocated memory.
+quick-xml was the fastest rival in each new cell. Each row of roxmltree enabled DTD parsing.
+
+| rscodec time divided by the fastest rival time, range over eight positions | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | --- | --- | --- | --- |
+| `play1` | 0.640–0.644 | 0.609–0.612 | 0.724–0.726 | 0.598–0.725 |
+| `play2` | 0.666–0.676 | 0.636–0.638 | 0.750–0.754 | 0.612–0.751 |
+| `play3` | 0.646–0.651 | 0.617–0.619 | 0.729–0.733 | 0.598–0.731 |
+| `stats2` | 0.615–0.619 | 0.580–0.583 | 0.740–0.745 | 0.623–0.752 |
+
+The three plays name an external DTD and need no data from it. `stats2` has local element declarations.
+These cells measure reading a DOCTYPE. They give no timing for an expansion or a default attribute.
+
+The reader checks entity boundaries at end tags and looks for applicable defaults before it gives a start tag.
+Against [C702](#xml-namespaces-of-c702), earlier token visits took a median of 5% longer on Xeon and 10% longer on Graviton4 across both builds.
+The largest increase was 25.5% on Graviton4 native for `treebank`. Typed reads took 8% and 9% longer.
+Namespace visits took 6% and 9% less time. The measurements compare separate runs at one position and do not isolate the cost of each check.

@@ -1,8 +1,9 @@
 //! A bounded reader and writer of XML 1.0 documents, for caller-owned storage.
 //!
 //! [`visit`] gives each token of one document with its offset. [`read`] walks its elements by name.
-//! [`write()`] writes a compact document in UTF-8. None allocates. The reader checks each well-formedness constraint that
-//! applies without a DTD, and it refuses a document type declaration, so no entity expands and no resource loads.
+//! [`write()`] writes a compact document in UTF-8. None allocates. The reader checks the internal subset of a DTD.
+//! It expands internal entities and supplies default attributes within [`Limits`]. It loads no external resources
+//! and does no validation against a DTD.
 //!
 //! The reader resolves namespaces as Namespaces in XML 1.0 (Third Edition) requires. Each element and attribute [`Name`]
 //! keeps the name as written and gives its namespace URI. A prefix with no declaration in scope gives
@@ -10,7 +11,8 @@
 //!
 //! The reader reads UTF-8, UTF-16 in both byte orders, US-ASCII, ISO-8859-1 to 16, and windows-1250 to 1258. It
 //! converts a document in another encoding to UTF-8 in a buffer that the caller lends, and each offset counts bytes
-//! of the input as written. A buffer of three times the input length holds each document. A UTF-8 document needs none.
+//! of the input as written. Three times the input length suffices for conversion. UTF-8 needs no conversion.
+//! A DTD rewrite needs additional space for the UTF-8 document and each rewritten string.
 
 #[cfg(target_arch = "aarch64")]
 mod aarch64;
@@ -30,7 +32,7 @@ pub use error::{Error, ErrorKind, Limit};
 pub use reader::{Children, Element, Reader};
 pub use write::{Writer, write};
 
-/// Resource limits for one document. Set all six for the input you accept.
+/// Resource limits for one document. Set the limits for the input you accept.
 /// Exceeding a limit gives [`ErrorKind::Limit`] with its offset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Limits {
@@ -46,10 +48,17 @@ pub struct Limits {
     pub text_bytes_max: u32,
     /// The namespace declarations in scope at one time: the `xmlns` attributes of the open elements.
     pub bindings_max: u16,
+    /// The sum of the UTF-8 bytes of each replacement at each level and each default supplied.
+    /// An empty replacement costs one byte.
+    pub expansion_bytes_max: u32,
+    /// The number of entities open at one time. The first reference has depth 1.
+    pub entity_depth_max: u16,
 }
 
 /// Reader storage. Lend one slot for each open element, for each attribute of one tag, and for each namespace
-/// declaration in scope. Initialize each slot with [`Slot::EMPTY`].
+/// declaration in scope. Count default attributes too. Initialize each slot with [`Slot::EMPTY`].
+/// A DTD also needs one slot per entity and declared attribute. Reserve the smaller of the entity count and
+/// [`Limits::entity_depth_max`] for expansion. Each nested content group can reuse a slot for a tag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slot {
     /// The offset of a name in the text.
@@ -58,15 +67,11 @@ pub struct Slot {
     len: u32,
     /// The length of the prefix of the name, or 0 for a name with no prefix.
     prefix: u32,
-    /// An attribute or a declaration: the offset of its value. An element with a prefix: the offset of its namespace
-    /// URI, or 0 for the prefix `xml`.
+    /// Start of a value, or the declaration index of a default attribute during replay.
     start: u32,
-    /// An element: the declarations in scope before its start tag. An attribute or a declaration: the offset of the
-    /// quote after its value.
+    /// End of the value, or the number of declarations in scope before an element.
     end: u32,
-    /// An element with a prefix: the offset after its namespace URI, or the namespace of `xml`. An attribute: its
-    /// namespace. A declaration: the namespace of the first declaration in scope with the same URI, after the reader
-    /// needs it. The bit `reader::PLAIN` marks a value that decoding leaves as written.
+    /// A namespace link and the flags for plain and default values. DTD entries use this field for their type.
     link: u32,
 }
 
@@ -180,6 +185,8 @@ pub struct Text<'a> {
 enum Mode {
     /// Character data: references, and line ends.
     Data,
+    /// The declaration already normalized physical line ends. A character reference can introduce a CR.
+    Replacement,
     /// An attribute value: also each whitespace character becomes a space.
     Value,
     /// A CDATA section: only line ends.
@@ -187,7 +194,7 @@ enum Mode {
 }
 
 impl<'a> Text<'a> {
-    /// The text as written in the input, in UTF-8.
+    /// The UTF-8 spelling of the text. A DTD rewrite gives the normalized value.
     #[must_use]
     pub const fn raw(&self) -> &'a str {
         self.raw
@@ -233,6 +240,10 @@ impl<'a> Text<'a> {
     }
 
     fn pieces(&self, mut each: impl FnMut(&str)) {
+        if self.plain {
+            each(self.raw);
+            return;
+        }
         let (mut start, mut at) = (0, 0);
         while at < self.raw.len() {
             if let Some((c, next)) = self.change(at) {
@@ -257,7 +268,7 @@ impl<'a> Text<'a> {
                 Ok((c, len)) => (c, at + len + 2),
                 Err(_) => (char::REPLACEMENT_CHARACTER, at + 1),
             },
-            b'\r' => (
+            b'\r' if self.mode != Mode::Replacement => (
                 if self.mode == Mode::Value { ' ' } else { '\n' },
                 at + 1 + usize::from(bytes.get(at + 1) == Some(&b'\n')),
             ),
@@ -289,8 +300,10 @@ impl<'a> Text<'a> {
 
     /// Whether the decoded characters of both texts are the same.
     fn same(&self, other: &Self) -> bool {
-        if self.plain && other.plain {
-            self.raw == other.raw
+        if self.plain {
+            other.is(self.raw)
+        } else if other.plain {
+            self.is(other.raw)
         } else {
             self.chars().eq(other.chars())
         }
@@ -303,15 +316,14 @@ fn decoded(buf: &[u8], len: usize) -> Result<&str, Error> {
     core::str::from_utf8(bytes).map_err(|error| Error::new(ErrorKind::Utf8, error.valid_up_to()))
 }
 
-/// Visits the tokens of one document in input order, each with its byte offset. Names, comments,
-/// and instructions borrow `input`, or `buf` for a document that needs a conversion to UTF-8. A
-/// successful return means that the whole document is well-formed. A callback can see tokens
-/// before a later error.
+/// Visits each token of one document with its byte offset. Tokens borrow `input` or the caller's `buf`.
+/// An entity gives the offset of its outermost reference. Default attributes follow written attributes in
+/// declaration order at the offset of the start tag. A callback can see tokens before a later error.
 ///
 /// # Errors
 ///
 /// The callback error or the reader error. Oversized input gives [`Limit::InputBytes`] before parsing,
-/// and a short `buf` gives [`ErrorKind::Buffer`] before the first token.
+/// and a short `buf` gives [`ErrorKind::Buffer`] during conversion or a DTD rewrite.
 pub fn visit<'a>(
     input: &'a [u8],
     limits: &Limits,
@@ -320,26 +332,26 @@ pub fn visit<'a>(
     mut each: impl FnMut(usize, Token<'a>) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let mut reader = Reader::new(input, buf, kernel::Kernel::of_cpu(), limits, scratch)?;
-    if reader.converted() {
-        while let Some((at, token)) = reader.next()? {
-            each(at, token)?;
-        }
-    } else {
-        while let Some((at, token)) = reader.step()? {
-            each(at, token)?;
+    while let Some((at, token)) = reader.next()? {
+        each(at, token)?;
+        if reader.direct() {
+            while let Some((at, token)) = reader.step()? {
+                each(at, token)?;
+            }
+            break;
         }
     }
     Ok(())
 }
 
 /// Reads one document with a typed decoder, which starts at [`Reader::root`]. After `decode`
-/// succeeds, the reader checks the rest of the document. `buf` holds the conversion of a document
-/// in an encoding other than UTF-8, as for [`visit`].
+/// succeeds, the reader checks the rest of the document. As for [`visit`], `buf` holds the conversion
+/// to UTF-8 and any text that the reader rewrites for the DTD.
 ///
 /// # Errors
 ///
 /// The decoder error or the reader error. Oversized input gives [`Limit::InputBytes`] before parsing,
-/// and a short `buf` gives [`ErrorKind::Buffer`] before the first token.
+/// and a short `buf` gives [`ErrorKind::Buffer`] during conversion or a DTD rewrite.
 pub fn read<'a, T>(
     input: &'a [u8],
     limits: &Limits,
@@ -434,15 +446,17 @@ fn name_rest(text: &str, ascii: usize) -> usize {
             .map_or(rest.len(), |(at, _)| at)
 }
 
+const PREDEFINED: [(&str, char); 5] = [
+    ("quot;", '"'),
+    ("amp;", '&'),
+    ("lt;", '<'),
+    ("gt;", '>'),
+    ("apos;", '\''),
+];
+
 /// The character of the reference whose body, after its `&`, starts `rest`, and the length of the body.
 fn reference(rest: &str) -> Result<(char, usize), ErrorKind> {
-    for (body, c) in [
-        ("quot;", '"'),
-        ("amp;", '&'),
-        ("lt;", '<'),
-        ("gt;", '>'),
-        ("apos;", '\''),
-    ] {
+    for (body, c) in PREDEFINED {
         if rest.starts_with(body) {
             return Ok((c, body.len() - 1));
         }
@@ -455,15 +469,7 @@ fn reference(rest: &str) -> Result<(char, usize), ErrorKind> {
             if len == 0 || rest.as_bytes().get(len) != Some(&b';') {
                 return Err(ErrorKind::Syntax);
             }
-            let c = match part(rest, 0, len) {
-                "lt" => '<',
-                "gt" => '>',
-                "amp" => '&',
-                "apos" => '\'',
-                "quot" => '"',
-                _ => return Err(ErrorKind::Entity),
-            };
-            return Ok((c, len));
+            return Err(ErrorKind::Entity);
         }
     };
     let len = digits.bytes().take_while(|&b| char::from(b).is_digit(radix)).count();
