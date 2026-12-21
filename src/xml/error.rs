@@ -46,10 +46,10 @@ pub enum ErrorKind {
     /// The byte at the offset has no character in the encoding of the document: a byte that a single-byte encoding
     /// does not map, a UTF-16 surrogate without its pair, or the odd last byte of UTF-16.
     Unmapped,
-    /// The caller buffer has no room for the UTF-8 conversion or a DTD rewrite. Lend a larger buffer.
+    /// The conversion or DTD rewrite exceeds the caller buffer or the `u32` offset range.
     Buffer,
-    /// The input passes a limit of [`Limits`](super::Limits). The offset is the first byte past
-    /// the limit.
+    /// The input exceeds one of the [limits](super::Limits). For expansion, the offset identifies
+    /// the outer reference or the tag that needs a default.
     Limit(Limit),
     /// No scratch slot remains for a declaration, group, entity, element, or attribute. Lend more [`super::Slot`]s.
     Scratch,
@@ -107,7 +107,7 @@ impl Error {
         self.kind
     }
 
-    /// The byte offset of the cause in the input.
+    /// The byte offset in the input or output. For [`ErrorKind::Output`], the required buffer length.
     #[must_use]
     pub const fn offset(&self) -> usize {
         self.offset

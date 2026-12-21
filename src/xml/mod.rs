@@ -9,10 +9,10 @@
 //! keeps the name as written and gives its namespace URI. A prefix with no declaration in scope gives
 //! [`ErrorKind::Prefix`].
 //!
-//! The reader reads UTF-8, UTF-16 in both byte orders, US-ASCII, ISO-8859-1 to 16, and windows-1250 to 1258. It
-//! converts a document in another encoding to UTF-8 in a buffer that the caller lends, and each offset counts bytes
-//! of the input as written. Three times the input length suffices for conversion. UTF-8 needs no conversion.
+//! The reader accepts UTF-8, UTF-16, US-ASCII, ISO-8859-1 through 11 and 13 through 16, and windows-1250 through 1258.
+//! Conversion to UTF-8 needs at most three times the input length in caller storage. UTF-8 needs no conversion.
 //! A DTD rewrite needs additional space for the UTF-8 document and each rewritten string.
+//! The converted document and the document with rewrites must each fit in `u32::MAX` bytes.
 
 #[cfg(target_arch = "aarch64")]
 mod aarch64;
@@ -202,7 +202,7 @@ impl<'a> Text<'a> {
 
     /// The characters of the text. Each reference gives its character, and each line end gives one
     /// line feed. In an attribute value, each whitespace character as written gives one space.
-    /// Text that needs no change borrows the input. Other text decodes into `buf`.
+    /// Unchanged text borrows its UTF-8 spelling from the input or reader buffer. Other text decodes into `buf`.
     ///
     /// # Errors
     ///

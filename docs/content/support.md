@@ -1,7 +1,7 @@
 # Platform and Feature Support
 
 rscodec 0.2.2 requires Rust 1.101. The tested toolchain is `nightly-2026-11-02`.
-The library uses no unstable Rust features. Before 1.0, each minor release can change the API.
+The library uses no unstable Rust features. The API can change before 1.0.
 
 `base64`, `brotli`, `deflate`, `hex`, `json`, `xml`, `xz`, and `zstd` are independent codec features. `gzip` and `zlib` each turn on `deflate`. The default enables only `std`.
 With default features disabled, the library uses only `core`. All codecs use caller-owned storage.
@@ -139,22 +139,22 @@ At eight positions, each of those 6 cases ties or wins: 64 KiB `reymont` and `we
 
 ## XML Reader and Writer
 
-The `xml` feature reads and writes one document. The reader selects one kernel for each document: AVX-512 BW, AVX2, Neon, SIMD128, or the portable reference.
-The AVX-512 kernel also needs VBMI2, which marks the CPUs that keep their clock with AVX-512. Without `std`, an x86-64 build uses only the kernels of its target features.
-Each kernel gives the tokens, the errors, and the offsets of the portable reference.
-The writer scans its text in blocks of 16 bytes with the vector unit of the build: SSE2 on x86-64, Neon, or SIMD128. Other targets use scalar code. [Guide](xml.md)
-Portable code converts UTF-16 and the 24 single-byte encodings, resolves namespaces, and reads the internal subset of a DTD.
-Namespaces and internal DTDs require `main`. [DTD limits and storage](xml.md#read-an-internal-dtd)
+The [XML reader](xml.md) accepts 26 encodings. The writer produces UTF-8.
+Reading namespaces and [internal DTDs](xml.md#read-an-internal-dtd) requires `main`. [Migrate from 0.2.2](xml.md#migrate-from-022)
 
-On 2026-12-21, rscodec led all 45 XML comparisons on Xeon 6975P-C and Graviton4 in both builds.
-On the four DOCTYPE inputs it took 58.0% to 75.4% of the fastest rival time over eight stack positions.
-Earlier token visits took a median of 5% longer on Xeon and 10% longer on Graviton4 than the previous reader.
-[Measurements](../../benches/README.md#xml-internal-dtds-of-c706)
+The reader selects AVX-512 BW with VBMI2, AVX2, Neon, SIMD128, or portable Rust.
+The writer uses SSE2, Neon, SIMD128, or scalar code. Conversion, namespace resolution, and DTD processing use portable Rust.
 
-| Target | Run evidence |
+| Target | XML tests at `696a5ec` on 2026-12-21 |
 | --- | --- |
-| Linux x86-64 | On 2026-12-21, Xeon 6975P-C passed all 34 XML tests with `std`, with the AVX-512 kernel. At `d1c6558`, a fuzz run of 600 s with AddressSanitizer ran 39,232,178 inputs on the AVX-512 kernel with no failure. [Fuzz run](../../fuzz/README.md#xml-reader) |
-| Linux AArch64 | On 2026-12-21, Graviton4 passed all 34 XML tests with `std`, with the Neon kernel. |
-| macOS AArch64 | On 2026-12-21, the M1 Pro passed all 34 XML tests with and without `std`, with Neon. They cover 1,965 [W3C cases](xml.md#conformance), 71,578 encoded inputs, and 1,823 rewrites. |
-| macOS x86-64 | On 2026-12-21, the M1 Pro passed all 34 XML tests under Rosetta 2. |
-| WebAssembly | On 2026-12-21, Wasmtime passed the 29 XML tests that read no files, with SIMD128 enabled and disabled. |
+| Linux x86-64 | 34 passed on Xeon 6975P-C with `std` and AVX-512. |
+| Linux AArch64 | 34 passed on Graviton4 with `std` and Neon. |
+| macOS AArch64 | 34 passed on M1 Pro with and without `std`, including the [W3C suite](xml.md#conformance). |
+| macOS x86-64 | 34 passed under Rosetta 2 on M1 Pro. |
+| WebAssembly | 29 passed in Wasmtime with SIMD128 enabled and disabled. These tests need no files. |
+
+rscodec led all 45 [XML comparisons](../../benches/README.md#xml-internal-dtds-of-c706) on both Linux hosts in the shipped and native builds.
+The four DOCTYPE cases took 58.0% to 75.4% of the fastest rival time across eight stack positions.
+Compared with the previous reader, median token visits took 5% longer on Xeon and 10% longer on Graviton4.
+
+The [AVX-512 fuzz run](../../fuzz/README.md#xml-reader) at `d1c6558` predates namespace and DTD support.

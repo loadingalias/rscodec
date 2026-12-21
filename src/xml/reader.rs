@@ -1223,7 +1223,7 @@ impl<'a, 'r, 's> Element<'a, 'r, 's> {
         self.reader.input(self.reader.scratch[self.depth - 1].at as usize - 1)
     }
 
-    /// The value of the attribute with this name, as written.
+    /// Looks up an explicit or default attribute by its name as written.
     #[must_use]
     pub fn attribute(&self, name: &str) -> Option<Text<'a>> {
         let r = &self.reader;
@@ -1243,7 +1243,7 @@ impl<'a, 'r, 's> Element<'a, 'r, 's> {
     }
 
     /// The character data and CDATA sections of the element, decoded as [`Text::decode`] does.
-    /// Comments and instructions between them give nothing. Text of one part with no change borrows the input.
+    /// Ignores comments and instructions. One unchanged part borrows its text from the reader storage.
     ///
     /// # Errors
     ///
@@ -1320,7 +1320,7 @@ impl<'a, 's> Children<'a, '_, 's> {
 
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "each offset is less than `Limits::input_bytes_max`, a `u32`, and each count less than a `u16` limit"
+    reason = "input, converted text and rewrites each fit in u32, and each declaration needs at least one byte"
 )]
 const fn index(at: usize) -> u32 {
     at as u32

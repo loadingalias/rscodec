@@ -1,73 +1,59 @@
 # XML
 
+Read one XML 1.0 document or write one in UTF-8. Both operations use caller storage and allocate nothing.
+The examples use `main` for namespaces and internal document type definitions (DTDs).
+
 ```toml
 [dependencies]
 rscodec = { git = "https://github.com/loadingalias/rscodec", branch = "main", features = ["xml"] }
 ```
 
-The `xml` feature reads one XML 1.0 (Fifth Edition) document from a slice, and writes one in UTF-8 into a slice. It allocates nothing.
-The reader reads UTF-8, UTF-16, US-ASCII, ISO-8859-1 to 16, and windows-1250 to 1258, and it resolves namespaces.
-It reads the internal subset of a document type definition (DTD) within your limits. It loads no external resources and does no validation against the DTD.
-Each SIMD path gives the output, errors, and offsets of the portable reference.
-[Run evidence](support.md#xml-reader-and-writer)
+[Read](#read-a-document) · [Write](#write-a-document) · [Limits](#set-the-limits) · [Errors](#errors) · [Platform support](support.md#xml-reader-and-writer)
 
-These examples use `main`. Version 0.2.2 refuses a DTD and keeps names as written.
-To migrate, add `bindings_max`, `expansion_bytes_max`, and `entity_depth_max` to each `Limits` value.
-Replace checks for `ErrorKind::Doctype` with [limits on expansion](#read-an-internal-dtd). Zero limits still allow a DOCTYPE.
+## Migrate From 0.2.2
+
+1. Add `bindings_max`, `expansion_bytes_max`, and `entity_depth_max` to `Limits`. [Size the scratch](#size-the-scratch) for namespace declarations and DTDs.
+2. Use `name.is(uri, local)` to match a token by namespace. Use `name.as_str()` for the original spelling.
+3. Remove checks for `ErrorKind::Doctype`. Zero expansion limits reject entity expansion and defaults. They still allow a DOCTYPE.
 
 ## Read a Document
 
-Pass one document, its limits, scratch slots, a conversion buffer, and a closure to `xml::read`. Call `reader.root()?` for the root element.
-For UTF-8 without a DTD, lend `&mut []`. [Conversion](#read-other-encodings) and [rewritten text](#read-an-internal-dtd) share the buffer.
-Then `element.children()` gives each child element, and `element.text(&mut buf)?` gives the text of a leaf.
-`element.is(namespace, local)` tells whether the element has that namespace URI and local name. `element.name()` gives the name as written.
-Text, comments, and instructions between child elements give nothing to `children`. An element that you do not read is checked and skipped.
-After the closure succeeds, the reader checks the rest of the document.
-
-The [S3 list example](../../examples/s3_list.rs) reads the sizes and the truncation flag of an S3 `ListObjectsV2` page:
+Run the [S3 list example](../../examples/s3_list.rs) from the repository root. It checks that two objects total 434,246 bytes and the page has more results.
 
 ```sh
 cargo run --locked --example s3_list --features xml
 ```
 
-`element.attribute("name")` gives the value of one attribute of the start tag. `element.skip()?` checks an element and moves past it.
-`text` refuses an element that holds an element, with `ErrorKind::Type` at the child.
-A decoder that refuses a valid document gives its own `xml::Error::new(kind, offset)`, for example at `element.offset()`.
+1. Call `xml::read(input, &limits, scratch, buf, |reader| ...)`. For UTF-8 without a DTD, pass `&mut []` as `buf`.
+2. Call `reader.root()?`. Use `element.is(uri, local)` to match a name and `element.attribute("name")` to look up an attribute.
+3. Call `element.children()` to visit child elements or `element.text(&mut out)?` to decode a leaf.
 
-An S3 error response has the root `Error`, with the children `Code`, `Message`, and `RequestId`.
-An Azure `List Blobs` page can start with a byte-order mark, which the reader accepts. Its root `EnumerationResults` names the container in its attribute `ContainerName`.
-The [tests](../../tests/xml.rs) read the published S3 list, an S3 error, and an Azure page.
+`children` skips text, comments, and instructions. `text` gives `Type` at the first child element.
+`element.skip()?` checks the element and moves past it. After the closure succeeds, the reader checks the rest of the document.
+Use `xml::Error::new(kind, element.offset())` to report an application error.
 
 ## Read the Tokens
 
-`xml::visit` calls a closure with each token and its byte offset, in input order:
-`Start` and `End` with the element name, `Attribute`, `Text`, `Cdata`, `Comment`, and `Instruction`.
-An empty-element tag gives `Start`, its attributes, and `End`. The closure can see tokens before a later error.
+`xml::visit` gives each token and its input byte offset. The callback can see tokens before a later error.
+Each element gives `Start`, its `Attribute` tokens, its content, and `End`. Other tokens are `Text`, `Cdata`, `Comment`, and `Instruction`.
 
-`Start`, `End`, and `Attribute` give a `Name`. `name.as_str()` gives the name as written, `name.prefix()` its prefix, and `name.local()` its local name.
-`name.namespace()` gives the namespace URI as a `Text`, or `None`. `name.is(namespace, local)` compares both, and an empty `namespace` matches no namespace.
+`Start`, `End`, and `Attribute` carry a `Name`. Use `prefix()`, `local()`, and `namespace()` to inspect it.
+`namespace()` returns `Option<Text>`. Match a name without a namespace with `name.is("", local)`.
 
-`text.raw()` gives the UTF-8 spelling. For a value that the DTD reader rewrites, it gives the normalized value.
-Use `text.decode(&mut buf)?` for the characters.
-
-- Each of `&lt;`, `&gt;`, `&amp;`, `&apos;`, and `&quot;`, and each numeric reference, gives its character.
-- Each CR LF and each lone CR gives one line feed.
-- In an attribute value, each tab, line feed, and carriage return as written gives one space. A reference such as `&#9;` keeps its character.
-
-Text that needs no change borrows the input. Other text decodes into `buf`, which needs at most the length of the raw text.
+`text.raw()` gives the UTF-8 spelling, or the normalized value after a DTD rewrite.
+`text.decode(&mut out)?` borrows unchanged text. Otherwise, `text.raw().len()` bytes suffice for `out`.
+It decodes predefined and numeric references and normalizes physical line endings to a line feed.
+In attributes, literal tabs and line endings become spaces. A character reference such as `&#9;` keeps its value.
 
 ## Resolve Namespaces
 
-A declaration binds a prefix or the default namespace to a URI: `xmlns:p="urn:x"` or `xmlns="urn:x"`.
-It applies to its own start tag, also to an attribute before it, and to the content of its element. A child can declare the prefix again.
+A declaration applies to its whole start tag and its descendants. A child can bind the prefix again.
+The reader checks all attributes before `Start`, so `xmlns:thr` can follow `thr:count`.
 
-- An element name with no prefix is in the default namespace. `xmlns=""` removes the default namespace.
-- An attribute name with no prefix is in no namespace.
-- The prefix `xml` is bound to `http://www.w3.org/XML/1998/namespace`.
-- A declaration is an `Attribute` token in `http://www.w3.org/2000/xmlns/`.
-- URIs compare by their decoded characters: `urn:&#x71;` equals `urn:q`.
-
-The reader reads a whole start tag before its `Start` token, because a declaration can follow the attributes that it binds.
+- `xmlns="urn:x"` sets the default namespace for unprefixed elements. `xmlns=""` clears it. Unprefixed attributes have no namespace.
+- `xml` always means `http://www.w3.org/XML/1998/namespace`. Namespace declarations are attributes in `http://www.w3.org/2000/xmlns/`.
+- Only `xml` can bind its reserved URI. You cannot rebind `xml`, declare `xmlns`, or assign the `xmlns` URI.
+- The reader compares decoded URIs. For example, `urn:&#x71;` equals `urn:q`.
 
 ```rust
 use rscodec::xml::{self, Limits, Slot, Token};
@@ -78,7 +64,7 @@ fn main() -> Result<(), xml::Error> {
         input_bytes_max: 1024, depth_max: 8, name_bytes_max: 64, attributes_max: 8,
         text_bytes_max: 1024, bindings_max: 8, expansion_bytes_max: 0, entity_depth_max: 0,
     };
-    // In the tag of `link`: two open elements, two attributes, and two declarations.
+    // Two open elements, two attributes, and two namespace declarations need six slots.
     xml::visit(input, &limits, &mut [Slot::EMPTY; 6], &mut [], |_, token| {
         match token {
             Token::Start(name) if name.local() == "link" => assert!(name.is("http://www.w3.org/2005/Atom", "link")),
@@ -92,25 +78,19 @@ fn main() -> Result<(), xml::Error> {
 }
 ```
 
-The reader refuses each break of a rule of Namespaces in XML 1.0:
-
-| Kind | Cause |
-| --- | --- |
-| `Prefix` | No declaration in scope binds the prefix of the name, or an element name has the prefix `xmlns`. |
-| `Binding` | The declaration declares `xmlns`, binds `xml` to another URI, binds another prefix or the default namespace to the URI of `xml` or `xmlns`, or binds a prefix to an empty URI. |
-| `Name` | A colon is the first or last character of a name, a second colon, before a character that cannot start a name, or in an instruction target. |
-| `Duplicate` | Two attributes of a tag have the same namespace and local name, with different prefixes. |
-
-In one start tag, a refusal of XML 1.0 comes first. Then come an unbound element prefix, an unbound attribute prefix, and a repeated attribute.
+The reader checks XML syntax before unbound prefixes, then checks for duplicate expanded names.
+Two attributes with the same namespace URI and local name conflict even if their prefixes differ.
 
 ## Read an Internal DTD
 
-The reader checks element, notation, entity, and attribute-list declarations. The declarations give no tokens.
-An internal parameter entity can supply complete declarations between declarations.
-An internal general entity can supply text or balanced markup. Each token and error in that replacement gives the input offset of the outer reference.
+The reader checks element, notation, entity, and attribute-list declarations. It emits no DTD tokens and does no DTD validation.
+It loads no external resources. An unused external identifier is allowed. A reference that needs external data gives `External`.
 
-A written attribute takes precedence. Defaults follow the written attributes in declaration order, at the offset of the start tag.
-A default `xmlns` declaration binds names in that tag and its children. For a type other than `CDATA`, the reader also trims and combines spaces.
+An internal parameter entity can supply complete declarations. A general entity can supply text or balanced markup.
+Tokens and errors in a replacement point to the outer reference.
+
+Written attributes take precedence. Defaults follow them in declaration order at the start tag offset.
+A default `xmlns` declaration binds names in the same tag and its children. For non-`CDATA` attributes, the reader trims and combines spaces.
 
 ```rust
 use rscodec::xml::{self, Limits, Slot};
@@ -134,30 +114,28 @@ fn main() -> Result<(), xml::Error> {
 }
 ```
 
-- `expansion_bytes_max` counts UTF-8 bytes before each replacement, including nested references, parameter entities, and each default supplied. An empty replacement costs one byte.
-- `entity_depth_max` counts open entities. A first reference has depth one. Set both limits to zero to refuse expansion and defaults.
-- The five predefined entities and numeric references need no expansion budget.
-- An unused external identifier needs no data. A reference that needs an external resource gives `External`.
-  After a parameter reference, a non-standalone document can lack a general entity declaration. Without an external subset, the reader keeps that reference in content as text.
+Each replacement costs its UTF-8 length, with a minimum of one byte.
+The reader charges each level before use, including parameter entities and supplied defaults.
+The five predefined entities and numeric references need no expansion budget.
 
-A replacement that borrows its spelling needs no extra bytes.
-For a rewrite, leave space after conversion for the UTF-8 document and each rewritten string. Tokens can borrow these strings after the call.
-If the buffer fills, `Buffer` gives the offset. Increase the buffer within your memory budget and read the document again.
+After a parameter reference, a non-standalone document can omit a general entity declaration.
+Without an external subset, the reader keeps that unresolved reference in content as text.
+
+The first rewrite copies the UTF-8 document into the space left after conversion. Reserve additional space for every rewritten string.
+Tokens can borrow these strings after the call. A document that needs neither conversion nor rewriting needs no buffer.
 
 ## Read Other Encodings
 
-The reader finds the encoding as XML 1.0 section 4.3.3 and appendix F require:
+The reader accepts UTF-8 and both byte orders of UTF-16.
+It also accepts US-ASCII, ISO-8859-1 through 11 and 13 through 16, and windows-1250 through 1258.
+Names and aliases ignore case. For example, `latin1` selects ISO-8859-1.
 
-1. A byte-order mark selects UTF-8 or UTF-16 in its byte order.
-2. Without a mark, `<?` in UTF-16 selects UTF-16. Its declaration must then name `UTF-16`, `UTF-16LE`, or `UTF-16BE`.
-3. Otherwise the `encoding` of the declaration selects the encoding. No declaration and no mark select UTF-8.
+1. A byte-order mark selects UTF-8 or UTF-16.
+2. Without a mark, `<?` in UTF-16 requires a matching encoding declaration.
+3. Otherwise the declaration selects the encoding. The default is UTF-8.
 
-The reader accepts the IANA names and aliases of each encoding, in any case, for example `ISO-8859-1`, `latin1`, and `windows-1252`.
-The byte tables are the mapping files of unicode.org. So ISO-8859-1 maps each byte to the character of its value, and windows-1252 does not map 0x81.
-
-A document in UTF-16, or a single-byte document with a byte outside ASCII, converts to UTF-8 in the buffer. Tokens then borrow the buffer.
-Three times the input length suffices for conversion. UTF-8 and ASCII need no conversion.
-Each offset counts bytes of the input as written. The limits of names and text count bytes of the UTF-8 text that the tokens hold.
+UTF-16 and non-ASCII single-byte inputs convert to UTF-8 in `buf`. Three times the input length suffices for conversion.
+The converted document must fit in `u32::MAX` bytes. The same bound applies to the document copy plus any [DTD rewrites](#read-an-internal-dtd).
 
 ```rust
 use rscodec::xml::{self, Limits, Slot, Token};
@@ -180,18 +158,24 @@ fn main() -> Result<(), xml::Error> {
 
 ## Set the Limits
 
-`Limits` bounds the input bytes, the open elements, the bytes of one name, the attributes of one tag, and the raw bytes of one text, value, CDATA section, comment, or instruction.
-`bindings_max` bounds the namespace declarations in scope at one time: the `xmlns` attributes of the open elements.
-A limit gives `ErrorKind::Limit` at the first byte past it. An input over `input_bytes_max` is refused before parsing.
+| `Limits` field | What it counts |
+| --- | --- |
+| `input_bytes_max` | Input bytes before conversion. The reader checks this first. |
+| `depth_max` | Open elements, including the root. |
+| `name_bytes_max` | UTF-8 bytes in one name. |
+| `attributes_max` | Attributes on one tag, including defaults and namespace declarations. |
+| `text_bytes_max` | UTF-8 bytes in one text token, written value, CDATA section, comment, or instruction. |
+| `bindings_max` | Namespace declarations in scope. |
+| `expansion_bytes_max` | Total [replacement bytes](#read-an-internal-dtd) for the document. |
+| `entity_depth_max` | Open entities. The first reference has depth one. |
 
 ## Size the Scratch
 
-Lend one `Slot` for each open element, for each attribute of one tag, and for each namespace declaration in scope: the largest sum of the three at one tag.
-An S3 list page declares its namespace on the root, so it needs one slot more than its depth.
-Count default attributes and namespace declarations too.
-Add one slot per entity and declared attribute, plus the smaller of the entity count and `entity_depth_max`.
-During DTD parsing, each open entity and each nested content group also needs a slot. These can reuse the slots for tags.
-Initialize each slot with `Slot::EMPTY`. Too few slots give `ErrorKind::Scratch`.
+Initialize the scratch with `Slot::EMPTY`. Count the maximum simultaneous use.
+
+- At each start tag, add open elements, attributes on that tag, and namespace declarations in scope. Count defaults too.
+- Add one slot per entity and declared attribute. Reserve `min(entity_count, entity_depth_max)` slots for expansion.
+- During DTD parsing, each open entity and nested content group needs a slot. These can reuse slots for tags.
 
 ## Write a Document
 
@@ -218,36 +202,31 @@ fn main() -> Result<(), xml::Error> {
 }
 ```
 
-The writer escapes `<`, `&`, `>`, and carriage return in text and in values, and also `"`, tab, and line feed in values. So the reader gives each text and value back.
-It refuses a bad name, a character outside XML 1.0, a repeated attribute, and content in the wrong place.
-The writer checks no namespace rule. Write the `xmlns` attribute of each prefix that you use, or the reader gives `Prefix`.
-An element reserves room for its end tag. A short output gives `ErrorKind::Full`. A failed element restores the length from before it.
-The [tests](../../tests/xml.rs) write this body, a `DeleteObjects` body of 1,000 keys, and an Azure `Put Block List` body of 50,000 IDs, and read each back.
-They also write 1,823 W3C documents and read each back to the same elements, attributes, and text.
+The writer escapes `<`, `&`, `>`, and carriage return. In attributes it also escapes `"`, tab, and line feed.
+It checks XML names and characters. Declare each prefix yourself. The writer does not check namespace bindings.
+Each element reserves room for its end tag. If the element fails, the writer restores the previous length.
 
 ## Errors
 
-Each `xml::Error` has a kind and a byte offset. At the same offset, invalid UTF-8 comes before a syntax error.
-From version 0.2.1, a byte after the root element that is not UTF-8, or not a character of XML, gives `Utf8` or `Character`. Version 0.2.0 accepted it.
+Use `error.kind()` and `error.offset()`. Reader offsets count original input bytes, including after conversion.
+Invalid UTF-8 takes precedence over syntax at the same byte.
 
-| Kind | Cause |
+| Kind | Cause or recovery |
 | --- | --- |
-| `Syntax` | The grammar does not allow the byte there: a second root, text outside the root, or `]]>` in text. |
-| `End` | The input ends before the root element ends. |
-| `Utf8` | The bytes are not UTF-8. |
-| `Character` | A control character other than tab, line feed, and carriage return, U+FFFE, or U+FFFF, also through a reference. |
-| `Name` | No name starts there, or a colon breaks a rule of namespaces. |
-| `EndTag` | The end tag does not name the open element. |
-| `Duplicate` | The attribute repeats a name of its tag, or its namespace and local name. |
-| `Prefix`, `Binding` | A prefix with no declaration in scope, or a declaration that breaks a rule of namespaces. [Resolve Namespaces](#resolve-namespaces) |
-| `Entity` | An undeclared or unparsed entity, an external entity in an attribute, or an invalid predefined declaration. |
-| `Recursive` | A reference leads back to an open entity. |
-| `External` | The reference needs data outside the document. |
-| `Encoding` | The declaration names an encoding that the reader does not read, or one that contradicts the byte-order mark. |
-| `Unmapped` | The byte has no character in the encoding: an unmapped byte, a UTF-16 surrogate without its pair, or an odd last byte. |
-| `Buffer` | The buffer has no room for the conversion or for a [DTD rewrite](#read-an-internal-dtd). |
-| `Limit`, `Scratch`, `Output`, `Type` | A limit, the scratch, the buffer of a decode, or the type that the call reads. The writer gives `Type` for content in the wrong place. |
-| `Full` | The writer has no room for the next bytes and the end tags of the open elements. |
+| `Syntax`, `End` | Invalid XML syntax or an incomplete document or entity. |
+| `Utf8`, `Character` | Invalid UTF-8 or a character outside XML 1.0, including through a reference. |
+| `Name`, `EndTag` | Invalid name or a closing name that differs from the open element. |
+| `Duplicate` | Two attributes have the same written or expanded name. |
+| `Prefix`, `Binding` | Undeclared prefix, reserved namespace misuse, or an empty URI for a prefix. [Namespace rules](#resolve-namespaces) |
+| `Entity` | Undeclared or unparsed entity, external entity in an attribute, or invalid predefined declaration. |
+| `Recursive`, `External` | A reference leads back to an open entity or needs external data. |
+| `Encoding`, `Unmapped` | Unsupported or contradictory encoding, unmapped byte, unpaired surrogate, or odd UTF-16 length. |
+| `Limit` | Inspect the [limit](#set-the-limits) before increasing it. |
+| `Scratch` | Lend more [slots](#size-the-scratch). |
+| `Buffer` | Check the [conversion and rewrite sizes](#read-other-encodings) before retrying with a larger buffer. |
+| `Output` | For decoded text, `offset()` gives the required buffer length. |
+| `Type` | A child element interrupts leaf text, or the writer received content in the wrong place. |
+| `Full` | The writer needs more space for the next bytes and all open end tags. |
 
 ## Conformance
 
@@ -256,6 +235,5 @@ Of these, 1,867 give the catalog outcome, including all 48 namespace cases. Eigh
 Of the cases with external files, 53 give `External` and 45 have an error in data the reader does not load.
 The test excludes 270 XML 1.1 cases, 9 for a reader without namespaces, 309 for earlier editions, and 33 optional errors.
 
-The encoding test starts with 3,078 XML files and the S3 page. For each UTF-8 source it can convert, it compares tokens, errors, and input offsets.
-It checks 71,578 inputs in UTF-16 with and without a byte-order mark and in single-byte encodings that have the source characters.
-Each byte of each single-byte encoding gave the character of its unicode.org mapping file.
+The tests compare 71,578 encoded inputs with their UTF-8 sources and check all 24 single-byte mappings.
+The writer round-trips 1,823 documents with the same elements, attributes, and text.

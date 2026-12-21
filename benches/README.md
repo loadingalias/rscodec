@@ -726,7 +726,8 @@ The repeated, rotating, and session rows for quality-2 `mozilla` at 1 MiB matche
 The Linux comparison pinned one process to a core and varied the stack address eight times per build.
 It used 0.1 seconds of warm-up and 0.3 seconds of measurement per row. Published results include every loss.
 The CSV gives each library's mean, minimum, and maximum across the eight medians, in nanoseconds per operation.
-The rival had the lowest mean among eligible libraries. [All 308 comparisons](results/e03f296.csv) · [Results and hosts](../README.md#benchmarks)
+The rival had the lowest mean among eligible libraries. A win required all eight rscodec medians to beat all eight rival medians.
+[All 308 comparisons](results/e03f296.csv)
 
 ## Check the JSON Comparisons
 
