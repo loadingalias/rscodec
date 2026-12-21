@@ -3,7 +3,7 @@
 
 #![cfg(feature = "xml")]
 
-use rscodec::xml::{self, Error, ErrorKind, Limit, Limits, Name, Slot, Token};
+use rscodec::xml::{self, Error, ErrorKind, ExternalId, Limit, Limits, Name, Slot, Token};
 
 const LIMITS: Limits = Limits {
     input_bytes_max: 1 << 20,
@@ -26,9 +26,20 @@ fn named(name: Name<'_>, buf: &mut [u8]) -> Result<String, Error> {
 
 /// Each token with its offset, as `offset kind name text`, with text decoded.
 fn tokens(input: &[u8], limits: &Limits, scratch: &mut [Slot]) -> Result<Vec<String>, Error> {
+    tokens_from(input, limits, scratch, None)
+}
+
+/// [`tokens`], with the external entities that `external` gives.
+fn tokens_from<'s>(
+    input: &[u8],
+    limits: &Limits,
+    scratch: &'s mut [Slot],
+    external: Option<&'s mut xml::External<'s>>,
+) -> Result<Vec<String>, Error> {
     let mut out = Vec::new();
     let mut buf = [0; 256];
-    xml::visit(input, limits, scratch, &mut vec![0; input.len() * 7], |at, token| {
+    let mut storage = vec![0; input.len() * 7 + 1024];
+    xml::visit(input, limits, scratch, &mut storage, external, |at, token| {
         out.push(match token {
             Token::Start(name) => format!("{at} start {}", named(name, &mut buf)?),
             Token::Attribute(name, value) => {
@@ -375,7 +386,7 @@ const S3: &str = "http://s3.amazonaws.com/doc/2006-03-01/";
 fn s3_page(is: fn(&xml::Element<'_, '_, '_>, &str) -> bool) -> Result<(String, String, u64, bool), Error> {
     let (mut key, mut etag, mut size, mut truncated) = (String::new(), String::new(), 0, true);
     // Three open elements, and the declaration of the root.
-    xml::read(S3_LIST, &LIMITS, &mut [Slot::EMPTY; 4], &mut [], |reader| {
+    xml::read(S3_LIST, &LIMITS, &mut [Slot::EMPTY; 4], &mut [], None, |reader| {
         let mut fields = reader.root()?.children();
         while let Some(field) = fields.next()? {
             if is(&field, "IsTruncated") {
@@ -425,7 +436,7 @@ fn the_typed_walk_reads_the_s3_error_and_the_azure_list() {
   <Resource>/mybucket/myfoto.jpg</Resource>
   <RequestId>4442587FB7D0A2F9</RequestId>
 </Error>"#;
-    let code = xml::read(error, &LIMITS, &mut [Slot::EMPTY; 2], &mut [], |reader| {
+    let code = xml::read(error, &LIMITS, &mut [Slot::EMPTY; 2], &mut [], None, |reader| {
         let mut fields = reader.root()?.children();
         let first = fields.next()?.expect("a field");
         Ok((first.name() == "Code", first.text(&mut [0; 16])? == "NoSuchKey"))
@@ -437,7 +448,7 @@ fn the_typed_walk_reads_the_s3_error_and_the_azure_list() {
 <Blobs><Blob><Name>a b.txt</Name><Properties><Content-Length>12</Content-Length></Properties></Blob></Blobs>\
 <NextMarker /></EnumerationResults>";
     // Five open elements: `EnumerationResults` to `Content-Length`. Each element is in no namespace.
-    let read = xml::read(azure, &LIMITS, &mut [Slot::EMPTY; 5], &mut [], |reader| {
+    let read = xml::read(azure, &LIMITS, &mut [Slot::EMPTY; 5], &mut [], None, |reader| {
         let root = reader.root()?;
         let container = root
             .attribute("ContainerName")
@@ -462,9 +473,14 @@ fn the_typed_walk_reads_the_s3_error_and_the_azure_list() {
 
 #[test]
 fn the_typed_walk_refuses_a_child_in_text_and_a_short_buffer() {
-    let child = xml::read(b"<a><b/></a>", &LIMITS, &mut [Slot::EMPTY; 2], &mut [], |reader| {
-        reader.root()?.text(&mut [0; 8]).map(|_| ())
-    });
+    let child = xml::read(
+        b"<a><b/></a>",
+        &LIMITS,
+        &mut [Slot::EMPTY; 2],
+        &mut [],
+        None,
+        |reader| reader.root()?.text(&mut [0; 8]).map(|_| ()),
+    );
     assert_eq!(
         child.map_err(|error| (error.kind(), error.offset())),
         Err((ErrorKind::Type, 3))
@@ -474,6 +490,7 @@ fn the_typed_walk_refuses_a_child_in_text_and_a_short_buffer() {
         &LIMITS,
         &mut [Slot::EMPTY; 1],
         &mut [],
+        None,
         |reader| reader.root()?.text(&mut [0; 1]).map(|_| ()),
     );
     assert_eq!(
@@ -481,23 +498,133 @@ fn the_typed_walk_refuses_a_child_in_text_and_a_short_buffer() {
         Err((ErrorKind::Output, 2))
     );
     // After the walk, the reader checks the rest of the document.
-    let rest = xml::read(b"<a><b/></a><c/>", &LIMITS, &mut [Slot::EMPTY; 2], &mut [], |reader| {
-        reader.root().map(|_| ())
-    });
+    let rest = xml::read(
+        b"<a><b/></a><c/>",
+        &LIMITS,
+        &mut [Slot::EMPTY; 2],
+        &mut [],
+        None,
+        |reader| reader.root().map(|_| ()),
+    );
     assert_eq!(
         rest.map_err(|error| (error.kind(), error.offset())),
         Err((ErrorKind::Syntax, 11))
     );
 }
 
-/// The W3C catalog requires a nonvalidating reader to accept valid and invalid documents.
-/// A test that needs external files has a separate count.
+/// Each file of the W3C suite, by its path.
+#[cfg(not(target_family = "wasm"))]
+fn suite() -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let (mut files, mut directories) = (
+        std::collections::BTreeMap::new(),
+        vec![std::path::PathBuf::from("tests/data/fetched/xmlconf")],
+    );
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(directory).expect("fetch the XML suite of tests/data/README.md") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                directories.push(path);
+            } else {
+                let bytes = std::fs::read(&path).expect("a file");
+                files.insert(path, bytes);
+            }
+        }
+    }
+    files
+}
+
+/// The path of the file that `id` names. XML 1.0 section 4.2.2 makes a system identifier relative to the entity
+/// that holds its declaration, which is `document` for an identifier with no base.
+fn located(id: &ExternalId<'_>, document: &std::path::Path) -> std::path::PathBuf {
+    let base = id
+        .base()
+        .map_or_else(|| document.to_path_buf(), |base| located(&base, document));
+    let mut path = base.parent().expect("a directory").to_path_buf();
+    for name in id.system().split('/') {
+        match name {
+            ".." => _ = path.pop(),
+            "." => {}
+            name => path.push(name),
+        }
+    }
+    path
+}
+
+/// The canonical form of the suite for the content of a document: each element with its attributes in the order
+/// of their names, each instruction, and the text with a reference for each character of markup or whitespace.
+#[cfg(not(target_family = "wasm"))]
+#[derive(Default)]
+struct Canonical {
+    out: String,
+    attributes: Vec<(String, String)>,
+    tag: bool,
+}
+
+#[cfg(not(target_family = "wasm"))]
+impl Canonical {
+    fn text(&mut self, text: &str) {
+        for c in text.chars() {
+            match c {
+                '&' => self.out.push_str("&amp;"),
+                '<' => self.out.push_str("&lt;"),
+                '>' => self.out.push_str("&gt;"),
+                '"' => self.out.push_str("&quot;"),
+                '\t' | '\n' | '\r' => self.out.push_str(&format!("&#{};", u32::from(c))),
+                c => self.out.push(c),
+            }
+        }
+    }
+
+    /// Ends the start tag that waits for its attributes.
+    fn finish(&mut self) -> &str {
+        if core::mem::take(&mut self.tag) {
+            self.attributes.sort();
+            for (name, value) in core::mem::take(&mut self.attributes) {
+                self.out.push_str(&format!(" {name}=\""));
+                self.text(&value);
+                self.out.push('"');
+            }
+            self.out.push('>');
+        }
+        &self.out
+    }
+
+    fn token(&mut self, token: Token<'_>) -> Result<(), Error> {
+        let mut buf = vec![0; 1 << 16];
+        if let Token::Attribute(name, value) = token {
+            self.attributes
+                .push((name.as_str().to_owned(), value.decode(&mut buf)?.to_owned()));
+            return Ok(());
+        }
+        self.finish();
+        match token {
+            Token::Start(name) => {
+                self.out.push_str(&format!("<{}", name.as_str()));
+                self.tag = true;
+            }
+            Token::End(name) => self.out.push_str(&format!("</{}>", name.as_str())),
+            Token::Text(text) | Token::Cdata(text) => self.text(text.decode(&mut buf)?),
+            // The reader gives the data as written. XML 1.0 section 2.11 gives one line feed for each line end.
+            Token::Instruction(target, data) => {
+                let data = data.replace("\r\n", "\n").replace('\r', "\n");
+                self.out.push_str(&format!("<?{target} {data}?>"));
+            }
+            Token::Attribute(..) | Token::Comment(_) => {}
+        }
+        Ok(())
+    }
+}
+
+/// The W3C catalog requires a nonvalidating reader to accept valid and invalid documents. The callback gives each
+/// external entity from the files of the suite. Where the suite gives the canonical form of a document, the tokens
+/// give that form.
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
-    use std::{collections::BTreeMap, fs, path::Path};
+    use std::{collections::BTreeMap, path::Path};
+    let files = suite();
     let root = Path::new("tests/data/fetched/xmlconf");
-    let read = |path: &Path| fs::read(path).expect("fetch the XML suite of tests/data/README.md");
+    let read = |path: &Path| files.get(path).expect("a file of the suite").clone();
     let catalog = String::from_utf8(read(&root.join("xmlconf.xml"))).expect("UTF-8");
     let attribute = |tag: &str, name: &str| -> Option<String> {
         let tag = tag.replace(char::is_whitespace, " ");
@@ -506,7 +633,7 @@ fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
         Some(value.get(1..)?.split_once(quote)?.0.to_owned())
     };
     let (mut left_out, mut ran, mut wrong, mut encoded) = (BTreeMap::new(), 0, Vec::new(), BTreeMap::new());
-    let (mut namespace_dtd, mut external, mut unread) = (0, 0, 0);
+    let (mut namespace_dtd, mut loaded, mut compared) = (0, 0, 0);
     for line in catalog.lines().filter(|line| line.contains("<!ENTITY")) {
         let path = root.join(line.split('"').nth(1).expect("a catalog path"));
         let tests = String::from_utf8(read(&path)).expect("UTF-8");
@@ -531,7 +658,8 @@ fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
                 *left_out.entry(reason).or_insert(0) += 1;
                 continue;
             }
-            let input = read(&path.parent().expect("a directory").join(get("URI")));
+            let document = path.parent().expect("a directory").join(get("URI"));
+            let input = read(&document);
             let text = utf16(&input).unwrap_or_else(|| String::from_utf8_lossy(&input).into_owned());
             let encoding = attribute(text.split("?>").next().unwrap_or_default(), "encoding").unwrap_or_default();
             if utf16(&input).is_some() || encoding.eq_ignore_ascii_case("ISO-8859-1") {
@@ -549,23 +677,34 @@ fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
                 name_bytes_max: 1 << 16,
                 ..LIMITS
             };
+            let (mut calls, mut canonical) = (0, Canonical::default());
             let outcome = xml::visit(
                 &input,
                 &limits,
                 &mut [Slot::EMPTY; 512],
-                &mut vec![0; input.len() * 7],
-                |_, _| Ok(()),
+                &mut vec![0; input.len() * 7 + (1 << 16)],
+                Some(&mut |id| {
+                    calls += 1;
+                    files.get(&located(&id, &document)).map(Vec::as_slice)
+                }),
+                |_, token| canonical.token(token),
             );
-            let files = matches!(get("ENTITIES").as_str(), "general" | "parameter" | "both");
+            loaded += usize::from(calls != 0);
+            // The suite gives the content of some documents in its canonical form. The form of a document with a
+            // notation has a DOCTYPE, and the reader gives no token for a DTD.
+            let output = Some(get("OUTPUT")).filter(|output| !output.is_empty());
+            let output = output.map(|output| read(&path.parent().expect("a directory").join(output)));
+            let output = output.map(|output| String::from_utf8(output).expect("UTF-8"));
+            if let Some(output) = output.filter(|output| outcome.is_ok() && !output.contains("<!DOCTYPE")) {
+                compared += 1;
+                if canonical.finish() != output {
+                    wrong.push(format!("{} {}: the content differs", get("ID"), get("URI")));
+                }
+            }
             if get("RECOMMENDATION").starts_with("NS1.0") && text.contains("<!DOCTYPE") {
                 namespace_dtd += 1;
             }
-            // An external file can contain the fault. A reference can also require its data.
-            if files && outcome.as_ref().is_err_and(|e| e.kind() == ErrorKind::External) {
-                external += 1;
-            } else if files && !accepted && outcome.is_ok() {
-                unread += 1;
-            } else if outcome.is_ok() != accepted
+            if outcome.is_ok() != accepted
                 || outcome.is_err_and(|e| {
                     matches!(
                         e.kind(),
@@ -600,7 +739,11 @@ fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
     ];
     assert_eq!((ran, left_out), (1965, expected), "the counts of the suite");
     assert_eq!(namespace_dtd, 18);
-    assert_eq!((external, unread), (53, 45), "the tests that need external files");
+    assert_eq!(
+        (loaded, compared),
+        (239, 354),
+        "the documents that ask for an external entity, and those with a canonical form"
+    );
     assert_eq!(
         encoded.into_iter().collect::<Vec<_>>(),
         [("ISO-8859-1", 1), ("UTF-16", 42)]
@@ -716,6 +859,7 @@ fn outcome(input: &[u8]) -> (Vec<(usize, String)>, Option<Refusal>) {
         &wide,
         &mut scratch,
         &mut vec![0; input.len() * 7],
+        None,
         |at, token| {
             tokens.push((at, format!("{token:?}")));
             Ok(())
@@ -882,7 +1026,7 @@ fn the_three_request_bodies_read_back_at_their_largest_sizes() {
         ..LIMITS
     };
     let count = |body: &[u8], name: &str| {
-        xml::read(body, &limits, &mut [Slot::EMPTY; 4], &mut [], |reader| {
+        xml::read(body, &limits, &mut [Slot::EMPTY; 4], &mut [], None, |reader| {
             let (mut children, mut found) = (reader.root()?.children(), 0);
             while let Some(child) = children.next()? {
                 found += usize::from(child.name() == name);
@@ -952,6 +1096,7 @@ fn content(input: &[u8]) -> Result<Vec<String>, Error> {
         &LIMITS,
         &mut [Slot::EMPTY; 64],
         &mut vec![0; input.len() * 7],
+        None,
         |_, token| {
             match token {
                 Token::Start(name) | Token::End(name) => out.push(format!("<{}", name.as_str())),
@@ -1016,6 +1161,7 @@ fn each_document_of_the_suite_that_reads_writes_back_to_the_same_content() {
                 &LIMITS,
                 &mut [Slot::EMPTY; 64],
                 &mut vec![0; input.len() * 7],
+                None,
                 |reader| {
                     loop {
                         if let Some((_, Token::Start(name))) = reader.next()? {
@@ -1115,10 +1261,17 @@ fn each_encoding_refusal_has_its_kind_and_its_input_offset() {
     };
     for (input, len, expected) in cases {
         let mut tokens = 0;
-        let outcome = xml::visit(&input, &limits, &mut [Slot::EMPTY; 1], &mut vec![0; len], |_, _| {
-            tokens += 1;
-            Ok(())
-        });
+        let outcome = xml::visit(
+            &input,
+            &limits,
+            &mut [Slot::EMPTY; 1],
+            &mut vec![0; len],
+            None,
+            |_, _| {
+                tokens += 1;
+                Ok(())
+            },
+        );
         let outcome = outcome.map(|()| tokens).map_err(|error| (error.kind(), error.offset()));
         assert_eq!(outcome, expected, "{:?}", String::from_utf8_lossy(&input));
     }
@@ -1146,6 +1299,7 @@ fn nine_levels_of_ten_entities_stop_before_the_first_leaf() {
         &limits,
         &mut [Slot::EMPTY; 21],
         &mut [],
+        None,
         |pos, token| {
             if matches!(token, Token::Text(_)) {
                 return Err(Error::new(ErrorKind::Type, pos));
@@ -1236,6 +1390,7 @@ fn nested_entities_keep_their_markup_scope_and_reference_offset() {
         &LIMITS,
         &mut [Slot::EMPTY; 12],
         &mut [0; 512],
+        None,
         |reader| {
             let mut children = reader.root()?.children();
             let a = children.next()?.unwrap();
@@ -1347,6 +1502,7 @@ fn parameter_declarations_supply_defaults_before_namespace_resolution() {
         &LIMITS,
         &mut [Slot::EMPTY; 24],
         &mut [0; 1024],
+        None,
         |reader| {
             let root = reader.root()?;
             assert!(root.is("urn:x", "r"));
@@ -1386,7 +1542,7 @@ fn declared_types_normalize_spaces_after_entity_and_character_references() {
     let output = tokens(doc, &LIMITS, &mut [Slot::EMPTY; 6]).unwrap();
     assert!(output[2].ends_with(" attribute a x  y"));
     let doc = b"<!DOCTYPE r [<!ENTITY a '&#13;&amp;'>]><r>1&a;2</r>";
-    xml::read(doc, &LIMITS, &mut [Slot::EMPTY; 5], &mut [0; 128], |reader| {
+    xml::read(doc, &LIMITS, &mut [Slot::EMPTY; 5], &mut [0; 128], None, |reader| {
         assert_eq!(reader.root()?.text(&mut [0; 8])?, "1\r&2");
         Ok(())
     })
@@ -1414,7 +1570,7 @@ fn a_standalone_reference_needs_a_local_declaration_and_predefined_names_keep_th
 #[test]
 fn only_a_rewritten_value_needs_bytes_beside_the_declaration_and_frame_slots() {
     let doc = b"<!DOCTYPE r [<!ENTITY x 'word'>]><r a='&amp;&#32;'>&x;</r>";
-    xml::read(doc, &LIMITS, &mut [Slot::EMPTY; 4], &mut [], |reader| {
+    xml::read(doc, &LIMITS, &mut [Slot::EMPTY; 4], &mut [], None, |reader| {
         let root = reader.root()?;
         assert_eq!(root.attribute("a").unwrap().decode(&mut [0; 2])?, "& ");
         assert_eq!(root.text(&mut [])?, "word");
@@ -1429,6 +1585,7 @@ fn only_a_rewritten_value_needs_bytes_beside_the_declaration_and_frame_slots() {
         &LIMITS,
         &mut [Slot::EMPTY; 4],
         &mut bytes[..doc.len() + 3],
+        None,
         |_, _| Ok(()),
     )
     .unwrap_err();
@@ -1438,6 +1595,7 @@ fn only_a_rewritten_value_needs_bytes_beside_the_declaration_and_frame_slots() {
         &LIMITS,
         &mut [Slot::EMPTY; 4],
         &mut bytes[..doc.len() + 4],
+        None,
         |reader| Ok(reader.root()?.attribute("a").unwrap().raw()),
     )
     .unwrap();
@@ -1451,4 +1609,194 @@ fn a_default_prefix_cannot_duplicate_a_written_expanded_name() {
         refusal(doc.as_bytes(), &LIMITS, 12),
         (ErrorKind::Duplicate, doc.find("<r ").unwrap())
     );
+}
+
+#[test]
+fn the_callback_gets_each_identifier_with_its_base_and_its_entity_gives_tokens_at_the_reference() {
+    use std::path::{Path, PathBuf};
+    let doc = r#"<!DOCTYPE r PUBLIC "-//T//DTD r//EN" "dtd/r.dtd" [<!ENTITY % local SYSTEM 'local.ent'>%local;]><r>&chapter;!</r>"#;
+    let files: [(&str, &[u8]); 5] = [
+        ("doc/local.ent", b"<!ENTITY chapter SYSTEM 'text/chapter.xml'>"),
+        (
+            "doc/dtd/r.dtd",
+            b"<!ATTLIST r lang CDATA 'en'><!ENTITY % more PUBLIC 'more' 'more.ent'>%more;",
+        ),
+        (
+            "doc/dtd/more.ent",
+            b"<!ATTLIST r rev CDATA '2'><!ENTITY note SYSTEM '../note.txt'>",
+        ),
+        ("doc/text/chapter.xml", b"<p>one &note;</p>"),
+        ("doc/note.txt", b"two"),
+    ];
+    let mut asked = Vec::new();
+    let mut external = |id: ExternalId<'_>| {
+        let path = located(&id, Path::new("doc/r.xml"));
+        let bytes = files
+            .iter()
+            .find(|(name, _)| Path::new(name) == path)
+            .map(|file| file.1);
+        asked.push((id.public().map(String::from), id.system().to_owned(), path));
+        bytes
+    };
+    let output = tokens_from(doc.as_bytes(), &LIMITS, &mut [Slot::EMPTY; 24], Some(&mut external));
+    let (root, at) = (doc.find("<r>").unwrap(), doc.find("&chapter;").unwrap());
+    // Each default follows the internal subset, so the external subset gives both. Each token of an entity has the
+    // offset of the reference in the document.
+    let expected = [
+        format!("{root} start r"),
+        format!("{root} attribute lang en"),
+        format!("{root} attribute rev 2"),
+        format!("{at} start p"),
+        format!("{at} text one "),
+        format!("{at} text two"),
+        format!("{at} end p"),
+        format!("{} text !", at + 9),
+        format!("{} end r", at + 10),
+    ];
+    assert_eq!(output, Ok(expected.to_vec()));
+    // The reader asks at the first reference, and for the external subset after the internal subset. `note.txt` is
+    // relative to `more.ent`, whose own location is relative to the DTD.
+    let request = |public: Option<&str>, system: &str, path: &str| {
+        (public.map(String::from), system.to_owned(), PathBuf::from(path))
+    };
+    let expected = [
+        request(None, "local.ent", "doc/local.ent"),
+        request(Some("-//T//DTD r//EN"), "dtd/r.dtd", "doc/dtd/r.dtd"),
+        request(Some("more"), "more.ent", "doc/dtd/more.ent"),
+        request(None, "text/chapter.xml", "doc/text/chapter.xml"),
+        request(None, "../note.txt", "doc/note.txt"),
+    ];
+    assert_eq!(asked, expected);
+}
+
+#[test]
+fn each_external_entity_charges_its_replacement_at_each_reference() {
+    let doc = "<!DOCTYPE r SYSTEM 's'><r>&e;&e;</r>";
+    // The subset has 22 bytes. The entity has 10 after its text declaration.
+    let (subset, entity): (&[u8], &[u8]) = (b"<!ENTITY e SYSTEM 'e'>", b"<?xml encoding='UTF-8'?>0123456789");
+    let read = |expansion_bytes_max, entity_depth_max| {
+        let limits = Limits {
+            expansion_bytes_max,
+            entity_depth_max,
+            ..LIMITS
+        };
+        let mut calls = 0;
+        let outcome = tokens_from(
+            doc.as_bytes(),
+            &limits,
+            &mut [Slot::EMPTY; 8],
+            Some(&mut |id| {
+                calls += 1;
+                Some(if id.system() == "s" { subset } else { entity })
+            }),
+        );
+        (
+            outcome
+                .map(|tokens| tokens.len())
+                .map_err(|error| (error.kind(), error.offset())),
+            calls,
+        )
+    };
+    let budget = |at| Err((ErrorKind::Limit(Limit::ExpansionBytes), at));
+    // The subset charges one time and the entity at each reference: 22 + 10 + 10. The caller gives each one time.
+    assert_eq!(read(42, 1), (Ok(4), 2));
+    assert_eq!(read(41, 1), (budget(doc.rfind("&e;").unwrap()), 2));
+    assert_eq!(read(31, 1), (budget(doc.find("&e;").unwrap()), 2));
+    assert_eq!(read(21, 1), (budget(0), 1));
+    // A spent budget and a depth limit of zero refuse the subset before the call.
+    assert_eq!(read(0, 1), (budget(0), 0));
+    assert_eq!(read(42, 0), (Err((ErrorKind::Limit(Limit::EntityDepth), 0)), 0));
+}
+
+#[test]
+fn a_callback_that_gives_no_data_acts_as_no_callback() {
+    for (doc, reference) in [
+        // An identifier that the document does not use needs no data.
+        ("<!DOCTYPE r SYSTEM 's' [<!ENTITY x SYSTEM 'f'>]><r/>", None),
+        ("<!DOCTYPE r SYSTEM 's'><r>&x;</r>", Some("&x;")),
+        ("<!DOCTYPE r [<!ENTITY x SYSTEM 'f'>]><r>&x;</r>", Some("&x;")),
+        ("<!DOCTYPE r [<!ENTITY % x SYSTEM 'f'>%x;]><r/>", Some("%x;")),
+    ] {
+        let expected = reference.map(|reference| (ErrorKind::External, doc.find(reference).unwrap()));
+        let refusal = |outcome: Result<Vec<String>, Error>| outcome.err().map(|error| (error.kind(), error.offset()));
+        let none = tokens(doc.as_bytes(), &LIMITS, &mut [Slot::EMPTY; 8]);
+        let refused = tokens_from(doc.as_bytes(), &LIMITS, &mut [Slot::EMPTY; 8], Some(&mut |_| None));
+        assert_eq!((refusal(none), refusal(refused)), (expected, expected), "{doc}");
+    }
+}
+
+#[test]
+fn an_external_entity_in_each_encoding_gives_its_text_with_one_line_feed_for_each_line_end() {
+    let utf16 = |text: &str, unit: fn(u16) -> [u8; 2]| -> Vec<u8> { text.encode_utf16().flat_map(unit).collect() };
+    let doc = "<!DOCTYPE r [<!ENTITY e SYSTEM 'e'>]><r>&e;</r>";
+    let at = doc.find("&e;").unwrap();
+    let read = |doc: &str, entity: &[u8]| {
+        tokens_from(
+            doc.as_bytes(),
+            &LIMITS,
+            &mut [Slot::EMPTY; 8],
+            Some(&mut |_| Some(entity)),
+        )
+        .map_err(|error| (error.kind(), error.offset()))
+    };
+    // XML 1.0 section 2.11 gives one line feed for CR LF and for a lone CR.
+    let expected = [
+        format!("{} start r", at - 3),
+        format!("{at} text \u{e9}\n\nz"),
+        format!("{} end r", at + 3),
+    ];
+    let forms = [
+        "\u{e9}\r\n\rz".as_bytes().to_vec(),
+        "\u{feff}<?xml version='1.0' encoding='UTF-8'?>\u{e9}\r\n\rz"
+            .as_bytes()
+            .to_vec(),
+        b"<?xml encoding='ISO-8859-1'?>\xe9\r\n\rz".to_vec(),
+        utf16("\u{feff}\u{e9}\r\n\rz", u16::to_le_bytes),
+        utf16("<?xml encoding='UTF-16BE'?>\u{e9}\r\n\rz", u16::to_be_bytes),
+    ];
+    for entity in forms {
+        assert_eq!(
+            read(doc, &entity),
+            Ok(expected.to_vec()),
+            "{:?}",
+            String::from_utf8_lossy(&entity)
+        );
+    }
+    // Each refusal of an entity has the offset of its reference.
+    let refusals: [(&[u8], ErrorKind); 9] = [
+        (b"<?xml encoding='Shift_JIS'?>x", ErrorKind::Encoding),
+        (b"\xef\xbb\xbf<?xml encoding='ISO-8859-1'?>x", ErrorKind::Encoding),
+        (b"<?xml encoding='US-ASCII'?>\xe9", ErrorKind::Unmapped),
+        (b"\xff\xfex", ErrorKind::Unmapped),
+        (b"x\xff", ErrorKind::Utf8),
+        (b"x\x01", ErrorKind::Character),
+        // A text declaration needs an encoding, and has no standalone flag.
+        (b"<?xml version='1.0'?>x", ErrorKind::Syntax),
+        (b"<?xml encoding='UTF-8' standalone='yes'?>x", ErrorKind::Syntax),
+        // An entity of a document of version 1.0 has that version.
+        (b"<?xml version='1.1' encoding='UTF-8'?>x", ErrorKind::Syntax),
+    ];
+    for (entity, kind) in refusals {
+        assert_eq!(
+            read(doc, entity),
+            Err((kind, at)),
+            "{:?}",
+            String::from_utf8_lossy(entity)
+        );
+    }
+    let later = format!("<?xml version='1.1'?>{doc}");
+    read(&later, b"<?xml version='1.1' encoding='UTF-8'?>x").unwrap();
+    // The buffer holds the document and then each entity in UTF-8.
+    let visit = |len| {
+        xml::visit(
+            doc.as_bytes(),
+            &LIMITS,
+            &mut [Slot::EMPTY; 8],
+            &mut vec![0; len],
+            Some(&mut |_| Some(b"0123456789")),
+            |_, _| Ok(()),
+        )
+    };
+    assert_eq!(visit(doc.len() + 9), Err(Error::new(ErrorKind::Buffer, at)));
+    assert_eq!(visit(doc.len() + 10), Ok(()));
 }

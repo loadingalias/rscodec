@@ -28,7 +28,7 @@ fn main() -> Result<(), xml::Error> {
     let mut scratch = [Slot::EMPTY; 4];
     let mut buf = [0; 1024];
     let (mut bytes, mut truncated) = (0_u64, false);
-    xml::read(page, &limits, &mut scratch, &mut [], |reader| {
+    xml::read(page, &limits, &mut scratch, &mut [], None, |reader| {
         let mut fields = reader.root()?.children();
         while let Some(field) = fields.next()? {
             if field.is(S3, "IsTruncated") {

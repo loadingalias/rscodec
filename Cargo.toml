@@ -25,7 +25,7 @@ base64 = []
 brotli = []
 hex = []
 json = []
-# The XML 1.0 reader and writer. The reader reads the internal subset.
+# The XML 1.0 reader and writer. The reader reads the DTD, and external entities from a callback of the caller.
 xml = []
 deflate = []
 # Each wrapper enables one rscrypto checksum: CRC-32 for gzip, Adler-32 for zlib.
@@ -117,6 +117,10 @@ required-features = ["xml"]
 [[example]]
 name = "sparse_index"
 required-features = ["json"]
+
+[[example]]
+name = "xml_entities"
+required-features = ["xml"]
 
 [[example]]
 name = "ceremony_options"

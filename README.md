@@ -32,7 +32,7 @@ fn main() -> Result<(), rscodec::base64::Error> {
 | --- | --- |
 | [`base64`, `hex`](https://github.com/loadingalias/rscodec/blob/main/docs/content/base64-and-hex.md) | Encode and decode public or secret data. |
 | [`json`](https://github.com/loadingalias/rscodec/blob/main/docs/content/json.md) | Read tokens or typed values. Write compact JSON. Reject duplicate keys. |
-| [`xml`](https://github.com/loadingalias/rscodec/blob/main/docs/content/xml.md) | Read XML 1.0 in 26 encodings. Write UTF-8. Namespaces and internal DTDs require the reader on `main`. |
+| [`xml`](https://github.com/loadingalias/rscodec/blob/main/docs/content/xml.md) | Read XML 1.0 in 26 encodings. Write UTF-8. Namespaces, DTDs, and external entities require the reader on `main`. |
 | [`deflate`](https://github.com/loadingalias/rscodec/blob/main/docs/content/deflate.md) | Decode raw DEFLATE. Encode at levels 1, 6, and 9. |
 | [`gzip`, `zlib`](https://github.com/loadingalias/rscodec/blob/main/docs/content/gzip-and-zlib.md) | Encode and decode DEFLATE with headers and checksums. |
 | [`brotli`](https://github.com/loadingalias/rscodec/blob/main/docs/content/brotli.md) | Decode Brotli. Encode at qualities 4, 5, and 6. |

@@ -4,9 +4,10 @@ mod storage;
 use core::cell::Cell;
 
 use dtd::Dtd;
+pub use dtd::ExternalId;
 
 use super::{
-    Error, ErrorKind, Limit, Limits, Mode, NAME_CHAR, NAME_START, Name, Slot, Text, Token, decoded,
+    Error, ErrorKind, External, Limit, Limits, Mode, NAME_CHAR, NAME_START, Name, Slot, Text, Token, decoded,
     encoding::Encoding,
     from, holds, is_name_start,
     kernel::{Class, Classify, Kernel, Masks},
@@ -127,6 +128,7 @@ impl<'a, 's> Reader<'a, 's> {
         kernel: Kernel,
         limits: &Limits,
         scratch: &'s mut [Slot],
+        external: Option<&'s mut External<'s>>,
     ) -> Result<Self, Error> {
         let max = limits.input_bytes_max as usize;
         if input.len() > max {
@@ -158,18 +160,26 @@ impl<'a, 's> Reader<'a, 's> {
             classify: kernel.masks(),
             block: usize::MAX,
             masks: [0; 3],
-            dtd: Dtd::new(text, &mut [], limits),
+            dtd: Dtd::new(text, limits, external),
         };
         reader.check(kernel);
         let bom = reader.text.starts_with('\u{feff}');
         reader.at = if bom { 3 } else { 0 };
         let mut name = None;
-        if from(reader.text, reader.at)
-            .strip_prefix("<?xml")
-            .is_some_and(|rest| rest.starts_with([' ', '\t', '\n', '\r', '?']))
-        {
-            let declaration = reader.declaration();
-            name = reader.mapped(declaration)?;
+        if has_declaration(reader.text, reader.at) {
+            // A byte that XML refuses can end the text inside the declaration.
+            let declaration = declaration(reader.text, reader.at, false).map_err(|error| {
+                if error.kind() == ErrorKind::End {
+                    reader.end()
+                } else {
+                    error
+                }
+            });
+            let (end, [version, encoding, standalone]) = reader.mapped(declaration)?;
+            reader.at = end;
+            reader.dtd.later = version.is_some_and(|(_, version)| version != "1.0");
+            reader.dtd.standalone = standalone.is_some_and(|(_, standalone)| standalone == "yes");
+            name = encoding;
         }
         let encoding = Encoding::of(utf16, bom, name.map(|(_, name)| name));
         let at = name.map_or(0, |(at, _)| reader.input(at));
@@ -1115,66 +1125,6 @@ impl<'a, 's> Reader<'a, 's> {
         Ok(())
     }
 
-    /// The XML declaration at the cursor: a version of 1.x, then an encoding and a standalone flag as
-    /// options, in that order. Gives the offset and the name of the encoding.
-    fn declaration(&mut self) -> Result<Option<(usize, &'a str)>, Error> {
-        self.at += 5;
-        const NAMES: [&str; 3] = ["version", "encoding", "standalone"];
-        let (mut next, mut encoding) = (0, None);
-        loop {
-            let at = space(self.text, self.at);
-            let spaced = at > self.at;
-            self.at = at;
-            if from(self.text, at).starts_with("?>") && next > 0 {
-                self.at += 2;
-                return Ok(encoding);
-            }
-            // The version comes first. Each name comes once, in the order of `NAMES`.
-            let found = NAMES.iter().position(|name| from(self.text, at).starts_with(name));
-            let index = found
-                .filter(|&index| spaced && index >= next && (next > 0 || index == 0))
-                .ok_or_else(|| {
-                    if at == self.text.len() {
-                        self.end()
-                    } else {
-                        Error::new(ErrorKind::Syntax, at)
-                    }
-                })?;
-            let name = NAMES[index];
-            self.at = space(self.text, at + name.len());
-            self.expect("=")?;
-            self.at = space(self.text, self.at);
-            let quote = self
-                .text
-                .as_bytes()
-                .get(self.at)
-                .copied()
-                .filter(|&quote| quote == b'"' || quote == b'\'');
-            let quote = char::from(quote.ok_or_else(|| Error::new(ErrorKind::Syntax, self.at))?);
-            let start = self.at + 1;
-            let len = from(self.text, start).find(quote).ok_or_else(|| self.end())?;
-            let value = part(self.text, start, start + len);
-            let valid = match name {
-                "version" => value
-                    .strip_prefix("1.")
-                    .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit())),
-                "encoding" => {
-                    encoding = Some((start, value));
-                    true
-                }
-                _ => {
-                    self.dtd.standalone = value == "yes";
-                    self.dtd.standalone || value == "no"
-                }
-            };
-            if !valid {
-                return Err(Error::new(ErrorKind::Syntax, start));
-            }
-            self.at = start + len + 1;
-            next = index + 1;
-        }
-    }
-
     /// The name of an open element, of an attribute of the open tag, or of a declaration in scope.
     fn open(&self, slot: Slot) -> &'a str {
         named(self.dtd.storage.text(), slot)
@@ -1345,6 +1295,80 @@ fn qname(name: &str, first: usize) -> Colon {
     match local.bytes().position(|byte| byte == b':') {
         Some(second) => Colon::Refused(first, first + 1 + second),
         None => Colon::Prefix(index(first)),
+    }
+}
+
+/// Whether an XML declaration or a text declaration starts at `at` of `text`.
+fn has_declaration(text: &str, at: usize) -> bool {
+    from(text, at)
+        .strip_prefix("<?xml")
+        .is_some_and(|rest| rest.starts_with([' ', '\t', '\n', '\r', '?']))
+}
+
+/// The offset and the value of the version, of the encoding, and of the standalone flag of a declaration.
+type Declared<'a> = [Option<(usize, &'a str)>; 3];
+
+/// The XML declaration at `at` of `text`: a version of 1.x, then an encoding and a standalone flag as options, in
+/// that order. For the text declaration of an `entity`, the version is the option, the encoding is not, and no
+/// standalone flag follows (XML 1.0 section 4.3.1). Gives the offset after the declaration, and its values.
+/// Each caller holds its own copy, so the values of a document stay in registers.
+#[inline(always)]
+fn declaration(text: &str, mut at: usize, entity: bool) -> Result<(usize, Declared<'_>), Error> {
+    const NAMES: [&str; 3] = ["version", "encoding", "standalone"];
+    let end = |at: usize| {
+        let kind = if at == text.len() {
+            ErrorKind::End
+        } else {
+            ErrorKind::Syntax
+        };
+        Error::new(kind, at)
+    };
+    let (mut next, mut values) = (0, [None; 3]);
+    at += 5;
+    loop {
+        let start = space(text, at);
+        let spaced = start > at;
+        at = start;
+        // The declaration of a document needs its version, and that of an entity its encoding.
+        if from(text, at).starts_with("?>") && next > usize::from(entity) {
+            return Ok((at + 2, values));
+        }
+        // Each name comes once, in the order of `NAMES`. The version of a document comes first.
+        let found = NAMES.iter().position(|name| from(text, at).starts_with(name));
+        let index = found
+            .filter(|&index| {
+                spaced && index >= next && index + usize::from(entity) < 3 && (next > 0 || index == 0 || entity)
+            })
+            .ok_or_else(|| end(at))?;
+        at = space(text, at + NAMES[index].len());
+        if text.as_bytes().get(at) != Some(&b'=') {
+            return Err(end(at));
+        }
+        at = space(text, at + 1);
+        let quote = text
+            .as_bytes()
+            .get(at)
+            .copied()
+            .filter(|&quote| quote == b'"' || quote == b'\'');
+        let quote = char::from(quote.ok_or_else(|| Error::new(ErrorKind::Syntax, at))?);
+        let start = at + 1;
+        let len = from(text, start)
+            .find(quote)
+            .ok_or_else(|| Error::new(ErrorKind::End, text.len()))?;
+        let value = part(text, start, start + len);
+        let valid = match index {
+            0 => value
+                .strip_prefix("1.")
+                .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit())),
+            1 => true,
+            _ => value == "yes" || value == "no",
+        };
+        if !valid {
+            return Err(Error::new(ErrorKind::Syntax, start));
+        }
+        values[index] = Some((start, value));
+        at = start + len + 1;
+        next = index + 1;
     }
 }
 

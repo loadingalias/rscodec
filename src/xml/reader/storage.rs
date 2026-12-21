@@ -28,6 +28,27 @@ impl<'a> Storage<'a> {
         self.text
     }
 
+    /// Copies the document into the loan before the first write.
+    #[expect(
+        unsafe_code,
+        reason = "the copy reads the separate input and fills the start of the exclusive loan"
+    )]
+    fn own(&mut self, at: usize) -> Result<(), Error> {
+        let len = self.text.len();
+        if core::ptr::eq(self.base.as_ptr(), self.text.as_ptr()) {
+            return Ok(());
+        }
+        if self.capacity < len {
+            return Err(Error::new(ErrorKind::Buffer, at));
+        }
+        // SAFETY: The check above leaves room for the document, which is UTF-8 and lies outside the loan.
+        unsafe {
+            self.base.as_ptr().copy_from_nonoverlapping(self.text.as_ptr(), len);
+            self.text = core::str::from_utf8_unchecked(core::slice::from_raw_parts(self.base.as_ptr(), len));
+        }
+        Ok(())
+    }
+
     #[expect(
         unsafe_code,
         reason = "the exclusive loan outlives each token and writes only extend the frozen prefix"
@@ -36,17 +57,14 @@ impl<'a> Storage<'a> {
         if value.is_empty() {
             return Ok(());
         }
+        self.own(at)?;
         let len = self.text.len();
-        if self.capacity.saturating_sub(len) < value.len() {
+        if self.capacity - len < value.len() {
             return Err(Error::new(ErrorKind::Buffer, at));
         }
-        // SAFETY: The first copy reads the separate input. Each later source can overlap only the
-        // immutable prefix. The check above leaves room for both copies in the original loan.
+        // SAFETY: The source can overlap only the immutable prefix, and the check above leaves room after it.
         // The new prefix contains only complete UTF-8 strings. No write touches it again.
         unsafe {
-            if !core::ptr::eq(self.base.as_ptr(), self.text.as_ptr()) {
-                self.base.as_ptr().copy_from_nonoverlapping(self.text.as_ptr(), len);
-            }
             self.base
                 .as_ptr()
                 .add(len)
@@ -54,6 +72,33 @@ impl<'a> Storage<'a> {
             self.text =
                 core::str::from_utf8_unchecked(core::slice::from_raw_parts(self.base.as_ptr(), len + value.len()));
         }
+        Ok(())
+    }
+
+    /// Appends the text that `fill` writes at the start of the free space. `fill` gives the length of the text.
+    #[expect(
+        unsafe_code,
+        reason = "the free space follows the frozen prefix in the exclusive loan, and only checked UTF-8 joins the prefix"
+    )]
+    pub(super) fn write(
+        &mut self,
+        at: usize,
+        fill: impl FnOnce(&mut [u8]) -> Result<usize, Error>,
+    ) -> Result<(), Error> {
+        self.own(at)?;
+        let len = self.text.len();
+        // SAFETY: `own` put the prefix at the start of the loan, so the rest of the loan follows it. No other
+        // reference reaches that space.
+        let free = unsafe { core::slice::from_raw_parts_mut(self.base.as_ptr().add(len), self.capacity - len) };
+        let filled = fill(free)?;
+        let text = free
+            .get(..filled)
+            .and_then(|text| core::str::from_utf8(text).ok())
+            .ok_or_else(|| Error::new(ErrorKind::Buffer, at))?;
+        // SAFETY: `text` is UTF-8 and follows the prefix, which is UTF-8. No write touches either again.
+        self.text = unsafe {
+            core::str::from_utf8_unchecked(core::slice::from_raw_parts(self.base.as_ptr(), len + text.len()))
+        };
         Ok(())
     }
 }

@@ -159,6 +159,7 @@ fn rscodec(
         &super::LIMITS,
         scratch,
         &mut [],
+        None,
         #[inline(always)]
         |_, token| {
             match token {

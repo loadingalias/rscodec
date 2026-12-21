@@ -1,9 +1,9 @@
 //! A bounded reader and writer of XML 1.0 documents, for caller-owned storage.
 //!
 //! [`visit`] gives each token of one document with its offset. [`read`] walks its elements by name.
-//! [`write()`] writes a compact document in UTF-8. None allocates. The reader checks the internal subset of a DTD.
-//! It expands internal entities and supplies default attributes within [`Limits`]. It loads no external resources
-//! and does no validation against a DTD.
+//! [`write()`] writes a compact document in UTF-8. None allocates. The reader checks the DTD. It expands entities and
+//! supplies default attributes within [`Limits`]. It does no I/O: only the [`External`] callback of the caller gives
+//! the bytes of an external entity or of the external subset. It does no validation against a DTD.
 //!
 //! The reader resolves namespaces as Namespaces in XML 1.0 (Third Edition) requires. Each element and attribute [`Name`]
 //! keeps the name as written and gives its namespace URI. A prefix with no declaration in scope gives
@@ -11,7 +11,7 @@
 //!
 //! The reader accepts UTF-8, UTF-16, US-ASCII, ISO-8859-1 through 11 and 13 through 16, and windows-1250 through 1258.
 //! Conversion to UTF-8 needs at most three times the input length in caller storage. UTF-8 needs no conversion.
-//! A DTD rewrite needs additional space for the UTF-8 document and each rewritten string.
+//! A DTD rewrite needs additional space for the UTF-8 document, each rewritten string, and each external entity.
 //! The converted document and the document with rewrites must each fit in `u32::MAX` bytes.
 
 #[cfg(target_arch = "aarch64")]
@@ -29,7 +29,7 @@ mod write;
 mod x86;
 
 pub use error::{Error, ErrorKind, Limit};
-pub use reader::{Children, Element, Reader};
+pub use reader::{Children, Element, ExternalId, Reader};
 pub use write::{Writer, write};
 
 /// Resource limits for one document. Set the limits for the input you accept.
@@ -48,17 +48,25 @@ pub struct Limits {
     pub text_bytes_max: u32,
     /// The namespace declarations in scope at one time: the `xmlns` attributes of the open elements.
     pub bindings_max: u16,
-    /// The sum of the UTF-8 bytes of each replacement at each level and each default supplied.
+    /// The sum of the UTF-8 bytes of each replacement at each level, each default supplied, and the external subset.
     /// An empty replacement costs one byte.
     pub expansion_bytes_max: u32,
-    /// The number of entities open at one time. The first reference has depth 1.
+    /// The number of entities open at one time. The first reference has depth 1. The external subset is one open
+    /// entity while the reader reads it.
     pub entity_depth_max: u16,
 }
+
+/// The callback that gives the bytes of an external entity or of the external subset. The reader copies the bytes
+/// into its buffer in UTF-8 before the callback runs again, and charges them to [`Limits::expansion_bytes_max`].
+/// `None` gives no data. An identifier that the document does not use needs none, and a reference that needs the
+/// data gives [`ErrorKind::External`].
+pub type External<'s> = dyn FnMut(ExternalId<'_>) -> Option<&'s [u8]> + 's;
 
 /// Reader storage. Lend one slot for each open element, for each attribute of one tag, and for each namespace
 /// declaration in scope. Count default attributes too. Initialize each slot with [`Slot::EMPTY`].
 /// A DTD also needs one slot per entity and declared attribute. Reserve the smaller of the entity count and
 /// [`Limits::entity_depth_max`] for expansion. Each nested content group can reuse a slot for a tag.
+/// With an [`External`] callback, each external parsed entity needs a second slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slot {
     /// The offset of a name in the text.
@@ -319,19 +327,21 @@ fn decoded(buf: &[u8], len: usize) -> Result<&str, Error> {
 /// Visits each token of one document with its byte offset. Tokens borrow `input` or the caller's `buf`.
 /// An entity gives the offset of its outermost reference. Default attributes follow written attributes in
 /// declaration order at the offset of the start tag. A callback can see tokens before a later error.
+/// `external` gives the bytes of each external entity, and `None` reads no external data.
 ///
 /// # Errors
 ///
 /// The callback error or the reader error. Oversized input gives [`Limit::InputBytes`] before parsing,
-/// and a short `buf` gives [`ErrorKind::Buffer`] during conversion or a DTD rewrite.
-pub fn visit<'a>(
+/// and a short `buf` gives [`ErrorKind::Buffer`] during conversion, a DTD rewrite, or the copy of an external entity.
+pub fn visit<'a, 's>(
     input: &'a [u8],
     limits: &Limits,
-    scratch: &mut [Slot],
+    scratch: &'s mut [Slot],
     buf: &'a mut [u8],
+    external: Option<&'s mut External<'s>>,
     mut each: impl FnMut(usize, Token<'a>) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    let mut reader = Reader::new(input, buf, kernel::Kernel::of_cpu(), limits, scratch)?;
+    let mut reader = Reader::new(input, buf, kernel::Kernel::of_cpu(), limits, scratch, external)?;
     while let Some((at, token)) = reader.next()? {
         each(at, token)?;
         if reader.direct() {
@@ -346,20 +356,21 @@ pub fn visit<'a>(
 
 /// Reads one document with a typed decoder, which starts at [`Reader::root`]. After `decode`
 /// succeeds, the reader checks the rest of the document. As for [`visit`], `buf` holds the conversion
-/// to UTF-8 and any text that the reader rewrites for the DTD.
+/// to UTF-8, any text that the reader rewrites for the DTD, and each external entity that `external` gives.
 ///
 /// # Errors
 ///
 /// The decoder error or the reader error. Oversized input gives [`Limit::InputBytes`] before parsing,
-/// and a short `buf` gives [`ErrorKind::Buffer`] during conversion or a DTD rewrite.
-pub fn read<'a, T>(
+/// and a short `buf` gives [`ErrorKind::Buffer`] during conversion, a DTD rewrite, or the copy of an external entity.
+pub fn read<'a, 's, T>(
     input: &'a [u8],
     limits: &Limits,
-    scratch: &mut [Slot],
+    scratch: &'s mut [Slot],
     buf: &'a mut [u8],
+    external: Option<&'s mut External<'s>>,
     decode: impl FnOnce(&mut Reader<'a, '_>) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    let mut reader = Reader::new(input, buf, kernel::Kernel::of_cpu(), limits, scratch)?;
+    let mut reader = Reader::new(input, buf, kernel::Kernel::of_cpu(), limits, scratch, external)?;
     let value = decode(&mut reader)?;
     while reader.next()?.is_some() {}
     Ok(value)

@@ -37,7 +37,7 @@ pub enum ErrorKind {
     Entity,
     /// The entity at the reference contains a reference to itself, directly or through other entities.
     Recursive,
-    /// The reference needs external data. The reader loads no external resource.
+    /// The reference needs external data, and no [`External`](super::External) callback gives it.
     External,
     /// The XML declaration names, at the offset, an encoding that the reader does not read, or one that contradicts
     /// the byte-order mark or the byte form of the input. A document in UTF-16 without a byte-order mark gives it at
@@ -46,7 +46,7 @@ pub enum ErrorKind {
     /// The byte at the offset has no character in the encoding of the document: a byte that a single-byte encoding
     /// does not map, a UTF-16 surrogate without its pair, or the odd last byte of UTF-16.
     Unmapped,
-    /// The conversion or DTD rewrite exceeds the caller buffer or the `u32` offset range.
+    /// The conversion, a DTD rewrite, or an external entity exceeds the caller buffer or the `u32` offset range.
     Buffer,
     /// The input exceeds one of the [limits](super::Limits). For expansion, the offset identifies
     /// the outer reference or the tag that needs a default.

@@ -1,20 +1,21 @@
 # XML
 
 Read one XML 1.0 document or write one in UTF-8. Both operations use caller storage and allocate nothing.
-The examples use `main` for namespaces and internal document type definitions (DTDs).
+The examples use `main` for namespaces, document type definitions (DTDs), and external entities.
 
 ```toml
 [dependencies]
 rscodec = { git = "https://github.com/loadingalias/rscodec", branch = "main", features = ["xml"] }
 ```
 
-[Read](#read-a-document) · [Write](#write-a-document) · [Limits](#set-the-limits) · [Errors](#errors) · [Platform support](support.md#xml-reader-and-writer)
+[Read](#read-a-document) · [External entities](#read-external-entities) · [Write](#write-a-document) · [Limits](#set-the-limits) · [Errors](#errors) · [Platform support](support.md#xml-reader-and-writer)
 
 ## Migrate From 0.2.2
 
 1. Add `bindings_max`, `expansion_bytes_max`, and `entity_depth_max` to `Limits`. [Size the scratch](#size-the-scratch) for namespace declarations and DTDs.
 2. Use `name.is(uri, local)` to match a token by namespace. Use `name.as_str()` for the original spelling.
 3. Remove checks for `ErrorKind::Doctype`. Zero expansion limits reject entity expansion and defaults. They still allow a DOCTYPE.
+4. Pass `None` for `external`, the new argument of `visit` and `read` before the closure. The reader then reads no external data.
 
 ## Read a Document
 
@@ -24,7 +25,7 @@ Run the [S3 list example](../../examples/s3_list.rs) from the repository root. I
 cargo run --locked --example s3_list --features xml
 ```
 
-1. Call `xml::read(input, &limits, scratch, buf, |reader| ...)`. For UTF-8 without a DTD, pass `&mut []` as `buf`.
+1. Call `xml::read(input, &limits, scratch, buf, None, |reader| ...)`. For UTF-8 without a DTD, pass `&mut []` as `buf`.
 2. Call `reader.root()?`. Use `element.is(uri, local)` to match a name and `element.attribute("name")` to look up an attribute.
 3. Call `element.children()` to visit child elements or `element.text(&mut out)?` to decode a leaf.
 
@@ -65,7 +66,7 @@ fn main() -> Result<(), xml::Error> {
         text_bytes_max: 1024, bindings_max: 8, expansion_bytes_max: 0, entity_depth_max: 0,
     };
     // Two open elements, two attributes, and two namespace declarations need six slots.
-    xml::visit(input, &limits, &mut [Slot::EMPTY; 6], &mut [], |_, token| {
+    xml::visit(input, &limits, &mut [Slot::EMPTY; 6], &mut [], None, |_, token| {
         match token {
             Token::Start(name) if name.local() == "link" => assert!(name.is("http://www.w3.org/2005/Atom", "link")),
             Token::Attribute(name, _) if name.prefix() == Some("thr") => {
@@ -84,7 +85,8 @@ Two attributes with the same namespace URI and local name conflict even if their
 ## Read an Internal DTD
 
 The reader checks element, notation, entity, and attribute-list declarations. It emits no DTD tokens and does no DTD validation.
-It loads no external resources. An unused external identifier is allowed. A reference that needs external data gives `External`.
+With `None` for `external`, it reads no external data. An unused external identifier is allowed.
+A reference that needs external data gives `External`. [Read external entities](#read-external-entities)
 
 An internal parameter entity can supply complete declarations. A general entity can supply text or balanced markup.
 Tokens and errors in a replacement point to the outer reference.
@@ -105,7 +107,7 @@ fn main() -> Result<(), xml::Error> {
         text_bytes_max: 64, bindings_max: 1, expansion_bytes_max: 32, entity_depth_max: 1,
     };
     let mut buf = [0; 288];
-    xml::read(input, &limits, &mut [Slot::EMPTY; 8], &mut buf, |reader| {
+    xml::read(input, &limits, &mut [Slot::EMPTY; 8], &mut buf, None, |reader| {
         let item = reader.root()?;
         assert!(item.is("urn:shop", "item"));
         assert_eq!(item.attribute("tags").unwrap().decode(&mut [])?, "new large");
@@ -118,11 +120,44 @@ Each replacement costs its UTF-8 length, with a minimum of one byte.
 The reader charges each level before use, including parameter entities and supplied defaults.
 The five predefined entities and numeric references need no expansion budget.
 
-After a parameter reference, a non-standalone document can omit a general entity declaration.
-Without an external subset, the reader keeps that unresolved reference in content as text.
+After a parameter reference or an external subset that the reader read, a non-standalone document can omit a general entity declaration.
+The reader keeps that unresolved reference in content as text. If an external subset stays unread, the reference gives `External`.
 
 The first rewrite copies the UTF-8 document into the space left after conversion. Reserve additional space for every rewritten string.
 Tokens can borrow these strings after the call. A document that needs neither conversion nor rewriting needs no buffer.
+
+## Read External Entities
+
+The reader does no I/O. Your callback gives the bytes of the external subset and of each external parsed entity.
+Pass `Some(&mut callback)` as `external`. The callback takes an `ExternalId` and returns `Option<&[u8]>`.
+The reader calls it after the internal subset for the external subset, and at the first reference to each entity.
+
+Run the [entity example](../../examples/xml_entities.rs) from the repository root. A map gives an external DTD and one ISO-8859-1 entity.
+
+```sh
+cargo run --locked --example xml_entities --features xml
+```
+
+1. Read `id.system()` and `id.public()`. Both are as written. The reader resolves no relative reference.
+2. For a relative system identifier, use `id.base()`. It gives the identifier of the entity that holds the declaration, or `None` for the document.
+3. Return `Some(bytes)` from a source that you trust, or `None`.
+
+The reader copies the bytes into `buf` before the next call, so tokens borrow `buf`. It accepts each [encoding](#read-other-encodings) and a text declaration.
+It converts the entity to UTF-8 and gives one line feed for each line end. A refusal in an entity has the offset of the outer reference.
+In an external entity, the reader also reads conditional sections and parameter references inside declarations.
+
+### Bound External Data
+
+Only the bytes that the callback returns enter the document. Decide in the callback what a document can load.
+Match each identifier against a list of known entities. Do not pass an identifier to a file system or a network without that check.
+
+- `None` acts as no callback. A reference that needs the data gives `External`.
+- Each reference to an external entity costs the UTF-8 length of its text after the text declaration. The external subset costs its length one time.
+- The external subset is one open entity for `entity_depth_max` while the reader reads it. An entity that it references needs a depth of two.
+- With an expansion limit of zero, the reader refuses before it calls the callback. No external data enters.
+- The callback runs one time for each entity. A second reference costs the budget again and no buffer space.
+- `buf` holds the document and then each entity in UTF-8, with its text declaration. A short `buf` gives `Buffer` at the reference.
+- A document with `standalone="yes"` cannot use an entity that only the external subset or a parameter entity declares. The reference gives `Entity`.
 
 ## Read Other Encodings
 
@@ -147,7 +182,7 @@ fn main() -> Result<(), xml::Error> {
         text_bytes_max: 1024, bindings_max: 8, expansion_bytes_max: 0, entity_depth_max: 0,
     };
     let mut buf = vec![0; input.len() * 3];
-    xml::visit(input, &limits, &mut [Slot::EMPTY; 1], &mut buf, |at, token| {
+    xml::visit(input, &limits, &mut [Slot::EMPTY; 1], &mut buf, None, |at, token| {
         if let Token::Text(text) = token {
             assert_eq!((at, text.raw()), (46, "café"));
         }
@@ -166,8 +201,8 @@ fn main() -> Result<(), xml::Error> {
 | `attributes_max` | Attributes on one tag, including defaults and namespace declarations. |
 | `text_bytes_max` | UTF-8 bytes in one text token, written value, CDATA section, comment, or instruction. |
 | `bindings_max` | Namespace declarations in scope. |
-| `expansion_bytes_max` | Total [replacement bytes](#read-an-internal-dtd) for the document. |
-| `entity_depth_max` | Open entities. The first reference has depth one. |
+| `expansion_bytes_max` | Total [replacement bytes](#read-an-internal-dtd) for the document, with each [external entity](#bound-external-data). |
+| `entity_depth_max` | Open entities. The first reference has depth one. The external subset is one open entity. |
 
 ## Size the Scratch
 
@@ -175,6 +210,7 @@ Initialize the scratch with `Slot::EMPTY`. Count the maximum simultaneous use.
 
 - At each start tag, add open elements, attributes on that tag, and namespace declarations in scope. Count defaults too.
 - Add one slot per entity and declared attribute. Reserve `min(entity_count, entity_depth_max)` slots for expansion.
+- With a callback, add one slot for each external parsed entity.
 - During DTD parsing, each open entity and nested content group needs a slot. These can reuse slots for tags.
 
 ## Write a Document
@@ -219,11 +255,11 @@ Invalid UTF-8 takes precedence over syntax at the same byte.
 | `Duplicate` | Two attributes have the same written or expanded name. |
 | `Prefix`, `Binding` | Undeclared prefix, reserved namespace misuse, or an empty URI for a prefix. [Namespace rules](#resolve-namespaces) |
 | `Entity` | Undeclared or unparsed entity, external entity in an attribute, or invalid predefined declaration. |
-| `Recursive`, `External` | A reference leads back to an open entity or needs external data. |
+| `Recursive`, `External` | A reference leads back to an open entity, or needs external data that no callback gives. |
 | `Encoding`, `Unmapped` | Unsupported or contradictory encoding, unmapped byte, unpaired surrogate, or odd UTF-16 length. |
 | `Limit` | Inspect the [limit](#set-the-limits) before increasing it. |
 | `Scratch` | Lend more [slots](#size-the-scratch). |
-| `Buffer` | Check the [conversion and rewrite sizes](#read-other-encodings) before retrying with a larger buffer. |
+| `Buffer` | Check the [conversion and rewrite sizes](#read-other-encodings) and the [entity sizes](#bound-external-data) before retrying with a larger buffer. |
 | `Output` | For decoded text, `offset()` gives the required buffer length. |
 | `Type` | A child element interrupts leaf text, or the writer received content in the wrong place. |
 | `Full` | The writer needs more space for the next bytes and all open end tags. |
@@ -231,8 +267,8 @@ Invalid UTF-8 takes precedence over syntax at the same byte.
 ## Conformance
 
 The [test](../../tests/xml.rs) runs 1,965 cases of the [W3C XML Conformance Test Suite](https://www.w3.org/XML/Test/).
-Of these, 1,867 give the catalog outcome, including all 48 namespace cases. Eighteen namespace cases have a DOCTYPE.
-Of the cases with external files, 53 give `External` and 45 have an error in data the reader does not load.
+All give the catalog outcome, including all 48 namespace cases. Eighteen namespace cases have a DOCTYPE.
+A callback gives the files of the suite, and 239 cases ask it for external data. The tokens of 354 documents give the canonical form of the suite.
 The test excludes 270 XML 1.1 cases, 9 for a reader without namespaces, 309 for earlier editions, and 33 optional errors.
 
 The tests compare 71,578 encoded inputs with their UTF-8 sources and check all 24 single-byte mappings.

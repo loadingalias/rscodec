@@ -22,14 +22,14 @@ libfuzzer_sys::fuzz_target!(|input: &[u8]| check(input));
 fn check(input: &[u8]) {
     let mut scratch = [Slot::EMPTY; 768];
     let (mut buf, mut converted) = (vec![0; input.len()], vec![0; input.len() * 7]);
-    let visited = xml::visit(input, &LIMITS, &mut scratch, &mut converted, |_, token| {
+    let visited = xml::visit(input, &LIMITS, &mut scratch, &mut converted, None, |_, token| {
         if let Token::Attribute(_, text) | Token::Text(text) | Token::Cdata(text) = token {
             // A reference and a CR LF are each longer than their characters.
             assert!(text.decode(&mut buf)?.len() <= text.raw().len());
         }
         Ok(())
     });
-    let walked = xml::read(input, &LIMITS, &mut scratch, &mut converted, |reader| {
+    let walked = xml::read(input, &LIMITS, &mut scratch, &mut converted, None, |reader| {
         walk(reader.root()?)
     });
     assert_eq!(visited, walked, "the visit and the walk give the same outcome");
