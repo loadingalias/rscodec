@@ -10,6 +10,7 @@ const LIMITS: Limits = Limits {
     name_bytes_max: 1024,
     attributes_max: 16,
     text_bytes_max: u32::MAX,
+    bindings_max: 64,
 };
 
 /// Each kernel of this CPU. The portable kernel, the reference, comes last.

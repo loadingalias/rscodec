@@ -11,7 +11,7 @@ assembly kernels for x86-64 and AArch64, they give the same bytes, the same erro
 | `base64`       | Padded base64 and unpadded base64url, with constant-time functions for secret data.           |
 | `hex`          | Lowercase hex, with constant-time functions for secret data.                                  |
 | `json`         | Read JSON as tokens or typed values, and write compact JSON. Duplicate keys are refused.      |
-| `xml`          | Read XML 1.0 in UTF-8, UTF-16, or 24 single-byte encodings, and write it. A DTD is refused.   |
+| `xml`          | Read XML 1.0 with namespaces in 26 encodings, and write it in UTF-8. A DTD is refused.        |
 | `deflate`      | Encode raw DEFLATE at levels 1, 6, and 9, and decode it.                                      |
 | `gzip`, `zlib` | The same for gzip and zlib, with their checksums. Each turns on `deflate`.                    |
 | `brotli`       | Decode Brotli, and encode it at qualities 4, 5, and 6.                                        |
@@ -30,7 +30,7 @@ fn main() -> Result<(), rscodec::base64::Error> {
 
 Each comparison times rscodec and its fastest measured rival in one process, on Xeon 6975P-C and Graviton4, in the
 shipped and native builds. The XZ decoder loses none of 936 cases to 7-Zip's assembly loop. Each XML read and write takes
-0.14 to 0.86 of the time of its fastest rival. The [benchmarks](https://github.com/loadingalias/rscodec/blob/main/benches/README.md)
+0.14 to 0.84 of the time of its fastest rival. The [benchmarks](https://github.com/loadingalias/rscodec/blob/main/benches/README.md)
 give each result, including each loss.
 
 Turn on only the features that you use. The default feature, `std`, detects the CPU at run time. Without it, the crate

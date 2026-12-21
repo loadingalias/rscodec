@@ -1,18 +1,43 @@
 use core::cell::Cell;
 
 use super::{
-    Error, ErrorKind, Limit, Limits, Mode, NAME_CHAR, NAME_START, Slot, Text, Token, decoded,
+    Error, ErrorKind, Limit, Limits, Mode, NAME_CHAR, NAME_START, Name, Slot, Text, Token, decoded,
     encoding::Encoding,
-    from, holds,
+    from, holds, is_name_start,
     kernel::{Class, Classify, Kernel, Masks},
     name_len, name_rest, part, reference, space,
 };
+
+// The namespace of a name, its link: none, that of the prefix `xml` or `xmlns`, or that of declaration `n` at
+// `FIRST + n`.
+const NONE: u32 = 0;
+const XML: u32 = 1;
+const XMLNS: u32 = 2;
+const FIRST: u32 = 3;
+/// The bit of `Slot::link` that marks a value that decoding leaves as written.
+const PLAIN: u32 = 1 << 31;
+/// The attributes of a tag that stay in input order, which a scan of each earlier name checks for a repeated name. From
+/// the next one, the names stay sorted, and one binary search checks each name.
+const LINEAR: usize = 8;
+
+const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
+const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
+
+/// The colons of the last name that the reader read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Colon {
+    None,
+    /// A `QName` of Namespaces in XML 1.0, with a prefix of this length.
+    Prefix(u32),
+    /// A name that Namespaces in XML 1.0 refuses: the offset of its first colon, and that of the colon it refuses.
+    Refused(usize, usize),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     /// Before the root element.
     Prolog,
-    /// After the name of a start tag, before its end.
+    /// After a `Start` token, while attributes of its tag remain to give.
     Tag,
     /// After an empty-element tag, before its `End` token.
     Empty,
@@ -38,8 +63,22 @@ pub struct Reader<'a, 's> {
     limits: Limits,
     scratch: &'s mut [Slot],
     depth: usize,
-    /// The attributes of the open tag. Their names follow the open elements in `scratch`.
+    /// The attributes of the open tag. They follow the open elements in `scratch`.
     attributes: usize,
+    /// The next attribute of the open tag to give as a token.
+    next: usize,
+    /// The attributes of the open tag with a prefix other than `xml` and `xmlns`.
+    prefixed: usize,
+    /// The colons of the last name that [`name`](Self::name) read.
+    colon: Colon,
+    /// Whether the open tag is an empty-element tag.
+    empty: bool,
+    /// The namespace declarations in scope. Declaration `n` has the slot `n` from the end of `scratch`.
+    bindings: usize,
+    /// The URI of the default namespace in scope, as written and empty for none, and whether decoding leaves it so.
+    default: (&'a str, bool),
+    /// The declaration of the default namespace in scope, or `None` for none.
+    defined: Option<usize>,
     state: State,
     /// The classifier of the kernel, or `None` for scans that test each byte.
     classify: Option<Classify>,
@@ -92,6 +131,13 @@ impl<'a, 's> Reader<'a, 's> {
             scratch,
             depth: 0,
             attributes: 0,
+            next: 0,
+            prefixed: 0,
+            colon: Colon::None,
+            empty: false,
+            bindings: 0,
+            default: ("", true),
+            defined: None,
             state: State::Prolog,
             classify: kernel.masks(),
             block: usize::MAX,
@@ -188,7 +234,15 @@ impl<'a, 's> Reader<'a, 's> {
         loop {
             let token = match self.state {
                 State::Done => return Ok(None),
-                State::Tag => self.attribute()?,
+                State::Tag if self.next < self.attributes => {
+                    let slot = self.scratch[self.depth + self.next];
+                    self.next += 1;
+                    Some(self.attribute(slot))
+                }
+                State::Tag => {
+                    self.state = self.after();
+                    None
+                }
                 State::Empty => Some(self.close(self.at - 2)),
                 State::Content => match self.text.as_bytes().get(self.at) {
                     None => return Err(self.end()),
@@ -225,18 +279,22 @@ impl<'a, 's> Reader<'a, 's> {
             return Err(Error::new(ErrorKind::Type, self.input(self.at)));
         }
         while !matches!(self.next()?, Some((_, Token::Start(_)))) {}
-        self.element()
+        Ok(self.element())
     }
 
-    /// The element of the `Start` token before the cursor.
+    /// The element of the `Start` token before the cursor. Its attributes give no token.
     #[inline(always)]
-    fn element(&mut self) -> Result<Element<'a, '_, 's>, Error> {
-        while self.state == State::Tag {
-            let attribute = self.attribute();
-            self.mapped(attribute)?;
+    fn element(&mut self) -> Element<'a, '_, 's> {
+        if self.state == State::Tag {
+            self.state = self.after();
         }
         let depth = self.depth;
-        Ok(Element { reader: self, depth })
+        Element { reader: self, depth }
+    }
+
+    /// The state after the attributes of the open tag.
+    const fn after(&self) -> State {
+        if self.empty { State::Empty } else { State::Content }
     }
 
     #[inline(always)]
@@ -270,6 +328,14 @@ impl<'a, 's> Reader<'a, 's> {
             Some(b'?') => {
                 self.at += 2;
                 let target = self.name()?;
+                let colon = match self.colon {
+                    Colon::None => None,
+                    Colon::Prefix(prefix) => Some(prefix as usize),
+                    Colon::Refused(first, _) => Some(first),
+                };
+                if let Some(colon) = colon {
+                    return Err(Error::new(ErrorKind::Name, at + 2 + colon));
+                }
                 if target.eq_ignore_ascii_case("xml") {
                     return Err(Error::new(ErrorKind::Syntax, at + 2));
                 }
@@ -293,23 +359,395 @@ impl<'a, 's> Reader<'a, 's> {
             Some(_) => {
                 self.at += 1;
                 let name = self.name()?;
+                let prefix = self.prefix(at + 1)?;
                 if self.depth == usize::from(self.limits.depth_max) {
                     return Err(Error::new(ErrorKind::Limit(Limit::Depth), at));
                 }
-                let slot = Slot {
+                if self.depth + self.bindings >= self.scratch.len() {
+                    return Err(Error::new(ErrorKind::Scratch, at));
+                }
+                self.scratch[self.depth] = Slot {
                     at: index(at + 1),
                     len: index(name.len()),
+                    prefix,
+                    start: 0,
+                    end: index(self.bindings),
+                    link: NONE,
                 };
-                *self
-                    .scratch
-                    .get_mut(self.depth)
-                    .ok_or_else(|| Error::new(ErrorKind::Scratch, at))? = slot;
                 self.depth += 1;
-                self.attributes = 0;
-                self.state = State::Tag;
-                Ok((at, Token::Start(name)))
+                (self.attributes, self.next, self.prefixed) = (0, 0, 0);
+                // A declaration binds the name and each attribute of its tag, also one before it. So the tag is
+                // read to its end before its first token, and XML 1.0 refuses before a namespace rule.
+                self.tag()?;
+                let (namespace, plain) = if prefix == 0 {
+                    self.default
+                } else {
+                    let prefix = name.as_bytes().get(..prefix as usize).unwrap_or_default();
+                    self.bind(prefix).ok_or_else(|| Error::new(ErrorKind::Prefix, at + 1))?
+                };
+                if self.prefixed != 0 {
+                    self.links()?;
+                } else if self.attributes > LINEAR {
+                    self.sort();
+                }
+                self.state = if self.attributes == 0 { self.after() } else { State::Tag };
+                let element = Name {
+                    written: name,
+                    namespace,
+                    prefix,
+                    plain,
+                };
+                Ok((at, Token::Start(element)))
             }
         }
+    }
+
+    /// Reads the attributes of the open start tag from the cursor, and the namespace declarations among them, to the end
+    /// of the tag.
+    #[inline(always)]
+    fn tag(&mut self) -> Result<(), Error> {
+        loop {
+            let at = space(self.text, self.at);
+            let spaced = at > self.at;
+            self.at = at;
+            match self.text.as_bytes().get(at) {
+                None => return Err(self.end()),
+                Some(b'>') => {
+                    self.at += 1;
+                    self.empty = false;
+                    return Ok(());
+                }
+                Some(b'/') => {
+                    self.expect("/>")?;
+                    self.empty = true;
+                    return Ok(());
+                }
+                Some(_) if !spaced => return Err(Error::new(ErrorKind::Syntax, at)),
+                Some(_) => self.store(at)?,
+            }
+        }
+    }
+
+    /// Reads the attribute at `at` into the scratch, and declares its namespace when it is a declaration. A call keeps this code out of the loop of each tag with no attribute.
+    #[inline(never)]
+    fn store(&mut self, at: usize) -> Result<(), Error> {
+        let name = self.name()?;
+        let prefix = self.prefix(at)?;
+        if self.attributes == usize::from(self.limits.attributes_max) {
+            return Err(Error::new(ErrorKind::Limit(Limit::Attributes), at));
+        }
+        let last = self.depth + self.attributes;
+        if last >= self.scratch.len() - self.bindings {
+            return Err(Error::new(ErrorKind::Scratch, at));
+        }
+        let names = &mut self.scratch[self.depth..=last];
+        let text = self.text.as_bytes();
+        let key = |slot: &Slot| &text[slot.at as usize..][..slot.len as usize];
+        let (earlier, _) = names.split_at_mut(self.attributes);
+        let place = if self.attributes < LINEAR {
+            if earlier.iter().any(|slot| key(slot) == name.as_bytes()) {
+                return Err(Error::new(ErrorKind::Duplicate, at));
+            }
+            self.attributes
+        } else {
+            if self.attributes == LINEAR {
+                earlier.sort_unstable_by(|a, b| key(a).cmp(key(b)));
+            }
+            let Err(place) = earlier.binary_search_by(|slot| key(slot).cmp(name.as_bytes())) else {
+                return Err(Error::new(ErrorKind::Duplicate, at));
+            };
+            names.copy_within(place..self.attributes, place + 1);
+            place
+        };
+        self.attributes += 1;
+        self.at = space(self.text, self.at);
+        self.expect("=")?;
+        self.at = space(self.text, self.at);
+        let quote = *self.text.as_bytes().get(self.at).ok_or_else(|| self.end())?;
+        if quote != b'"' && quote != b'\'' {
+            return Err(Error::new(ErrorKind::Syntax, self.at));
+        }
+        let start = self.at + 1;
+        let (end, plain) = self.scan(start, Some(quote))?;
+        self.limit(start, end - start)?;
+        self.at = end + 1;
+        let declaration = name
+            .strip_prefix("xmlns")
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'));
+        // A declaration is in the namespace of `xmlns`, and a name with the prefix `xml` in that of `xml`. A name with
+        // another prefix finds its namespace at the end of the tag.
+        let link = if declaration {
+            XMLNS
+        } else if prefix == 0 {
+            NONE
+        } else if name.starts_with("xml:") {
+            XML
+        } else {
+            self.prefixed += 1;
+            NONE
+        };
+        self.scratch[self.depth + place] = Slot {
+            at: index(at),
+            len: index(name.len()),
+            prefix,
+            start: index(start),
+            end: index(end),
+            link: link | if plain { PLAIN } else { NONE },
+        };
+        if declaration {
+            self.declare(at, name, prefix, start, end, plain)?;
+        }
+        Ok(())
+    }
+
+    /// Binds the prefix of the declaration `name` at `at`, `xmlns` or `xmlns:p`, to the URI at `start..end`.
+    fn declare(
+        &mut self,
+        at: usize,
+        name: &str,
+        prefix: u32,
+        start: usize,
+        end: usize,
+        plain: bool,
+    ) -> Result<(), Error> {
+        let declared = name.as_bytes().get(6..).unwrap_or_default();
+        let uri = self.text.as_bytes().get(start..end).unwrap_or_default();
+        // A plain URI compares as written. Another compares by its decoded characters.
+        let is = |reserved: &str| {
+            if plain {
+                uri == reserved.as_bytes()
+            } else {
+                Text::new(part(self.text, start, end), Mode::Value).is(reserved)
+            }
+        };
+        let refused = match declared {
+            b"xmlns" => true,
+            b"xml" => !is(XML_NAMESPACE),
+            _ => is(XML_NAMESPACE) || is(XMLNS_NAMESPACE) || !declared.is_empty() && uri.is_empty(),
+        };
+        if refused {
+            return Err(Error::new(ErrorKind::Binding, at));
+        }
+        if self.bindings == usize::from(self.limits.bindings_max) {
+            return Err(Error::new(ErrorKind::Limit(Limit::Bindings), at));
+        }
+        // The declarations take the slots from the end of the scratch, after the attributes of the tag.
+        let slot = self.scratch.len() - 1 - self.bindings;
+        if slot < self.depth + self.attributes {
+            return Err(Error::new(ErrorKind::Scratch, at));
+        }
+        if declared.is_empty() {
+            (self.default, self.defined) = ((part(self.text, start, end), plain), Some(self.bindings));
+        }
+        self.scratch[slot] = Slot {
+            at: index(at),
+            len: index(name.len()),
+            prefix,
+            start: index(start),
+            end: index(end),
+            // `links` finds the first declaration in scope with the same URI when it needs it.
+            link: if plain { PLAIN } else { NONE },
+        };
+        self.bindings += 1;
+        Ok(())
+    }
+
+    /// The slot of declaration `n`.
+    fn declared(&self, n: usize) -> Slot {
+        self.scratch[self.scratch.len() - 1 - n]
+    }
+
+    /// The namespace of the slot of an open element with a prefix. A declared URI never starts at offset 0.
+    fn linked_or_uri(&self, slot: Slot) -> (&'a str, bool) {
+        if slot.start == 0 {
+            self.linked(slot.link)
+        } else {
+            (
+                part(self.text, slot.start as usize, (slot.link & !PLAIN) as usize),
+                slot.link & PLAIN != 0,
+            )
+        }
+    }
+
+    /// The URI of declaration `n`.
+    fn uri(&self, n: usize) -> Text<'a> {
+        let slot = self.declared(n);
+        Text {
+            raw: part(self.text, slot.start as usize, slot.end as usize),
+            mode: Mode::Value,
+            plain: slot.link & PLAIN != 0,
+        }
+    }
+
+    /// The link of the innermost declaration of `prefix`, or of the default namespace for an empty `prefix`.
+    fn lookup(&self, prefix: &[u8]) -> Option<u32> {
+        let (text, declarations) = (
+            self.text.as_bytes(),
+            &self.scratch[self.scratch.len() - self.bindings..],
+        );
+        // The prefix of a declaration follows `xmlns:`. `xmlns` alone declares the default namespace.
+        let declared = |slot: &Slot| text.get(slot.at as usize + 6..slot.at as usize + slot.len as usize);
+        let innermost = declarations
+            .iter()
+            .position(|slot| declared(slot).unwrap_or_default() == prefix)?;
+        Some(FIRST + index(self.bindings - 1 - innermost))
+    }
+
+    /// The namespace URI of `link`, as written, and whether decoding leaves it so.
+    fn linked(&self, link: u32) -> (&'a str, bool) {
+        match link & !PLAIN {
+            NONE => ("", true),
+            XML => (XML_NAMESPACE, true),
+            XMLNS => (XMLNS_NAMESPACE, true),
+            link => {
+                let uri = self.uri((link - FIRST) as usize);
+                (uri.raw, uri.plain)
+            }
+        }
+    }
+
+    /// The namespace of the open element, whose name has the prefix `prefix`, or `None` when no declaration binds it.
+    /// The slot of the element keeps the URI for its end: a declared URI as `start..link`, or the link of `xml`.
+    fn bind(&mut self, prefix: &[u8]) -> Option<(&'a str, bool)> {
+        let link = match prefix {
+            b"xml" => XML,
+            b"xmlns" => return None,
+            prefix => self.lookup(prefix)?,
+        };
+        let declaration = link.checked_sub(FIRST).map(|n| self.declared(n as usize));
+        let slot = &mut self.scratch[self.depth - 1];
+        (slot.start, slot.link) = match declaration {
+            Some(declaration) => (declaration.start, declaration.end | declaration.link & PLAIN),
+            None => (0, link),
+        };
+        let slot = *slot;
+        Some(self.linked_or_uri(slot))
+    }
+
+    /// Puts the attributes of the open tag in input order.
+    fn sort(&mut self) {
+        self.scratch[self.depth..self.depth + self.attributes].sort_unstable_by_key(|slot| slot.at);
+    }
+
+    /// Gives each attribute of the open tag with a prefix its namespace, refuses a repeated expanded name, and puts
+    /// the attributes in input order.
+    fn links(&mut self) -> Result<(), Error> {
+        let mut unbound = None;
+        let text = self.text.as_bytes();
+        for index in self.depth..self.depth + self.attributes {
+            let slot = self.scratch[index];
+            // `store` gave the other attributes their namespaces.
+            if slot.prefix == 0 || slot.link & !PLAIN != NONE {
+                continue;
+            }
+            let prefix = &text[slot.at as usize..][..slot.prefix as usize];
+            match self.lookup(prefix) {
+                Some(link) => self.scratch[index].link |= link,
+                None => unbound = Some(unbound.map_or(slot.at, |at: u32| at.min(slot.at))),
+            }
+        }
+        if let Some(at) = unbound {
+            return Err(Error::new(ErrorKind::Prefix, at as usize));
+        }
+        if self.prefixed > 1 {
+            self.repeated()?;
+        }
+        if self.prefixed > 1 || self.attributes > LINEAR {
+            self.sort();
+        }
+        Ok(())
+    }
+
+    /// Refuses two attributes of the open tag with one namespace and local name, and sorts the attributes by them.
+    fn repeated(&mut self) -> Result<(), Error> {
+        for index in self.depth..self.depth + self.attributes {
+            let link = self.scratch[index].link & !PLAIN;
+            if link >= FIRST {
+                self.first(link);
+            }
+        }
+        let text = self.text;
+        let (open, declarations) = self.scratch.split_at_mut(self.scratch.len() - self.bindings);
+        let attributes = &mut open[self.depth..self.depth + self.attributes];
+        // An expanded name is the local part and the link of the first declaration of its URI.
+        let key = |slot: &Slot| {
+            let link = slot.link & !PLAIN;
+            let first = link.checked_sub(FIRST).map_or(link, |n| {
+                declarations[declarations.len() - 1 - n as usize].link & !PLAIN
+            });
+            let name = named(text, *slot);
+            let local = if slot.prefix == 0 {
+                name
+            } else {
+                from(name, slot.prefix as usize + 1)
+            };
+            (local, first)
+        };
+        attributes.sort_unstable_by(|a, b| key(a).cmp(&key(b)).then(a.at.cmp(&b.at)));
+        let repeated = attributes
+            .array_windows()
+            .filter(|[a, b]| key(a) == key(b))
+            .map(|[_, b]| b.at)
+            .min();
+        repeated.map_or(Ok(()), |at| Err(Error::new(ErrorKind::Duplicate, at as usize)))
+    }
+
+    /// Records in declaration `link` the link of the first declaration in scope with the same URI, once for each
+    /// declaration. That declaration stays in scope as long as this one, so equal URIs share one link.
+    fn first(&mut self, link: u32) {
+        let n = (link - FIRST) as usize;
+        if self.declared(n).link & !PLAIN != NONE {
+            return;
+        }
+        let uri = self.uri(n);
+        let first = (0..n).find(|&m| self.uri(m).same(&uri)).unwrap_or(n);
+        let slot = self.scratch.len() - 1 - n;
+        self.scratch[slot].link |= FIRST + index(first);
+    }
+
+    /// The name of an open element, with its namespace. While the element is the innermost one open, its name with no
+    /// prefix is in the default namespace in scope.
+    #[inline(always)]
+    fn opened(&self, slot: Slot) -> Name<'a> {
+        let (namespace, plain) = if slot.prefix == 0 {
+            self.default
+        } else {
+            self.linked_or_uri(slot)
+        };
+        Name {
+            written: self.open(slot),
+            namespace,
+            prefix: slot.prefix,
+            plain,
+        }
+    }
+
+    /// The token of an attribute of the open tag.
+    #[inline(always)]
+    fn attribute(&self, slot: Slot) -> (usize, Token<'a>) {
+        let value = Text {
+            raw: part(self.text, slot.start as usize, slot.end as usize),
+            mode: Mode::Value,
+            plain: slot.link & PLAIN != 0,
+        };
+        // Most attributes are in no namespace. A call keeps the other case out of the loop of each token.
+        let (namespace, plain) = match slot.link & !PLAIN {
+            NONE => ("", true),
+            link => self.linked_out(link),
+        };
+        let name = Name {
+            written: self.open(slot),
+            namespace,
+            prefix: slot.prefix,
+            plain,
+        };
+        (slot.at as usize, Token::Attribute(name, value))
+    }
+
+    /// [`linked`](Self::linked), out of the loop of each token.
+    #[inline(never)]
+    fn linked_out(&self, link: u32) -> (&'a str, bool) {
+        self.linked(link)
     }
 
     /// The markup from `<!` at `at`: a comment, a CDATA section in content, or a refusal.
@@ -340,79 +778,28 @@ impl<'a, 's> Reader<'a, 's> {
         }
     }
 
-    /// The next attribute of the open tag, or `None` at the end of the tag.
-    #[inline(always)]
-    fn attribute(&mut self) -> Result<Option<(usize, Token<'a>)>, Error> {
-        let at = space(self.text, self.at);
-        let spaced = at > self.at;
-        self.at = at;
-        match self.text.as_bytes().get(at) {
-            None => Err(self.end()),
-            Some(b'>') => {
-                self.at += 1;
-                self.state = State::Content;
-                Ok(None)
-            }
-            Some(b'/') => {
-                self.expect("/>")?;
-                self.state = State::Empty;
-                Ok(None)
-            }
-            Some(_) if !spaced => Err(Error::new(ErrorKind::Syntax, at)),
-            Some(_) => {
-                let name = self.name()?;
-                if self.attributes == usize::from(self.limits.attributes_max) {
-                    return Err(Error::new(ErrorKind::Limit(Limit::Attributes), at));
-                }
-                // The names of the tag stay sorted, so one binary search finds a repeated name.
-                let names = self.scratch.get_mut(self.depth..=self.depth + self.attributes);
-                let names = names.ok_or_else(|| Error::new(ErrorKind::Scratch, at))?;
-                let text = self.text.as_bytes();
-                let key = |slot: &Slot| &text[slot.at as usize..][..slot.len as usize];
-                let (earlier, _) = names.split_at(self.attributes);
-                let Err(place) = earlier.binary_search_by(|slot| key(slot).cmp(name.as_bytes())) else {
-                    return Err(Error::new(ErrorKind::Duplicate, at));
-                };
-                names.copy_within(place..self.attributes, place + 1);
-                names[place] = Slot {
-                    at: index(at),
-                    len: index(name.len()),
-                };
-                self.attributes += 1;
-                self.at = space(self.text, self.at);
-                self.expect("=")?;
-                self.at = space(self.text, self.at);
-                let quote = *self.text.as_bytes().get(self.at).ok_or_else(|| self.end())?;
-                if quote != b'"' && quote != b'\'' {
-                    return Err(Error::new(ErrorKind::Syntax, self.at));
-                }
-                let start = self.at + 1;
-                let (end, plain) = self.scan(start, Some(quote))?;
-                self.limit(start, end - start)?;
-                self.at = end + 1;
-                let raw = part(self.text, start, end);
-                Ok(Some((
-                    at,
-                    Token::Attribute(
-                        name,
-                        Text {
-                            raw,
-                            mode: Mode::Value,
-                            plain,
-                        },
-                    ),
-                )))
-            }
-        }
-    }
-
     /// Closes the open element with the `End` token at `at`.
     #[inline(always)]
     fn close(&mut self, at: usize) -> (usize, Token<'a>) {
         self.depth -= 1;
         let open = self.scratch[self.depth];
+        let name = self.opened(open);
+        if open.end as usize != self.bindings {
+            self.unbind(open.end as usize);
+        }
         self.state = if self.depth == 0 { State::Epilog } else { State::Content };
-        (at, Token::End(self.open(open)))
+        (at, Token::End(name))
+    }
+
+    /// Ends the scope of each declaration from declaration `height`, and finds the default namespace in scope again.
+    #[cold]
+    fn unbind(&mut self, height: usize) {
+        self.bindings = height;
+        if self.defined.is_some_and(|n| n >= height) {
+            let link = self.lookup(b"");
+            self.defined = link.map(|link| (link - FIRST) as usize);
+            self.default = link.map_or(("", true), |link| self.linked(link));
+        }
     }
 
     #[inline(always)]
@@ -506,14 +893,34 @@ impl<'a, 's> Reader<'a, 's> {
         Ok(part(rest, 0, len))
     }
 
+    /// The `Name` at the cursor. [`colon`](Self::colon) takes its colons.
     fn name(&mut self) -> Result<&'a str, Error> {
         let start = self.at;
-        let len = match self.text.as_bytes().get(start) {
-            Some(&byte) if holds(NAME_START, byte) => {
-                let ascii = self.find(start + 1, Class::NameEnd) - start;
-                name_rest(from(self.text, start), ascii)
+        let text = self.text.as_bytes();
+        self.colon = Colon::None;
+        let len = match text.get(start) {
+            Some(&byte) if byte != b':' && holds(NAME_START, byte) => {
+                let end = self.find(start + 1, Class::NameEnd);
+                match text.get(end) {
+                    // The kernel stops at a colon, then at the end of a local part of ASCII bytes.
+                    Some(b':')
+                        if text
+                            .get(end + 1)
+                            .is_some_and(|&next| next != b':' && holds(NAME_START, next)) =>
+                    {
+                        let last = self.find(end + 2, Class::NameEnd);
+                        if text.get(last).is_some_and(|&next| next == b':' || !next.is_ascii()) {
+                            self.colons(start, end)
+                        } else {
+                            self.colon = Colon::Prefix(index(end - start));
+                            last - start
+                        }
+                    }
+                    Some(&next) if next == b':' || !next.is_ascii() => self.colons(start, end),
+                    _ => end - start,
+                }
             }
-            _ => name_len(from(self.text, start)),
+            _ => self.colons(start, start),
         };
         if len == 0 {
             return Err(if start == self.text.len() {
@@ -528,6 +935,29 @@ impl<'a, 's> Reader<'a, 's> {
         }
         self.at = start + len;
         Ok(part(self.text, start, self.at))
+    }
+
+    /// The length of the `Name` at `start`, or zero for none. Its first `end - start` bytes are ASCII `NameChar` bytes
+    /// other than the colon. Sets [`colon`](Self::colon).
+    #[inline(never)]
+    fn colons(&mut self, start: usize, end: usize) -> usize {
+        let len = if end == start {
+            name_len(from(self.text, start))
+        } else {
+            name_rest(from(self.text, start), end - start)
+        };
+        let name = part(self.text, start, start + len);
+        self.colon = name.find(':').map_or(Colon::None, |first| qname(name, first));
+        len
+    }
+
+    /// The length of the prefix of the last name, which starts at `at`, or 0 for a name with no prefix.
+    fn prefix(&self, at: usize) -> Result<u32, Error> {
+        match self.colon {
+            Colon::None => Ok(0),
+            Colon::Prefix(prefix) => Ok(prefix),
+            Colon::Refused(_, refused) => Err(Error::new(ErrorKind::Name, at + refused)),
+        }
     }
 
     fn limit(&self, start: usize, len: usize) -> Result<(), Error> {
@@ -608,9 +1038,9 @@ impl<'a, 's> Reader<'a, 's> {
         }
     }
 
-    /// The name of an open element or attribute.
+    /// The name of an open element, of an attribute of the open tag, or of a declaration in scope.
     fn open(&self, slot: Slot) -> &'a str {
-        part(self.text, slot.at as usize, (slot.at + slot.len) as usize)
+        named(self.text, slot)
     }
 
     /// The refusal at the end of the text.
@@ -623,7 +1053,7 @@ impl<'a, 'r, 's> Element<'a, 'r, 's> {
     /// The name of the element, as written.
     #[must_use]
     pub const fn name(&self) -> &'a str {
-        let Slot { at, len } = self.reader.scratch[self.depth - 1];
+        let Slot { at, len, .. } = self.reader.scratch[self.depth - 1];
         match self.reader.text.split_at_checked(at as usize) {
             Some((_, rest)) => match rest.split_at_checked(len as usize) {
                 Some((name, _)) => name,
@@ -631,6 +1061,26 @@ impl<'a, 'r, 's> Element<'a, 'r, 's> {
             },
             None => "",
         }
+    }
+
+    /// The local part of the name: the name after its prefix and colon.
+    #[must_use]
+    pub fn local(&self) -> &'a str {
+        self.reader.opened(self.reader.scratch[self.depth - 1]).local()
+    }
+
+    /// The namespace URI of the element, or `None` for an element in no namespace.
+    #[must_use]
+    pub fn namespace(&self) -> Option<Text<'a>> {
+        self.reader.opened(self.reader.scratch[self.depth - 1]).namespace()
+    }
+
+    /// Whether the element has the namespace URI `namespace` and the local part `local`, as [`Name::is`] compares.
+    #[must_use]
+    pub fn is(&self, namespace: &str, local: &str) -> bool {
+        self.reader
+            .opened(self.reader.scratch[self.depth - 1])
+            .is(namespace, local)
     }
 
     /// The byte offset of the start tag in the input.
@@ -644,7 +1094,7 @@ impl<'a, 'r, 's> Element<'a, 'r, 's> {
     #[must_use]
     pub fn attribute(&self, name: &str) -> Option<Text<'a>> {
         let spaces = [' ', '\t', '\n', '\r'];
-        let Slot { at, len } = self.reader.scratch[self.depth - 1];
+        let Slot { at, len, .. } = self.reader.scratch[self.depth - 1];
         // The start tag after the name.
         let mut rest = part(self.reader.text, (at + len) as usize, self.reader.at);
         loop {
@@ -736,7 +1186,7 @@ impl<'a, 's> Children<'a, '_, 's> {
             let step = self.reader.step();
             match self.reader.mapped(step)? {
                 Some((_, Token::Start(_))) if self.reader.depth == self.depth + 1 => {
-                    return self.reader.element().map(Some);
+                    return Ok(Some(self.reader.element()));
                 }
                 _ => {}
             }
@@ -747,10 +1197,32 @@ impl<'a, 's> Children<'a, '_, 's> {
 
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "each offset is less than `Limits::input_bytes_max`, a `u32`"
+    reason = "each offset is less than `Limits::input_bytes_max`, a `u32`, and each count less than a `u16` limit"
 )]
 const fn index(at: usize) -> u32 {
     at as u32
+}
+
+/// The name of `slot` in `text`.
+fn named(text: &str, slot: Slot) -> &str {
+    part(text, slot.at as usize, slot.at as usize + slot.len as usize)
+}
+
+/// The colons of `name`, whose first colon is at `first`. A name with a colon must be a `QName` of Namespaces in
+/// XML 1.0: two names with no colon, and a colon between them.
+fn qname(name: &str, first: usize) -> Colon {
+    let local = from(name, first + 1);
+    let starts = match local.as_bytes().first() {
+        Some(&byte) if byte.is_ascii() => byte != b':' && holds(NAME_START, byte),
+        _ => local.chars().next().is_some_and(is_name_start),
+    };
+    if first == 0 || !starts {
+        return Colon::Refused(first, first);
+    }
+    match local.bytes().position(|byte| byte == b':') {
+        Some(second) => Colon::Refused(first, first + 1 + second),
+        None => Colon::Prefix(index(first)),
+    }
 }
 
 /// The UTF-8 prefix of `input`, and the refusal at its end.

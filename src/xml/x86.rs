@@ -148,7 +148,7 @@ fn scan<const VALUE: bool>(block: &[u8; 16]) -> u64 {
     u64::from(_mm_movemask_epi8(found).cast_unsigned())
 }
 
-/// Whether each byte of the words `low` and `high` is an ASCII `NameChar`.
+/// Whether each byte of the words `low` and `high` is an ASCII `NameChar` other than the colon.
 #[inline(always)]
 #[expect(unsafe_code, reason = "each x86_64 CPU has SSE2, the feature of `name_scan`")]
 pub(super) fn name_chars(low: u64, high: u64) -> bool {
@@ -171,6 +171,6 @@ fn name_scan(bytes: __m128i) -> bool {
     };
     let letters = within(_mm_or_si128(bytes, set(0x20)), b'a', b'z');
     let marks = _mm_or_si128(within(bytes, b'-', b'.'), _mm_cmpeq_epi8(bytes, set(b'_')));
-    let names = _mm_or_si128(_mm_or_si128(letters, within(bytes, b'0', b':')), marks);
+    let names = _mm_or_si128(_mm_or_si128(letters, within(bytes, b'0', b'9')), marks);
     _mm_movemask_epi8(names) == 0xffff
 }

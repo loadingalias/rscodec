@@ -1,6 +1,8 @@
-//! Read the sizes and the truncation flag of an S3 `ListObjectsV2` page.
+//! Read the sizes and the truncation flag of an S3 `ListObjectsV2` page, by namespace and local name.
 
 use rscodec::xml::{self, ErrorKind, Limits, Slot};
+
+const S3: &str = "http://s3.amazonaws.com/doc/2006-03-01/";
 
 fn main() -> Result<(), xml::Error> {
     let page = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -18,27 +20,26 @@ fn main() -> Result<(), xml::Error> {
         name_bytes_max: 64,
         attributes_max: 1,
         text_bytes_max: 1024,
+        bindings_max: 1,
     };
-    // Three open elements: `ListBucketResult`, `Contents`, and one field.
-    let mut scratch = [Slot::EMPTY; 3];
+    // Three open elements, `ListBucketResult`, `Contents`, and one field, and the declaration of the root.
+    let mut scratch = [Slot::EMPTY; 4];
     let mut buf = [0; 1024];
     let (mut bytes, mut truncated) = (0_u64, false);
     xml::read(page, &limits, &mut scratch, &mut [], |reader| {
         let mut fields = reader.root()?.children();
         while let Some(field) = fields.next()? {
-            match field.name() {
-                "IsTruncated" => truncated = field.text(&mut buf)? == "true",
-                "Contents" => {
-                    let mut object = field.children();
-                    while let Some(field) = object.next()? {
-                        if field.name() == "Size" {
-                            let at = field.offset();
-                            let size = field.text(&mut buf)?.parse::<u64>();
-                            bytes += size.map_err(|_| xml::Error::new(ErrorKind::Type, at))?;
-                        }
+            if field.is(S3, "IsTruncated") {
+                truncated = field.text(&mut buf)? == "true";
+            } else if field.is(S3, "Contents") {
+                let mut object = field.children();
+                while let Some(field) = object.next()? {
+                    if field.is(S3, "Size") {
+                        let at = field.offset();
+                        let size = field.text(&mut buf)?.parse::<u64>();
+                        bytes += size.map_err(|_| xml::Error::new(ErrorKind::Type, at))?;
                     }
                 }
-                _ => {}
             }
         }
         Ok(())

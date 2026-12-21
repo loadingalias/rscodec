@@ -16,12 +16,23 @@ pub enum ErrorKind {
     /// outside the `Char` production of XML 1.0: a control character other than tab, line feed, and
     /// carriage return, or U+FFFE or U+FFFF.
     Character,
-    /// No name of XML 1.0 starts at the offset, or the writer has a name that is not a name of XML 1.0.
+    /// No name of XML 1.0 starts at the offset, or the writer has a name that is not a name of XML 1.0. The reader:
+    /// also a colon at the offset that Namespaces in XML 1.0 refuses. Such a colon is the first or the last character
+    /// of a name, a second colon, a colon before a character that cannot start a name, or a colon in an instruction
+    /// target.
     Name,
     /// The end tag at the offset does not name the open element.
     EndTag,
-    /// The attribute at the offset has the name of an earlier attribute of its tag.
+    /// The attribute at the offset has the name of an earlier attribute of its tag. Or it has the namespace and the
+    /// local part of an earlier attribute, with another prefix.
     Duplicate,
+    /// The name at the offset has a prefix that no namespace declaration in scope binds, or an element name has the
+    /// prefix `xmlns`.
+    Prefix,
+    /// The namespace declaration at the offset breaks a rule of Namespaces in XML 1.0. It declares the prefix `xmlns`,
+    /// binds `xml` to another URI, or binds another prefix or the default namespace to the URI of `xml` or `xmlns`. Or
+    /// it gives a prefix an empty URI.
+    Binding,
     /// The reference at the offset names an entity other than `lt`, `gt`, `amp`, `apos`, and `quot`.
     /// Without a DTD, no other entity exists.
     Entity,
@@ -41,8 +52,9 @@ pub enum ErrorKind {
     /// The input passes a limit of [`Limits`](super::Limits). The offset is the first byte past
     /// the limit.
     Limit(Limit),
-    /// The scratch has no slot for the element or the attribute at the offset. The recovery is a
-    /// longer scratch: one slot for each open element and for each attribute of one tag.
+    /// The scratch has no slot for the element, the attribute, or the namespace declaration at the offset. The
+    /// recovery is a longer scratch: one slot for each open element, for each attribute of one tag, and for each
+    /// declaration in scope.
     Scratch,
     /// The buffer of a decode is too short. The offset is the length of the decoded text, and the
     /// recovery is a buffer of that length.
@@ -69,6 +81,8 @@ pub enum Limit {
     Attributes,
     /// [`Limits::text_bytes_max`](super::Limits::text_bytes_max).
     TextBytes,
+    /// [`Limits::bindings_max`](super::Limits::bindings_max).
+    Bindings,
 }
 
 /// A refusal: its cause and the offset of the cause in the input. It holds no byte of the input.

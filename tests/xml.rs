@@ -3,7 +3,7 @@
 
 #![cfg(feature = "xml")]
 
-use rscodec::xml::{self, Error, ErrorKind, Limit, Limits, Slot, Token};
+use rscodec::xml::{self, Error, ErrorKind, Limit, Limits, Name, Slot, Token};
 
 const LIMITS: Limits = Limits {
     input_bytes_max: 1 << 20,
@@ -11,7 +11,16 @@ const LIMITS: Limits = Limits {
     name_bytes_max: 64,
     attributes_max: 16,
     text_bytes_max: 1 << 16,
+    bindings_max: 16,
 };
+
+/// A name as written, then its decoded namespace URI in parentheses.
+fn named(name: Name<'_>, buf: &mut [u8]) -> Result<String, Error> {
+    Ok(match name.namespace() {
+        Some(uri) => format!("{} ({})", name.as_str(), uri.decode(buf)?),
+        None => name.as_str().to_owned(),
+    })
+}
 
 /// Each token with its offset, as `offset kind name text`, with text decoded.
 fn tokens(input: &[u8], limits: &Limits, scratch: &mut [Slot]) -> Result<Vec<String>, Error> {
@@ -19,9 +28,11 @@ fn tokens(input: &[u8], limits: &Limits, scratch: &mut [Slot]) -> Result<Vec<Str
     let mut buf = [0; 256];
     xml::visit(input, limits, scratch, &mut vec![0; input.len() * 3], |at, token| {
         out.push(match token {
-            Token::Start(name) => format!("{at} start {name}"),
-            Token::Attribute(name, value) => format!("{at} attribute {name} {}", value.decode(&mut buf)?),
-            Token::End(name) => format!("{at} end {name}"),
+            Token::Start(name) => format!("{at} start {}", named(name, &mut buf)?),
+            Token::Attribute(name, value) => {
+                format!("{at} attribute {} {}", named(name, &mut buf)?, value.decode(&mut buf)?)
+            }
+            Token::End(name) => format!("{at} end {}", named(name, &mut buf)?),
             Token::Text(text) => format!("{at} text {}", text.decode(&mut buf)?),
             Token::Cdata(text) => format!("{at} cdata {}", text.decode(&mut buf)?),
             Token::Comment(text) => format!("{at} comment {text}"),
@@ -170,6 +181,12 @@ fn each_limit_refuses_at_the_first_byte_past_it() {
             ErrorKind::Limit(Limit::TextBytes),
             9,
         ),
+        (
+            b"<a xmlns:p=\"u\" xmlns:q=\"v\"/>",
+            limits(|l| l.bindings_max = 1),
+            ErrorKind::Limit(Limit::Bindings),
+            15,
+        ),
     ];
     for (input, limits, kind, offset) in cases {
         assert_eq!(
@@ -186,10 +203,135 @@ fn each_limit_refuses_at_the_first_byte_past_it() {
         name_bytes_max: 3,
         attributes_max: 1,
         text_bytes_max: 3,
+        bindings_max: 0,
     };
     tokens(b"<abc x=\"123\"><b>abc</b></abc>", &at_limits, &mut [Slot::EMPTY; 2]).unwrap();
     // One slot for the element, and none for its attribute.
     assert_eq!(refusal(b"<a x=\"1\"/>", &LIMITS, 1), (ErrorKind::Scratch, 3));
+    // A declaration needs a slot of its own while its element is open: three for this document.
+    let declared = b"<a xmlns:p=\"u\"><p:b/></a>";
+    assert_eq!(refusal(declared, &LIMITS, 2), (ErrorKind::Scratch, 3));
+    tokens(declared, &LIMITS, &mut [Slot::EMPTY; 3]).unwrap();
+}
+
+#[test]
+fn each_name_takes_the_namespace_of_its_scope() {
+    // A declaration binds its element, each attribute of its tag also before it, and the content, until the end tag.
+    // `xmlns=""` takes the default away. An attribute with no prefix is in no namespace.
+    let input = br#"<r xmlns="urn:d" xmlns:p="urn:p"><p:a p:x="1" y="2"/><b xmlns="" xml:lang="en"><c/></b><d q:z="3" xmlns:p="urn:q" xmlns:q="urn:&#x71;"><p:e/></d><p:f/></r>"#;
+    let expected = [
+        "0 start r (urn:d)",
+        "3 attribute xmlns (http://www.w3.org/2000/xmlns/) urn:d",
+        "17 attribute xmlns:p (http://www.w3.org/2000/xmlns/) urn:p",
+        "33 start p:a (urn:p)",
+        "38 attribute p:x (urn:p) 1",
+        "46 attribute y 2",
+        "51 end p:a (urn:p)",
+        "53 start b",
+        "56 attribute xmlns (http://www.w3.org/2000/xmlns/) ",
+        "65 attribute xml:lang (http://www.w3.org/XML/1998/namespace) en",
+        "79 start c",
+        "81 end c",
+        "83 end b",
+        "87 start d (urn:d)",
+        "90 attribute q:z (urn:q) 3",
+        "98 attribute xmlns:p (http://www.w3.org/2000/xmlns/) urn:q",
+        "114 attribute xmlns:q (http://www.w3.org/2000/xmlns/) urn:q",
+        "135 start p:e (urn:q)",
+        "139 end p:e (urn:q)",
+        "141 end d (urn:d)",
+        "145 start p:f (urn:p)",
+        "149 end p:f (urn:p)",
+        "151 end r (urn:d)",
+    ];
+    // In the tag of `d`: two open elements, three attributes, and four declarations.
+    assert_eq!(
+        tokens(input, &LIMITS, &mut [Slot::EMPTY; 9]),
+        Ok(expected.map(String::from).to_vec())
+    );
+}
+
+#[test]
+fn each_namespace_constraint_refuses_at_its_offset() {
+    const XML: &str = "http://www.w3.org/XML/1998/namespace";
+    const XMLNS: &str = "http://www.w3.org/2000/xmlns/";
+    let cases: Vec<(String, Option<(ErrorKind, usize)>)> = vec![
+        // A prefix needs a declaration in scope. A declaration of a sibling is out of scope.
+        ("<p:a/>".into(), Some((ErrorKind::Prefix, 1))),
+        ("<a p:x='1'/>".into(), Some((ErrorKind::Prefix, 3))),
+        ("<r><a xmlns:p='u'/><p:b/></r>".into(), Some((ErrorKind::Prefix, 20))),
+        ("<xmlns:a/>".into(), Some((ErrorKind::Prefix, 1))),
+        // A name with a colon is two names with no colon, and an instruction target has none.
+        ("<a:b:c/>".into(), Some((ErrorKind::Name, 4))),
+        ("<:a/>".into(), Some((ErrorKind::Name, 1))),
+        ("<a:/>".into(), Some((ErrorKind::Name, 2))),
+        ("<a:1/>".into(), Some((ErrorKind::Name, 2))),
+        ("<a b:c:d='1'/>".into(), Some((ErrorKind::Name, 6))),
+        ("<a xmlns:='u'/>".into(), Some((ErrorKind::Name, 8))),
+        ("<?a:b c?><a/>".into(), Some((ErrorKind::Name, 3))),
+        // `xml` binds only its own URI, `xmlns` none, and no other prefix binds either URI or an empty one.
+        (format!("<a xmlns:xml='{XML}'/>"), None),
+        ("<a xmlns:xml='urn:x'/>".into(), Some((ErrorKind::Binding, 3))),
+        (format!("<a xmlns:xmlns='{XMLNS}'/>"), Some((ErrorKind::Binding, 3))),
+        (format!("<a xmlns:p='{XML}'/>"), Some((ErrorKind::Binding, 3))),
+        (format!("<a xmlns:p='{XMLNS}'/>"), Some((ErrorKind::Binding, 3))),
+        (format!("<a xmlns='{XML}'/>"), Some((ErrorKind::Binding, 3))),
+        (format!("<a xmlns='{XMLNS}'/>"), Some((ErrorKind::Binding, 3))),
+        ("<a xmlns:p=''/>".into(), Some((ErrorKind::Binding, 3))),
+        // A URI compares by its characters after references decode.
+        (
+            "<a xmlns:p='http://www.w3.org/XML/1998/namespac&#x65;'/>".into(),
+            Some((ErrorKind::Binding, 3)),
+        ),
+        // Two attributes cannot have one namespace and local part, also with declarations after them.
+        (
+            "<a xmlns:p='u' xmlns:q='u' p:x='1' q:x='2'/>".into(),
+            Some((ErrorKind::Duplicate, 35)),
+        ),
+        (
+            "<a p:x='1' q:x='2' xmlns:p='u' xmlns:q='&#x75;'/>".into(),
+            Some((ErrorKind::Duplicate, 11)),
+        ),
+        ("<a xmlns:p='u' xmlns:q='v' p:x='1' q:x='2'/>".into(), None),
+        ("<a xmlns='u' xmlns:p='u' x='1' p:x='2'/>".into(), None),
+        // A tag with no declaration takes each namespace from the scope of its parent, with the same refusals.
+        (
+            "<r xmlns:p='u' xmlns:q='u'><a p:x='1' q:x='2'/></r>".into(),
+            Some((ErrorKind::Duplicate, 38)),
+        ),
+        ("<p:a b='1'/>".into(), Some((ErrorKind::Prefix, 1))),
+        // The rules of XML 1.0 in a tag come before its namespaces.
+        ("<p:a b='1'c/>".into(), Some((ErrorKind::Syntax, 10))),
+        ("<a p:x='1' b='2'c/>".into(), Some((ErrorKind::Syntax, 16))),
+    ];
+    for (input, expected) in cases {
+        let outcome = tokens(input.as_bytes(), &LIMITS, &mut [Slot::EMPTY; 8]);
+        assert_eq!(
+            outcome
+                .map(|_| ())
+                .map_err(|error| (error.kind(), error.offset()))
+                .err(),
+            expected,
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn a_tag_with_many_attributes_gives_them_in_input_order_and_refuses_a_repeat() {
+    // From the ninth attribute, the reader keeps the names sorted to check each one. The tokens stay in input order.
+    let names = ["j", "i", "h", "g", "f", "e", "d", "c", "b", "a"];
+    let input = format!("<t {}/>", names.map(|name| format!("{name}='{name}'")).join(" "));
+    let tokens = tokens(input.as_bytes(), &LIMITS, &mut [Slot::EMPTY; 11]).expect("the tag is well-formed");
+    let attributes: Vec<_> = tokens
+        .iter()
+        .filter_map(|token| token.split_once(" attribute "))
+        .map(|(_, rest)| rest)
+        .collect();
+    assert_eq!(attributes, names.map(|name| format!("{name} {name}")));
+    let repeated = format!("<t {} e='x'/>", names.map(|name| format!("{name}='{name}'")).join(" "));
+    let at = repeated.rfind(" e=").expect("the repeated name") + 1;
+    assert_eq!(refusal(repeated.as_bytes(), &LIMITS, 12), (ErrorKind::Duplicate, at));
 }
 
 #[test]
@@ -222,40 +364,51 @@ const S3_LIST: &[u8] = br#"<?xml version="1.0" encoding="UTF-8"?>
     </Contents>
 </ListBucketResult>"#;
 
-#[test]
-fn the_typed_walk_reads_the_published_s3_list() {
-    let mut scratch = [Slot::EMPTY; 4];
-    let (mut key, mut etag, mut size, mut truncated) = ([0; 64], [0; 64], 0_u64, true);
-    let key_len = xml::read(S3_LIST, &LIMITS, &mut scratch, &mut [], |reader| {
-        let mut key_len = 0;
+const S3: &str = "http://s3.amazonaws.com/doc/2006-03-01/";
+
+/// The key, ETag, size, and truncation flag of `S3_LIST`. `is` chooses each element by its local part.
+fn s3_page(is: fn(&xml::Element<'_, '_, '_>, &str) -> bool) -> Result<(String, String, u64, bool), Error> {
+    let (mut key, mut etag, mut size, mut truncated) = (String::new(), String::new(), 0, true);
+    // Three open elements, and the declaration of the root.
+    xml::read(S3_LIST, &LIMITS, &mut [Slot::EMPTY; 4], &mut [], |reader| {
         let mut fields = reader.root()?.children();
         while let Some(field) = fields.next()? {
-            match field.name() {
-                "IsTruncated" => truncated = field.text(&mut [0; 8])? == "true",
-                "Contents" => {
-                    let mut contents = field.children();
-                    while let Some(field) = contents.next()? {
-                        match field.name() {
-                            "Key" => key_len = copy(field.text(&mut [0; 64])?, &mut key),
-                            "ETag" => _ = copy(field.text(&mut [0; 64])?, &mut etag),
-                            "Size" => size = field.text(&mut [0; 20])?.parse().expect("a number"),
-                            _ => field.skip()?,
-                        }
+            if is(&field, "IsTruncated") {
+                truncated = field.text(&mut [0; 8])? == "true";
+            } else if is(&field, "Contents") {
+                let mut contents = field.children();
+                while let Some(field) = contents.next()? {
+                    if is(&field, "Key") {
+                        key = field.text(&mut [0; 64])?.to_owned();
+                    } else if is(&field, "ETag") {
+                        etag = field.text(&mut [0; 64])?.to_owned();
+                    } else if is(&field, "Size") {
+                        size = field.text(&mut [0; 20])?.parse().expect("a number");
                     }
                 }
-                _ => {}
             }
         }
-        Ok(key_len)
-    });
-    assert_eq!(key_len.map(|len| &key[..len]), Ok(&b"my-image.jpg"[..]));
-    assert_eq!(&etag[..34], b"\"fba9dede5f27731c9771645a39863328\"");
-    assert_eq!((size, truncated), (434_234, false));
+        Ok(())
+    })?;
+    Ok((key, etag, size, truncated))
 }
 
-fn copy(text: &str, out: &mut [u8]) -> usize {
-    out[..text.len()].copy_from_slice(text.as_bytes());
-    text.len()
+#[test]
+fn the_typed_walk_reads_the_published_s3_list_by_name_and_by_namespace() {
+    let page = (
+        "my-image.jpg".to_owned(),
+        "\"fba9dede5f27731c9771645a39863328\"".to_owned(),
+        434_234,
+        false,
+    );
+    // The names as written, as C401 reads them, and the namespace with the local part give one page.
+    assert_eq!(s3_page(|field, local| field.name() == local), Ok(page.clone()));
+    assert_eq!(s3_page(|field, local| field.is(S3, local)), Ok(page));
+    // The elements are in the S3 namespace, so a walk for names in no namespace finds none.
+    assert_eq!(
+        s3_page(|field, local| field.is("", local)),
+        Ok((String::new(), String::new(), 0, true))
+    );
 }
 
 #[test]
@@ -278,19 +431,28 @@ fn the_typed_walk_reads_the_s3_error_and_the_azure_list() {
 <EnumerationResults ServiceEndpoint=\"https://myaccount.blob.core.windows.net/\" ContainerName=\"mycontainer\">\
 <Blobs><Blob><Name>a b.txt</Name><Properties><Content-Length>12</Content-Length></Properties></Blob></Blobs>\
 <NextMarker /></EnumerationResults>";
-    // Five open elements: `EnumerationResults` to `Content-Length`.
+    // Five open elements: `EnumerationResults` to `Content-Length`. Each element is in no namespace.
     let read = xml::read(azure, &LIMITS, &mut [Slot::EMPTY; 5], &mut [], |reader| {
         let root = reader.root()?;
         let container = root
             .attribute("ContainerName")
             .map(|value| value.raw() == "mycontainer");
+        let none = root.is("", "EnumerationResults") && root.namespace().is_none();
         let mut blobs = root.children();
-        let mut blob = blobs.next()?.expect("Blobs").children();
-        let mut fields = blob.next()?.expect("Blob").children();
-        let name = fields.next()?.expect("Name").text(&mut [0; 16])? == "a b.txt";
-        Ok((container, name))
+        let mut blob = blobs
+            .next()?
+            .filter(|blobs| blobs.is("", "Blobs"))
+            .expect("Blobs")
+            .children();
+        let mut fields = blob
+            .next()?
+            .filter(|blob| blob.is("", "Blob"))
+            .expect("Blob")
+            .children();
+        let name = fields.next()?.filter(|name| name.is("", "Name")).expect("Name");
+        Ok((container, none, name.text(&mut [0; 16])? == "a b.txt"))
     });
-    assert_eq!(read, Ok((Some(true), true)));
+    assert_eq!(read, Ok((Some(true), true, true)));
 }
 
 #[test]
@@ -324,10 +486,10 @@ fn the_typed_walk_refuses_a_child_in_text_and_a_short_buffer() {
 }
 
 /// The W3C XML Conformance Test Suite, which `tests/data/README.md` fetches. Each test leaves out its
-/// reason: an optional error, XML 1.1, a namespace constraint, or a rule of an edition before the fifth.
+/// reason: an optional error, XML 1.1, a reader without namespaces, or a rule of an edition before the fifth.
 /// A document with a DOCTYPE gives a refusal. Without a DTD, a valid and an invalid document are both
-/// well-formed, so each is accepted, and each not-wf document refused. The documents in UTF-16 and
-/// ISO-8859-1 are counted.
+/// well-formed, so each is accepted, and each not-wf document refused. The tests of Namespaces in XML 1.0
+/// and its errata run by the same rule. The documents in UTF-16 and ISO-8859-1 are counted.
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
@@ -358,7 +520,7 @@ fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
                 (_, recommendation, _) if recommendation.starts_with("XML1.1") || get("VERSION") == "1.1" => {
                     Some("XML 1.1")
                 }
-                (_, recommendation, _) if recommendation.starts_with("NS") => Some("a namespace constraint"),
+                _ if get("NAMESPACE") == "no" => Some("a reader without namespaces"),
                 (.., edition) if !edition.is_empty() && !edition.contains('5') => Some("an edition before the fifth"),
                 _ => None,
             };
@@ -404,11 +566,11 @@ fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
     let left_out: Vec<_> = left_out.into_iter().collect();
     let expected = vec![
         ("XML 1.1", 270),
-        ("a namespace constraint", 48),
+        ("a reader without namespaces", 9),
         ("an edition before the fifth", 309),
         ("an optional error", 33),
     ];
-    assert_eq!((ran, left_out), (1926, expected), "the counts of the suite");
+    assert_eq!((ran, left_out), (1965, expected), "the counts of the suite");
     assert_eq!(
         encoded.into_iter().collect::<Vec<_>>(),
         [("ISO-8859-1", 1), ("UTF-16", 42)]
@@ -513,6 +675,7 @@ fn outcome(input: &[u8]) -> (Vec<(usize, String)>, Option<Refusal>) {
         name_bytes_max: u32::MAX,
         attributes_max: u16::MAX,
         text_bytes_max: u32::MAX,
+        bindings_max: u16::MAX,
     };
     let mut tokens = Vec::new();
     let mut scratch = vec![Slot::EMPTY; 1 << 16];
@@ -759,8 +922,8 @@ fn content(input: &[u8]) -> Result<Vec<String>, Error> {
         &mut vec![0; input.len() * 3],
         |_, token| {
             match token {
-                Token::Start(name) | Token::End(name) => out.push(format!("<{name}")),
-                Token::Attribute(name, value) => out.push(format!("{name}={}", value.decode(&mut buf)?)),
+                Token::Start(name) | Token::End(name) => out.push(format!("<{}", name.as_str())),
+                Token::Attribute(name, value) => out.push(format!("{}={}", name.as_str(), value.decode(&mut buf)?)),
                 Token::Text(text) | Token::Cdata(text) => match out.last_mut() {
                     Some(last) if last.starts_with('"') => last.push_str(text.decode(&mut buf)?),
                     _ => out.push(format!("\"{}", text.decode(&mut buf)?)),
@@ -784,9 +947,9 @@ fn rewrite(
     writer.element(name, |element| {
         loop {
             match reader.next()? {
-                Some((_, Token::Attribute(name, value))) => element.attribute(name, value.decode(buf)?)?,
+                Some((_, Token::Attribute(name, value))) => element.attribute(name.as_str(), value.decode(buf)?)?,
                 Some((_, Token::Text(text) | Token::Cdata(text))) => element.text(text.decode(buf)?)?,
-                Some((_, Token::Start(child))) => rewrite(reader, element, child, buf)?,
+                Some((_, Token::Start(child))) => rewrite(reader, element, child.as_str(), buf)?,
                 Some((_, Token::End(_))) | None => return Ok(()),
                 Some(_) => {}
             }
@@ -823,7 +986,7 @@ fn each_document_of_the_suite_that_reads_writes_back_to_the_same_content() {
                 |reader| {
                     loop {
                         if let Some((_, Token::Start(name))) = reader.next()? {
-                            return rewrite(reader, writer, name, &mut buf);
+                            return rewrite(reader, writer, name.as_str(), &mut buf);
                         }
                     }
                 },
@@ -832,7 +995,9 @@ fn each_document_of_the_suite_that_reads_writes_back_to_the_same_content() {
         assert_eq!(content(&out[..len.expect("the document writes")]), Ok(expected));
         rewritten += 1;
     }
-    assert_eq!(rewritten, 559, "the documents of the suite that the reader accepts");
+    // Namespaces refuse 20 documents that XML 1.0 alone accepts: the not-wf tests of Namespaces in XML, two tests
+    // for a reader without namespaces, and an attribute named `:`.
+    assert_eq!(rewritten, 539, "the documents of the suite that the reader accepts");
 }
 
 /// The refusals of XML 1.0 section 4.3.3 and of a short conversion buffer, each at its offset in the input.

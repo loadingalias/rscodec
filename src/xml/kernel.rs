@@ -1,6 +1,6 @@
 //! The byte classes of the reader, and the kernels that find them in blocks of 64 bytes.
 
-use super::{NAME_CHAR, holds};
+use super::{NAME_PART, holds};
 use crate::cpu::{Caps, Timing};
 
 /// A class of bytes that ends a scan of the reader.
@@ -11,7 +11,7 @@ pub(super) enum Class {
     /// `<`, `&`, `"`, `'`, tab, line feed, and carriage return: each byte that ends an attribute value
     /// or that it decodes.
     Value,
-    /// Each byte that is not an ASCII `NameChar`.
+    /// Each byte that is not an ASCII `NameChar`, and the colon, which ends a prefix.
     NameEnd,
 }
 
@@ -20,7 +20,7 @@ impl Class {
         match self {
             Self::Text => matches!(byte, b'<' | b'&' | b']' | b'\r'),
             Self::Value => matches!(byte, b'<' | b'&' | b'"' | b'\'' | b'\t' | b'\n' | b'\r'),
-            Self::NameEnd => !holds(NAME_CHAR, byte),
+            Self::NameEnd => !holds(NAME_PART, byte),
         }
     }
 }
@@ -61,12 +61,12 @@ pub(super) const ESCAPE_TEXT: [u8; 16] = by_low_nibble(b"<&>\r\xef");
 /// The bytes that the writer escapes or checks in an attribute value.
 pub(super) const ESCAPE_VALUE: [u8; 16] = by_low_nibble(b"<&>\"\t\n\r\xef");
 
-// An ASCII `NameChar` is a byte whose two entries share a bit. Bit 0: `A` to `O` and `a` to `o`. Bit 1:
-// `0` to `:`, `P` to `Z`, and `p` to `z`. Bit 2: `-` and `.`. Bit 3: `_`.
-/// The bits of the `NameChar` bytes with each low nibble.
-pub(super) const NAME_LOW: [u8; 16] = [2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 1, 1, 5, 5, 9];
-/// The bits of the `NameChar` bytes with each high nibble. No byte outside ASCII has one.
-pub(super) const NAME_HIGH: [u8; 16] = [0, 0, 4, 2, 1, 10, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0];
+// An ASCII `NameChar` other than the colon is a byte whose two entries share a bit. Bit 0: `A` to `O` and `a` to
+// `o`. Bit 1: `P` to `Z` and `p` to `z`. Bit 2: `-` and `.`. Bit 3: `_`. Bit 4: `0` to `9`.
+/// The bits of the `NameChar` bytes other than the colon with each low nibble.
+pub(super) const NAME_LOW: [u8; 16] = [18, 19, 19, 19, 19, 19, 19, 19, 19, 19, 3, 1, 1, 5, 5, 9];
+/// The bits of the `NameChar` bytes other than the colon with each high nibble. No byte outside ASCII has one.
+pub(super) const NAME_HIGH: [u8; 16] = [0, 0, 4, 16, 1, 10, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0];
 
 const _: () = {
     let mut byte = 0;

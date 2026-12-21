@@ -5,7 +5,12 @@
 use core::{error::Error, fmt::Write as _};
 
 use aws_smithy_xml::decode::{Document, ScopedDecoder, try_data};
-use quick_xml::{escape::resolve_xml_entity, events::Event};
+use quick_xml::{
+    NsReader,
+    escape::resolve_xml_entity,
+    events::Event,
+    name::{QName, ResolveResult},
+};
 use rscodec::xml::{self, Children, ErrorKind, Slot};
 
 use super::LIMITS;
@@ -102,6 +107,8 @@ pub(crate) enum Field {
 
 /// The names of the fields of one service. A reader descends into each other element.
 pub(crate) trait Schema {
+    /// The namespace URI of the elements of a page, or empty for no namespace.
+    const NAMESPACE: &'static str;
     /// The element of one listed object.
     const ENTRY: &'static str;
 
@@ -111,6 +118,7 @@ pub(crate) trait Schema {
 pub(crate) struct S3;
 
 impl Schema for S3 {
+    const NAMESPACE: &'static str = "http://s3.amazonaws.com/doc/2006-03-01/";
     const ENTRY: &'static str = "Contents";
 
     #[inline(always)]
@@ -131,6 +139,7 @@ impl Schema for S3 {
 pub(crate) struct Azure;
 
 impl Schema for Azure {
+    const NAMESPACE: &'static str = "";
     const ENTRY: &'static str = "Blob";
 
     #[inline(always)]
@@ -175,7 +184,7 @@ pub(crate) fn escaped(text: &str) -> String {
 }
 
 /// The time of one object in December 2026: an S3 timestamp and an HTTP date.
-fn times(index: usize) -> (String, String) {
+pub(crate) fn times(index: usize) -> (String, String) {
     const WEEKDAYS: [&str; 7] = ["Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon"];
     let value = mix(index, 1);
     let (day, hour, minute, second, milli) = (
@@ -294,8 +303,9 @@ pub(crate) fn azure(count: usize) -> (String, Page) {
     (doc, page)
 }
 
-/// Reads a page with the typed walk of rscodec.
-pub(crate) fn rscodec<S: Schema>(
+/// Reads a page with the typed walk of rscodec: by the names as written, or by namespace and local part when
+/// `EXPANDED`.
+pub(crate) fn rscodec<S: Schema, const EXPANDED: bool>(
     doc: &[u8],
     scratch: &mut [Slot],
     buf: &mut [u8],
@@ -303,29 +313,34 @@ pub(crate) fn rscodec<S: Schema>(
 ) -> Result<(), xml::Error> {
     page.clear();
     xml::read(doc, &LIMITS, scratch, &mut [], |reader| {
-        rscodec_walk::<S>(reader.root()?.children(), buf, page, &mut None)
+        rscodec_walk::<S, EXPANDED>(reader.root()?.children(), buf, page, &mut None)
     })
 }
 
-fn rscodec_walk<S: Schema>(
+fn rscodec_walk<S: Schema, const EXPANDED: bool>(
     mut children: Children<'_, '_, '_>,
     buf: &mut [u8],
     page: &mut Page,
     entry: &mut Option<Entry>,
 ) -> Result<(), xml::Error> {
     while let Some(child) = children.next()? {
-        let name = child.name();
-        if let Some(field) = S::field(name) {
+        // An element in another namespace is neither a field nor an entry.
+        let name = if EXPANDED {
+            Some(child.local()).filter(|&local| child.is(S::NAMESPACE, local))
+        } else {
+            Some(child.name())
+        };
+        if let Some(field) = name.and_then(S::field) {
             let at = child.offset();
             let text = child.text(buf)?;
             page.put(entry, field, text)
                 .map_err(|_| xml::Error::new(ErrorKind::Type, at))?;
-        } else if name == S::ENTRY {
+        } else if name == Some(S::ENTRY) {
             let mut listed = Some(Entry::default());
-            rscodec_walk::<S>(child.children(), buf, page, &mut listed)?;
+            rscodec_walk::<S, EXPANDED>(child.children(), buf, page, &mut listed)?;
             page.entries.extend(listed);
         } else {
-            rscodec_walk::<S>(child.children(), buf, page, entry)?;
+            rscodec_walk::<S, EXPANDED>(child.children(), buf, page, entry)?;
         }
     }
     Ok(())
@@ -372,28 +387,84 @@ pub(crate) fn quick_xml<S: Schema>(doc: &[u8], page: &mut Page) -> Result<(), Fa
     }
 }
 
-/// Reads a page from the tree of roxmltree.
-pub(crate) fn roxmltree<S: Schema>(doc: &[u8], page: &mut Page) -> Result<(), Failure> {
+/// Reads a page with one pass over the events of the namespace reader of quick-xml, by namespace and local part.
+pub(crate) fn quick_xml_namespaces<S: Schema>(doc: &[u8], page: &mut Page) -> Result<(), Failure> {
     page.clear();
-    let tree = roxmltree::Document::parse(core::str::from_utf8(doc)?)?;
-    roxmltree_walk::<S>(tree.root_element(), page, &mut None)
+    let mut reader = NsReader::from_str(core::str::from_utf8(doc)?);
+    let (mut entry, mut field) = (None, None);
+    loop {
+        match reader.read_event()? {
+            Event::Start(tag) => {
+                let name = local::<S, _>(&reader, tag.name())?;
+                if let Some(found) = name.and_then(S::field) {
+                    field = Some((found, page.text.len()));
+                } else if name == Some(S::ENTRY) {
+                    entry = Some(Entry::default());
+                }
+            }
+            Event::Empty(tag) => {
+                let name = local::<S, _>(&reader, tag.name())?;
+                if let Some(found) = name.and_then(S::field) {
+                    page.put(&mut entry, found, "")?;
+                } else if name == Some(S::ENTRY) {
+                    page.entries.push(Entry::default());
+                }
+            }
+            Event::Text(text) if field.is_some() => page.text.push_str(&text.xml10_content()),
+            Event::CData(text) if field.is_some() => page.text.push_str(&text.xml10_content()),
+            Event::GeneralRef(reference) if field.is_some() => match reference.resolve_char_ref()? {
+                Some(c) => page.text.push(c),
+                None => page
+                    .text
+                    .push_str(resolve_xml_entity(&reference).ok_or("an undefined entity")?),
+            },
+            Event::End(tag) => match field.take() {
+                Some((found, at)) => page.close(&mut entry, found, at)?,
+                None => {
+                    if local::<S, _>(&reader, tag.name())? == Some(S::ENTRY) {
+                        page.entries.extend(entry.take());
+                    }
+                }
+            },
+            Event::Eof => return Ok(()),
+            _ => {}
+        }
+    }
 }
 
-fn roxmltree_walk<S: Schema>(
+/// The local part of the element `name` when the namespace reader binds it to the namespace of the page, or `None`.
+fn local<'n, S: Schema, R>(reader: &NsReader<R>, name: QName<'n>) -> Result<Option<&'n str>, Failure> {
+    Ok(match reader.resolver().resolve_element(name) {
+        (ResolveResult::Bound(namespace), local) if namespace.into_inner() == S::NAMESPACE => Some(local.into_inner()),
+        (ResolveResult::Unbound, local) if S::NAMESPACE.is_empty() => Some(local.into_inner()),
+        (ResolveResult::Unknown(prefix), _) => return Err(format!("an unbound prefix {prefix}").into()),
+        _ => None,
+    })
+}
+
+/// Reads a page from the tree of roxmltree: by local part, or by namespace and local part when `EXPANDED`.
+pub(crate) fn roxmltree<S: Schema, const EXPANDED: bool>(doc: &[u8], page: &mut Page) -> Result<(), Failure> {
+    page.clear();
+    let tree = roxmltree::Document::parse(core::str::from_utf8(doc)?)?;
+    roxmltree_walk::<S, EXPANDED>(tree.root_element(), page, &mut None)
+}
+
+fn roxmltree_walk<S: Schema, const EXPANDED: bool>(
     node: roxmltree::Node<'_, '_>,
     page: &mut Page,
     entry: &mut Option<Entry>,
 ) -> Result<(), Failure> {
     for child in node.children().filter(roxmltree::Node::is_element) {
-        let name = child.tag_name().name();
-        if let Some(field) = S::field(name) {
+        let tag = child.tag_name();
+        let name = (!EXPANDED || tag.namespace().unwrap_or_default() == S::NAMESPACE).then_some(tag.name());
+        if let Some(field) = name.and_then(S::field) {
             page.put(entry, field, child.text().unwrap_or_default())?;
-        } else if name == S::ENTRY {
+        } else if name == Some(S::ENTRY) {
             let mut listed = Some(Entry::default());
-            roxmltree_walk::<S>(child, page, &mut listed)?;
+            roxmltree_walk::<S, EXPANDED>(child, page, &mut listed)?;
             page.entries.extend(listed);
         } else {
-            roxmltree_walk::<S>(child, page, entry)?;
+            roxmltree_walk::<S, EXPANDED>(child, page, entry)?;
         }
     }
     Ok(())

@@ -144,13 +144,17 @@ The AVX-512 kernel also needs VBMI2, which marks the CPUs that keep their clock 
 Each kernel gives the tokens, the errors, and the offsets of the portable reference.
 The writer scans its text in blocks of 16 bytes with the vector unit of the build: SSE2 on x86-64, Neon, or SIMD128. Other targets use scalar code. [Guide](xml.md)
 The reader converts UTF-16 and the 24 single-byte encodings to UTF-8 with portable code, and then reads the UTF-8 text with the same kernel.
-On 2026-12-20, the M1 Pro passed the 22 XML tests with and without `std`, among them 71,578 encoded documents from the W3C suite and each byte of each single-byte table.
-Wasmtime passed the 17 XML tests that read no file, among them the refusals of each encoding. [Guide](xml.md#read-other-encodings)
+On 2026-12-20, the M1 Pro passed the 25 XML tests with and without `std`, among them 71,578 encoded documents from the W3C suite and each byte of each single-byte table.
+Wasmtime passed the 20 XML tests that read no file, among them the refusals of each encoding. [Guide](xml.md#read-other-encodings)
+The reader resolves namespaces with portable code, and each kernel ends a name at its colon. Namespaces are on `main` and are not in a release yet.
+On 2026-12-20, the M1 Pro passed the 1,965 tests of the W3C suite that apply, with the 48 namespace tests. Under Rosetta 2, the 25 XML tests passed with the portable kernel and with AVX2. [Guide](xml.md#resolve-namespaces)
 
 At `d1c6558`, rscodec took 0.14 to 0.86 times the time of the fastest rival in each of the 33 cells of the comparison, at one stack position.
 No cell was within 1% of its rival, so no cell needed the step at eight stack positions.
 The cells ran on Xeon and Graviton4, in the shipped and native builds: 18 token visits, 6 typed reads, and 9 writes. [Comparison](../../benches/README.md#xml-writer-scans-of-c406)
 On 2026-12-20, after the encodings of C701, the same 33 cells gave 0.14 to 0.87 on both hosts and builds. [Comparison](../../benches/README.md#xml-cells-after-the-encodings-of-c701)
+On 2026-12-20, with namespaces (C702), the 41 cells gave 0.14 to 0.84 on both hosts and builds: 32 earlier cells, 6 namespace visits, and 3 namespace typed reads.
+Xeon 6975P-C and Graviton4 passed the 25 XML tests first, with the AVX-512 and the Neon kernel. Silesia `weblog` left the cells: its prefix `CLF` has no declaration. [Comparison](../../benches/README.md#xml-namespaces-of-c702)
 
 | Target | Run evidence |
 | --- | --- |

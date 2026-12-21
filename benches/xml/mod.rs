@@ -9,6 +9,7 @@ mod aligned;
 mod bodies;
 #[path = "../common/mod.rs"]
 mod common;
+mod namespaces;
 mod pages;
 
 use core::hint::black_box;
@@ -31,15 +32,19 @@ pub(crate) const LIMITS: Limits = Limits {
     name_bytes_max: 1 << 10,
     attributes_max: 256,
     text_bytes_max: 1 << 24,
+    bindings_max: 256,
 };
 
-/// One slot for each open element and for each attribute of one tag, at the limits.
-const SLOTS: usize = 512;
+/// One slot for each open element, for each attribute of one tag, and for each declaration in scope, at the limits.
+const SLOTS: usize = 768;
 
 const SPACE: [char; 4] = [' ', '\t', '\n', '\r'];
 
 pub(crate) fn main() {
-    common::run(&[read, typed, write]);
+    let marker = 0_u8;
+    // A run at eight stack positions checks that each position moves this address.
+    note(&format!("stack {}", (&raw const marker).addr() % 4096));
+    common::run(&[read, typed, write, namespaces::read, namespaces::typed]);
 }
 
 /// The receiver of the events of one document, with each text and attribute value decoded.
@@ -259,9 +264,9 @@ fn rscodec_visit(doc: &[u8], scratch: &mut [Slot], buf: &mut [u8], sink: &mut im
         #[inline(always)]
         |_, token| {
             match token {
-                Token::Start(name) => sink.start(name),
-                Token::Attribute(name, value) => sink.attribute(name, value.decode(buf)?),
-                Token::End(name) => sink.end(name),
+                Token::Start(name) => sink.start(name.as_str()),
+                Token::Attribute(name, value) => sink.attribute(name.as_str(), value.decode(buf)?),
+                Token::End(name) => sink.end(name.as_str()),
                 Token::Text(text) | Token::Cdata(text) => sink.chars(text.decode(buf)?),
                 Token::Comment(text) => sink.comment(text),
                 Token::Instruction(target, data) => sink.instruction(target, data),
@@ -475,13 +480,13 @@ fn typed_row<T>(
 fn typed_rows<S: Schema>(group: &mut Group<'_>, cell: &'static Cell, expected: &Page) {
     let state = (vec![Slot::EMPTY; SLOTS], vec![0; 1 << 12]);
     typed_row(group, cell, expected, "rscodec", state, |(scratch, buf), doc, page| {
-        pages::rscodec::<S>(doc, scratch, buf, page).is_ok()
+        pages::rscodec::<S, false>(doc, scratch, buf, page).is_ok()
     });
     typed_row(group, cell, expected, "quick-xml", (), |(), doc, page| {
         pages::quick_xml::<S>(doc, page).is_ok()
     });
     typed_row(group, cell, expected, "roxmltree", (), |(), doc, page| {
-        pages::roxmltree::<S>(doc, page).is_ok()
+        pages::roxmltree::<S, false>(doc, page).is_ok()
     });
     typed_row(group, cell, expected, "aws-smithy-xml", (), |(), doc, page| {
         pages::smithy::<S>(doc, page).is_ok()

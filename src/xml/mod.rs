@@ -4,6 +4,10 @@
 //! [`write()`] writes a compact document in UTF-8. None allocates. The reader checks each well-formedness constraint that
 //! applies without a DTD, and it refuses a document type declaration, so no entity expands and no resource loads.
 //!
+//! The reader resolves namespaces as Namespaces in XML 1.0 (Third Edition) requires. Each element and attribute [`Name`]
+//! keeps the name as written and gives its namespace URI. A prefix with no declaration in scope gives
+//! [`ErrorKind::Prefix`].
+//!
 //! The reader reads UTF-8, UTF-16 in both byte orders, US-ASCII, ISO-8859-1 to 16, and windows-1250 to 1258. It
 //! converts a document in another encoding to UTF-8 in a buffer that the caller lends, and each offset counts bytes
 //! of the input as written. A buffer of three times the input length holds each document. A UTF-8 document needs none.
@@ -26,7 +30,7 @@ pub use error::{Error, ErrorKind, Limit};
 pub use reader::{Children, Element, Reader};
 pub use write::{Writer, write};
 
-/// Resource limits for one document. Set all five for the input you accept.
+/// Resource limits for one document. Set all six for the input you accept.
 /// Exceeding a limit gives [`ErrorKind::Limit`] with its offset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Limits {
@@ -40,30 +44,53 @@ pub struct Limits {
     pub attributes_max: u16,
     /// The bytes of one text, attribute value, CDATA section, comment, or instruction, as written.
     pub text_bytes_max: u32,
+    /// The namespace declarations in scope at one time: the `xmlns` attributes of the open elements.
+    pub bindings_max: u16,
 }
 
-/// Reader storage. Lend one slot for each open element and for each attribute of one tag.
-/// Initialize each slot with [`Slot::EMPTY`].
+/// Reader storage. Lend one slot for each open element, for each attribute of one tag, and for each namespace
+/// declaration in scope. Initialize each slot with [`Slot::EMPTY`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slot {
+    /// The offset of a name in the text.
     at: u32,
+    /// The length of the name.
     len: u32,
+    /// The length of the prefix of the name, or 0 for a name with no prefix.
+    prefix: u32,
+    /// An attribute or a declaration: the offset of its value. An element with a prefix: the offset of its namespace
+    /// URI, or 0 for the prefix `xml`.
+    start: u32,
+    /// An element: the declarations in scope before its start tag. An attribute or a declaration: the offset of the
+    /// quote after its value.
+    end: u32,
+    /// An element with a prefix: the offset after its namespace URI, or the namespace of `xml`. An attribute: its
+    /// namespace. A declaration: the namespace of the first declaration in scope with the same URI, after the reader
+    /// needs it. The bit `reader::PLAIN` marks a value that decoding leaves as written.
+    link: u32,
 }
 
 impl Slot {
     /// A slot to fill an array of slots.
-    pub const EMPTY: Self = Self { at: 0, len: 0 };
+    pub const EMPTY: Self = Self {
+        at: 0,
+        len: 0,
+        prefix: 0,
+        start: 0,
+        end: 0,
+        link: 0,
+    };
 }
 
 /// One token of a document, in input order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Token<'a> {
     /// The name of a start tag or of an empty-element tag. The attributes of the tag follow it.
-    Start(&'a str),
-    /// One attribute of the tag before it: its name and its value.
-    Attribute(&'a str, Text<'a>),
+    Start(Name<'a>),
+    /// One attribute of the tag before it: its name and its value. A namespace declaration is an attribute too.
+    Attribute(Name<'a>, Text<'a>),
     /// The end of the element with this name: its end tag, or the end of its empty-element tag.
-    End(&'a str),
+    End(Name<'a>),
     /// Character data between tags.
     Text(Text<'a>),
     /// The content of a CDATA section.
@@ -72,6 +99,72 @@ pub enum Token<'a> {
     Comment(&'a str),
     /// The target and the data of a processing instruction, as written.
     Instruction(&'a str, &'a str),
+}
+
+/// The name of an element or an attribute, as written, and its namespace.
+///
+/// A name with no prefix is in the default namespace for an element, and in no namespace for an attribute. The prefix
+/// `xml` is in `http://www.w3.org/XML/1998/namespace`. A namespace declaration, `xmlns` or `xmlns:p`, is in
+/// `http://www.w3.org/2000/xmlns/`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Name<'a> {
+    written: &'a str,
+    /// The namespace URI as written, or empty for no namespace: a declaration cannot bind a prefix to an empty URI.
+    namespace: &'a str,
+    /// The length of the prefix, or 0 for a name with no prefix.
+    prefix: u32,
+    /// Whether decoding leaves `namespace` as written.
+    plain: bool,
+}
+
+impl<'a> Name<'a> {
+    /// The name as written: the prefix, a colon, and the local part, or the local part alone.
+    #[must_use]
+    pub const fn as_str(&self) -> &'a str {
+        self.written
+    }
+
+    /// The prefix, or `None` for a name with no prefix.
+    #[must_use]
+    pub fn prefix(&self) -> Option<&'a str> {
+        (self.prefix != 0).then(|| part(self.written, 0, self.prefix as usize))
+    }
+
+    /// The local part: the name after its prefix and colon.
+    #[must_use]
+    pub fn local(&self) -> &'a str {
+        if self.prefix == 0 {
+            self.written
+        } else {
+            from(self.written, self.prefix as usize + 1)
+        }
+    }
+
+    /// The namespace URI, or `None` for a name in no namespace. [`Text::decode`] gives its characters.
+    #[must_use]
+    pub const fn namespace(&self) -> Option<Text<'a>> {
+        if self.namespace.is_empty() {
+            None
+        } else {
+            Some(Text {
+                raw: self.namespace,
+                mode: Mode::Value,
+                plain: self.plain,
+            })
+        }
+    }
+
+    /// Whether the name has the namespace URI `namespace` and the local part `local`. An empty `namespace` matches
+    /// a name in no namespace. The URI compares by its decoded characters, with no buffer.
+    #[must_use]
+    pub fn is(&self, namespace: &str, local: &str) -> bool {
+        let uri = Text {
+            raw: self.namespace,
+            mode: Mode::Value,
+            plain: self.plain,
+        };
+        self.local() == local && uri.is(namespace)
+    }
 }
 
 /// Character data or an attribute value, as written. [`Text::decode`] gives its characters.
@@ -140,30 +233,67 @@ impl<'a> Text<'a> {
     }
 
     fn pieces(&self, mut each: impl FnMut(&str)) {
-        let (raw, bytes) = (self.raw, self.raw.as_bytes());
         let (mut start, mut at) = (0, 0);
-        while let Some(&byte) = bytes.get(at) {
-            let (c, next) = match byte {
-                // The reader checked each reference.
-                b'&' if self.mode != Mode::Cdata => match reference(from(raw, at + 1)) {
-                    Ok((c, len)) => (c, at + len + 2),
-                    Err(_) => (char::REPLACEMENT_CHARACTER, at + 1),
-                },
-                b'\r' => (
-                    if self.mode == Mode::Value { ' ' } else { '\n' },
-                    at + 1 + usize::from(bytes.get(at + 1) == Some(&b'\n')),
-                ),
-                b'\t' | b'\n' if self.mode == Mode::Value => (' ', at + 1),
-                _ => {
-                    at += 1;
-                    continue;
-                }
-            };
-            each(part(raw, start, at));
-            each(c.encode_utf8(&mut [0; 4]));
-            (start, at) = (next, next);
+        while at < self.raw.len() {
+            if let Some((c, next)) = self.change(at) {
+                each(part(self.raw, start, at));
+                each(c.encode_utf8(&mut [0; 4]));
+                (start, at) = (next, next);
+            } else {
+                at += 1;
+            }
         }
-        each(from(raw, start));
+        each(from(self.raw, start));
+    }
+
+    /// The character that decoding gives for the form at `at`, and the offset after the form. `None` when decoding
+    /// keeps the byte at `at`.
+    #[inline(always)]
+    fn change(&self, at: usize) -> Option<(char, usize)> {
+        let bytes = self.raw.as_bytes();
+        Some(match *bytes.get(at)? {
+            // The reader checked each reference.
+            b'&' if self.mode != Mode::Cdata => match reference(from(self.raw, at + 1)) {
+                Ok((c, len)) => (c, at + len + 2),
+                Err(_) => (char::REPLACEMENT_CHARACTER, at + 1),
+            },
+            b'\r' => (
+                if self.mode == Mode::Value { ' ' } else { '\n' },
+                at + 1 + usize::from(bytes.get(at + 1) == Some(&b'\n')),
+            ),
+            b'\t' | b'\n' if self.mode == Mode::Value => (' ', at + 1),
+            _ => return None,
+        })
+    }
+
+    /// The decoded characters.
+    fn chars(&self) -> impl Iterator<Item = char> {
+        let mut at = 0;
+        core::iter::from_fn(move || {
+            let (c, next) = self
+                .change(at)
+                .or_else(|| from(self.raw, at).chars().next().map(|c| (c, at + c.len_utf8())))?;
+            at = next;
+            Some(c)
+        })
+    }
+
+    /// Whether the decoded characters are `chars`.
+    fn is(&self, chars: &str) -> bool {
+        if self.plain {
+            self.raw == chars
+        } else {
+            self.chars().eq(chars.chars())
+        }
+    }
+
+    /// Whether the decoded characters of both texts are the same.
+    fn same(&self, other: &Self) -> bool {
+        if self.plain && other.plain {
+            self.raw == other.raw
+        } else {
+            self.chars().eq(other.chars())
+        }
     }
 }
 
@@ -261,6 +391,9 @@ const NAME_START: u128 = ascii(&[(b':', b':'), (b'A', b'Z'), (b'_', b'_'), (b'a'
 /// The ASCII bytes of `NameChar`.
 const NAME_CHAR: u128 = NAME_START | ascii(&[(b'-', b'.'), (b'0', b'9')]);
 
+/// The ASCII bytes of `NameChar` other than the colon, which ends each part of a `QName` of Namespaces in XML 1.0.
+const NAME_PART: u128 = NAME_CHAR & !(1 << b':');
+
 /// Whether the ASCII byte set `set` holds `byte`. It holds no byte outside ASCII.
 const fn holds(set: u128, byte: u8) -> bool {
     set.unbounded_shr(byte as u32) & 1 != 0
@@ -282,13 +415,17 @@ fn name_len(text: &str) -> usize {
     }
 }
 
-/// The length of the `Name` at the start of `text`, which starts with a `NameStartChar`. Its
-/// first `ascii` bytes are ASCII `NameChar` bytes, and the byte after them is not one.
+/// The length of the `Name` at the start of `text`, which starts with a `NameStartChar`. Its first `ascii` bytes are
+/// ASCII `NameChar` bytes, and the byte after them is not one, or it is a colon.
 fn name_rest(text: &str, ascii: usize) -> usize {
-    if text.as_bytes().get(ascii).is_none_or(u8::is_ascii) {
+    if text
+        .as_bytes()
+        .get(ascii)
+        .is_none_or(|&byte| byte.is_ascii() && byte != b':')
+    {
         return ascii;
     }
-    // A character outside ASCII continues the name or ends it.
+    // A colon or a character outside ASCII continues the name, and the scan checks each character after it.
     let rest = from(text, ascii);
     ascii
         + rest

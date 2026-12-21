@@ -14,7 +14,7 @@ cfg_select! {
         const BITS: u32 = 1;
     }
     _ => {
-        use super::NAME_CHAR;
+        use super::NAME_PART;
 
         const BITS: u32 = 1;
 
@@ -31,7 +31,7 @@ cfg_select! {
             [low, high]
                 .iter()
                 .flat_map(|word| word.to_le_bytes())
-                .all(|byte| holds(NAME_CHAR, byte))
+                .all(|byte| holds(NAME_PART, byte))
         }
     }
 }
@@ -328,7 +328,7 @@ fn copy_ends<const N: usize>(dest: &mut [u8], src: &[u8]) {
 #[inline(always)]
 fn check(name: &str, at: usize) -> Result<(), Error> {
     let bytes = name.as_bytes();
-    // A name of ASCII bytes passes in blocks of 16. Another name takes the check of each character.
+    // A name of ASCII bytes with no colon passes in blocks of 16. Another name takes the check of each character.
     let ascii = bytes.first().is_some_and(|&first| holds(NAME_START, first))
         && bytes.chunks(16).all(|block| {
             let (low, high) = words(block);

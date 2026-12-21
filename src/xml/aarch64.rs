@@ -108,7 +108,7 @@ fn scan<const VALUE: bool>(block: &[u8; 16]) -> u64 {
     vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(vreinterpretq_u16_u8(found))))
 }
 
-/// Whether each byte of the words `low` and `high` is an ASCII `NameChar`.
+/// Whether each byte of the words `low` and `high` is an ASCII `NameChar` other than the colon.
 #[cfg(target_feature = "neon")]
 #[inline(always)]
 #[expect(unsafe_code, reason = "the build has Neon, the feature of `name_scan`")]

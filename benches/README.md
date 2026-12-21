@@ -4870,20 +4870,28 @@ The rivals are quick-xml 0.42.0, roxmltree 0.21.3, and aws-smithy-xml 0.64.3. No
 
 | Operation | Cells | Rows | What the harness checks |
 | --- | ---: | ---: | --- |
-| Token visit and tree read | 18 | 53 | Each row gives the events of rscodec: the names, the decoded text, and the decoded attribute values. |
+| Token visit and tree read | 17 | 51 | Each row gives the events of rscodec: the names, the decoded text, and the decoded attribute values. |
 | Typed read | 6 | 24 | Each reader gives the page of the generator: the key, time, ETag, size, and class of each object, and the next marker. |
 | Write | 9 | 27 | Each writer starts with the same tree. rscodec reads each output back to the events of the tree. |
+| Namespace visit and tree read | 6 | 18 | Each row gives the events of rscodec, with each element and attribute name as its namespace URI and local name. |
+| Namespace typed read | 3 | 9 | Each reader gives the page of the generator, and takes each element by its namespace URI and local name. |
 
 The list pages have the form that the services write. An S3 `ListObjectsV2` page holds 1, 100, or 1,000 objects. An Azure `List Blobs` page holds 1, 100, or 5,000 blobs.
 One key in 16 holds `&`, and one key in 64 is not ASCII. Each S3 ETag is in `&quot;`. So each reader decodes part of the text.
 The request bodies are S3 `CompleteMultipartUpload` with 1, 100, and 10,000 parts, S3 `DeleteObjects` with 1, 100, and 1,000 keys, and Azure `Put Block List` with 1, 100, and 50,000 blocks.
+The namespace cells read the three S3 pages, whose elements are in a default namespace, and Atom feeds of 1, 100, and 1,000 entries ([generator](xml/namespaces.rs)).
+Each entry has a link whose attribute `thr:count` comes before its declaration, a `media:thumbnail`, and XHTML content that declares another default namespace.
+One entry in eight declares `dc`. The namespace typed read takes the three S3 pages.
 
-Silesia `xml` is a tar archive of 21 documents. rscodec admits 12 of them. It refuses the `DOCTYPE` of `play1`, `play2`, `play3`, and `stats2`.
+Silesia `xml` is a tar archive of 21 documents. rscodec admits 11 of them. It refuses the `DOCTYPE` of `play1`, `play2`, `play3`, and `stats2`.
 It refuses the ISO-8859-1 encoding of `w3c1` to `w3c5`, which also have a `DOCTYPE`. The benchmark prints each document that it leaves out.
+From C702, rscodec refuses `weblog`, whose prefix `CLF` has no declaration, as roxmltree does. Before C702, the visit cells had 18 inputs.
 
 - The harness joins adjacent text and CDATA, sorts the attributes of each tag, and drops whitespace outside the root element.
   The timed visit and the checked visit run the same function with another sink. So a row cannot pass its check with less work than it times.
-- The roxmltree visit row times the build of its tree. Its check walks the tree. roxmltree refuses `weblog`, whose prefix `CLF` has no namespace, so that cell has no roxmltree row.
+- The roxmltree visit row times the build of its tree, which resolves each name. Its check walks the tree, and gives each declaration of an element as an attribute.
+- A namespace row of quick-xml uses its `NsReader`, and resolves each element and attribute name. quick-xml gives `xmlns` no namespace, so the row gives it the namespace of `xmlns:p`, as rscodec does.
+- The URIs of the namespace inputs have no reference. quick-xml compares a URI as written.
 - Each rival reads bytes, as rscodec does. Its timed operation includes `core::str::from_utf8`.
 - quick-xml uses its defaults, which check end tags and repeated attributes. Its row resolves each reference event and normalizes each attribute value.
   A copy of the row without that decoding failed its check on `s3-1`.
@@ -4997,3 +5005,26 @@ No rscodec row allocated memory. The settings are those of [C406](#xml-writer-sc
 - An inlined test of `Reader::input` for a converted text restored one load: the second run of the typed cells gave Graviton4 0.988 and 0.992 times the first.
   Against C406, the rscodec time of each typed cell was 0.981 to 1.032, and the rival time 0.988 to 1.009 in medians.
 - The visit and the writer have no code of the second run, so the first run gives their cells.
+
+## XML Namespaces of C702
+
+On 2026-12-20 the reader of C702, which resolves namespaces, ran the 41 cells on Xeon and Graviton4, in both builds, at one stack position.
+rscodec won all 164 cells, and no cell was within 1% of its fastest rival. No rscodec row allocated memory.
+The settings are those of [C406](#xml-writer-scans-of-c406), on `c8i.xlarge` and `c8g.xlarge`. The XML tests passed on both hosts first.
+[All 164 scores](results/c702-xml-scores.csv) · [All 516 medians and heap measurements](results/c702-xml-rows.csv)
+
+| rscodec time against the fastest rival, median (range) | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | --- | --- | --- | --- |
+| Token visit, 17 cells | 0.63 (0.51–0.73) | 0.65 (0.53–0.76) | 0.65 (0.61–0.73) | 0.64 (0.61–0.75) |
+| Typed read, 6 cells | 0.63 (0.61–0.66) | 0.65 (0.61–0.68) | 0.81 (0.76–0.83) | 0.82 (0.77–0.84) |
+| Write, 9 cells | 0.47 (0.16–0.68) | 0.37 (0.14–0.57) | 0.41 (0.19–0.64) | 0.41 (0.19–0.67) |
+| Namespace visit, 6 cells | 0.65 (0.60–0.81) | 0.64 (0.60–0.76) | 0.72 (0.62–0.75) | 0.75 (0.65–0.77) |
+| Namespace typed read, 3 cells | 0.48 (0.46–0.49) | 0.53 (0.50–0.54) | 0.67 (0.58–0.67) | 0.68 (0.59–0.68) |
+
+- The reader reads each start tag to its end before its first token, because a declaration binds the attributes before it.
+  Against the run of C701, the ratio of each of the 32 earlier cells is a median of 1.09 times its ratio there.
+- The first runs of the namespace cells lost the Atom feeds of 100 and 1,000 entries to roxmltree, by up to 17% on Graviton4.
+  Three changes removed the losses. A name of the form `p:local` resolves in the scan, with no second pass.
+  The first eight attributes of a tag stay in input order with a scan for a repeated name, with no move and no sort.
+  The attribute token is built in the token loop: a function that returned it through the stack made each Atom visit on Graviton4 wait.
+- rscodec refuses Silesia `weblog`, whose prefix `CLF` has no declaration, so the token visit has 17 cells.

@@ -88,7 +88,7 @@ pub(super) fn specials<const VALUE: bool>(block: &[u8; 16]) -> u64 {
     u64::from(u8x16_bitmask(found))
 }
 
-/// Whether each byte of the words `low` and `high` is an ASCII `NameChar`.
+/// Whether each byte of the words `low` and `high` is an ASCII `NameChar` other than the colon.
 #[inline(always)]
 pub(super) fn name_chars(low: u64, high: u64) -> bool {
     let bytes = u64x2(low, high);
