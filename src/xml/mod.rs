@@ -6,8 +6,8 @@
 //! the bytes of an external entity or of the external subset. It does no validation against a DTD.
 //!
 //! The reader resolves namespaces as Namespaces in XML 1.0 (Third Edition) requires. Each element and attribute [`Name`]
-//! keeps the name as written and gives its namespace URI. A prefix with no declaration in scope gives
-//! [`ErrorKind::Prefix`].
+//! keeps the name as written and gives its namespace URI. The writer applies the same rules. A prefix with no
+//! declaration in scope gives [`ErrorKind::Prefix`].
 //!
 //! The reader accepts UTF-8, UTF-16, US-ASCII, ISO-8859-1 through 11 and 13 through 16, and windows-1250 through 1258.
 //! Conversion to UTF-8 needs at most three times the input length in caller storage. UTF-8 needs no conversion.
@@ -374,6 +374,20 @@ pub fn read<'a, 's, T>(
     let value = decode(&mut reader)?;
     while reader.next()?.is_some() {}
     Ok(value)
+}
+
+const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
+const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
+
+/// Whether Namespaces in XML 1.0 refuses a declaration of `prefix`, empty for the default namespace. `is` compares
+/// the URI of the declaration.
+#[inline(always)]
+fn reserved(prefix: &[u8], is: impl Fn(&str) -> bool) -> bool {
+    match prefix {
+        b"xmlns" => true,
+        b"xml" => !is(XML_NAMESPACE),
+        _ => is(XML_NAMESPACE) || is(XMLNS_NAMESPACE) || !prefix.is_empty() && is(""),
+    }
 }
 
 /// The `Char` production of XML 1.0.

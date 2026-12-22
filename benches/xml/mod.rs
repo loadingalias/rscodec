@@ -2,7 +2,7 @@
 //! row builds its tree. Before timing, each row must give the events of rscodec for its document: the same names,
 //! decoded text, and attribute values, with adjacent character data joined and the attributes of a tag in name order.
 //! A typed row must give the page of its generator. The output of a write row must read back to the events of its
-//! tree. The inputs are the list pages of S3 and Azure, and each document of Silesia `xml` that rscodec admits.
+//! document. The inputs are the list pages of S3 and Azure, and each document of Silesia `xml` that rscodec admits.
 
 #[path = "../common/aligned.rs"]
 mod aligned;
@@ -544,7 +544,7 @@ fn write_row<T: AsRef<[u8]>>(
             let text = out.as_ref().get(..len).expect("the length is in the output");
             assert!(
                 events(text).as_deref() == Ok(expected),
-                "{codec} writes {input} so that it reads back to its tree"
+                "{codec} writes {input} so that it reads back to its events"
             );
         },
     );
@@ -552,31 +552,31 @@ fn write_row<T: AsRef<[u8]>>(
 
 fn write(criterion: &mut Criterion) {
     let mut group = Group::new(criterion, "xml-write");
-    type Build = fn(usize) -> bodies::Node;
-    // Each body at 1 and 100 entries, and at the largest count that its service takes.
-    let kinds: [(&str, Build, usize); 3] = [
+    type Build = fn(usize) -> String;
+    // Each document at 1 and 100 entries, and at the largest count that its service takes, or at 1,000.
+    let kinds: [(&str, Build, usize); 5] = [
         ("complete", bodies::complete, 10_000),
         ("delete", bodies::delete, 1_000),
         ("blocks", bodies::blocks, 50_000),
+        ("atom", namespaces::atom, 1_000),
+        ("files", bodies::files, 1_000),
     ];
     for (kind, build, max) in kinds {
         for count in [1, 100, max] {
-            let (input, node) = (format!("{kind}-{count}"), build(count));
-            let mut canon = Canon::default();
-            node.emit(&mut canon);
-            let expected = canon.finish();
-            let mut out = vec![0; LIMITS.input_bytes_max as usize];
-            let len = bodies::rscodec(&node, &mut out).expect("rscodec writes each body");
+            let (input, doc) = (format!("{kind}-{count}"), build(count));
+            let items = events(doc.as_bytes()).expect("rscodec reads each document");
+            let mut out = vec![0; doc.len()];
+            let len = bodies::rscodec(&items, &mut out).expect("rscodec writes each document");
             group.throughput(bytes(len));
             let g = &mut group;
-            write_row(g, &input, &expected, "rscodec", Aligned::zeroed(len), |out| {
-                bodies::rscodec(&node, out).ok()
+            write_row(g, &input, &items, "rscodec", Aligned::zeroed(len), |out| {
+                bodies::rscodec(&items, out).ok()
             });
-            write_row(g, &input, &expected, "quick-xml", Vec::new(), |out| {
-                bodies::quick_xml(&node, out).ok()
+            write_row(g, &input, &items, "quick-xml", Vec::new(), |out| {
+                bodies::quick_xml(&items, out).ok()
             });
-            write_row(g, &input, &expected, "aws-smithy-xml", String::new(), |out| {
-                Some(bodies::smithy(&node, out))
+            write_row(g, &input, &items, "aws-smithy-xml", String::new(), |out| {
+                Some(bodies::smithy(&items, out))
             });
         }
     }

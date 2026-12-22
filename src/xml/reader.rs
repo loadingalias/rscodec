@@ -7,11 +7,12 @@ use dtd::Dtd;
 pub use dtd::ExternalId;
 
 use super::{
-    Error, ErrorKind, External, Limit, Limits, Mode, NAME_CHAR, NAME_START, Name, Slot, Text, Token, decoded,
+    Error, ErrorKind, External, Limit, Limits, Mode, NAME_CHAR, NAME_START, Name, Slot, Text, Token, XML_NAMESPACE,
+    XMLNS_NAMESPACE, decoded,
     encoding::Encoding,
     from, holds, is_name_start,
     kernel::{Class, Classify, Kernel, Masks},
-    name_len, name_rest, part, reference, space,
+    name_len, name_rest, part, reference, reserved, space,
 };
 
 // The namespace of a name, its link: none, that of the prefix `xml` or `xmlns`, or that of declaration `n` at
@@ -28,9 +29,6 @@ const LINK: u32 = !(PLAIN | DEFAULT);
 /// The attributes of a tag that stay in input order, which a scan of each earlier name checks for a repeated name. From
 /// the next one, the names stay sorted, and one binary search checks each name.
 const LINEAR: usize = 8;
-
-const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
-const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
 
 /// The colons of the last name that the reader read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -622,21 +620,12 @@ impl<'a, 's> Reader<'a, 's> {
         let (start, end) = (attribute.start as usize, attribute.end as usize);
         let plain = attribute.link & PLAIN != 0;
         let declared = name.as_bytes().get(6..).unwrap_or_default();
-        let uri = self.dtd.storage.text().as_bytes().get(start..end).unwrap_or_default();
-        // A plain URI compares as written. Another compares by its decoded characters.
-        let is = |reserved: &str| {
-            if plain {
-                uri == reserved.as_bytes()
-            } else {
-                Text::new(part(self.dtd.storage.text(), start, end), Mode::Value).is(reserved)
-            }
+        let uri = Text {
+            raw: part(self.dtd.storage.text(), start, end),
+            mode: Mode::Value,
+            plain,
         };
-        let refused = match declared {
-            b"xmlns" => true,
-            b"xml" => !is(XML_NAMESPACE),
-            _ => is(XML_NAMESPACE) || is(XMLNS_NAMESPACE) || !declared.is_empty() && uri.is_empty(),
-        };
-        if refused {
+        if reserved(declared, |reserved| uri.is(reserved)) {
             return Err(Error::new(ErrorKind::Binding, at));
         }
         if self.bindings == usize::from(self.limits.bindings_max) {

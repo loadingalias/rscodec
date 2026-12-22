@@ -1,6 +1,7 @@
-//! The request bodies of C402: S3 `CompleteMultipartUpload` and `DeleteObjects`, and Azure `Put Block List`.
-//! Each writer writes the same prepared tree. A read back of the output must give the events of the tree.
+//! The documents of the write cells: S3 `CompleteMultipartUpload` and `DeleteObjects`, Azure `Put Block List`, and a
+//! WebDAV listing. Each writer writes the events of one document. A read back of the output must give them again.
 
+use core::slice;
 use std::io;
 
 use aws_smithy_xml::encode::{ElWriter, XmlWriter};
@@ -8,149 +9,124 @@ use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use rscodec::xml;
 
 use super::{
-    Sink,
-    pages::{key, mix},
+    Item,
+    pages::{escaped, key, mix, times},
 };
 
 const S3_NAMESPACE: &str = "http://s3.amazonaws.com/doc/2006-03-01/";
 
-pub(crate) struct Node {
-    name: &'static str,
-    attributes: Vec<(&'static str, &'static str)>,
-    children: Vec<Child>,
-}
-
-enum Child {
-    Element(Node),
-    Text(String),
-}
-
-fn leaf(name: &'static str, text: String) -> Child {
-    Child::Element(Node {
-        name,
-        attributes: Vec::new(),
-        children: vec![Child::Text(text)],
-    })
-}
-
-fn parent(name: &'static str, children: Vec<Child>) -> Child {
-    Child::Element(Node {
-        name,
-        attributes: Vec::new(),
-        children,
-    })
-}
-
-/// `CompleteMultipartUpload` with `parts` parts. S3 takes at most 10,000.
-pub(crate) fn complete(parts: usize) -> Node {
-    let part = |number: usize| {
-        let etag = format!("\"{:016x}{:016x}\"", mix(number, 6), mix(number, 7));
-        parent("Part", vec![leaf("ETag", etag), leaf("PartNumber", number.to_string())])
+/// `CompleteMultipartUpload` with `count` parts. S3 takes at most 10,000.
+pub(crate) fn complete(count: usize) -> String {
+    let part = |number| {
+        let (high, low) = (mix(number, 6), mix(number, 7));
+        format!("<Part><ETag>\"{high:016x}{low:016x}\"</ETag><PartNumber>{number}</PartNumber></Part>")
     };
-    Node {
-        name: "CompleteMultipartUpload",
-        attributes: vec![("xmlns", S3_NAMESPACE)],
-        children: (1..=parts).map(part).collect(),
-    }
+    let parts: String = (1..=count).map(part).collect();
+    format!("<CompleteMultipartUpload xmlns=\"{S3_NAMESPACE}\">{parts}</CompleteMultipartUpload>")
 }
 
-/// `DeleteObjects` of `keys` keys in quiet mode. S3 takes at most 1,000.
-pub(crate) fn delete(keys: usize) -> Node {
-    let object = |index| parent("Object", vec![leaf("Key", key(index))]);
-    Node {
-        name: "Delete",
-        attributes: vec![("xmlns", S3_NAMESPACE)],
-        children: [leaf("Quiet", "true".to_owned())]
-            .into_iter()
-            .chain((0..keys).map(object))
-            .collect(),
-    }
+/// `DeleteObjects` of `count` keys in quiet mode. S3 takes at most 1,000.
+pub(crate) fn delete(count: usize) -> String {
+    let object = |index| format!("<Object><Key>{}</Key></Object>", escaped(&key(index)));
+    let objects: String = (0..count).map(object).collect();
+    format!("<Delete xmlns=\"{S3_NAMESPACE}\"><Quiet>true</Quiet>{objects}</Delete>")
 }
 
-/// `Put Block List` of `blocks` block IDs. Azure takes at most 50,000. Each ID is base64 text of one length.
-pub(crate) fn blocks(blocks: usize) -> Node {
-    let id = |index| leaf("Latest", format!("{:016X}{:016X}", mix(index, 8), mix(index, 9)));
-    Node {
-        name: "BlockList",
-        attributes: Vec::new(),
-        children: (0..blocks).map(id).collect(),
-    }
+/// `Put Block List` of `count` block IDs. Azure takes at most 50,000. Each ID is base64 text of one length.
+pub(crate) fn blocks(count: usize) -> String {
+    let block = |index| format!("<Latest>{:016X}{:016X}</Latest>", mix(index, 8), mix(index, 9));
+    let blocks: String = (0..count).map(block).collect();
+    format!("<BlockList>{blocks}</BlockList>")
 }
 
-impl Node {
-    /// Gives the events of the tree to `sink`.
-    pub(crate) fn emit(&self, sink: &mut impl Sink) {
-        sink.start(self.name);
-        for (name, value) in &self.attributes {
-            sink.attribute(name, value);
+/// The WebDAV `multistatus` of a folder with `count` files, in the form of Nextcloud. Each name has one of three
+/// prefixes, which the root declares.
+pub(crate) fn files(count: usize) -> String {
+    let file = |index| {
+        format!(
+            "<d:response><d:href>/remote.php/dav/files/user/{}</d:href><d:propstat><d:prop>\
+             <d:getlastmodified>{}</d:getlastmodified><d:getetag>\"{:016x}\"</d:getetag>\
+             <d:getcontentlength>{}</d:getcontentlength><oc:fileid>{}</oc:fileid>\
+             <oc:permissions>RGDNVW</oc:permissions><nc:has-preview>true</nc:has-preview></d:prop>\
+             <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>",
+            escaped(&key(index)),
+            times(index).1,
+            mix(index, 5),
+            mix(index, 4) % (1 << 30),
+            index + 1,
+        )
+    };
+    let files: String = (0..count).map(file).collect();
+    format!(
+        "<d:multistatus xmlns:d=\"DAV:\" xmlns:s=\"http://sabredav.org/ns\" xmlns:oc=\"http://owncloud.org/ns\" \
+         xmlns:nc=\"http://nextcloud.org/ns\">{files}</d:multistatus>"
+    )
+}
+
+pub(crate) fn rscodec(items: &[Item], out: &mut [u8]) -> Result<usize, xml::Error> {
+    xml::write(out, |doc| rscodec_content(doc, &mut items.iter()))
+}
+
+/// Writes the items to the end of the open element.
+fn rscodec_content(element: &mut xml::Writer<'_>, items: &mut slice::Iter<'_, Item>) -> Result<(), xml::Error> {
+    loop {
+        match items.next() {
+            Some(Item::Start(name, attributes)) => element.element(name, |element| {
+                for (name, value) in attributes {
+                    element.attribute(name, value)?;
+                }
+                rscodec_content(element, items)
+            })?,
+            Some(Item::Chars(text)) => element.text(text)?,
+            _ => return Ok(()),
         }
-        for child in &self.children {
-            match child {
-                Child::Element(node) => node.emit(sink),
-                Child::Text(text) => sink.chars(text),
-            }
-        }
-        sink.end(self.name);
     }
 }
 
-pub(crate) fn rscodec(node: &Node, out: &mut [u8]) -> Result<usize, xml::Error> {
-    xml::write(out, |doc| rscodec_node(doc, node))
-}
-
-fn rscodec_node(doc: &mut xml::Writer<'_>, node: &Node) -> Result<(), xml::Error> {
-    doc.element(node.name, |element| {
-        for (name, value) in &node.attributes {
-            element.attribute(name, value)?;
-        }
-        node.children.iter().try_for_each(|child| match child {
-            Child::Element(node) => rscodec_node(element, node),
-            Child::Text(text) => element.text(text),
-        })
-    })
-}
-
-pub(crate) fn quick_xml(node: &Node, out: &mut Vec<u8>) -> io::Result<usize> {
+pub(crate) fn quick_xml(items: &[Item], out: &mut Vec<u8>) -> io::Result<usize> {
     out.clear();
-    quick_xml_node(&mut quick_xml::Writer::new(&mut *out), node)?;
+    let mut writer = quick_xml::Writer::new(&mut *out);
+    let mut items = items.iter().peekable();
+    while let Some(item) = items.next() {
+        writer.write_event(match item {
+            Item::Start(name, attributes) => {
+                let attributes = attributes.iter().map(|(name, value)| (name.as_str(), value.as_str()));
+                let start = BytesStart::new(name).with_attributes(attributes);
+                let empty = items.next_if(|next| matches!(next, Item::End(_))).is_some();
+                if empty {
+                    Event::Empty(start)
+                } else {
+                    Event::Start(start)
+                }
+            }
+            Item::Chars(text) => Event::Text(BytesText::new(text)),
+            Item::End(name) => Event::End(BytesEnd::new(name)),
+            Item::Comment(_) | Item::Instruction(..) => continue,
+        })?;
+    }
     Ok(out.len())
 }
 
-fn quick_xml_node(writer: &mut quick_xml::Writer<&mut Vec<u8>>, node: &Node) -> io::Result<()> {
-    let mut start = BytesStart::new(node.name);
-    for &attribute in &node.attributes {
-        start.push_attribute(attribute);
-    }
-    if node.children.is_empty() {
-        return writer.write_event(Event::Empty(start));
-    }
-    writer.write_event(Event::Start(start))?;
-    for child in &node.children {
-        match child {
-            Child::Element(node) => quick_xml_node(writer, node)?,
-            Child::Text(text) => writer.write_event(Event::Text(BytesText::new(text)))?,
-        }
-    }
-    writer.write_event(Event::End(BytesEnd::new(node.name)))
-}
-
 /// Writes with the writer of aws-smithy-xml, as the code of the AWS SDK for Rust does. It writes into a `String`.
-pub(crate) fn smithy(node: &Node, out: &mut String) -> usize {
+pub(crate) fn smithy(items: &[Item], out: &mut String) -> usize {
     out.clear();
-    smithy_node(XmlWriter::new(out).start_el(node.name), node);
+    let (mut writer, mut items) = (XmlWriter::new(out), items.iter());
+    if let Some(Item::Start(name, attributes)) = items.next() {
+        smithy_element(writer.start_el(name), attributes, &mut items);
+    }
     out.len()
 }
 
-fn smithy_node(mut element: ElWriter<'_, '_>, node: &Node) {
-    for (name, value) in &node.attributes {
+fn smithy_element(mut element: ElWriter<'_, '_>, attributes: &[(String, String)], items: &mut slice::Iter<'_, Item>) {
+    for (name, value) in attributes {
         element.write_attribute(name, value);
     }
     let mut scope = element.finish();
-    for child in &node.children {
-        match child {
-            Child::Element(node) => smithy_node(scope.start_el(node.name), node),
-            Child::Text(text) => scope.data(text),
+    loop {
+        match items.next() {
+            Some(Item::Start(name, attributes)) => smithy_element(scope.start_el(name), attributes, items),
+            Some(Item::Chars(text)) => scope.data(text),
+            _ => return scope.finish(),
         }
     }
-    scope.finish();
 }

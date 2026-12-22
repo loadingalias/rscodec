@@ -148,19 +148,20 @@ fn scan<const VALUE: bool>(block: &[u8; 16]) -> u64 {
     u64::from(_mm_movemask_epi8(found).cast_unsigned())
 }
 
-/// Whether each byte of the words `low` and `high` is an ASCII `NameChar` other than the colon.
+/// Whether each byte of `block` is an ASCII `NameChar` other than the colon.
 #[inline(always)]
 #[expect(unsafe_code, reason = "each x86_64 CPU has SSE2, the feature of `name_scan`")]
-pub(super) fn name_chars(low: u64, high: u64) -> bool {
+pub(super) fn name_chars(block: &[u8; 16]) -> bool {
     // SAFETY: as above.
-    unsafe { name_scan(_mm_set_epi64x(high.cast_signed(), low.cast_signed())) }
+    unsafe { name_scan(block) }
 }
 
 #[inline(always)]
 /// # Safety
 /// The CPU must support SSE2.
 #[target_feature(enable = "sse2")]
-fn name_scan(bytes: __m128i) -> bool {
+fn name_scan(block: &[u8; 16]) -> bool {
+    let bytes = load16::<0, 16>(block);
     // SSE2 has no byte shuffle, so each range of `NameChar` is two unsigned comparisons.
     let set = |byte: u8| _mm_set1_epi8(byte.cast_signed());
     let within = |bytes: __m128i, first: u8, last: u8| {

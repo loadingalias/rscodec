@@ -110,7 +110,7 @@ Base64 and hex benchmarks require a host that can run `with_dit`. Fetch the thre
 | `brotli-encode-rotation`, `brotli-session-encode-rotation` | Encode the chunks in turn at quality 4, 5, or 6 and window 22. Each row prints the sum of its stream sizes. |
 | `xml-read` | Read one document. rscodec and quick-xml give each token and decode each text and attribute value. roxmltree builds its tree. |
 | `xml-typed` | Read the fields of each object of one S3 or Azure list page into the same page type. |
-| `xml-write` | Write one request body from a prepared tree. |
+| `xml-write` | Write one document from its events. |
 
 Base64 and hex rows share 64-byte-aligned buffers. Base64 and hex output must match the reference bytes.
 Brotli timings align compressed inputs, output buffers, and the rscodec history and prefix table buffers to 64 bytes.
@@ -4873,13 +4873,14 @@ The rivals are quick-xml 0.42.0, roxmltree 0.21.3, and aws-smithy-xml 0.64.3. No
 | --- | ---: | ---: | --- |
 | Token visit and tree read | 24 | 66 | Each row gives the events of rscodec: the names, the decoded text, and the decoded attribute values. |
 | Typed read | 6 | 24 | Each reader gives the page of the generator: the key, time, ETag, size, and class of each object, and the next marker. |
-| Write | 9 | 27 | Each writer starts with the same tree. rscodec reads each output back to the events of the tree. |
+| Write | 15 | 45 | Each writer writes the same events. rscodec reads each output back to them. |
 | Namespace visit and tree read | 6 | 18 | Each row gives the events of rscodec, with each element and attribute name as its namespace URI and local name. |
 | Namespace typed read | 3 | 9 | Each reader gives the page of the generator, and takes each element by its namespace URI and local name. |
 
 The list pages have the form that the services write. An S3 `ListObjectsV2` page holds 1, 100, or 1,000 objects. An Azure `List Blobs` page holds 1, 100, or 5,000 blobs.
 One key in 16 holds `&`, and one key in 64 is not ASCII. Each S3 ETag is in `&quot;`. So each reader decodes part of the text.
 The request bodies are S3 `CompleteMultipartUpload` with 1, 100, and 10,000 parts, S3 `DeleteObjects` with 1, 100, and 1,000 keys, and Azure `Put Block List` with 1, 100, and 50,000 blocks.
+The write cells with namespaces are the Atom feeds below and WebDAV listings of 1, 100, and 1,000 files ([generator](xml/bodies.rs)). Each name of a listing has one of three prefixes.
 The namespace cells read the three S3 pages, whose elements are in a default namespace, and Atom feeds of 1, 100, and 1,000 entries ([generator](xml/namespaces.rs)).
 Each entry has a link whose attribute `thr:count` comes before its declaration, a `media:thumbnail`, and XHTML content that declares another default namespace.
 One entry in eight declares `dc`. The namespace typed read takes the three S3 pages.

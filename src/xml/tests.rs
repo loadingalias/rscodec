@@ -246,10 +246,10 @@ fn the_writer_escapes_each_byte_at_each_position_as_the_portable_writer_does() {
     }
 }
 
-/// The name check of the writer gives the outcome of the `Name` production for each byte at each position of
-/// names of each length to 40, in blocks of 16 and in the last block.
+/// The name check of the writer gives the outcome of the `QName` production for each byte at each position of
+/// names of each length to 40, in blocks of 16 and in the last block. A prefix has no declaration here.
 #[test]
-fn the_writer_checks_each_name_as_the_name_production_does() {
+fn the_writer_checks_each_name_as_the_qname_production_does() {
     let chars = (0..128_u8)
         .map(char::from)
         .chain(['é', '·', '×', '\u{300}', '\u{203f}', '\u{37e}']);
@@ -258,13 +258,13 @@ fn the_writer_checks_each_name_as_the_name_production_does() {
         for len in 1..=40 {
             for at in 0..len {
                 let name: String = (0..len).map(|index| if index == at { c } else { 'a' }).collect();
-                let mut each = name.chars();
-                let valid = each.next().is_some_and(super::is_name_start) && each.all(super::is_name_char);
+                let valid =
+                    |part: &str| part.starts_with(super::is_name_start) && part.chars().all(super::is_name_char);
                 let written = super::write(&mut out, |doc| doc.element(&name, |_| Ok(())));
-                let expected = if valid {
-                    Ok(name.len() + 3)
-                } else {
-                    Err((super::ErrorKind::Name, 0))
+                let expected = match name.split_once(':') {
+                    None if valid(&name) => Ok(name.len() + 3),
+                    Some((prefix, local)) if valid(prefix) && valid(local) => Err((super::ErrorKind::Prefix, 0)),
+                    _ => Err((super::ErrorKind::Name, 0)),
                 };
                 assert_eq!(
                     written.map_err(|error| (error.kind(), error.offset())),

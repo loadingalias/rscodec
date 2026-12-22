@@ -80,7 +80,7 @@ impl Expanded for Canon {
 
 /// An Atom feed of `count` entries. Each entry has a link whose attribute `thr:count` comes before its declaration, a
 /// `media:thumbnail`, and XHTML content that rebinds the default namespace. One entry in eight declares `dc`.
-fn atom(count: usize) -> String {
+pub(crate) fn atom(count: usize) -> String {
     let mut doc = format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<feed xmlns=\"{ATOM}\" xmlns:media=\"{MEDIA}\" xml:lang=\"en\">\
          <title>Example feed</title><id>urn:uuid:60a76c80-d399-11d9-b93c-0003939e0af6</id>\

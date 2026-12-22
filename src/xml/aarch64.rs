@@ -108,13 +108,13 @@ fn scan<const VALUE: bool>(block: &[u8; 16]) -> u64 {
     vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(vreinterpretq_u16_u8(found))))
 }
 
-/// Whether each byte of the words `low` and `high` is an ASCII `NameChar` other than the colon.
+/// Whether each byte of `block` is an ASCII `NameChar` other than the colon.
 #[cfg(target_feature = "neon")]
 #[inline(always)]
 #[expect(unsafe_code, reason = "the build has Neon, the feature of `name_scan`")]
-pub(super) fn name_chars(low: u64, high: u64) -> bool {
+pub(super) fn name_chars(block: &[u8; 16]) -> bool {
     // SAFETY: as above.
-    unsafe { name_scan(vreinterpretq_u8_u64(vcombine_u64(vcreate_u64(low), vcreate_u64(high)))) }
+    unsafe { name_scan(block) }
 }
 
 #[cfg(target_feature = "neon")]
@@ -122,7 +122,8 @@ pub(super) fn name_chars(low: u64, high: u64) -> bool {
 /// # Safety
 /// The CPU must support Neon.
 #[target_feature(enable = "neon")]
-fn name_scan(bytes: uint8x16_t) -> bool {
+fn name_scan(block: &[u8; 16]) -> bool {
+    let bytes = load16::<0, 16>(block);
     let low = vqtbl1q_u8(load16::<0, 16>(&NAME_LOW), vandq_u8(bytes, vdupq_n_u8(0x0f)));
     let high = vqtbl1q_u8(load16::<0, 16>(&NAME_HIGH), vshrq_n_u8::<4>(bytes));
     vminvq_u8(vtstq_u8(low, high)) == 0xff

@@ -1079,14 +1079,128 @@ fn the_writer_refuses_each_document_that_a_reader_would_refuse() {
     );
     assert_eq!(refuse(|doc| doc.text("t")), Err((ErrorKind::Type, 0)));
     assert_eq!(refuse(|_| Ok(())), Err((ErrorKind::Type, 0)));
-    // A failed child restores the length, so the parent closes as an empty element.
+    // A failed call leaves the element as it was, so it closes as an empty element.
     let len = xml::write(&mut out, |doc| {
-        doc.element("a", |a| a.element("b", |b| b.text("\u{1}")).or(Ok(())))
+        doc.element("a", |a| {
+            a.attribute("b", "1\u{1}").or(Ok(()))?;
+            a.text("t\u{1}").or(Ok(()))?;
+            a.element("b", |b| b.text("\u{1}")).or(Ok(()))
+        })
     });
     assert_eq!(len.map(|len| &out[..len]), Ok(&b"<a/>"[..]));
 }
 
-/// The elements, attributes, and text of a document, with adjacent text joined.
+/// The writer gives the text of each small document that the reader reads. It refuses each other one with the kind of
+/// the reader, at the byte before the name at which the reader refuses.
+#[test]
+fn the_writer_takes_the_namespaces_that_the_reader_takes() {
+    type Tag<'a> = (&'a str, Vec<(&'a str, &'a str)>);
+    /// Each name with none, with each one, and with each two of the attributes, written as `name=value`.
+    fn tags<'a>(names: &'a str, attributes: &'a str) -> Vec<Tag<'a>> {
+        let one = || attributes.split(' ').filter_map(|attribute| attribute.split_once('='));
+        let two = one().flat_map(|a| one().map(move |b| vec![a, b]));
+        let lists: Vec<_> = [vec![]].into_iter().chain(one().map(|a| vec![a])).chain(two).collect();
+        let tags = names
+            .split(' ')
+            .flat_map(|name| lists.iter().map(move |list| (name, list.clone())));
+        tags.collect()
+    }
+    fn write(
+        doc: &mut xml::Writer<'_>,
+        (name, attributes): &Tag<'_>,
+        content: impl FnOnce(&mut xml::Writer<'_>) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        doc.element(name, |tag| {
+            attributes
+                .iter()
+                .try_for_each(|(name, value)| tag.attribute(name, value))?;
+            content(tag)
+        })
+    }
+    let (mut out, mut taken) = ([0; 512], 0);
+    let mut compare = |root: &Tag<'_>, first: &Tag<'_>, second: &Tag<'_>, nested: bool| {
+        let [open, one, two] = [root, first, second].map(|(name, attributes)| {
+            let attributes = attributes.iter().map(|(name, value)| format!(" {name}=\"{value}\""));
+            format!("<{name}{}", attributes.collect::<String>())
+        });
+        let text = if nested {
+            format!("{open}>{one}>{two}/></{}></{}>", first.0, root.0)
+        } else {
+            format!("{open}>{one}/>{two}/></{}>", root.0)
+        };
+        let read = xml::visit(
+            text.as_bytes(),
+            &LIMITS,
+            &mut [Slot::EMPTY; 32],
+            &mut [],
+            None,
+            |_, _| Ok(()),
+        );
+        let written = xml::write(&mut out, |doc| {
+            write(doc, root, |root| {
+                if nested {
+                    return write(root, first, |first| write(first, second, |_| Ok(())));
+                }
+                write(root, first, |_| Ok(()))?;
+                write(root, second, |_| Ok(()))
+            })
+        });
+        assert_eq!(
+            written
+                .map(|len| &out[..len])
+                .map_err(|error| (error.kind(), error.offset() + 1)),
+            read.map(|()| text.as_bytes())
+                .map_err(|error| (error.kind(), error.offset())),
+            "{text}"
+        );
+        taken += usize::from(read.is_ok());
+    };
+    // Each constraint on one tag, between a parent that declares `p` and an element that uses it.
+    let constraints = "xmlns=u xmlns= xmlns:p=u xmlns:p=v xmlns:p= xmlns:q=u xmlns:xml=u xmlns:xmlns=u p:x=1 q:x=1 x=1 \
+                       xml:x=1 p:y=1 xmlns=http://www.w3.org/XML/1998/namespace xmlns:q=http://www.w3.org/2000/xmlns/ \
+                       xmlns:p=http://www.w3.org/XML/1998/namespace xmlns:xml=http://www.w3.org/XML/1998/namespace";
+    for tag in tags("a p:a q:a xml:a xmlns:a", constraints) {
+        compare(&("r", vec![("xmlns:p", "u")]), &tag, &("p:e", vec![]), true);
+    }
+    // Each scope of two prefixes with one URI, over nested elements and siblings.
+    let scopes = tags("a p:a q:a", "xmlns:p=u xmlns:q=u p:x=1 q:x=1");
+    for root in scopes.iter().filter(|tag| tag.1.len() < 2) {
+        for first in &scopes {
+            for second in &scopes {
+                compare(root, first, second, true);
+                compare(root, first, second, false);
+            }
+        }
+    }
+    assert_eq!(taken, 10_204, "the documents that both take");
+}
+
+/// A tag with more attributes than the writer has classes, and longer than its offsets reach.
+#[test]
+fn a_tag_of_any_size_refuses_each_repeated_name_and_binds_each_prefix() {
+    let prefixes: Vec<String> = (0..200).map(|n| format!("p{n}")).collect();
+    let (long, mut out) = ("v".repeat(1 << 16), vec![0; 1 << 17]);
+    let written = xml::write(&mut out, |doc| {
+        doc.element("r", |tag| {
+            for (at, prefix) in prefixes.iter().enumerate() {
+                if at == 100 {
+                    tag.attribute("long", &long)?;
+                }
+                tag.attribute(&format!("xmlns:{prefix}"), "u")?;
+            }
+            for prefix in &prefixes {
+                let repeated = tag.attribute(&format!("xmlns:{prefix}"), "u");
+                assert_eq!(repeated.map_err(|error| error.kind()), Err(ErrorKind::Duplicate));
+            }
+            prefixes
+                .iter()
+                .try_for_each(|prefix| tag.element(&format!("{prefix}:e"), |_| Ok(())))
+        })
+    });
+    assert!(written.is_ok_and(|len| len > 1 << 16), "{written:?}");
+}
+
+/// The elements and attributes of a document with their namespaces, and its text, with adjacent text joined.
 #[cfg(not(target_family = "wasm"))]
 fn content(input: &[u8]) -> Result<Vec<String>, Error> {
     let mut out: Vec<String> = Vec::new();
@@ -1099,8 +1213,10 @@ fn content(input: &[u8]) -> Result<Vec<String>, Error> {
         None,
         |_, token| {
             match token {
-                Token::Start(name) | Token::End(name) => out.push(format!("<{}", name.as_str())),
-                Token::Attribute(name, value) => out.push(format!("{}={}", name.as_str(), value.decode(&mut buf)?)),
+                Token::Start(name) | Token::End(name) => out.push(format!("<{}", named(name, &mut buf)?)),
+                Token::Attribute(name, value) => {
+                    out.push(format!("{}={}", named(name, &mut buf)?, value.decode(&mut buf)?));
+                }
                 Token::Text(text) | Token::Cdata(text) => match out.last_mut() {
                     Some(last) if last.starts_with('"') => last.push_str(text.decode(&mut buf)?),
                     _ => out.push(format!("\"{}", text.decode(&mut buf)?)),

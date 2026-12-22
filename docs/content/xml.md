@@ -8,7 +8,7 @@ The examples use `main` for namespaces, document type definitions (DTDs), and ex
 rscodec = { git = "https://github.com/loadingalias/rscodec", branch = "main", features = ["xml"] }
 ```
 
-[Read](#read-a-document) · [External entities](#read-external-entities) · [Write](#write-a-document) · [Limits](#set-the-limits) · [Errors](#errors) · [Platform support](support.md#xml-reader-and-writer)
+[Read](#read-a-document) · [External entities](#read-external-entities) · [Write](#write-a-document) · [Write namespaces](#write-namespaces) · [Limits](#set-the-limits) · [Errors](#errors) · [Platform support](support.md#xml-reader-and-writer)
 
 ## Migrate From 0.2.2
 
@@ -16,6 +16,7 @@ rscodec = { git = "https://github.com/loadingalias/rscodec", branch = "main", fe
 2. Use `name.is(uri, local)` to match a token by namespace. Use `name.as_str()` for the original spelling.
 3. Remove checks for `ErrorKind::Doctype`. Zero expansion limits reject entity expansion and defaults. They still allow a DOCTYPE.
 4. Pass `None` for `external`, the new argument of `visit` and `read` before the closure. The reader then reads no external data.
+5. Declare each prefix that you write. The writer now refuses an undeclared one. [Write namespaces](#write-namespaces)
 
 ## Read a Document
 
@@ -239,12 +240,44 @@ fn main() -> Result<(), xml::Error> {
 ```
 
 The writer escapes `<`, `&`, `>`, and carriage return. In attributes it also escapes `"`, tab, and line feed.
-It checks XML names and characters. Declare each prefix yourself. The writer does not check namespace bindings.
-Each element reserves room for its end tag. If the element fails, the writer restores the previous length.
+It checks names, characters, and [namespaces](#write-namespaces). Each element reserves room for its end tag.
+A failed call leaves the element as it was before the call. So your closure can handle a refused value and continue.
+
+### Write Namespaces
+
+Declare a namespace with an attribute: `xmlns:p` for the prefix `p`, or `xmlns` for the default namespace.
+A declaration applies to its element and to the content of that element. It can follow the names that it binds.
+
+```rust
+use rscodec::xml::{self, ErrorKind};
+
+fn main() -> Result<(), xml::Error> {
+    let mut out = [0; 256];
+    let len = xml::write(&mut out, |doc| {
+        doc.element("Grantee", |grantee| {
+            grantee.attribute("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance")?;
+            grantee.attribute("xsi:type", "CanonicalUser")?;
+            grantee.element("ID", |id| id.text("79a59df900b949e5"))
+        })
+    })?;
+    assert!(out[..len].ends_with(b" xsi:type=\"CanonicalUser\"><ID>79a59df900b949e5</ID></Grantee>"));
+
+    let error = xml::write(&mut out, |doc| doc.element("d:multistatus", |_| Ok(()))).unwrap_err();
+    assert_eq!((error.kind(), error.offset()), (ErrorKind::Prefix, 0));
+    Ok(())
+}
+```
+
+The writer applies the [rules of the reader](#resolve-namespaces). It needs no scratch, and it does not limit the declarations.
+
+- An undeclared prefix gives `Prefix` at the end of its start tag: at the next `text`, `u64`, or `element`, or when the element ends.
+- Two attributes with one namespace URI and local name give `Duplicate`, also with different prefixes.
+- A declaration that breaks a rule gives `Binding`.
 
 ## Errors
 
 Use `error.kind()` and `error.offset()`. Reader offsets count original input bytes, including after conversion.
+Writer offsets count the output bytes before the refused name, character, or write.
 Invalid UTF-8 takes precedence over syntax at the same byte.
 
 | Kind | Cause or recovery |
@@ -272,4 +305,5 @@ A callback gives the files of the suite, and 239 cases ask it for external data.
 The test excludes 270 XML 1.1 cases, 9 for a reader without namespaces, 309 for earlier editions, and 33 optional errors.
 
 The tests compare 71,578 encoded inputs with their UTF-8 sources and check all 24 single-byte mappings.
-The writer round-trips 1,823 documents with the same elements, attributes, and text.
+The writer round-trips 1,823 documents with the same elements, attributes, namespaces, and text.
+Over 120,605 small documents, it refuses the namespaces that the reader refuses, with the same kind at the same name.

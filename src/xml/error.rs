@@ -16,10 +16,9 @@ pub enum ErrorKind {
     /// outside the `Char` production of XML 1.0: a control character other than tab, line feed, and
     /// carriage return, or U+FFFE or U+FFFF.
     Character,
-    /// No name of XML 1.0 starts at the offset, or the writer has a name that is not a name of XML 1.0. The reader:
-    /// also a colon at the offset that Namespaces in XML 1.0 refuses. Such a colon is the first or the last character
-    /// of a name, a second colon, a colon before a character that cannot start a name, or a colon in an instruction
-    /// target.
+    /// No name of XML 1.0 starts at the offset, or Namespaces in XML 1.0 refuses the colon at the offset. Such a colon is
+    /// the first or the last character of a name, a second colon, a colon before a character that cannot start a name,
+    /// or a colon in an instruction target. The writer gives the offset of the whole name.
     Name,
     /// The end tag at the offset does not name the open element.
     EndTag,
@@ -107,7 +106,8 @@ impl Error {
         self.kind
     }
 
-    /// The byte offset in the input or output. For [`ErrorKind::Output`], the required buffer length.
+    /// The byte offset in the input. For the writer, the output bytes before the refused name, character, or write.
+    /// For [`ErrorKind::Output`], the required buffer length.
     #[must_use]
     pub const fn offset(&self) -> usize {
         self.offset
