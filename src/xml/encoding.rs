@@ -52,9 +52,10 @@ impl Encoding {
         }
     }
 
-    /// The bytes of the input for each UTF-16 unit of the converted text.
+    /// The bytes of the input for each UTF-16 unit of the converted text, or 0 for UTF-8, which needs no conversion.
     pub(super) const fn unit_bytes(self) -> usize {
         match self {
+            Self::Utf8 => 0,
             Self::Single(_) => 1,
             _ => 2,
         }
@@ -67,49 +68,74 @@ impl Encoding {
     ///
     /// [`ErrorKind::Buffer`] at the first character that `buf` cannot hold.
     pub(super) fn convert<'a>(self, input: &[u8], buf: &mut &'a mut [u8]) -> Result<(&'a str, ErrorKind), Error> {
+        // Each offset of the reader fits in a `u32`.
+        let capacity = buf.len().min(u32::MAX as usize);
+        let (len, read, bad) = self.fill(input, &mut buf[..capacity]);
+        if bad == ErrorKind::Buffer {
+            return Err(Error::new(bad, read));
+        }
+        let (text, remaining) = core::mem::take(buf).split_at_mut(len);
+        *buf = remaining;
+        Ok((core::str::from_utf8(text).unwrap_or_default(), bad))
+    }
+
+    /// Writes the characters of `input` to `out` in UTF-8. Gives the bytes that it wrote, the bytes that it read, and
+    /// why it stopped: [`ErrorKind::End`], [`ErrorKind::Buffer`] at a character that `out` cannot hold, or
+    /// [`ErrorKind::Unmapped`] at bytes that have no character, which the end of `input` can also cause. It copies
+    /// UTF-8 with no check, and stops only before a character that `input` cuts.
+    pub(super) fn fill(self, input: &[u8], out: &mut [u8]) -> (usize, usize, ErrorKind) {
         let (units, odd) = input.as_chunks::<2>();
         let unit = |&pair: &[u8; 2]| match self {
             Self::Utf16Be => u16::from_be_bytes(pair),
             _ => u16::from_le_bytes(pair),
         };
         match self {
-            Self::Single(_) => copy(input.iter().map(|&byte| self.char(byte)), 1, buf),
+            Self::Utf8 => {
+                let room = input.len().min(out.len());
+                // The first byte of a character of n bytes has n leading ones, or none in ASCII.
+                let bytes = input[..room].iter().rev().take(3).position(|&byte| byte & 0xc0 != 0x80);
+                let cut = bytes
+                    .map(|after| after + 1)
+                    .filter(|&bytes| input[room - bytes].leading_ones() as usize > bytes);
+                let len = room - cut.unwrap_or(0);
+                out[..len].copy_from_slice(&input[..len]);
+                let stop = if len == input.len() {
+                    ErrorKind::End
+                } else if room < input.len() {
+                    ErrorKind::Buffer
+                } else {
+                    ErrorKind::Unmapped
+                };
+                (len, len, stop)
+            }
+            Self::Single(_) => copy(input.iter().map(|&byte| self.char(byte)), 1, out),
             // An odd last byte has no character.
             _ => copy(
                 char::decode_utf16(units.iter().map(unit))
                     .map(Result::ok)
                     .chain(odd.first().map(|_| None)),
                 2,
-                buf,
+                out,
             ),
         }
     }
 }
 
-/// Writes `chars` to `buf` in UTF-8 up to the first `None`: the text, and `Unmapped` at a `None` or `End`.
-/// Each UTF-16 unit of a character has `unit_bytes` bytes in the input.
-fn copy<'a>(
-    chars: impl Iterator<Item = Option<char>>,
-    unit_bytes: usize,
-    buf: &mut &'a mut [u8],
-) -> Result<(&'a str, ErrorKind), Error> {
-    // Each offset of the reader fits in a `u32`.
-    let capacity = buf.len().min(u32::MAX as usize);
-    let (mut len, mut at, mut bad) = (0, 0, ErrorKind::End);
+/// Writes `chars` to `out` in UTF-8 up to the first `None`, with the result of [`Encoding::fill`]. Each UTF-16 unit of
+/// a character has `unit_bytes` bytes in the input.
+fn copy(chars: impl Iterator<Item = Option<char>>, unit_bytes: usize, out: &mut [u8]) -> (usize, usize, ErrorKind) {
+    let (mut len, mut read) = (0, 0);
     for c in chars {
         let Some(c) = c else {
-            bad = ErrorKind::Unmapped;
-            break;
+            return (len, read, ErrorKind::Unmapped);
         };
-        let out = buf[..capacity]
-            .get_mut(len..len + c.len_utf8())
-            .ok_or_else(|| Error::new(ErrorKind::Buffer, at))?;
-        len += c.encode_utf8(out).len();
-        at += unit_bytes * c.len_utf16();
+        let Some(free) = out.get_mut(len..len + c.len_utf8()) else {
+            return (len, read, ErrorKind::Buffer);
+        };
+        len += c.encode_utf8(free).len();
+        read += unit_bytes * c.len_utf16();
     }
-    let (text, remaining) = core::mem::take(buf).split_at_mut(len);
-    *buf = remaining;
-    Ok((core::str::from_utf8(text).unwrap_or_default(), bad))
+    (len, read, ErrorKind::End)
 }
 
 /// The table of a single-byte encoding: each byte below `first` from 0x80 is the control character of its value,

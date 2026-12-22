@@ -3,7 +3,7 @@
 
 #![cfg(feature = "xml")]
 
-use rscodec::xml::{self, Error, ErrorKind, ExternalId, Limit, Limits, Name, Slot, Token};
+use rscodec::xml::{self, Error, ErrorKind, ExternalId, Limit, Limits, Name, Session, Slot, Token};
 
 const LIMITS: Limits = Limits {
     input_bytes_max: 1 << 20,
@@ -1915,4 +1915,352 @@ fn an_external_entity_in_each_encoding_gives_its_text_with_one_line_feed_for_eac
     };
     assert_eq!(visit(doc.len() + 9), Err(Error::new(ErrorKind::Buffer, at)));
     assert_eq!(visit(doc.len() + 10), Ok(()));
+}
+
+/// Reads `pieces` with a session, then ends the document. Gives the count of the tokens, the count of those that equal
+/// `tokens`, and the outcome. The buffer starts empty. A refusal for room gives it `more` bytes, or the length that the
+/// refusal asks for.
+fn in_pieces<'p>(
+    limits: &Limits,
+    scratch: &mut [Slot],
+    more: Option<usize>,
+    pieces: impl Iterator<Item = &'p [u8]>,
+    mut external: Option<&mut xml::External<'_>>,
+    tokens: &[(usize, Token<'_>)],
+) -> (usize, usize, Result<(), Error>) {
+    let mut session = Session::new(limits, scratch, Vec::new());
+    let (mut given, mut equal, mut len) = (0, 0, 0);
+    for piece in pieces.map(Some).chain([None]) {
+        let mut rest = piece.unwrap_or_default();
+        loop {
+            let result = if piece.is_some() {
+                session.visit(&mut rest, external.as_deref_mut(), |at, token| {
+                    equal += usize::from(tokens.get(given) == Some(&(at, token)));
+                    given += 1;
+                    Ok(())
+                })
+            } else {
+                session.finish(external.as_deref_mut())
+            };
+            match result {
+                Err(error) if error.kind() == ErrorKind::Token => {
+                    len = more.map_or_else(|| error.offset(), |more| len + more);
+                    session.grow(vec![0xa5; len]);
+                }
+                Err(error) => return (given, equal, Err(error)),
+                Ok(()) => break,
+            }
+        }
+        assert!(rest.is_empty(), "a session reads each piece to its end");
+    }
+    (given, equal, Ok(()))
+}
+
+/// Compares sessions over `input` with one call: in short pieces, and for some `more` also with a cut at each byte and
+/// with a buffer that grows by `more` bytes at each refusal. Gives the outcome of the call.
+fn same_in_pieces<'s>(
+    name: &str,
+    input: &[u8],
+    limits: &Limits,
+    more: Option<usize>,
+    mut external: impl FnMut(ExternalId<'_>) -> Option<&'s [u8]>,
+) -> Result<(), Error> {
+    let (mut scratch, mut again) = ([Slot::EMPTY; 256], [Slot::EMPTY; 256]);
+    let mut storage = vec![0; input.len() * 7 + (1 << 20)];
+    let mut tokens = Vec::new();
+    let outcome = {
+        let external: &mut xml::External<'_> = &mut |id| external(id);
+        xml::visit(
+            input,
+            limits,
+            &mut scratch,
+            &mut storage,
+            Some(external),
+            |at, token| {
+                tokens.push((at, token));
+                Ok(())
+            },
+        )
+    };
+    let mut same = |first: usize, size: usize, more: Option<usize>| {
+        let (head, rest) = input.split_at(first);
+        let pieces = core::iter::once(head).chain(rest.chunks(size));
+        let external: &mut xml::External<'_> = &mut |id| external(id);
+        assert_eq!(
+            in_pieces(limits, &mut again, more, pieces, Some(external), &tokens),
+            (tokens.len(), tokens.len(), outcome),
+            "{name} in a piece of {first} and pieces of {size} bytes, with {more:?} more: {}",
+            input.escape_ascii()
+        );
+    };
+    for size in [1, 63, 64, 65] {
+        same(0, size, None);
+    }
+    if more.is_some() {
+        for size in [1, 3, 64, usize::MAX] {
+            same(0, size, more);
+        }
+        for at in 0..=input.len() {
+            same(at, usize::MAX, None);
+        }
+    }
+    outcome
+}
+
+/// Each form of a token in content, in a tag, and in a DTD, with characters of each length in UTF-8. The external
+/// entities are those of [`each_split_of_a_document_gives_the_tokens_and_the_refusal_of_one_call`].
+const ACCEPTED: [&str; 6] = [
+    "<!--a-b--><?p q?x?>\r\n<r xmlns='urn:d' xmlns:\u{e9}=\"urn:p\">t&amp;u;\u{20ac}\r\n<\u{e9}:a b='>\"' \u{e9}:c=\"&#x20AC;'\t\"/><b xmlns=''><c\n/>]] ></b><\u{e9}:d ><![CDATA[]] >\u{1f600}<&]]]></\u{e9}:d ></r\t><!--\u{1f600}--> <?e?>\n",
+    "<!DOCTYPE r [<!--]>\"--><?p ]>'?><!ENTITY e \"x<b c='&#38;d;'>\r\n&d;</b>\"><!ENTITY d '\u{e9}'><!ELEMENT r (a|b)*><!ATTLIST r xmlns:q CDATA 'urn:&d;' k NMTOKENS ' 1  2 '><!NOTATION n SYSTEM ']>'>]>\n<r q:z='&d;&lt;'>1&e;2<q:s a=' &d;\t'/>&e;</r>",
+    "<?xml version='1.0' standalone='no'?><!DOCTYPE r SYSTEM 's' [<!ENTITY % l SYSTEM 'l'>%l;]><r><a/>&x;<a b='&i;'/>&x;]]</r>",
+    "<!DOCTYPE r [<!ENTITY e '<e/>'>]><r xmlns:p='u'>&e;<a xmlns:p='&#38;' p:b='c'><p:c/></a><p:d/></r>",
+    // The first byte of a document in UTF-16 can be that of a tag too.
+    "<\u{1f600}/>",
+    "\u{feff}<a>\u{feff}</a>",
+];
+
+/// Each kind of refusal at a place that a cut can change.
+const REFUSED: [&[u8]; 22] = [
+    b"<a><b></a>",
+    b"<a b='1' b='2'/>",
+    b"<a b='<'/>",
+    b"<a b='1'c='2'/>",
+    b"<p:a xmlns:q='u'/>",
+    b"<a>]]></a>",
+    b"<a>x&b;</a>",
+    b"<a>&#0;</a>",
+    b"<a>x\x01</a>",
+    b"<a>x\xff</a>",
+    b"<a>x\xe2\x82</a>",
+    b"<a/>x",
+    b"<a/><b/>",
+    b"<!-- -- --><a/>",
+    b"<?xml version='1.0' encoding='Shift_JIS'?><a/>",
+    b"<?xml version='1.0' encoding='US-ASCII'?><a>\xe9</a>",
+    b"<!DOCTYPE a [<!ENTITY e '&e;'>]><a>&e;</a>",
+    b"<!DOCTYPE a [<!ENTITY e '<b>'>]><a>&e;</b></a>",
+    b"<!DOCTYPE a [<!ENTITY e SYSTEM 'none'>]><a>&e;</a>",
+    b"<!DOCTYPE a><!DOCTYPE a><a/>",
+    // The reader writes this literal again for its line ends, over the place of the byte that is not UTF-8.
+    b"<!DOCTYPE a [<!ENTITY e '\r\n0123456789\r\n\xff z",
+    // Three bytes start a document in UTF-16, and the fourth one does not.
+    b"\0<\0\xf0\x9f\x98\x80",
+];
+
+#[test]
+fn each_split_of_a_document_gives_the_tokens_and_the_refusal_of_one_call() {
+    let external = |id: ExternalId<'_>| -> Option<&[u8]> {
+        match id.system() {
+            "s" => Some(b"<!ATTLIST a d CDATA 'D'>"),
+            "l" => Some(b"<!ENTITY x SYSTEM 'x'><!ENTITY i 'I'>"),
+            "x" => Some(b"<?xml encoding='ISO-8859-1'?><y>\xe9\r\n&i;<z/></y>"),
+            _ => None,
+        }
+    };
+    let tight = Limits {
+        depth_max: 2,
+        name_bytes_max: 7,
+        attributes_max: 2,
+        text_bytes_max: 6,
+        bindings_max: 1,
+        expansion_bytes_max: 60,
+        entity_depth_max: 1,
+        ..LIMITS
+    };
+    for form in ACCEPTED {
+        let outcome = same_in_pieces("a form", form.as_bytes(), &LIMITS, Some(1), external);
+        assert_eq!(outcome, Ok(()), "{form}");
+        _ = same_in_pieces("a form at the limits", form.as_bytes(), &tight, Some(1), external);
+        for len in 0..form.len() {
+            _ = same_in_pieces("a cut form", &form.as_bytes()[..len], &LIMITS, None, external);
+        }
+        for encoded in encodings(form) {
+            _ = same_in_pieces("an encoded form", &encoded, &LIMITS, Some(1), external);
+        }
+    }
+    for form in REFUSED {
+        let outcome = same_in_pieces("a refused form", form, &LIMITS, Some(1), external);
+        assert!(outcome.is_err(), "{}", form.escape_ascii());
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let files = suite();
+        let is_document = |path: &std::path::Path| path.extension().is_some_and(|extension| extension == "xml");
+        let documents = files.iter().filter(|(path, _)| is_document(path));
+        for (path, input) in documents {
+            let external = |id: ExternalId<'_>| files.get(&located(&id, path)).map(Vec::as_slice);
+            let (name, short) = (path.to_string_lossy(), input.len() <= 600);
+            _ = same_in_pieces(&name, input, &LIMITS, short.then_some(16), external);
+            if let Ok(text) = core::str::from_utf8(input)
+                && !text.contains("encoding")
+            {
+                let [utf16, ..] = encodings(text);
+                _ = same_in_pieces(&name, &utf16, &LIMITS, None, external);
+            }
+        }
+    }
+}
+
+/// `text` in UTF-16 with a byte-order mark, in UTF-16 with a declaration, and in a single-byte encoding. A character
+/// that the last one does not have is a byte that it does not map.
+fn encodings(text: &str) -> [Vec<u8>; 3] {
+    let declared = |name: &str| format!("<?xml version='1.0' encoding='{name}'?>{text}");
+    let marked = format!("\u{feff}{text}");
+    [
+        marked.encode_utf16().flat_map(u16::to_le_bytes).collect(),
+        declared("UTF-16BE").encode_utf16().flat_map(u16::to_be_bytes).collect(),
+        declared("windows-1252")
+            .chars()
+            .map(|c| u8::try_from(c).unwrap_or(0x81))
+            .collect(),
+    ]
+}
+
+/// Each token of the pieces that `session` reads, with its offset.
+fn session_tokens<S: AsMut<[Slot]>, B: AsMut<[u8]>>(
+    session: &mut Session<S, B>,
+    piece: &mut &[u8],
+) -> (Vec<String>, Result<(), Error>) {
+    let mut out = Vec::new();
+    let outcome = session.visit(piece, None, |at, token| {
+        out.push(format!("{at} {token:?}"));
+        Ok(())
+    });
+    (out, outcome)
+}
+
+#[test]
+fn a_session_holds_one_token_and_asks_for_the_room_of_a_longer_one() {
+    // 64 bytes hold each token of a document of 17,007 bytes, and the names of its open elements.
+    let doc = format!("<r>{}</r>", "<e a='1'>text</e>".repeat(1000));
+    let mut session = Session::new(&LIMITS, [Slot::EMPTY; 3], [0; 64]);
+    let mut tokens = 0;
+    for mut piece in doc.as_bytes().chunks(16) {
+        let (given, outcome) = session_tokens(&mut session, &mut piece);
+        assert_eq!((outcome, piece.len()), (Ok(()), 0));
+        tokens += given.len();
+    }
+    assert_eq!((tokens, session.finish(None)), (4002, Ok(())));
+    // The text has 100 bytes. The refusal gives a length that is sufficient, and the session goes on with the rest of
+    // the piece. Before that, the end of the document cannot pass the token that waits.
+    let doc = format!("<a>{}</a>", "x".repeat(100));
+    let mut session = Session::new(&LIMITS, vec![Slot::EMPTY], vec![0; 64]);
+    let mut piece = doc.as_bytes();
+    let (given, refusal) = session_tokens(&mut session, &mut piece);
+    let refusal = refusal.unwrap_err();
+    assert_eq!((given.len(), refusal.kind()), (1, ErrorKind::Token));
+    assert_eq!(session.finish(None), Err(refusal));
+    assert_eq!(session.finish(None), Err(refusal));
+    assert_eq!(
+        session.grow(vec![0; refusal.offset()]).len(),
+        64,
+        "the session gives its buffer back"
+    );
+    let (given, outcome) = session_tokens(&mut session, &mut piece);
+    assert_eq!((given.len(), outcome, piece.len()), (2, Ok(()), 0));
+    assert!(
+        given[0].starts_with("3 Text") && given[1].starts_with("103 End"),
+        "{given:?}"
+    );
+    assert_eq!(session.finish(None), Ok(()));
+    // A shorter buffer does not replace a longer one.
+    assert_eq!(session.grow(vec![0; 1]).len(), 1);
+}
+
+#[test]
+fn each_other_refusal_of_a_session_is_final_until_a_reset() {
+    let limits = Limits {
+        input_bytes_max: 9,
+        ..LIMITS
+    };
+    let mut session = Session::new(&limits, [Slot::EMPTY; 4], [0; 64]);
+    let refused = |session: &mut Session<_, _>, piece: &str, expected: (ErrorKind, usize)| {
+        let outcome = session.visit(&mut piece.as_bytes(), None, |_, token| match token {
+            Token::Comment(_) => Err(Error::new(ErrorKind::Type, 2)),
+            _ => Ok(()),
+        });
+        let refusal = outcome.expect_err("the piece is refused");
+        assert_eq!((refusal.kind(), refusal.offset()), expected, "{piece}");
+        let (given, again) = session_tokens(session, &mut &b"<a/>"[..]);
+        assert_eq!(
+            (given.len(), again, session.finish(None)),
+            (0, Err(refusal), Err(refusal)),
+            "{piece}"
+        );
+        session.reset();
+    };
+    refused(&mut session, "<a></b>", (ErrorKind::EndTag, 3));
+    refused(&mut session, "<!--e-->", (ErrorKind::Type, 2));
+    refused(&mut session, "<a>1234567", (ErrorKind::Limit(Limit::InputBytes), 9));
+}
+
+/// Limits that no document of the cost tests reaches. An implementation with a quadratic cost does not end within the
+/// time limit of a test.
+const LONG: Limits = Limits {
+    input_bytes_max: 1 << 24,
+    name_bytes_max: 1 << 24,
+    text_bytes_max: 1 << 24,
+    ..LIMITS
+};
+
+#[test]
+fn a_long_token_in_pieces_of_one_byte_has_a_linear_cost() {
+    for (start, part, end) in [
+        ("<a>", "x", "</a>"),
+        ("<a>", ">]", "</a>"),
+        ("<a>", "&#x9;", "</a>"),
+        ("<a>;", ";", "</a>"),
+        ("<a b='", ">", "'/>"),
+        ("<", "a", "/>"),
+        ("<a", " ", "/>"),
+        ("<!--", "> ", "--><a/>"),
+        ("<a><![CDATA[", "]>", "]]></a>"),
+        ("<?p ", "?x>", "?><a/>"),
+        ("<!DOCTYPE a [<!--", "> ", "-->]><a/>"),
+        ("<!DOCTYPE a [", "<!ENTITY e ']>'>", "]><a/>"),
+        ("", "<!---->", "<a/>"),
+        ("", " ", "<a/>"),
+    ] {
+        let doc = [start, &part.repeat((1 << 20) / part.len()), end].concat();
+        let mut session = Session::new(&LONG, vec![Slot::EMPTY; 1 << 17], vec![0; 1 << 22]);
+        for mut piece in doc.as_bytes().chunks(1) {
+            session
+                .visit(&mut piece, None, |_, _| Ok(()))
+                .expect("the document has no refusal");
+        }
+        assert_eq!(session.finish(None), Ok(()), "{start}{part}");
+    }
+}
+
+#[test]
+fn the_default_attributes_of_a_converted_document_have_a_linear_cost() {
+    // The offset of a default attribute is that of its tag, before the attributes that the tag writes.
+    let tags = 200_000;
+    let doc = format!(
+        "<!DOCTYPE r [<!ATTLIST e d CDATA '1'>]><r>{}</r>",
+        "<e a='2'/>".repeat(tags)
+    );
+    let input: Vec<u8> = format!("\u{feff}{doc}")
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let first = 2 + 2 * doc.find("<e").unwrap();
+    let mut defaults = 0;
+    let outcome = xml::visit(
+        &input,
+        &LONG,
+        &mut [Slot::EMPTY; 8],
+        &mut vec![0; input.len()],
+        None,
+        |at, token| {
+            if let Token::Attribute(name, _) = token
+                && name.as_str() == "d"
+            {
+                assert_eq!(at, first + 20 * defaults);
+                defaults += 1;
+            }
+            Ok(())
+        },
+    );
+    assert_eq!((outcome, defaults), (Ok(()), tags));
 }

@@ -2,7 +2,8 @@
 //! row builds its tree. Before timing, each row must give the events of rscodec for its document: the same names,
 //! decoded text, and attribute values, with adjacent character data joined and the attributes of a tag in name order.
 //! A typed row must give the page of its generator. The output of a write row must read back to the events of its
-//! document. The inputs are the list pages of S3 and Azure, and each document of Silesia `xml` that rscodec admits.
+//! document. A session row reads its document in pieces and gives the events of a visit row. The inputs are the list
+//! pages of S3 and Azure, and each document of Silesia `xml` that rscodec admits.
 
 #[path = "../common/aligned.rs"]
 mod aligned;
@@ -11,6 +12,7 @@ mod bodies;
 mod common;
 mod namespaces;
 mod pages;
+mod session;
 
 use core::hint::black_box;
 use std::{fs, path::Path, sync::LazyLock};
@@ -46,7 +48,7 @@ pub(crate) fn main() {
     let marker = 0_u8;
     // A run at eight stack positions checks that each position moves this address.
     note(&format!("stack {}", (&raw const marker).addr() % 4096));
-    common::run(&[read, typed, write, namespaces::read, namespaces::typed]);
+    common::run(&[read, typed, write, namespaces::read, namespaces::typed, session::read]);
 }
 
 /// The receiver of the events of one document, with each text and attribute value decoded.
@@ -266,45 +268,55 @@ fn rscodec_visit(doc: &[u8], scratch: &mut [Slot], buf: &mut [u8], sink: &mut im
         storage,
         None,
         #[inline(always)]
-        |_, token| {
-            match token {
-                Token::Start(name) => sink.start(name.as_str()),
-                Token::Attribute(name, value) => sink.attribute(name.as_str(), value.decode(buf)?),
-                Token::End(name) => sink.end(name.as_str()),
-                Token::Text(text) | Token::Cdata(text) => sink.chars(text.decode(buf)?),
-                Token::Comment(text) => sink.comment(text),
-                Token::Instruction(target, data) => sink.instruction(target, data),
-            }
-            Ok(())
-        },
+        |_, token| rscodec_token(token, buf, sink),
     )
 }
 
-/// Visits one document with quick-xml. Each reference arrives as its own event, and the row resolves it.
+#[inline(always)]
+fn rscodec_token(token: Token<'_>, buf: &mut [u8], sink: &mut impl Sink) -> Result<(), xml::Error> {
+    match token {
+        Token::Start(name) => sink.start(name.as_str()),
+        Token::Attribute(name, value) => sink.attribute(name.as_str(), value.decode(buf)?),
+        Token::End(name) => sink.end(name.as_str()),
+        Token::Text(text) | Token::Cdata(text) => sink.chars(text.decode(buf)?),
+        Token::Comment(text) => sink.comment(text),
+        Token::Instruction(target, data) => sink.instruction(target, data),
+    }
+    Ok(())
+}
+
+/// Visits one document with quick-xml.
 fn quick_xml_visit(doc: &[u8], sink: &mut impl Sink) -> Result<(), Failure> {
     let mut reader = quick_xml::Reader::from_str(core::str::from_utf8(doc)?);
-    loop {
-        match reader.read_event()? {
-            Event::Start(tag) => quick_xml_start(&tag, sink)?,
-            Event::Empty(tag) => {
-                quick_xml_start(&tag, sink)?;
-                sink.end(tag.name().0);
-            }
-            Event::End(tag) => sink.end(tag.name().0),
-            Event::Text(text) => sink.chars(&text.xml10_content()),
-            Event::CData(text) => sink.chars(&text.xml10_content()),
-            Event::GeneralRef(reference) => match reference.resolve_char_ref()? {
-                Some(c) => sink.chars(c.encode_utf8(&mut [0; 4])),
-                None => sink.chars(resolve_xml_entity(&reference).ok_or("an undefined entity")?),
-            },
-            Event::Comment(text) => sink.comment(&text),
-            Event::PI(instruction) => {
-                sink.instruction(instruction.target(), instruction.content().trim_start_matches(SPACE));
-            }
-            Event::Decl(_) | Event::DocType(_) => {}
-            Event::Eof => return Ok(()),
+    while quick_xml_event(reader.read_event()?, sink)? {}
+    Ok(())
+}
+
+/// Gives one event to `sink`. Each reference arrives as its own event, and the row resolves it. Gives whether more
+/// events follow.
+#[inline(always)]
+fn quick_xml_event(event: Event<'_>, sink: &mut impl Sink) -> Result<bool, Failure> {
+    match event {
+        Event::Start(tag) => quick_xml_start(&tag, sink)?,
+        Event::Empty(tag) => {
+            quick_xml_start(&tag, sink)?;
+            sink.end(tag.name().0);
         }
+        Event::End(tag) => sink.end(tag.name().0),
+        Event::Text(text) => sink.chars(&text.xml10_content()),
+        Event::CData(text) => sink.chars(&text.xml10_content()),
+        Event::GeneralRef(reference) => match reference.resolve_char_ref()? {
+            Some(c) => sink.chars(c.encode_utf8(&mut [0; 4])),
+            None => sink.chars(resolve_xml_entity(&reference).ok_or("an undefined entity")?),
+        },
+        Event::Comment(text) => sink.comment(&text),
+        Event::PI(instruction) => {
+            sink.instruction(instruction.target(), instruction.content().trim_start_matches(SPACE));
+        }
+        Event::Decl(_) | Event::DocType(_) => {}
+        Event::Eof => return Ok(false),
     }
+    Ok(true)
 }
 
 #[inline(always)]
@@ -400,7 +412,7 @@ impl Visit for QuickXml {
 fn visit_row(group: &mut Group<'_>, cell: &'static Cell, codec: &str, mut reader: impl Visit) {
     let doc = &cell.doc[..];
     if let Err(error) = reader.visit(doc, &mut Discard) {
-        note(&format!("no row xml-read/{codec}/{}: {error}", cell.name));
+        note(&format!("no {codec} visit row for {}: {error}", cell.name));
         return;
     }
     group.row(
@@ -458,17 +470,25 @@ fn read(criterion: &mut Criterion) {
             buf: vec![0; cell.doc.len() * 5],
         };
         visit_row(&mut group, cell, "rscodec", reader);
-        // Both rival adapters take UTF-8. An ASCII-only sample can still declare another encoding.
-        if let Ok(Event::Decl(decl)) = quick_xml::Reader::from_reader(&cell.doc[..]).read_event()
-            && let Some(Ok(encoding)) = decl.encoding()
-            && !encoding.eq_ignore_ascii_case("utf-8")
-        {
-            note(&format!("no UTF-8 rivals for {}", cell.name));
+        if !utf8(cell) {
             continue;
         }
         visit_row(&mut group, cell, "quick-xml", QuickXml);
         tree_row(&mut group, cell);
     }
+}
+
+/// Whether the declaration of a document leaves it in UTF-8, which each rival adapter takes. An ASCII-only sample can
+/// still declare another encoding.
+fn utf8(cell: &Cell) -> bool {
+    if let Ok(Event::Decl(decl)) = quick_xml::Reader::from_reader(&cell.doc[..]).read_event()
+        && let Some(Ok(encoding)) = decl.encoding()
+        && !encoding.eq_ignore_ascii_case("utf-8")
+    {
+        note(&format!("no UTF-8 rivals for {}", cell.name));
+        return false;
+    }
+    true
 }
 
 fn typed_row<T>(

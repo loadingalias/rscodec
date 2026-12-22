@@ -1,10 +1,12 @@
 mod dtd;
+mod session;
 mod storage;
 
 use core::cell::Cell;
 
 use dtd::Dtd;
 pub use dtd::ExternalId;
+pub use session::Session;
 
 use super::{
     Error, ErrorKind, External, Limit, Limits, Mode, NAME_CHAR, NAME_START, Name, Slot, Text, Token, XML_NAMESPACE,
@@ -69,11 +71,13 @@ pub struct Reader<'a, 's> {
     text: &'a str,
     /// The refusal at the end of `text`: the input ends, or a byte that XML refuses starts there.
     bad: ErrorKind,
-    /// The bytes of the input for each UTF-16 unit of `text`, or 0 when `text` is the input.
+    /// The bytes of the input for each UTF-16 unit of `text`, or 0 when `text` has the bytes of the input.
     unit_bytes: usize,
-    /// An offset of `text` that [`input`](Self::input) mapped, and its offset in the input.
+    /// An offset of `text`, and its offset in the input. [`input`](Self::input) counts from it.
     cursor: Cell<(usize, usize)>,
     at: usize,
+    /// The start of the token that the reader reads. A session reads a cut token again from it.
+    token: usize,
     limits: Limits,
     scratch: &'s mut [Slot],
     depth: usize,
@@ -137,51 +141,12 @@ impl<'a, 's> Reader<'a, 's> {
             Some(utf16) => utf16.convert(input, &mut buf)?,
             None => utf8(input),
         };
-        let mut reader = Self {
-            text,
-            bad,
-            unit_bytes: utf16.map_or(0, Encoding::unit_bytes),
-            cursor: Cell::new((0, 0)),
-            at: 0,
-            limits: *limits,
-            scratch,
-            depth: 0,
-            attributes: 0,
-            next: 0,
-            prefixed: 0,
-            colon: Colon::None,
-            empty: false,
-            bindings: 0,
-            default: ("", true),
-            defined: None,
-            state: State::Prolog,
-            classify: kernel.masks(),
-            block: usize::MAX,
-            masks: [0; 3],
-            dtd: Dtd::new(text, limits, external),
-        };
+        let mut reader = Self::over(text, bad, kernel, scratch, limits, Dtd::new(text, limits, external));
+        reader.unit_bytes = utf16.map_or(0, Encoding::unit_bytes);
         reader.check(kernel);
         let bom = reader.text.starts_with('\u{feff}');
         reader.at = if bom { 3 } else { 0 };
-        let mut name = None;
-        if has_declaration(reader.text, reader.at) {
-            // A byte that XML refuses can end the text inside the declaration.
-            let declaration = declaration(reader.text, reader.at, false).map_err(|error| {
-                if error.kind() == ErrorKind::End {
-                    reader.end()
-                } else {
-                    error
-                }
-            });
-            let (end, [version, encoding, standalone]) = reader.mapped(declaration)?;
-            reader.at = end;
-            reader.dtd.later = version.is_some_and(|(_, version)| version != "1.0");
-            reader.dtd.standalone = standalone.is_some_and(|(_, standalone)| standalone == "yes");
-            name = encoding;
-        }
-        let encoding = Encoding::of(utf16, bom, name.map(|(_, name)| name));
-        let at = name.map_or(0, |(at, _)| reader.input(at));
-        let encoding = encoding.ok_or_else(|| Error::new(ErrorKind::Encoding, at))?;
+        let encoding = reader.encoding(utf16, bom)?;
         // A single-byte document reads from the input up to its first byte outside ASCII that has a character.
         if let Encoding::Single(_) = encoding
             && let Some(at) = input.iter().position(|&byte| byte >= 0x80)
@@ -198,10 +163,67 @@ impl<'a, 's> Reader<'a, 's> {
         Ok(reader)
     }
 
-    /// Ends the text at its first character outside `Char`.
+    /// A reader at the start of a document whose text is `text`.
+    fn over(
+        text: &'a str,
+        bad: ErrorKind,
+        kernel: Kernel,
+        scratch: &'s mut [Slot],
+        limits: &Limits,
+        dtd: Dtd<'a, 's>,
+    ) -> Self {
+        Self {
+            text,
+            bad,
+            unit_bytes: 0,
+            cursor: Cell::new((0, 0)),
+            at: 0,
+            token: 0,
+            limits: *limits,
+            scratch,
+            depth: 0,
+            attributes: 0,
+            next: 0,
+            prefixed: 0,
+            colon: Colon::None,
+            empty: false,
+            bindings: 0,
+            default: ("", true),
+            defined: None,
+            state: State::Prolog,
+            classify: kernel.masks(),
+            block: usize::MAX,
+            masks: [0; 3],
+            dtd,
+        }
+    }
+
+    /// Reads the XML declaration at the cursor, if one is there. Gives the encoding of the document.
+    fn encoding(&mut self, utf16: Option<Encoding>, bom: bool) -> Result<Encoding, Error> {
+        let mut name = None;
+        if has_declaration(self.text, self.at) {
+            // A byte that XML refuses can end the text inside the declaration.
+            let declaration = declaration(self.text, self.at, false).map_err(|error| {
+                if error.kind() == ErrorKind::End {
+                    self.end()
+                } else {
+                    error
+                }
+            });
+            let (end, [version, encoding, standalone]) = self.mapped(declaration)?;
+            self.at = end;
+            self.dtd.facts.later = version.is_some_and(|(_, version)| version != "1.0");
+            self.dtd.facts.standalone = standalone.is_some_and(|(_, standalone)| standalone == "yes");
+            name = encoding;
+        }
+        let at = name.map_or(0, |(at, _)| self.input(at));
+        Encoding::of(utf16, bom, name.map(|(_, name)| name)).ok_or_else(|| Error::new(ErrorKind::Encoding, at))
+    }
+
+    /// Ends the text at its first character outside `Char` from the cursor.
     fn check(&mut self, kernel: Kernel) {
-        if let Some(at) = kernel.non_char(self.text) {
-            (self.text, self.bad) = (part(self.text, 0, at), ErrorKind::Character);
+        if let Some(at) = kernel.non_char(from(self.text, self.at)) {
+            (self.text, self.bad) = (part(self.text, 0, self.at + at), ErrorKind::Character);
         }
     }
 
@@ -214,23 +236,27 @@ impl<'a, 's> Reader<'a, 's> {
     #[inline(always)]
     fn input(&self, at: usize) -> usize {
         let at = if self.dtd.depth == 0 { at } else { self.dtd.origin };
-        if self.unit_bytes == 0 { at } else { self.count(at) }
+        if self.unit_bytes == 0 {
+            let (start, offset) = self.cursor.get();
+            at.wrapping_sub(start).wrapping_add(offset)
+        } else {
+            self.count(at)
+        }
     }
 
-    /// [`input`](Self::input) for a conversion: the bytes of the UTF-16 units of the text before `at`.
+    /// [`input`](Self::input) for a conversion: the bytes of the UTF-16 units of the text between the cursor and `at`.
+    /// A default attribute has the offset of its tag, before the attributes that the tag writes.
     fn count(&self, at: usize) -> usize {
         let text = self.dtd.storage.text();
         let at = text.floor_char_boundary(at);
-        let (start, offset) = match self.cursor.get() {
-            (start, offset) if start <= at => (start, offset),
-            _ => (0, 0),
-        };
+        let (start, offset) = self.cursor.get();
         // Each byte that starts a character is one UTF-16 unit, and a first byte of four is a second one.
-        let units: usize = text.as_bytes()[start..at]
+        let units: usize = text.as_bytes()[start.min(at)..start.max(at)]
             .iter()
             .map(|&byte| usize::from((byte & 0xc0) != 0x80) + usize::from(byte >= 0xf0))
             .sum();
-        let offset = offset + self.unit_bytes * units;
+        let bytes = self.unit_bytes * units;
+        let offset = if start <= at { offset + bytes } else { offset - bytes };
         self.cursor.set((at, offset));
         offset
     }
@@ -272,17 +298,21 @@ impl<'a, 's> Reader<'a, 's> {
                     None
                 }
                 State::Empty => Some(self.close(self.at - 2)),
-                State::Content => match self.text.as_bytes().get(self.at) {
-                    None if self.dtd.depth != 0 => {
-                        self.resume()?;
-                        None
+                State::Content => {
+                    self.token = self.at;
+                    match self.text.as_bytes().get(self.at) {
+                        None if self.dtd.depth != 0 => {
+                            self.resume()?;
+                            None
+                        }
+                        None => return Err(self.end()),
+                        Some(b'<') => Some(self.markup()?),
+                        Some(_) => self.data()?,
                     }
-                    None => return Err(self.end()),
-                    Some(b'<') => Some(self.markup()?),
-                    Some(_) => self.data()?,
-                },
+                }
                 State::Prolog | State::Epilog => {
                     self.at = space(self.text, self.at);
+                    self.token = self.at;
                     match self.text.as_bytes().get(self.at) {
                         // A byte that XML refuses can end the text after the root.
                         None if self.state == State::Epilog && self.bad == ErrorKind::End => {
@@ -342,6 +372,20 @@ impl<'a, 's> Reader<'a, 's> {
     /// The state after the attributes of the open tag.
     const fn after(&self) -> State {
         if self.empty { State::Empty } else { State::Content }
+    }
+
+    /// Moves the cursor back to the start of the token that the reader refused, and takes back the element that a start
+    /// tag opened there.
+    fn rewind(&mut self) {
+        self.at = self.token;
+        if let Some(depth) = self.depth.checked_sub(1)
+            && self.scratch[depth].at as usize == self.at + 1
+        {
+            let open = self.scratch[depth];
+            self.depth = depth;
+            self.unbind(open.end as usize);
+            self.dtd.facts.remaining = open.start;
+        }
     }
 
     #[inline(always)]
@@ -420,7 +464,7 @@ impl<'a, 's> Reader<'a, 's> {
                     at: index(at + 1),
                     len: index(name.len()),
                     prefix,
-                    start: 0,
+                    start: self.dtd.facts.remaining,
                     end: index(self.bindings),
                     link: NONE,
                 };
@@ -429,7 +473,7 @@ impl<'a, 's> Reader<'a, 's> {
                 // A declaration binds the name and each attribute of its tag, also one before it. So the tag is
                 // read to its end before its first token, and XML 1.0 refuses before a namespace rule.
                 self.tag()?;
-                if self.dtd.attributes {
+                if self.dtd.facts.attributes {
                     self.defaults(at, name)?;
                 }
                 let (namespace, plain) = if prefix == 0 {
@@ -524,7 +568,7 @@ impl<'a, 's> Reader<'a, 's> {
         let (end, spelling) = self.scan(start, Some(quote))?;
         self.limit(start, end - start)?;
         self.at = end + 1;
-        let tokenized = self.dtd.attributes && self.dtd.tokenized(self.open(self.scratch[self.depth - 1]), name);
+        let tokenized = self.dtd.facts.attributes && self.dtd.tokenized(self.open(self.scratch[self.depth - 1]), name);
         let (start, end, plain) = if tokenized || spelling == Spelling::Rewrite {
             let (start, end) = self.dtd.value(start, end, tokenized, &self.limits)?;
             (start, end, true)
@@ -713,7 +757,7 @@ impl<'a, 's> Reader<'a, 's> {
     /// Puts the attributes of the open tag in input order.
     fn sort(&mut self) {
         let attrs = &mut self.scratch[self.depth..self.depth + self.attributes];
-        if self.dtd.attributes {
+        if self.dtd.facts.attributes {
             attrs.sort_unstable_by_key(|slot| {
                 if slot.link & DEFAULT == 0 {
                     (0, slot.at)
@@ -966,10 +1010,11 @@ impl<'a, 's> Reader<'a, 's> {
         loop {
             at = self.find(at, if quote.is_some() { Class::Value } else { Class::Text });
             let Some(&byte) = self.text.as_bytes().get(at) else {
-                return if quote.is_some() {
-                    Err(self.end())
-                } else {
+                // Only markup and a reference end the text of a document. An entity can end in a text.
+                return if quote.is_none() && self.dtd.depth != 0 {
                     Ok((at, spelling))
+                } else {
+                    Err(self.end())
                 };
             };
             match byte {
@@ -979,7 +1024,7 @@ impl<'a, 's> Reader<'a, 's> {
                     let rest = from(self.text, at + 1);
                     let len = match reference(rest) {
                         Ok((_, len)) => len,
-                        Err(ErrorKind::Entity) if self.dtd.seen => {
+                        Err(ErrorKind::Entity) if self.dtd.facts.seen => {
                             if quote.is_none() {
                                 return Ok((at, spelling));
                             }

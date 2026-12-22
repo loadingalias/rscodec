@@ -140,7 +140,7 @@ At eight positions, each of those 6 cases ties or wins: 64 KiB `reymont` and `we
 ## XML Reader and Writer
 
 The [XML reader](xml.md) accepts 26 encodings. The writer produces UTF-8.
-Namespaces, [DTDs](xml.md#read-an-internal-dtd), and [external entities](xml.md#read-external-entities) require `main`. [Migrate from 0.2.2](xml.md#migrate-from-022)
+[Sessions](xml.md#read-a-document-in-pieces), namespaces, [DTDs](xml.md#read-an-internal-dtd), and [external entities](xml.md#read-external-entities) require `main`. [Migrate from 0.2.2](xml.md#migrate-from-022)
 
 The reader selects AVX-512 BW with VBMI2, AVX2, Neon, SIMD128, or portable Rust.
 The writer uses SSE2, Neon, SIMD128, or scalar code. Conversion, namespace resolution, and DTD processing use portable Rust.

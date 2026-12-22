@@ -123,6 +123,10 @@ name = "xml_entities"
 required-features = ["xml"]
 
 [[example]]
+name = "xml_stream"
+required-features = ["xml"]
+
+[[example]]
 name = "ceremony_options"
 required-features = ["json", "base64"]
 

@@ -1,14 +1,14 @@
 # XML
 
-Read one XML 1.0 document or write one in UTF-8. Both operations use caller storage and allocate nothing.
-The examples use `main` for namespaces, document type definitions (DTDs), and external entities.
+Read one XML 1.0 document, whole or in pieces, or write one in UTF-8. Each operation uses caller storage and allocates nothing.
+The examples use `main` for sessions, namespaces, document type definitions (DTDs), and external entities.
 
 ```toml
 [dependencies]
 rscodec = { git = "https://github.com/loadingalias/rscodec", branch = "main", features = ["xml"] }
 ```
 
-[Read](#read-a-document) · [External entities](#read-external-entities) · [Write](#write-a-document) · [Write namespaces](#write-namespaces) · [Limits](#set-the-limits) · [Errors](#errors) · [Platform support](support.md#xml-reader-and-writer)
+[Read](#read-a-document) · [Read in pieces](#read-a-document-in-pieces) · [External entities](#read-external-entities) · [Write](#write-a-document) · [Write namespaces](#write-namespaces) · [Limits](#set-the-limits) · [Errors](#errors) · [Platform support](support.md#xml-reader-and-writer)
 
 ## Migrate From 0.2.2
 
@@ -17,6 +17,7 @@ rscodec = { git = "https://github.com/loadingalias/rscodec", branch = "main", fe
 3. Remove checks for `ErrorKind::Doctype`. Zero expansion limits reject entity expansion and defaults. They still allow a DOCTYPE.
 4. Pass `None` for `external`, the new argument of `visit` and `read` before the closure. The reader then reads no external data.
 5. Declare each prefix that you write. The writer now refuses an undeclared one. [Write namespaces](#write-namespaces)
+6. Expect no token for a text that the end of the input cuts. The reader now gives only the `End` error.
 
 ## Read a Document
 
@@ -46,6 +47,31 @@ Each element gives `Start`, its `Attribute` tokens, its content, and `End`. Othe
 `text.decode(&mut out)?` borrows unchanged text. Otherwise, `text.raw().len()` bytes suffice for `out`.
 It decodes predefined and numeric references and normalizes physical line endings to a line feed.
 In attributes, literal tabs and line endings become spaces. A character reference such as `&#9;` keeps its value.
+
+## Read a Document in Pieces
+
+A `Session` reads a document while it arrives. Each split into pieces gives the tokens, the offsets, and the error of one `visit` call.
+The buffer holds the longest token, not the document.
+
+Run the [stream example](../../examples/xml_stream.rs) from the repository root. It prints each key of an S3 `ListObjectsV2` page from standard input. This page has the key `a.txt`.
+
+```sh
+echo '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Contents><Key>a.txt</Key></Contents></ListBucketResult>' |
+  cargo run --locked --example xml_stream --features xml
+```
+
+1. Call `Session::new(&limits, scratch, buf)`. The [scratch](#size-the-scratch) has the slots that one call needs. `buf` can start empty.
+2. For each piece, call `session.visit(&mut piece, None, |at, token| ...)`. The call moves `piece` past the bytes that it read.
+3. If the call gives `Token`, lend a buffer of `error.offset()` bytes with `session.grow(buf)`. Then call `visit` again with the same `piece`.
+4. After the last piece, call `session.finish(None)?`. The document is complete only when this call succeeds.
+
+Each other error is final. For the next document, or after an error, call `session.reset()`. The session keeps its limits and storage.
+
+- Set a maximum length for the buffer. The reader checks the limits of a token at its end. So a token with no end asks for more room up to `input_bytes_max`.
+- The buffer also holds the names and the namespace declarations of the open elements, and the DOCTYPE. After a DOCTYPE, a token can use half of the remaining space.
+- `input_bytes_max` counts all pieces. The tokens of earlier pieces come before its error.
+- The session can call `external` more than one time for one [external entity](#read-external-entities).
+- A session gives tokens only. `xml::read` needs the whole document.
 
 ## Resolve Namespaces
 
@@ -172,6 +198,7 @@ Names and aliases ignore case. For example, `latin1` selects ISO-8859-1.
 
 UTF-16 and non-ASCII single-byte inputs convert to UTF-8 in `buf`. Three times the input length suffices for conversion.
 The converted document must fit in `u32::MAX` bytes. The same bound applies to the document copy plus any [DTD rewrites](#read-an-internal-dtd).
+A [session](#read-a-document-in-pieces) converts each piece, so these sizes do not apply to it.
 
 ```rust
 use rscodec::xml::{self, Limits, Slot, Token};
@@ -293,6 +320,7 @@ Invalid UTF-8 takes precedence over syntax at the same byte.
 | `Limit` | Inspect the [limit](#set-the-limits) before increasing it. |
 | `Scratch` | Lend more [slots](#size-the-scratch). |
 | `Buffer` | Check the [conversion and rewrite sizes](#read-other-encodings) and the [entity sizes](#bound-external-data) before retrying with a larger buffer. |
+| `Token` | Lend the [session](#read-a-document-in-pieces) a buffer of `offset()` bytes, then call again with the same piece. |
 | `Output` | For decoded text, `offset()` gives the required buffer length. |
 | `Type` | A child element interrupts leaf text, or the writer received content in the wrong place. |
 | `Full` | The writer needs more space for the next bytes and all open end tags. |
@@ -305,5 +333,7 @@ A callback gives the files of the suite, and 239 cases ask it for external data.
 The test excludes 270 XML 1.1 cases, 9 for a reader without namespaces, 309 for earlier editions, and 33 optional errors.
 
 The tests compare 71,578 encoded inputs with their UTF-8 sources and check all 24 single-byte mappings.
+The session test reads all 3,078 XML files of the suite in pieces of 1, 63, 64, and 65 bytes. It also cuts each of the 2,996 files of at most 600 bytes at each byte.
+Each split gives the tokens, the offsets, and the error of one call.
 The writer round-trips 1,823 documents with the same elements, attributes, namespaces, and text.
 Over 120,605 small documents, it refuses the namespaces that the reader refuses, with the same kind at the same name.

@@ -1,9 +1,11 @@
 //! A bounded reader and writer of XML 1.0 documents, for caller-owned storage.
 //!
-//! [`visit`] gives each token of one document with its offset. [`read`] walks its elements by name.
-//! [`write()`] writes a compact document in UTF-8. None allocates. The reader checks the DTD. It expands entities and
-//! supplies default attributes within [`Limits`]. It does no I/O: only the [`External`] callback of the caller gives
-//! the bytes of an external entity or of the external subset. It does no validation against a DTD.
+//! [`visit`] gives each token of one document with its offset. [`read`] walks its elements by name. A [`Session`] gives
+//! the tokens of a document that arrives in pieces. [`write()`] writes a compact document in UTF-8. None allocates.
+//!
+//! The reader checks the DTD. It expands entities and supplies default attributes within [`Limits`]. It does no I/O:
+//! only the [`External`] callback of the caller gives the bytes of an external entity or of the external subset. It does
+//! no validation against a DTD.
 //!
 //! The reader resolves namespaces as Namespaces in XML 1.0 (Third Edition) requires. Each element and attribute [`Name`]
 //! keeps the name as written and gives its namespace URI. The writer applies the same rules. A prefix with no
@@ -12,7 +14,8 @@
 //! The reader accepts UTF-8, UTF-16, US-ASCII, ISO-8859-1 through 11 and 13 through 16, and windows-1250 through 1258.
 //! Conversion to UTF-8 needs at most three times the input length in caller storage. UTF-8 needs no conversion.
 //! A DTD rewrite needs additional space for the UTF-8 document, each rewritten string, and each external entity.
-//! The converted document and the document with rewrites must each fit in `u32::MAX` bytes.
+//! The converted document and the document with rewrites must each fit in `u32::MAX` bytes. These sizes do not apply to
+//! a [`Session`], which holds the longest token, the names of the open elements, and the DOCTYPE.
 
 #[cfg(target_arch = "aarch64")]
 mod aarch64;
@@ -29,7 +32,7 @@ mod write;
 mod x86;
 
 pub use error::{Error, ErrorKind, Limit};
-pub use reader::{Children, Element, ExternalId, Reader};
+pub use reader::{Children, Element, ExternalId, Reader, Session};
 pub use write::{Writer, write};
 
 /// Resource limits for one document. Set the limits for the input you accept.

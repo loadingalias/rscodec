@@ -109,6 +109,7 @@ Base64 and hex benchmarks require a host that can run `with_dit`. Fetch the thre
 | `brotli-decode`, `brotli-decode-rotation`, `brotli-session-decode-rotation` | Decode the stream that `mbrotli` writes at quality 0, 2, 5, 8, or 11 and window 22 or 24. `mbrotli` states that it writes the bytes of Google's encoder. |
 | `brotli-encode-rotation`, `brotli-session-encode-rotation` | Encode the chunks in turn at quality 4, 5, or 6 and window 22. Each row prints the sum of its stream sizes. |
 | `xml-read` | Read one document. rscodec and quick-xml give each token and decode each text and attribute value. roxmltree builds its tree. |
+| `xml-session` | Read one document in pieces of 4 KiB, with the same work for each token. |
 | `xml-typed` | Read the fields of each object of one S3 or Azure list page into the same page type. |
 | `xml-write` | Write one document from its events. |
 
@@ -4872,6 +4873,7 @@ The rivals are quick-xml 0.42.0, roxmltree 0.21.3, and aws-smithy-xml 0.64.3. No
 | Operation | Cells | Rows | What the harness checks |
 | --- | ---: | ---: | --- |
 | Token visit and tree read | 24 | 66 | Each row gives the events of rscodec: the names, the decoded text, and the decoded attribute values. |
+| Session visit | 24 | 45 | Each row gives the events of the token visit. |
 | Typed read | 6 | 24 | Each reader gives the page of the generator: the key, time, ETag, size, and class of each object, and the next marker. |
 | Write | 15 | 45 | Each writer writes the same events. rscodec reads each output back to them. |
 | Namespace visit and tree read | 6 | 18 | Each row gives the events of rscodec, with each element and attribute name as its namespace URI and local name. |
@@ -4900,6 +4902,8 @@ The prefix `CLF` in `weblog` has no declaration. Both rscodec and roxmltree refu
 - Each rival reads bytes, as rscodec does. Its timed operation includes `core::str::from_utf8`.
 - quick-xml uses its defaults, which check end tags and repeated attributes. Its row resolves each reference event and normalizes each attribute value.
   A copy of the row without that decoding failed its check on `s3-1`.
+- A session row takes the document in pieces of 4 KiB, and starts each document with the storage of the last one.
+  The rscodec session has a buffer of 64 KiB. quick-xml reads each piece from a `BufRead` that copies nothing.
 - xmlparser has no row. It gives raw text and decodes no reference, and the decoder of aws-smithy-xml 0.64.3 is private.
 - Each typed reader writes the text of a page to one reused `String`, and each object to one reused `Vec`. So a typed row measures the reader, not the allocator.
 - aws-smithy-xml reads and writes with the scoped decoder and the writer of the AWS SDK for Rust. Its writer writes into a `String`.

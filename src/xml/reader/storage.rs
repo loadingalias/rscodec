@@ -2,7 +2,7 @@
 
 use core::{marker::PhantomData, ptr::NonNull};
 
-use super::{Error, ErrorKind};
+use super::{Error, ErrorKind, utf8};
 
 /// The first write copies the document so that one offset addresses both the document and the new text.
 /// Each token can keep its slice until the caller releases the buffer.
@@ -22,6 +22,21 @@ impl<'a> Storage<'a> {
             base: NonNull::from(&mut *buf).cast(),
             loan: PhantomData,
         }
+    }
+
+    /// The storage of a session, which holds its text in the first `len` bytes of `buf`. The text ends at the first
+    /// byte that is not UTF-8. Gives the refusal at its end too.
+    #[expect(
+        unsafe_code,
+        reason = "the text and each later write share the exclusive loan, and no write touches the text"
+    )]
+    pub(super) fn resume(buf: &'a mut [u8], len: usize) -> (Self, ErrorKind) {
+        let mut storage = Self::new("", buf);
+        let len = len.min(storage.capacity);
+        // SAFETY: The loan holds `len` initialized bytes or more, and each write starts after the text among them.
+        let (text, bad) = utf8(unsafe { core::slice::from_raw_parts(storage.base.as_ptr(), len) });
+        storage.text = text;
+        (storage, bad)
     }
 
     pub(super) const fn text(&self) -> &'a str {

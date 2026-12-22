@@ -197,9 +197,10 @@ impl fmt::Debug for Source<'_> {
     }
 }
 
-#[derive(Debug)]
-pub(super) struct Dtd<'a, 's> {
-    pub(super) storage: Storage<'a>,
+/// What the reader keeps of the XML declaration and of the DTD. A session holds it from one piece to the next.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Facts {
+    /// The reader read the DOCTYPE to its end.
     pub(super) seen: bool,
     pub(super) standalone: bool,
     /// The document declares a version after 1.0, so an external entity can declare one too.
@@ -207,50 +208,66 @@ pub(super) struct Dtd<'a, 's> {
     /// The document names an external subset that the reader did not read. It can declare each entity.
     unread: bool,
     parameter: bool,
-    in_parameter: bool,
     pub(super) attributes: bool,
+    /// The count of the declarations.
+    count: usize,
+    /// The bytes that expansion can still use.
+    pub(super) remaining: u32,
+    /// The identifier of the external subset.
+    subset: Slot,
+}
+
+impl Facts {
+    pub(super) const fn new(limits: &Limits) -> Self {
+        Self {
+            seen: false,
+            standalone: false,
+            later: false,
+            unread: false,
+            parameter: false,
+            attributes: false,
+            count: 0,
+            remaining: limits.expansion_bytes_max,
+            subset: Slot::EMPTY,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Dtd<'a, 's> {
+    pub(super) storage: Storage<'a>,
+    pub(super) facts: Facts,
+    in_parameter: bool,
     // The declarations grow from the start. Each open group of a content model takes a slot after them, and each
     // active entity takes a frame from the end. A frame keeps the cursor of its reference in `at` and `len`, the
     // element depth in `prefix`, and the name offset of its entity in `link`. `start` is the base that an external
     // entity gives to its declarations, else 0. `end` is one more than the sections open at the reference to an
     // entity that holds whole declarations, else 0.
-    slots: &'s mut [Slot],
-    count: usize,
+    pub(super) slots: &'s mut [Slot],
     groups: usize,
     entities: usize,
     pub(super) depth: usize,
     pub(super) origin: usize,
-    remaining: u32,
     source: Source<'s>,
-    /// The identifier of the external subset.
-    subset: Slot,
 }
 
 impl<'a, 's> Dtd<'a, 's> {
     pub(super) fn new(text: &'a str, limits: &Limits, external: Option<&'s mut External<'s>>) -> Self {
         Self {
             storage: Storage::new(text, &mut []),
-            seen: false,
-            standalone: false,
-            later: false,
-            unread: false,
-            parameter: false,
+            facts: Facts::new(limits),
             in_parameter: false,
-            attributes: false,
             slots: &mut [],
-            count: 0,
             groups: 0,
             entities: 0,
             depth: 0,
             origin: 0,
-            remaining: limits.expansion_bytes_max,
             source: Source(external),
-            subset: Slot::EMPTY,
         }
     }
 
     pub(super) fn declarations(&self) -> &[Slot] {
-        &self.slots[..self.count]
+        &self.slots[..self.facts.count]
     }
 
     /// The first slot of the frames, which is that of the innermost open entity.
@@ -259,11 +276,11 @@ impl<'a, 's> Dtd<'a, 's> {
     }
 
     fn add(&mut self, entry: Slot) -> Result<(), Error> {
-        if self.count == self.top() {
+        if self.facts.count == self.top() {
             return Err(Error::new(ErrorKind::Scratch, entry.at as usize));
         }
-        self.slots[self.count] = entry;
-        self.count += 1;
+        self.slots[self.facts.count] = entry;
+        self.facts.count += 1;
         Ok(())
     }
 
@@ -286,7 +303,8 @@ impl<'a, 's> Dtd<'a, 's> {
     }
 
     pub(super) fn charge(&mut self, bytes: u32, at: usize) -> Result<(), Error> {
-        self.remaining = self
+        self.facts.remaining = self
+            .facts
             .remaining
             .checked_sub(bytes.max(1))
             .ok_or_else(|| Error::new(ErrorKind::Limit(Limit::ExpansionBytes), at))?;
@@ -302,13 +320,13 @@ impl<'a, 's> Dtd<'a, 's> {
             return Ok(None);
         };
         // Each entity costs one byte or more, so a spent budget refuses before the call.
-        if self.remaining == 0 {
+        if self.facts.remaining == 0 {
             return Err(refuse(ErrorKind::Limit(Limit::ExpansionBytes)));
         }
         let Some(bytes) = source(ExternalId {
             text: self.storage.text(),
-            declarations: &self.slots[..self.count],
-            subset: self.subset,
+            declarations: &self.slots[..self.facts.count],
+            subset: self.facts.subset,
             id,
         }) else {
             return Ok(None);
@@ -319,7 +337,7 @@ impl<'a, 's> Dtd<'a, 's> {
         let encoding = match form {
             Some(form) => form,
             None => {
-                let (_, bom, name) = text_declaration(ascii, self.later).map_err(refuse)?;
+                let (_, bom, name) = text_declaration(ascii, self.facts.later).map_err(refuse)?;
                 Encoding::of(None, bom, name).ok_or_else(|| refuse(ErrorKind::Encoding))?
             }
         };
@@ -346,7 +364,7 @@ impl<'a, 's> Dtd<'a, 's> {
             Ok(line_feeds(&mut free[..len]))
         })?;
         let text = from(self.storage.text(), start);
-        let (skip, bom, name) = text_declaration(text, self.later).map_err(refuse)?;
+        let (skip, bom, name) = text_declaration(text, self.facts.later).map_err(refuse)?;
         if Encoding::of(form, bom, name).is_none() {
             return Err(refuse(ErrorKind::Encoding));
         }
@@ -377,7 +395,7 @@ impl<'a, 's> Dtd<'a, 's> {
             Place::Between(_) | Place::Within => PARAMETER,
         };
         let Some(slot) = self.entity(kind, name) else {
-            let error = if self.unread && !self.standalone {
+            let error = if self.facts.unread && !self.facts.standalone {
                 ErrorKind::External
             } else {
                 ErrorKind::Entity
@@ -387,7 +405,7 @@ impl<'a, 's> Dtd<'a, 's> {
         let mut entry = self.slots[slot];
         let external = entry.link & SOURCE == EXTERNAL;
         let open = entry.link & SOURCE == INTERNAL || external && place != Place::Value;
-        if !open || entry.link & OUTSIDE != 0 && self.standalone && !self.in_parameter {
+        if !open || entry.link & OUTSIDE != 0 && self.facts.standalone && !self.in_parameter {
             return Err(Error::new(ErrorKind::Entity, at));
         }
         let top = self.top();
@@ -404,7 +422,7 @@ impl<'a, 's> Dtd<'a, 's> {
             self.slots[slot] = entry;
         }
         self.charge(entry.end - entry.start, at)?;
-        if self.count + self.groups >= top {
+        if self.facts.count + self.groups >= top {
             return Err(Error::new(ErrorKind::Scratch, at));
         }
         if self.depth == 0 {
@@ -549,7 +567,7 @@ impl<'a, 's> Dtd<'a, 's> {
         let mut separator = 0;
         loop {
             while cursor.take("(") {
-                let group = self.count + self.groups;
+                let group = self.facts.count + self.groups;
                 if group >= self.top() {
                     return Err(Error::new(ErrorKind::Scratch, cursor.at - 1));
                 }
@@ -574,7 +592,7 @@ impl<'a, 's> Dtd<'a, 's> {
                     return Ok(());
                 }
                 self.groups -= 1;
-                separator = self.slots[self.count + self.groups].link;
+                separator = self.slots[self.facts.count + self.groups].link;
             }
             let Some(&byte @ (b',' | b'|')) = cursor.rest().as_bytes().first() else {
                 return Err(cursor.syntax());
@@ -619,7 +637,7 @@ impl<'a, 's> Dtd<'a, 's> {
         }
     }
 
-    /// A reference in a value cannot end the surrounding literal. Each entity has its own end.
+    /// The normalized value of an attribute. A refusal closes each entity that the value opened.
     pub(super) fn value(
         &mut self,
         start: usize,
@@ -627,13 +645,27 @@ impl<'a, 's> Dtd<'a, 's> {
         tokenized: bool,
         limits: &Limits,
     ) -> Result<(u32, u32), Error> {
-        let text = self.storage.text();
-        let raw = part(text, start, end);
+        let raw = part(self.storage.text(), start, end);
         if !raw.contains(['<', '&', '\t', '\n', '\r'])
             && (!tokenized || !(raw.starts_with(' ') || raw.ends_with(' ') || raw.contains("  ")))
         {
             return Ok((index(start), index(end)));
         }
+        let depth = self.depth;
+        self.rewrite(start, end, tokenized, limits).map_err(|error| {
+            let at = if self.depth == depth {
+                error.offset()
+            } else {
+                self.origin
+            };
+            self.depth = depth;
+            Error::new(error.kind(), at)
+        })
+    }
+
+    /// A reference in a value cannot end the surrounding literal. Each entity has its own end.
+    fn rewrite(&mut self, start: usize, end: usize, tokenized: bool, limits: &Limits) -> Result<(u32, u32), Error> {
+        let text = self.storage.text();
         let mut cursor = Cursor {
             text: part(text, 0, end),
             at: start,
@@ -852,7 +884,7 @@ impl<'a, 's> Dtd<'a, 's> {
                     end,
                     link: u32::from(tokenized) | owned << 1,
                 })?;
-                self.attributes = true;
+                self.facts.attributes = true;
             }
         }
         Ok(())
@@ -906,7 +938,7 @@ impl<'a, 's> Dtd<'a, 's> {
                 continue;
             }
             if cursor.rest().starts_with('%') {
-                self.parameter = true;
+                self.facts.parameter = true;
                 self.enter(cursor, Place::Between(sections))?;
                 continue;
             }
@@ -956,12 +988,12 @@ impl<'a, 's> Dtd<'a, 's> {
         if self.source.0.is_some() && limits.entity_depth_max == 0 {
             return Err(Error::new(ErrorKind::Limit(Limit::EntityDepth), at));
         }
-        let Some((start, end)) = self.load(self.subset, at)? else {
+        let Some((start, end)) = self.load(self.facts.subset, at)? else {
             return Ok(());
         };
         self.charge(end - start, at)?;
         let top = self.top();
-        if self.count >= top {
+        if self.facts.count >= top {
             return Err(Error::new(ErrorKind::Scratch, at));
         }
         // The subset has no reference in a text, so its frame has no cursor to restore.
@@ -978,7 +1010,7 @@ impl<'a, 's> Dtd<'a, 's> {
         };
         self.subset(&mut cursor)?;
         // After a subset that the reader read, a reference with no declaration breaks only a validity constraint.
-        (self.unread, self.parameter) = (false, true);
+        (self.facts.unread, self.facts.parameter) = (false, true);
         Ok(())
     }
 }
@@ -1018,10 +1050,9 @@ impl<'a, 's> Reader<'a, 's> {
     #[inline(never)]
     pub(super) fn doctype(&mut self) -> Result<(), Error> {
         let dtd = &mut self.dtd;
-        if dtd.seen {
+        if dtd.facts.seen {
             return Err(Error::new(ErrorKind::Syntax, self.at));
         }
-        dtd.seen = true;
         let mut cursor = Cursor {
             text: self.text,
             at: self.at + "<!DOCTYPE".len(),
@@ -1031,8 +1062,8 @@ impl<'a, 's> Reader<'a, 's> {
         cursor.qualified()?;
         let external = cursor.spaces() && cursor.rest().starts_with(['P', 'S']);
         if external {
-            dtd.subset = dtd.external_id(&mut cursor)?;
-            dtd.unread = true;
+            dtd.facts.subset = dtd.external_id(&mut cursor)?;
+            dtd.facts.unread = true;
             cursor.spaces();
         }
         dtd.slots = core::mem::take(&mut self.scratch);
@@ -1047,8 +1078,9 @@ impl<'a, 's> Reader<'a, 's> {
         let frames = dtd.entities.min(usize::from(self.limits.entity_depth_max));
         let slots = core::mem::take(&mut dtd.slots);
         (dtd.slots, self.scratch) = slots
-            .split_at_mut_checked(dtd.count + frames)
+            .split_at_mut_checked(dtd.facts.count + frames)
             .ok_or_else(|| Error::new(ErrorKind::Scratch, self.at))?;
+        dtd.facts.seen = true;
         self.at = cursor.at;
         Ok(())
     }
@@ -1064,8 +1096,8 @@ impl<'a, 's> Reader<'a, 's> {
             let at = self.at;
             let spelling = part(self.text, at, cursor.at);
             if error.kind() == ErrorKind::Entity
-                && self.dtd.parameter
-                && !self.dtd.standalone
+                && self.dtd.facts.parameter
+                && !self.dtd.facts.standalone
                 && self
                     .dtd
                     .entity(GENERAL, part(spelling, 1, spelling.len() - 1))
