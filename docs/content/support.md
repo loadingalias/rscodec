@@ -140,21 +140,22 @@ At eight positions, each of those 6 cases ties or wins: 64 KiB `reymont` and `we
 ## XML Reader and Writer
 
 The [XML reader](xml.md) accepts 26 encodings. The writer produces UTF-8.
-Reading namespaces, [DTDs](xml.md#read-an-internal-dtd), and [external entities](xml.md#read-external-entities) requires `main`. [Migrate from 0.2.2](xml.md#migrate-from-022)
+Namespaces, [DTDs](xml.md#read-an-internal-dtd), and [external entities](xml.md#read-external-entities) require `main`. [Migrate from 0.2.2](xml.md#migrate-from-022)
 
 The reader selects AVX-512 BW with VBMI2, AVX2, Neon, SIMD128, or portable Rust.
 The writer uses SSE2, Neon, SIMD128, or scalar code. Conversion, namespace resolution, and DTD processing use portable Rust.
 
-| Target | XML tests at `6779d60` on 2026-12-21 |
+| Target | XML tests at `6d5eabc` on 2026-12-22 |
 | --- | --- |
-| Linux x86-64 | 38 passed on Xeon 6975P-C with `std` and AVX-512. |
-| Linux AArch64 | 38 passed on Graviton4 with `std` and Neon. |
-| macOS AArch64 | 38 passed on M1 Pro with and without `std`, including the [W3C suite](xml.md#conformance). |
-| macOS x86-64 | 38 passed under Rosetta 2 on M1 Pro. |
-| WebAssembly | 33 passed in Wasmtime with SIMD128 enabled and disabled. These tests need no files. |
+| Linux x86-64 | 40 passed on Xeon 6975P-C with `std` and AVX-512. |
+| Linux AArch64 | 40 passed on Graviton4 with `std` and Neon. |
+| macOS AArch64 | 40 passed on M1 Pro with and without `std`, including the [W3C suite](xml.md#conformance). |
+| macOS x86-64 | 40 passed under Rosetta 2 on M1 Pro. |
+| WebAssembly | 35 passed in Wasmtime with SIMD128 enabled and disabled. These tests need no files. |
 
-rscodec led all 45 [XML comparisons](../../benches/README.md#xml-external-entities-of-c707) on both Linux hosts in the shipped and native builds.
-The comparisons read no external entity. In the same run, the read rows took a median of 0.990 to 1.000 of their time before external entities.
+rscodec led all 36 [read comparisons](../../benches/README.md#xml-external-entities-of-c707) and all 15 [write comparisons](../../benches/README.md#xml-writer-namespaces-of-c703) on both Linux hosts in the shipped and native builds.
+The read comparisons ran at `6779d60` and read no external entity. In the same run, they took a median of 0.990 to 1.000 of their time before external entities.
+The write comparisons ran at `6d5eabc`. In the same run, the writer took a median of 0.923 of its time before it checked namespaces.
 At `696a5ec`, the [four DOCTYPE cases](../../benches/README.md#xml-internal-dtds-of-c706) took 58.0% to 75.4% of the fastest rival time across eight stack positions.
 There, median token visits took 5% longer on Xeon and 10% longer on Graviton4 than in the reader before DTDs.
 

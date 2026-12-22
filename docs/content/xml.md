@@ -268,7 +268,7 @@ fn main() -> Result<(), xml::Error> {
 }
 ```
 
-The writer applies the [rules of the reader](#resolve-namespaces). It needs no scratch, and it does not limit the declarations.
+The writer applies the [rules of the reader](#resolve-namespaces). It needs no scratch and has no limit on declarations. Each open element takes about 350 bytes of stack.
 
 - An undeclared prefix gives `Prefix` at the end of its start tag: at the next `text`, `u64`, or `element`, or when the element ends.
 - Two attributes with one namespace URI and local name give `Duplicate`, also with different prefixes.

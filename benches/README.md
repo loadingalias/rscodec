@@ -5098,3 +5098,36 @@ The rival code is the same in both binaries, so the rival rows show how much two
   The first count gave the typed reads 1.2% more instructions: LLVM had put the DOCTYPE and the end of an entity into the walk loops.
   Both are calls again, and the typed reads take 0.2% to 0.9% more.
 - `w3c1` and `w3c2` still have no cell. Silesia does not hold the DTD that declares their entities.
+
+## XML Writer Namespaces of C703
+
+On 2026-12-22, the writer of `6d5eabc` passed all 40 XML tests on Xeon 6975P-C and Graviton4 before timing.
+The settings are those of [C706](#xml-internal-dtds-of-c706), on `c8i.xlarge` and `c8g.xlarge`. Each of the 15 write cells ran at one stack position.
+[All 60 scores](results/c703-xml-scores.csv) · [All 360 medians and heap measurements](results/c703-xml-rows.csv)
+
+rscodec won all 60 comparisons. Its median confidence interval ended below that of quick-xml, the fastest rival in each cell.
+No cell was within 1% of its fastest rival, so no cell needed eight positions. No rscodec row allocated memory.
+rscodec checks each name and its namespace. quick-xml and aws-smithy-xml check neither.
+
+| rscodec time against the fastest rival, median (range) | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | --- | --- | --- | --- |
+| Request bodies, 9 cells | 0.43 (0.15–0.62) | 0.40 (0.15–0.56) | 0.41 (0.19–0.73) | 0.40 (0.18–0.73) |
+| Atom feeds, 3 cells | 0.60 (0.60–0.61) | 0.59 (0.58–0.60) | 0.60 (0.58–0.60) | 0.59 (0.58–0.60) |
+| WebDAV listings, 3 cells | 0.77 (0.72–0.79) | 0.71 (0.64–0.73) | 0.81 (0.80–0.83) | 0.81 (0.81–0.83) |
+
+Each host also built the writer of `2a0310b`, which checks no namespace. It ran after the C703 writer of the same build, at the same stack offset.
+
+| Time of the C703 writer against that writer, median (range) | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | --- | --- | --- | --- |
+| Request bodies, 9 cells | 0.935 (0.878–0.971) | 0.915 (0.880–1.055) | 0.964 (0.854–1.095) | 0.950 (0.871–1.028) |
+| Atom feeds, 3 cells | 0.903 (0.888–0.915) | 0.932 (0.930–0.992) | 0.957 (0.946–1.012) | 0.983 (0.980–1.030) |
+| WebDAV listings, 3 cells | 0.856 (0.851–0.872) | 0.870 (0.870–0.900) | 0.856 (0.854–0.882) | 0.897 (0.882–0.903) |
+| Rival rows, 30 | 1.006 (0.795–1.137) | 1.008 (0.981–1.170) | 1.002 (0.834–1.030) | 0.995 (0.940–1.021) |
+
+- The C703 writer took less time in 52 of the 60 cells, with a median of 0.923. The code of the rivals is the same in both binaries, so their rows show the noise of one row.
+- One write puts a name and the marks around it into the output, with one bounds check. A text of 4 to 15 bytes takes one block of 16, with no loop over its bytes.
+- A table in each start tag gives the first attribute that can repeat a name or declare a prefix. Most names need no scan of the tag.
+- On Graviton4, an earlier form took 1.02 to 1.03 times the time of quick-xml on `files-1`. The root of a listing declares the prefix of its own name, so the end of that tag looked up each name again.
+  A first attribute that declares the prefix of its element now makes that step unnecessary. `files-1` then took 0.81 to 0.83.
+- A recursive caller takes 336 bytes of stack for each open element on x86-64, and 352 on AArch64. Before C703 it took 128. The start tag of each open element and its table are there.
+- The reader and the writer now share the rule for reserved prefixes. On the M1 Pro, reads took 0.1% to 0.8% more instructions than in C707.
