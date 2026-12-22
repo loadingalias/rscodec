@@ -1,22 +1,21 @@
-//! Read a document with an external DTD and an external entity. A map gives the bytes of each one.
-
-use std::collections::BTreeMap;
+//! Read a document with an external DTD and an external entity. A function gives the bytes of each one.
 
 use rscodec::xml::{self, ExternalId, Limits, Slot};
 
+const DTD: &[u8] = b"<!ATTLIST order currency CDATA 'EUR'><!ENTITY terms SYSTEM 'terms.xml'>";
+const TERMS: &[u8] = b"<?xml version='1.0' encoding='ISO-8859-1'?><terms>30 days \xb7 net</terms>";
+
+/// The reader does no I/O. It reads only the entities that this function knows.
+fn external(id: ExternalId<'_>) -> Option<&'static [u8]> {
+    match id.system() {
+        "order.dtd" => Some(DTD),
+        "terms.xml" => Some(TERMS),
+        _ => None,
+    }
+}
+
 fn main() -> Result<(), xml::Error> {
     let document = br#"<!DOCTYPE order SYSTEM "order.dtd"><order>&terms;</order>"#;
-    // The reader does no I/O. It reads only the entities that the map holds.
-    let entities: BTreeMap<&str, &[u8]> = BTreeMap::from([
-        (
-            "order.dtd",
-            &b"<!ATTLIST order currency CDATA 'EUR'><!ENTITY terms SYSTEM 'terms.xml'>"[..],
-        ),
-        (
-            "terms.xml",
-            b"<?xml version='1.0' encoding='ISO-8859-1'?><terms>30 days \xb7 net</terms>",
-        ),
-    ]);
     let limits = Limits {
         input_bytes_max: 1024,
         depth_max: 2,
@@ -33,7 +32,6 @@ fn main() -> Result<(), xml::Error> {
     let mut scratch = [Slot::EMPTY; 6];
     // The document of 57 bytes, then the DTD of 71 bytes and the entity of 72 bytes in UTF-8.
     let mut buf = [0; 200];
-    let mut external = |id: ExternalId<'_>| entities.get(id.system()).copied();
     xml::read(
         document,
         &limits,

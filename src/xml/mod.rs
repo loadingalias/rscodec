@@ -336,14 +336,17 @@ fn decoded(buf: &[u8], len: usize) -> Result<&str, Error> {
 ///
 /// The callback error or the reader error. Oversized input gives [`Limit::InputBytes`] before parsing,
 /// and a short `buf` gives [`ErrorKind::Buffer`] during conversion, a DTD rewrite, or the copy of an external entity.
-pub fn visit<'a, 's>(
+pub fn visit<'a>(
     input: &'a [u8],
     limits: &Limits,
-    scratch: &'s mut [Slot],
+    scratch: &mut [Slot],
     buf: &'a mut [u8],
-    external: Option<&'s mut External<'s>>,
+    external: Option<&mut External<'_>>,
     mut each: impl FnMut(usize, Token<'a>) -> Result<(), Error>,
 ) -> Result<(), Error> {
+    // The reader has one lifetime for the callback, for its data, and for the scratch.
+    let mut external = external.map(|external| move |id: ExternalId<'_>| external(id));
+    let external = external.as_mut().map(|external| external as &mut External<'_>);
     let mut reader = Reader::new(input, buf, kernel::Kernel::of_cpu(), limits, scratch, external)?;
     while let Some((at, token)) = reader.next()? {
         each(at, token)?;
@@ -365,14 +368,16 @@ pub fn visit<'a, 's>(
 ///
 /// The decoder error or the reader error. Oversized input gives [`Limit::InputBytes`] before parsing,
 /// and a short `buf` gives [`ErrorKind::Buffer`] during conversion, a DTD rewrite, or the copy of an external entity.
-pub fn read<'a, 's, T>(
+pub fn read<'a, T>(
     input: &'a [u8],
     limits: &Limits,
-    scratch: &'s mut [Slot],
+    scratch: &mut [Slot],
     buf: &'a mut [u8],
-    external: Option<&'s mut External<'s>>,
+    external: Option<&mut External<'_>>,
     decode: impl FnOnce(&mut Reader<'a, '_>) -> Result<T, Error>,
 ) -> Result<T, Error> {
+    let mut external = external.map(|external| move |id: ExternalId<'_>| external(id));
+    let external = external.as_mut().map(|external| external as &mut External<'_>);
     let mut reader = Reader::new(input, buf, kernel::Kernel::of_cpu(), limits, scratch, external)?;
     let value = decode(&mut reader)?;
     while reader.next()?.is_some() {}

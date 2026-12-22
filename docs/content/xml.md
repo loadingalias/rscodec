@@ -159,7 +159,7 @@ The reader does no I/O. Your callback gives the bytes of the external subset and
 Pass `Some(&mut callback)` as `external`. The callback takes an `ExternalId` and returns `Option<&[u8]>`.
 The reader calls it after the internal subset for the external subset, and at the first reference to each entity.
 
-Run the [entity example](../../examples/xml_entities.rs) from the repository root. A map gives an external DTD and one ISO-8859-1 entity.
+Run the [entity example](../../examples/xml_entities.rs) from the repository root. A function gives an external DTD and one ISO-8859-1 entity.
 
 ```sh
 cargo run --locked --example xml_entities --features xml
