@@ -76,6 +76,12 @@ path = "fuzz_targets/xml_read.rs"
 doc = false
 bench = false
 
+[[bin]]
+name = "xml_write"
+path = "fuzz_targets/xml_write.rs"
+doc = false
+bench = false
+
 [workspace]
 
 [profile.release]

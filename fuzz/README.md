@@ -1,6 +1,6 @@
 # Fuzz the Codecs
 
-Eight targets compare each codec with an independent library, with another path of the crate, or with both.
+Nine targets compare each codec with an independent library, with another path of the crate, or with both.
 
 | Target | Input | Check |
 | --- | --- | --- |
@@ -11,7 +11,8 @@ Eight targets compare each codec with an independent library, with another path 
 | `zstd_decode` | Zstandard frame | One call, a session, and the [stages](../docs/content/zstd.md#decode-one-frame-on-several-threads), with and without a `Check`, give the same bytes and the same end. libzstd 1.6.0 agrees. |
 | `zstd_frames` | Two parameter bytes and a program that builds a body | One call and a session decode the frame of libzstd to the body. |
 | `xz_decode` | XZ stream | One call and a session give the same bytes and the same end. |
-| `xml_read` | XML document | The token visit and the typed walk accept the document, or refuse it at the same offset. Each decoded text fits its raw length. |
+| `xml_read` | Six parameter bytes, an XML document, and its external entities | The token visit, the typed walk, and a session accept the document, or refuse it at the same offset. The session reads the document in pieces, and gives the tokens of the visit. Each decoded text fits its raw length. |
+| `xml_write` | Four parameter bytes and a list of events | One call and a session with a short buffer take the same events, refuse the others at the same offsets, and give the same bytes. The reader gives the accepted events back. |
 
 No target compares a SIMD or assembly kernel with the portable code. The kernel tests in `src/` do.
 AddressSanitizer does not check the instructions of the assembly kernels.
@@ -33,6 +34,8 @@ Fetch the [test data](../tests/data/README.md) and install the `zstd` command. F
 
 ```sh
 python3 - <<'PY'
+import itertools
+import re
 import subprocess
 import zlib
 from pathlib import Path
@@ -82,8 +85,56 @@ for path in tests.glob("zstd/*.zst"):
     seed("zstd_decode", path.name, path.read_bytes())
 for path in tests.glob("xz/*.xz"):
     seed("xz_decode", path.name, path.read_bytes())
-for path in tests.glob("fetched/xmlconf/**/*.xml"):
-    seed("xml_read", "-".join(path.parts[4:]), path.read_bytes())
+
+
+def entities(path, found):
+    # The files that the external identifiers of a document name, and those of each entity.
+    for name in re.findall(rb"""(?:SYSTEM|PUBLIC\s+(?:"[^"]*"|'[^']*'))\s+["']([^"']+)""", path.read_bytes()):
+        file = path.parent / name.decode("latin-1")
+        if name not in found and file.is_file():
+            found[name] = file.read_bytes()
+            entities(file, found)
+    return found
+
+
+for i, path in enumerate(sorted(tests.glob("fetched/xmlconf/**/*.xml"))):
+    # Each fourth document takes one small limit or a long DOCTYPE, and each eighth one takes few slots.
+    head = bytes([1 << i // 4 % 8 if i % 4 == 0 else 0, 12 if i % 8 == 2 else 0, i % 5, i % 7, i % 256, 0])
+    files = b"".join(b"\f" + name + b"\n" + text for name, text in entities(path, {}).items())
+    seed("xml_read", "-".join(path.parts[4:]), head + path.read_bytes() + files)
+# 360 declarations. Each name is the start of others.
+names = ["".join(name) for count in (1, 2, 3, 4) for name in itertools.product("df\u00e9", repeat=count)]
+for order in (1, -1):
+    dtd = "".join(f"<!ENTITY {n} '{i}'><!ATTLIST {n} {n} NMTOKENS ' {i}  x '>" for i, n in enumerate(names[::order]))
+    uses = "".join(f"&{name};<{name}/>" for name in names)
+    seed("xml_read", f"names{order}", b"\0\0\1\5\t\0" + f"<!DOCTYPE r [{dtd}]><r>{uses}</r>".encode())
+# Each kind of entity and of default attribute, at each limit and with short steps of the buffer.
+form = (
+    "<!DOCTYPE r PUBLIC 'p' 's' [<!ENTITY % l SYSTEM 'l'>%l;<!ENTITY e \"<b c='&#38;d;'>\r\n&d;</b>\">"
+    "<!ENTITY d '\u00e9'><!ATTLIST r xmlns:q CDATA 'urn:&d;' k NMTOKENS ' 1  2 '>]>"
+    "<r q:z='&d;&lt;'>1&e;<q:s a=' &d;\t'/>&x;&x;</r>"
+    "\fs\n<![INCLUDE[<!ATTLIST q:s d CDATA 'D'>]]>\fl\n<!ENTITY x SYSTEM 'x'><!ENTITY i 'I'>"
+    "\fx\n<?xml encoding='UTF-8'?><y>\r\n&i;<z/></y>"
+)
+for i in range(72):
+    seed("xml_read", f"form{i}", bytes([1 << i % 9 & 0xFF, 0, i % 4, (0, 1, 7)[i // 24], 3 * i, 0]) + form.encode())
+# The value needs more room than its tag, so the session reads the tag and the entity again.
+seed("xml_read", "again", b"\x20\0\1\0\0\0<!DOCTYPE r [<!ENTITY e '" + b"x" * 30 + b"'>]><r a='&e;'/>")
+
+part = ["<Part", "<PartNumber", "1", ">", "<ETag", '"a<&>\r\n\t"', ">", ">"]
+prefixes = [f"@xmlns:p{i}={i}" for i in range(70)] + [f"@p{i}:x=\u20ac" for i in range(70)]
+programs = [
+    ["?", "<CompleteMultipartUpload", "@xmlns=http://s3.amazonaws.com/doc/2006-03-01/", *part * 3],
+    ["<a:r", "@xmlns:a=1", "@xmlns:i=2", "<e", "@xmlns:i=1", '@i:x=<"', "t&", "<a:e", "@xmlns:a=3", ">", "\u00e9", ">",
+     "<i:e", "@a:x=", "@i:x="],
+    ["<r", "@xmlns:a=1", "@xmlns:b=1", "<e", "@a:x=", "@b:x="],
+    ["<r", "@xmlns:p=u", "@xmlns:p=v", "@xmlns:xml=u", "@1a=", "@b=\x01", "@b=1", "@b=2", "\uffff", "@c=1", "?", "<p:e",
+     ">", "<q:e"],
+    ["<r", *prefixes, *["<p1:d"] * 40, "x", *[">", "y"] * 40],
+]
+for i, program in enumerate(programs * 16):
+    head = bytes([(0, 1, 2, 255)[i // 4 % 4], i // 16, 1 + i % 3, 37 * i % 256])
+    seed("xml_write", str(i), head + "\0".join(program).encode())
 PY
 ```
 
@@ -91,7 +142,7 @@ Build the targets and replay each seed once:
 
 ```sh
 cargo build --locked --release --manifest-path fuzz/Cargo.toml
-for target in read deflate brotli_decode brotli_encode zstd_decode zstd_frames xz_decode xml_read; do
+for target in read deflate brotli_decode brotli_encode zstd_decode zstd_frames xz_decode xml_read xml_write; do
   ./fuzz/target/release/$target -runs=0 "fuzz/corpus/$target" || break
 done
 ```
@@ -112,7 +163,7 @@ For `read`, leave out `--no-default-features` and add `-dict=fuzz/json.dict`. Se
 
 | Target | `-max_len` |
 | --- | ---: |
-| `read` | 4,096 |
+| `read`, `xml_write` | 4,096 |
 | `xml_read` | 16,384 |
 | `deflate`, `brotli_decode`, `zstd_decode`, `xz_decode` | 65,536 |
 | `zstd_frames` | 163,842 |
