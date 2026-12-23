@@ -1,0 +1,423 @@
+get_capabilities_request {
+  instance_name: "main"
+}
+server_capabilities {
+  cache_capabilities {
+    digest_functions: SHA256
+    digest_functions: SHA1
+    digest_functions: BLAKE3
+    action_cache_update_capabilities {
+      update_enabled: true
+    }
+    cache_priority_capabilities {
+      priorities {
+        min_priority: -2147483648
+        max_priority: 2147483647
+      }
+      priorities {
+        min_priority: -1
+        max_priority: 300
+      }
+    }
+    max_batch_total_size_bytes: 4194304
+    symlink_absolute_path_strategy: ALLOWED
+    supported_compressors: ZSTD
+    supported_compressors: DEFLATE
+    supported_batch_update_compressors: ZSTD
+    max_cas_blob_size_bytes: 9223372036854775807
+    split_blob_support: true
+    splice_blob_support: true
+    fast_cdc_2020_params {
+      avg_chunk_size_bytes: 524288
+      seed: 4294967295
+    }
+    rep_max_cdc_params {
+      min_chunk_size_bytes: 18446744073709551615
+      horizon_size_bytes: 8192
+    }
+  }
+  execution_capabilities {
+    digest_function: SHA256
+    exec_enabled: true
+    execution_priority_capabilities {
+      priorities {
+        min_priority: 1
+        max_priority: 9
+      }
+    }
+    supported_node_properties: "unix_mode"
+    supported_node_properties: "mtime"
+    digest_functions: SHA256
+    digest_functions: SHA512
+  }
+  deprecated_api_version {
+    major: 1
+    prerelease: "v1test"
+  }
+  low_api_version {
+    major: 2
+  }
+  high_api_version {
+    major: 2
+    minor: 12
+    patch: 1
+    prerelease: "rc.1+b"
+  }
+}
+get_action_result_request {
+  instance_name: "main"
+  action_digest {
+    hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    size_bytes: 141
+  }
+  inline_stdout: true
+  inline_stderr: true
+  inline_output_files: "target/debug/deps/librscodec.rmeta"
+  inline_output_files: "\303\251t\303\251.txt"
+  digest_function: SHA256
+}
+action_result {
+  output_files {
+    path: "target/debug/deps/librscodec.rlib"
+    digest {
+      hash: "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+      size_bytes: 1843210
+    }
+    is_executable: true
+    contents: "\000\001\177\200\377"
+    node_properties {
+      properties {
+        name: "user.origin"
+        value: "worker-7"
+      }
+      mtime {
+        seconds: 1766448000
+        nanos: 999999999
+      }
+      unix_mode {
+        value: 493
+      }
+    }
+  }
+  output_files {
+    path: "target/debug/deps/rscodec.d"
+    digest {
+      hash: "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+      size_bytes: 127
+    }
+  }
+  output_directories {
+    path: "target/debug/build/out"
+    tree_digest {
+      hash: "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"
+      size_bytes: 128
+    }
+    is_topologically_sorted: true
+    root_directory_digest {
+      hash: "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"
+      size_bytes: 16384
+    }
+  }
+  exit_code: -9
+  stdout_raw: "   Compiling rscodec v0.3.0\n"
+  stdout_digest {
+    hash: "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a"
+    size_bytes: 28
+  }
+  stderr_raw: "warning: \"quoted\" \\ \'text\'\t\r\n"
+  stderr_digest {
+    hash: "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d"
+    size_bytes: 29
+  }
+  execution_metadata {
+    worker: "worker-7"
+    queued_timestamp {
+      seconds: 1766448001
+    }
+    worker_start_timestamp {
+      seconds: 1766448002
+      nanos: 1
+    }
+    worker_completed_timestamp {
+      seconds: 1766448009
+      nanos: 2
+    }
+    input_fetch_start_timestamp {
+      seconds: 1766448003
+      nanos: 3
+    }
+    input_fetch_completed_timestamp {
+      seconds: 1766448004
+      nanos: 4
+    }
+    execution_start_timestamp {
+      seconds: 1766448005
+      nanos: 5
+    }
+    execution_completed_timestamp {
+      seconds: 1766448006
+      nanos: 6
+    }
+    output_upload_start_timestamp {
+      seconds: 1766448007
+      nanos: 7
+    }
+    output_upload_completed_timestamp {
+      seconds: 1766448008
+      nanos: 8
+    }
+    auxiliary_metadata {
+      type_url: "type.example.com/Usage"
+      value: "\010\226\001"
+    }
+    virtual_execution_duration {
+      seconds: -1
+      nanos: -500000000
+    }
+  }
+  output_file_symlinks {
+    path: "bin/tool"
+    target: "../lib/tool"
+    node_properties {
+      unix_mode {
+        value: 420
+      }
+    }
+  }
+  output_directory_symlinks {
+    path: "lib"
+    target: "lib64"
+  }
+  output_symlinks {
+    path: "current"
+    target: "releases/3"
+  }
+}
+update_action_result_request {
+  instance_name: "main"
+  action_digest {
+    hash: "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+    size_bytes: 142
+  }
+  action_result {
+    stdout_raw: "ok"
+  }
+  results_cache_policy {
+    priority: -7
+  }
+  digest_function: BLAKE3
+}
+find_missing_blobs_request {
+  instance_name: "main"
+  blob_digests {
+    hash: "7902699be42c8a8e46fbbb4501726517e86b22c56a189f7625a6da49081b2451"
+    size_bytes: 1
+  }
+  blob_digests {
+  }
+  blob_digests {
+    hash: "2c624232cdd221771294dfbb310aca000a0df6ac8b66b696d90ef06fdefb64a3"
+    size_bytes: 1073741824
+  }
+  digest_function: SHA256
+}
+find_missing_blobs_response {
+  missing_blob_digests {
+    hash: "2c624232cdd221771294dfbb310aca000a0df6ac8b66b696d90ef06fdefb64a3"
+    size_bytes: 1073741824
+  }
+}
+batch_update_blobs_request {
+  instance_name: "main"
+  requests {
+    digest {
+      hash: "19581e27de7ced00ff1ce50b2047e7a567c76b1cbaebabe5ef03f7c3017bb5b7"
+      size_bytes: 5
+    }
+    data: "hello"
+  }
+  requests {
+    digest {
+      hash: "4fc82b26aecb47d2868c4efbe3581732a3e7cbcc6c2efb32062c08170a05eeb8"
+      size_bytes: 6
+    }
+    data: "(\265/\375 \0061\000\000world\n"
+    compressor: ZSTD
+  }
+  digest_function: SHA256
+}
+batch_update_blobs_response {
+  responses {
+    digest {
+      hash: "19581e27de7ced00ff1ce50b2047e7a567c76b1cbaebabe5ef03f7c3017bb5b7"
+      size_bytes: 5
+    }
+    status {
+    }
+  }
+  responses {
+    digest {
+      hash: "4fc82b26aecb47d2868c4efbe3581732a3e7cbcc6c2efb32062c08170a05eeb8"
+      size_bytes: 6
+    }
+    status {
+      code: 8
+      message: "The store is full."
+    }
+  }
+}
+batch_read_blobs_request {
+  instance_name: "main"
+  digests {
+    hash: "19581e27de7ced00ff1ce50b2047e7a567c76b1cbaebabe5ef03f7c3017bb5b7"
+    size_bytes: 5
+  }
+  digests {
+    hash: "4fc82b26aecb47d2868c4efbe3581732a3e7cbcc6c2efb32062c08170a05eeb8"
+    size_bytes: 6
+  }
+  acceptable_compressors: IDENTITY
+  acceptable_compressors: ZSTD
+  digest_function: SHA256
+}
+batch_read_blobs_response {
+  responses {
+    digest {
+      hash: "19581e27de7ced00ff1ce50b2047e7a567c76b1cbaebabe5ef03f7c3017bb5b7"
+      size_bytes: 5
+    }
+    data: "hello"
+    status {
+    }
+  }
+  responses {
+    digest {
+      hash: "4fc82b26aecb47d2868c4efbe3581732a3e7cbcc6c2efb32062c08170a05eeb8"
+      size_bytes: 6
+    }
+    data: "(\265/\375 \0061\000\000world\n"
+    status {
+      code: 5
+      message: "No blob has this digest."
+    }
+    compressor: ZSTD
+  }
+}
+read_request {
+  resource_name: "main/blobs/19581e27de7ced00ff1ce50b2047e7a567c76b1cbaebabe5ef03f7c3017bb5b7/5"
+  read_offset: 1
+  read_limit: 4
+}
+read_response {
+  data: "ello"
+}
+write_request {
+  resource_name: "main/uploads/0b7a9d2e-6f7c-4c55-9d2e-5f1f8f7d8a10/blobs/19581e27de7ced00ff1ce50b2047e7a567c76b1cbaebabe5ef03f7c3017bb5b7/5"
+  write_offset: 4294967296
+  finish_write: true
+  data: "hello"
+}
+write_response {
+  committed_size: 4294967301
+}
+query_write_status_request {
+  resource_name: "main/uploads/0b7a9d2e-6f7c-4c55-9d2e-5f1f8f7d8a10/blobs/19581e27de7ced00ff1ce50b2047e7a567c76b1cbaebabe5ef03f7c3017bb5b7/5"
+}
+query_write_status_response {
+  committed_size: 4294967301
+  complete: true
+}
+status {
+  code: 9
+  message: "The action has a missing blob."
+  details {
+    type_url: "type.googleapis.com/google.rpc.PreconditionFailure"
+    value: "\n\021\n\007MISSING\022\006blobs/"
+  }
+  details {
+    type_url: "type.example.com/Empty"
+  }
+}
+simple_request {
+  response_size: 314159
+  payload {
+    body: "\000\000\000\000"
+  }
+  fill_username: true
+  fill_oauth_scope: true
+  response_compressed {
+    value: true
+  }
+  response_status {
+    code: 2
+    message: "\t\ntest with whitespace\r\nand Unicode BMP \342\230\272 and non-BMP \360\237\230\210\t\n"
+  }
+  expect_compressed {
+  }
+  fill_server_id: true
+  fill_grpclb_route_type: true
+  orca_per_query_report {
+    cpu_utilization: 0.821
+    memory_utilization: 0.5847
+    request_cost {
+      key: "cost"
+      value: 3456.32
+    }
+    utilization {
+      key: "util"
+      value: 0.30499
+    }
+  }
+}
+simple_response {
+  payload {
+    body: "\000\000\000\000"
+  }
+  username: "tester"
+  oauth_scope: "xapi_zoo"
+  server_id: "server-1"
+  grpclb_route_type: GRPCLB_ROUTE_TYPE_BACKEND
+  hostname: "host-1"
+}
+streaming_input_call_request {
+  payload {
+    body: "\000\000\000\000"
+  }
+  expect_compressed {
+    value: true
+  }
+}
+streaming_input_call_response {
+  aggregated_payload_size: 74922
+}
+streaming_output_call_request {
+  response_parameters {
+    size: 31415
+  }
+  response_parameters {
+    size: 9
+    interval_us: 1000000
+    compressed {
+      value: true
+    }
+    fill_peer_socket_address {
+      value: true
+    }
+  }
+  payload {
+    body: "\000\000\000\000"
+  }
+  response_status {
+    code: 2
+    message: "test status message"
+  }
+  orca_oob_report {
+    cpu_utilization: 0.5
+  }
+}
+streaming_output_call_response {
+  payload {
+    body: "\000\000\000\000"
+  }
+  peer_socket_address: "127.0.0.1:50051"
+}

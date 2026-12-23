@@ -18,13 +18,29 @@ Synthetic identifiers, keys, and accounts use fixed test values. The generated i
 
 ## Fetched Files
 
-The upstream corpora have no stated license. [`tests/data/fetch.sh`](../../tests/data/fetch.sh) fetches the pinned files for the tests and the JSON benchmarks.
+[`tests/data/fetch.sh`](../../tests/data/fetch.sh) fetches the pinned files for the tests, and for the JSON and Protocol Buffers benchmarks.
+The upstream JSON corpora have no stated license:
 
 | File | Bytes | Content | Source |
 | --- | --- | --- | --- |
 | `twitter.json` | 631,515 | Search results of the Twitter API: strings, CJK text, and integers | simdjson-data, from nativejson-benchmark |
 | `citm_catalog.json` | 1,727,204 | A catalog with many keys, integers, and indentation | simdjson-data, from nativejson-benchmark |
 | `canada.json` | 2,251,051 | The outline of Canada as GeoJSON: floating-point numbers | simdjson-data, from nativejson-benchmark |
+
+The nine Protocol Buffers files come from `benchmarks/datasets/` of <https://github.com/anthropics/buffa> at `1f5d80e2c8d31c147742d8ec826a3219c4fcd4a7` (v0.9.2, 2026-09-03), Apache-2.0.
+Each file is one message whose field 3 holds the messages of the benchmark:
+
+| File | Messages | Bytes of the messages | Content |
+| --- | ---: | ---: | --- |
+| `api_response.pb` | 50 | 6,445 | Short strings and numbers |
+| `log_record.pb` | 50 | 31,859 | Strings, a map, and a nested message |
+| `analytics_event.pb` | 50 | 157,787 | Messages in messages, and strings |
+| `google_message1_proto3.pb` | 1 | 228 | A message of the protobuf benchmarks: many numbers |
+| `media_frame.pb` | 50 | 557,928 | Byte fields of up to 16 KiB |
+| `packed_tile.pb` | 50 | 301,394 | Packed `uint32`, `uint64`, `float`, and `double` |
+| `packed_signed.pb` | 50 | 75,880 | Packed `int32` and `int64`, also negative |
+| `column_batch.pb` | 50 | 1,142,975 | Long packed columns and a list of strings |
+| `mesh.pb` | 50 | 896,000 | Small nested messages of three `float` fields |
 
 ## Silesia Corpus
 

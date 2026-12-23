@@ -84,6 +84,7 @@ cargo bench --locked --bench brotli -- 'brotli-decode-rotation/.*/dickens-65536-
 cargo bench --locked --bench xz -- 'xz-decode-rotation/.*/dickens-65536-6$'
 cargo bench --locked --bench zstd -- 'zstd-decode/.*/dickens-65536-l3$'
 cargo bench --locked --bench xml -- 'xml-read/.*/s3-1000$'
+cargo bench --locked --bench protobuf -- 'protobuf-read/.*/find-missing-100$'
 ```
 
 `base_n` needs a CPU that [`with_dit`](../docs/content/base64-and-hex.md) supports. `deflate` runs on Linux and macOS.
@@ -133,6 +134,8 @@ python3 -I benches/qualify.py deflate measure decode --near scores.csv --build n
 | `xml` | `xml-ns-read`, `xml-ns-typed` | S3 pages and Atom feeds, with each name as a namespace URI and a local part. | quick-xml, roxmltree |
 | `xml` | `xml-write` | S3 and Azure request bodies, Atom feeds, and WebDAV listings. Only rscodec checks names and namespaces. | quick-xml, aws-smithy-xml |
 | `xml` | `xml-write-session` | The largest request bodies through a buffer of 4 KiB, with one call for each child of the root element. | quick-xml |
+| `protobuf` | `protobuf-read`, `protobuf-write` | Messages of the Remote Execution API, and the data sets of buffa: each value into or from the fastest type of the codec. | buffa, prost, femtopb |
+| `protobuf` | `protobuf-session` | The `data` of a `ReadResponse` of 2 MiB in pieces of 16 KiB. | None reads a field in parts. |
 
 In the compression groups, `-rotation` takes the chunks of one file in turn, and `-session` moves 4 KiB in each call.
 `zstd-decode` always rotates, and `zstd-decode-repeated` repeats one frame. Google Brotli and libzstd are reference rows from C libraries.

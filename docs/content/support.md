@@ -2,7 +2,7 @@
 
 rscodec 0.3.0 requires Rust 1.101 and uses no unstable feature. The tested toolchain is `nightly-2026-11-02`. The API can change before 1.0.
 
-`base64`, `brotli`, `deflate`, `hex`, `json`, `xml`, `xz`, and `zstd` are independent features. `gzip` and `zlib` each turn on `deflate`.
+`base64`, `brotli`, `deflate`, `hex`, `json`, `protobuf`, `xml`, `xz`, and `zstd` are independent features. `gzip` and `zlib` each turn on `deflate`.
 The default enables only `std`. Without it, the library uses only `core`.
 The one dependency is rscrypto, for the checksums of `gzip`, `zlib`, `xz`, and `zstd`.
 
@@ -10,7 +10,7 @@ Version 0.3.0 changes the XML API. [Migrate from 0.2.2](xml.md#migrate-from-022)
 
 ## Kernels
 
-Each codec has portable Rust for every target. These targets have a faster kernel:
+Each codec has portable Rust for every target, and Protocol Buffers has only that. These targets have a faster kernel:
 
 | Codec | x86-64 | Little-endian AArch64 | wasm32 with `simd128` |
 | --- | --- | --- | --- |
@@ -44,6 +44,7 @@ These hosts last passed the tests at these commits:
 | Zstandard | `5ed06d7` | `8ef41da` | None |
 | XZ | `7c70c7c` | `8ef41da` | None |
 | XML | `77b0f55` | `8ef41da` | None |
+| Protocol Buffers | None | None | None |
 
 No Windows CPU without data independent timing (DIT) has run the tests.
 

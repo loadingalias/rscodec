@@ -20,7 +20,7 @@ The script checks each file against its checksum list. It fetches nothing when t
 | `xmlconf/`, from an archive of 641,522 bytes | The catalogs and documents of the W3C XML Conformance Test Suite | <https://www.w3.org/XML/Test/>, release 2013-09-23. Each part keeps the notice of its contributor, for example Sun Microsystems and OASIS. |
 | `unicode/`, 24 files, 280 KB | The character of each byte of each single-byte encoding | `ISO8859/` and `VENDORS/MICSFT/WINDOWS/` of <https://www.unicode.org/Public/MAPPINGS/>, retrieved on 2026-12-20, under the [terms of use](http://www.unicode.org/terms_of_use.html) that each file cites |
 
-The script also fetches the [JSON corpora](../../benches/data/README.md#fetched-files).
+The script also fetches the [JSON and Protocol Buffers benchmark data](../../benches/data/README.md#fetched-files).
 
 | Directory | Upstream | Version | License |
 | --- | --- | --- | --- |
@@ -53,6 +53,30 @@ XZ Utils 5.8.5 encoded the fixtures in `xz/` with a 4 KiB LZMA2 dictionary, unle
 | `mixed-4k.xz`, `mixed-256k.xz` | lzma-turbo 0.12.2 encoded the 167,539 bytes of `mixed` in the test at preset 6, with `lc=1`, `lp=3`, `pb=1`, CRC-64/XZ, and a dictionary of 4 KiB or 256 KiB. Only the WebAssembly test reads them, because it has no encoder. |
 
 For `resets.xz`, `xz -dc` produced 112,882 bytes. Their SHA-256 is `2a2f127d646be806b7c2e73c8f8e50be31246fe8b9a54342bd79ab48a977fc02`.
+
+## Protocol Buffers Fixtures
+
+`protobuf/fixtures.proto` has one field for each request and response that a client of the Remote Execution API, ByteStream, and the gRPC interoperability cases exchanges.
+`fixtures.txtpb` sets each field of these messages. `protoc` 37.0 wrote the other two files from it:
+
+```sh
+protoc -I <protos> -I tests/data/protobuf --deterministic_output --encode=rscodec.Fixtures fixtures.proto \
+  < tests/data/protobuf/fixtures.txtpb > tests/data/protobuf/fixtures.binpb
+protoc -I <protos> -I tests/data/protobuf --descriptor_set_out=tests/data/protobuf/fixtures.desc fixtures.proto \
+  build/bazel/remote/execution/v2/remote_execution.proto build/bazel/semver/semver.proto \
+  google/bytestream/bytestream.proto google/rpc/status.proto src/proto/grpc/testing/messages.proto \
+  google/protobuf/{any,duration,timestamp,wrappers}.proto
+```
+
+`<protos>` holds the `.proto` files of these repositories, all Apache-2.0. Git holds none of them:
+
+| Repository | Commit |
+| --- | --- |
+| <https://github.com/bazelbuild/remote-apis> | `034bc9824afeab094f450f8696e9fb133881f918` |
+| <https://github.com/googleapis/googleapis> | `172e6463a2dfae51c381cbeff940454b04f62bff` |
+| <https://github.com/grpc/grpc> | `90197fab37330fb3d67e16abccb52d69b801cc63` |
+
+The values in [the tests](../protobuf.rs) come from `conformance/binary_json_conformance_suite.cc` of <https://github.com/protocolbuffers/protobuf> at `ea5de4fb8e11b872a1e35099a3fbf970af40149b` (v37.0), BSD-3-Clause.
 
 ## Zstandard Reference Frames
 

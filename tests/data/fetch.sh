@@ -15,7 +15,11 @@ fetch() {
 
 github=https://raw.githubusercontent.com
 unicode=https://www.unicode.org/Public/MAPPINGS
-(cd ../../benches/data && fetch corpora.sha256 $github/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples)
+(
+  cd ../../benches/data
+  fetch corpora.sha256 $github/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples
+  fetch protobuf.sha256 $github/anthropics/buffa/1f5d80e2c8d31c147742d8ec826a3219c4fcd4a7/benchmarks/datasets
+)
 fetch numbers.sha256 $github/nigeltao/parse-number-fxx-test-data/55d79b184b7d8fac2e143e89dc19b766ec4e54b8/data
 fetch brotli.sha256 $github/google/brotli/db24a98aed38a16de78cc05ca15cdd8dc2a0d92d/tests/testdata
 fetch unicode.sha256 $unicode/ISO8859 /8859-

@@ -8,7 +8,8 @@
 
 use core::{fmt, mem};
 
-use super::{CLASSES, Error, ErrorKind, Outer, Place, Tag, Writer, attributes, class, copy, quote};
+use super::{CLASSES, Error, ErrorKind, Outer, Place, Tag, Writer, attributes, class, quote};
+use crate::copy::copy;
 
 const LINK: usize = size_of::<usize>();
 

@@ -1,0 +1,36 @@
+// One field for each request and response that a client of these services exchanges.
+syntax = "proto3";
+
+package rscodec;
+
+import "build/bazel/remote/execution/v2/remote_execution.proto";
+import "google/bytestream/bytestream.proto";
+import "google/rpc/status.proto";
+import "src/proto/grpc/testing/messages.proto";
+
+message Fixtures {
+  build.bazel.remote.execution.v2.GetCapabilitiesRequest get_capabilities_request = 1;
+  build.bazel.remote.execution.v2.ServerCapabilities server_capabilities = 2;
+  build.bazel.remote.execution.v2.GetActionResultRequest get_action_result_request = 3;
+  build.bazel.remote.execution.v2.ActionResult action_result = 4;
+  build.bazel.remote.execution.v2.UpdateActionResultRequest update_action_result_request = 5;
+  build.bazel.remote.execution.v2.FindMissingBlobsRequest find_missing_blobs_request = 6;
+  build.bazel.remote.execution.v2.FindMissingBlobsResponse find_missing_blobs_response = 7;
+  build.bazel.remote.execution.v2.BatchUpdateBlobsRequest batch_update_blobs_request = 8;
+  build.bazel.remote.execution.v2.BatchUpdateBlobsResponse batch_update_blobs_response = 9;
+  build.bazel.remote.execution.v2.BatchReadBlobsRequest batch_read_blobs_request = 10;
+  build.bazel.remote.execution.v2.BatchReadBlobsResponse batch_read_blobs_response = 11;
+  google.bytestream.ReadRequest read_request = 12;
+  google.bytestream.ReadResponse read_response = 13;
+  google.bytestream.WriteRequest write_request = 14;
+  google.bytestream.WriteResponse write_response = 15;
+  google.bytestream.QueryWriteStatusRequest query_write_status_request = 16;
+  google.bytestream.QueryWriteStatusResponse query_write_status_response = 17;
+  google.rpc.Status status = 18;
+  grpc.testing.SimpleRequest simple_request = 19;
+  grpc.testing.SimpleResponse simple_response = 20;
+  grpc.testing.StreamingInputCallRequest streaming_input_call_request = 21;
+  grpc.testing.StreamingInputCallResponse streaming_input_call_response = 22;
+  grpc.testing.StreamingOutputCallRequest streaming_output_call_request = 23;
+  grpc.testing.StreamingOutputCallResponse streaming_output_call_response = 24;
+}
