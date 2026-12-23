@@ -1,6 +1,6 @@
 # Fuzz the Codecs
 
-Nine targets compare each codec with an independent library, with another path of the crate, or with both.
+Eleven targets compare each codec with an independent library, with another path of the crate, or with both.
 
 | Target | Input | Check |
 | --- | --- | --- |
@@ -13,6 +13,8 @@ Nine targets compare each codec with an independent library, with another path o
 | `xz_decode` | XZ stream | One call and a session give the same bytes and the same end. |
 | `xml_read` | Six parameter bytes, an XML document, and its external entities | The token visit, the typed walk, and a session accept the document, or refuse it at the same offset. The session reads the document in pieces, and gives the tokens of the visit. Each decoded text fits its raw length. |
 | `xml_write` | Four parameter bytes and a list of events | One call and a session with a short buffer take the same events, refuse the others at the same offsets, and give the same bytes. The reader gives the accepted events back. |
+| `protobuf_read` | Two parameter bytes and a Protocol Buffers message | One call, a session, and a walk that skips each value give the same fields and the same refusal. prost gives the same fields. Each byte field also reads as a string, as lists, and as a message. |
+| `protobuf_write` | Two parameter bytes and a program of calls | Each accepted call adds the bytes of the encoder of prost. Each other call gives its refusal at its offset, and adds nothing. |
 
 No target compares a SIMD or assembly kernel with the portable code. The kernel tests in `src/` do.
 AddressSanitizer does not check the instructions of the assembly kernels.
@@ -135,6 +137,31 @@ programs = [
 for i, program in enumerate(programs * 16):
     head = bytes([(0, 1, 2, 255)[i // 4 % 4], i // 16, 1 + i % 3, 37 * i % 256])
     seed("xml_write", str(i), head + "\0".join(program).encode())
+
+
+def contents(message):
+    # The content of each field of a message that has only byte fields.
+    while message:
+        head = re.match(rb"[\x80-\xff]*[\0-\x7f]([\x80-\xff]*[\0-\x7f])", message)
+        end = head.end() + sum((byte & 127) << 7 * i for i, byte in enumerate(head[1]))
+        yield message[head.end() : end]
+        message = message[end:]
+
+
+for path in [tests / "protobuf/fixtures.binpb", *Path("benches/data/fetched").glob("*.pb")]:
+    for i, message in enumerate(itertools.islice(contents(path.read_bytes()), 40)):
+        seed("protobuf_read", f"{path.stem}-{i}", bytes([31 * i % 256, i]) + message)
+nested = b""
+for depth in range(1, 103):
+    nested = b"\x0a" + bytes([len(nested) & 127 | 128, len(nested) >> 7]) + nested
+    if depth in (1, 100, 101, 102):
+        seed("protobuf_read", f"messages-{depth}", b"\1\2" + nested)
+        seed("protobuf_read", f"groups-{depth}", b"\1\2" + b"\x0b" * depth + b"\x0c" * depth)
+# Each call at several depths and buffer lengths. A program refuses its last message.
+for i, (depth, half) in enumerate(itertools.product((0, 1, 3, 100, 101), (30, 300, 8_300, 65_535))):
+    calls = b"".join(bytes([call | i % 4 << 6, 8, *range(56, 64)][: 10 if call > 5 else 2]) for call in range(9))
+    program = b"\x0b\0" * depth + calls + b"\5\x7f\5\x01\x09\0" + calls + b"\x0b\0" + calls + b"\x0a\0" + calls
+    seed("protobuf_write", str(i), half.to_bytes(2, "little") + program)
 PY
 ```
 
@@ -142,7 +169,8 @@ Build the targets and replay each seed once:
 
 ```sh
 cargo build --locked --release --manifest-path fuzz/Cargo.toml
-for target in read deflate brotli_decode brotli_encode zstd_decode zstd_frames xz_decode xml_read xml_write; do
+for target in read deflate brotli_decode brotli_encode zstd_decode zstd_frames xz_decode xml_read xml_write \
+  protobuf_read protobuf_write; do
   ./fuzz/target/release/$target -runs=0 "fuzz/corpus/$target" || break
 done
 ```
@@ -163,7 +191,7 @@ For `read`, leave out `--no-default-features` and add `-dict=fuzz/json.dict`. Se
 
 | Target | `-max_len` |
 | --- | ---: |
-| `read`, `xml_write` | 4,096 |
+| `read`, `xml_write`, `protobuf_read`, `protobuf_write` | 4,096 |
 | `xml_read` | 16,384 |
 | `deflate`, `brotli_decode`, `zstd_decode`, `xz_decode` | 65,536 |
 | `zstd_frames` | 163,842 |

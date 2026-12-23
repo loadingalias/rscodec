@@ -16,7 +16,9 @@ json = ["rscodec/json", "dep:serde_json", "dep:cc"]
 # Google's Brotli library is the independent decoder of the Brotli targets.
 brotlic = "=0.8.4"
 libfuzzer-sys = "=0.4.13"
-rscodec = { path = "..", features = ["brotli", "deflate", "xml", "xz", "zstd"] }
+# The independent decoder and encoder of the Protocol Buffers targets. rscodec has a depth limit, so prost needs none.
+prost = { version = "=0.14.6", default-features = false, features = ["no-recursion-limit"] }
+rscodec = { path = "..", features = ["brotli", "deflate", "protobuf", "xml", "xz", "zstd"] }
 # Compare correctly rounded floats and check overflow syntax before converting the number.
 serde_json = { optional = true, version = "=1.0.154", features = ["float_roundtrip", "raw_value"] }
 
@@ -79,6 +81,18 @@ bench = false
 [[bin]]
 name = "xml_write"
 path = "fuzz_targets/xml_write.rs"
+doc = false
+bench = false
+
+[[bin]]
+name = "protobuf_read"
+path = "fuzz_targets/protobuf_read.rs"
+doc = false
+bench = false
+
+[[bin]]
+name = "protobuf_write"
+path = "fuzz_targets/protobuf_write.rs"
 doc = false
 bench = false
 
