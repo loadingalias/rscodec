@@ -8,7 +8,12 @@ use std::alloc::System;
 
 use criterion::{BenchmarkGroup, BenchmarkId, Criterion, Throughput, measurement::WallTime};
 
+#[expect(
+    clippy::print_stdout,
+    reason = "a run at eight stack positions checks that each one moves this address"
+)]
 pub(crate) fn run(targets: &[fn(&mut Criterion)]) {
+    println!("stack {}", (&raw const targets).addr() % 4096);
     let mut criterion = Criterion::default()
         .sample_size(50)
         .warm_up_time(Duration::from_millis(300))

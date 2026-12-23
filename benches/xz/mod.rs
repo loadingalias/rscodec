@@ -325,13 +325,6 @@ pub(super) fn main() -> Result<(), Box<dyn Error>> {
         if available == 0 || available != fields.count() {
             return Err("each XZ batch needs distinct inputs that support its operation".into());
         }
-        #[expect(
-            clippy::print_stdout,
-            reason = "the driver checks the stack position before each batch"
-        )]
-        {
-            println!("stack {}", (&raw const args).addr() % 4096);
-        }
         groups
     } else {
         &[rotation, repeated]

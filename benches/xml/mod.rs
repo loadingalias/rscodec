@@ -45,9 +45,6 @@ const SLOTS: usize = 768;
 const SPACE: [char; 4] = [' ', '\t', '\n', '\r'];
 
 pub(crate) fn main() {
-    let marker = 0_u8;
-    // A run at eight stack positions checks that each position moves this address.
-    note(&format!("stack {}", (&raw const marker).addr() % 4096));
     common::run(&[
         read,
         typed,
