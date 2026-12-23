@@ -109,65 +109,9 @@ jobs:
         shell: bash
         run: cargo xtask check
 
-      # The tests of the JSON kernels read the corpora that benches/data/README.md
-      # fetches.
-      - name: Fetch the corpora
+      - name: Fetch the test data
         shell: bash
-        working-directory: benches/data
-        run: |
-          set -euo pipefail
-          mkdir -p fetched
-          for name in twitter citm_catalog canada; do
-            curl -fsSL -o "fetched/$name.json" \
-              "https://raw.githubusercontent.com/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples/$name.json"
-          done
-          sha256sum -c corpora.sha256
-
-      # The number tests read Nigel Tao's data, which tests/data/README.md fetches.
-      - name: Fetch the number data
-        shell: bash
-        working-directory: tests/data
-        run: |
-          set -euo pipefail
-          mkdir -p fetched/numbers
-          for name in exhaustive-float16 freetype-2-7 google-double-conversion google-wuffs ibm-fpgen \
-            lemire-fast-double-parser lemire-fast-float more-test-cases remyoudompheng-fptest-0 \
-            remyoudompheng-fptest-1 remyoudompheng-fptest-2 remyoudompheng-fptest-3 tencent-rapidjson \
-            ulfjack-ryu; do
-            curl -fsSL --compressed -o "fetched/numbers/$name.txt" \
-              "https://raw.githubusercontent.com/nigeltao/parse-number-fxx-test-data/55d79b184b7d8fac2e143e89dc19b766ec4e54b8/data/$name.txt"
-          done
-          sha256sum -c numbers.sha256
-
-      # The Brotli tests read Google's test vectors, which tests/data/README.md fetches.
-      - name: Fetch the Brotli vectors
-        shell: bash
-        working-directory: tests/data
-        run: |
-          set -euo pipefail
-          mkdir -p fetched/brotli
-          base=https://raw.githubusercontent.com/google/brotli/db24a98aed38a16de78cc05ca15cdd8dc2a0d92d/tests/testdata
-          for name in $(sed 's|.*fetched/brotli/||' brotli.sha256); do
-            curl -fsSL -o "fetched/brotli/$name" "$base/$name"
-          done
-          sha256sum -c brotli.sha256
-
-      # The XML tests read the W3C XML Conformance Test Suite and the unicode.org mapping files, which
-      # tests/data/README.md fetches.
-      - name: Fetch the XML suite and the mapping files
-        shell: bash
-        working-directory: tests/data
-        run: |
-          set -euo pipefail
-          mkdir -p fetched/unicode
-          curl -fsSL -o fetched/xmlts20130923.tar.gz https://www.w3.org/XML/Test/xmlts20130923.tar.gz
-          sha256sum -c xmlconf.sha256
-          tar -xzf fetched/xmlts20130923.tar.gz -C fetched
-          for name in $(sed 's|.*fetched/unicode/||' unicode.sha256); do
-            case $name in 8859-*) dir=ISO8859 ;; *) dir=VENDORS/MICSFT/WINDOWS ;; esac
-            curl -fsSL -o "fetched/unicode/$name" "https://www.unicode.org/Public/MAPPINGS/$dir/$name"
-          done
-          sha256sum -c unicode.sha256
+        run: tests/data/fetch.sh
 
       - name: cargo xtask test
         shell: bash

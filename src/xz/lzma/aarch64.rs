@@ -348,6 +348,7 @@ pub(super) fn symbols(
     // below `at`.
     unsafe {
         asm!(
+            #[cfg(not(windows))]
             "   .p2align 6",
             // `{t0}` gets the offset of the position, `{pos}` the position state, and `{c0}` the address of the bit of a
             // match. A copy computes them before its loop, whose exit a branch can mispredict, and continues at 8.

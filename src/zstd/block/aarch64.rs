@@ -412,6 +412,7 @@ pub(super) fn sequences<const STRAIGHT: bool>(
         asm!(
             "   ldr {bits}, [{ip}]",
             "   lsl {bits}, {bits}, {used}",
+            #[cfg(not(windows))]
             "   .p2align 6",
             fields!(),
             repeat!(),
@@ -527,6 +528,7 @@ pub(super) fn decode(
         asm!(
             "   ldr {bits}, [{ip}]",
             "   lsl {bits}, {bits}, {used}",
+            #[cfg(not(windows))]
             "   .p2align 6",
             fields!(),
             repeat!(),
@@ -668,6 +670,7 @@ unsafe fn run<const STRAIGHT: bool, const CHECKED: bool>(
     // four words of `entry`.
     unsafe {
         asm!(
+            #[cfg(not(windows))]
             "   .p2align 6",
             "2:",
             "   ldp {n:w}, {len:w}, [{seq}]",

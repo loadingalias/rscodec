@@ -31,6 +31,8 @@ Each push to `main` runs the tests of every codec in CI:
 - Linux x86-64 on an AMD EPYC with AVX-512, with and without `std`.
 - wasm32 in Wasmtime, with and without SIMD128.
 
+It also builds every codec for Windows x64 and ARM64, and runs no test there.
+
 The same tests pass on macOS AArch64, on an M1 Pro, before each merge. macOS x86-64 runs only under Rosetta 2.
 These hosts last passed the tests at these commits:
 

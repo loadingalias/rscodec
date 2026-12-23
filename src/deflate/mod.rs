@@ -1334,6 +1334,9 @@ mod main {
                 ($exit:ident, $len:ident, $dist:ident, $len_entry:ident, $dist_entry:ident $(, $group:expr)*) => {
                     asm!(
                         "   b 2f",
+                        // Windows on Arm stores the length of each function, and LLVM cannot calculate it across an
+                        // alignment. The kernels of XZ and Zstandard have the same attribute.
+                        #[cfg(not(windows))]
                         "   .p2align 6",
                         // A length in the second entry.
                         "31:",

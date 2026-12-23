@@ -1,0 +1,48 @@
+# The tests on Windows ARM64 and x64. The workflow starts only by hand: `gh workflow run windows.yml`.
+# A public repository pays nothing for these runners.
+name: Windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  NEXTEST_PROFILE: ci
+  RUSTUP_AUTO_INSTALL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-11-arm, host: aarch64-pc-windows-msvc }
+          - { runner: windows-2025, host: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The image has rustup. The host selects the native toolchain.
+      - name: Install Rust and cargo-nextest
+        run: |
+          rustup set default-host ${{ matrix.host }}
+          rustup toolchain install
+          version=$(sed -nE 's/^nextest-version = \{ required = "([^"]+)".*/\1/p' .config/nextest.toml)
+          cargo install --locked --no-default-features --features default-no-update "cargo-nextest@$version"
+
+      - name: Fetch the test data
+        run: tests/data/fetch.sh
+
+      - name: cargo xtask test
+        run: cargo xtask test

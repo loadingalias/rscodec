@@ -5,69 +5,22 @@ The reader tests use unmodified JSONTestSuite and Kuhn UTF-8 fixtures. Their sou
 `fuzz/` holds minimized inputs. JSONTestSuite-derived inputs retain its MIT license.
 `fuzz-seeds/` holds two 4,096-byte number arrays, one valid and one malformed. [Replay the seeds](../../fuzz/README.md#build-and-replay)
 
-Fetch the 14 number fixtures (275 MB) before testing. The 5,299,993 records give expected f16, f32, and f64 bits for decimal input.
+Git does not hold the largest inputs. Fetch them before testing:
 
 ```sh
-cd tests/data
-mkdir -p fetched/numbers
-for name in exhaustive-float16 freetype-2-7 google-double-conversion google-wuffs ibm-fpgen \
-  lemire-fast-double-parser lemire-fast-float more-test-cases remyoudompheng-fptest-0 \
-  remyoudompheng-fptest-1 remyoudompheng-fptest-2 remyoudompheng-fptest-3 tencent-rapidjson \
-  ulfjack-ryu; do
-  curl -fsSL --compressed -o "fetched/numbers/$name.txt" \
-    "https://raw.githubusercontent.com/nigeltao/parse-number-fxx-test-data/55d79b184b7d8fac2e143e89dc19b766ec4e54b8/data/$name.txt"
-done
-sha256sum -c numbers.sha256    # On macOS: shasum -a 256 -c numbers.sha256
+tests/data/fetch.sh
 ```
 
-Numeric fixtures come from <https://github.com/nigeltao/parse-number-fxx-test-data> at commit
-`55d79b184b7d8fac2e143e89dc19b766ec4e54b8` (2022-04-13), under Apache-2.0.
+The script checks each file against its checksum list. It fetches nothing when the files are correct.
 
-Fetch the Brotli test vectors (3.4 MB) before testing. Each of the 45 streams `X.compressed` and `X.compressed.NN`
-decodes to the file `X`. The checksum list names each of the 67 files.
+| Files in `fetched/` | Content | Source and license |
+| --- | --- | --- |
+| `numbers/`, 14 files, 275 MB | 5,299,993 decimal inputs with their f16, f32, and f64 bits | <https://github.com/nigeltao/parse-number-fxx-test-data> at `55d79b184b7d8fac2e143e89dc19b766ec4e54b8` (2022-04-13), Apache-2.0 |
+| `brotli/`, 67 files, 3.4 MB | Each of the 45 streams `X.compressed` and `X.compressed.NN` decodes to the file `X`. | `tests/testdata/` of <https://github.com/google/brotli> at `db24a98aed38a16de78cc05ca15cdd8dc2a0d92d` (v1.2.1, 2026-10-21), MIT. `bb.binast` and `random_chunks` have no stream, so the list leaves them out. |
+| `xmlconf/`, from an archive of 641,522 bytes | The catalogs and documents of the W3C XML Conformance Test Suite | <https://www.w3.org/XML/Test/>, release 2013-09-23. Each part keeps the notice of its contributor, for example Sun Microsystems and OASIS. |
+| `unicode/`, 24 files, 280 KB | The character of each byte of each single-byte encoding | `ISO8859/` and `VENDORS/MICSFT/WINDOWS/` of <https://www.unicode.org/Public/MAPPINGS/>, retrieved on 2026-12-20, under the [terms of use](http://www.unicode.org/terms_of_use.html) that each file cites |
 
-```sh
-cd tests/data
-mkdir -p fetched/brotli
-base=https://raw.githubusercontent.com/google/brotli/db24a98aed38a16de78cc05ca15cdd8dc2a0d92d/tests/testdata
-for name in $(sed 's|.*fetched/brotli/||' brotli.sha256); do
-  curl -fsSL -o "fetched/brotli/$name" "$base/$name"
-done
-sha256sum -c brotli.sha256    # On macOS: shasum -a 256 -c brotli.sha256
-```
-
-Fetch the W3C XML Conformance Test Suite (641,522 bytes) before testing. The XML tests read its catalogs and documents.
-
-```sh
-cd tests/data
-mkdir -p fetched
-curl -fsSL -o fetched/xmlts20130923.tar.gz https://www.w3.org/XML/Test/xmlts20130923.tar.gz
-sha256sum -c xmlconf.sha256    # On macOS: shasum -a 256 -c xmlconf.sha256
-tar -xzf fetched/xmlts20130923.tar.gz -C fetched
-```
-
-The suite comes from <https://www.w3.org/XML/Test/>, release 2013-09-23. Each part keeps the notice of its contributor,
-for example Sun Microsystems and OASIS. The fixture stays outside Git.
-
-Fetch the 24 unicode.org mapping files (280 KB) before testing. The XML tests read the character of each byte of each
-single-byte encoding from them.
-
-```sh
-cd tests/data
-mkdir -p fetched/unicode
-for name in $(sed 's|.*fetched/unicode/||' unicode.sha256); do
-  case $name in 8859-*) dir=ISO8859 ;; *) dir=VENDORS/MICSFT/WINDOWS ;; esac
-  curl -fsSL -o "fetched/unicode/$name" "https://www.unicode.org/Public/MAPPINGS/$dir/$name"
-done
-sha256sum -c unicode.sha256    # On macOS: shasum -a 256 -c unicode.sha256
-```
-
-The files come from `ISO8859/` and `VENDORS/MICSFT/WINDOWS/` of <https://www.unicode.org/Public/MAPPINGS/>, retrieved on
-2026-12-20, under the terms of use that each file cites (<http://www.unicode.org/terms_of_use.html>). They stay outside Git.
-
-The Brotli test vectors come from `tests/testdata/` of <https://github.com/google/brotli> at commit
-`db24a98aed38a16de78cc05ca15cdd8dc2a0d92d` (v1.2.1, 2026-10-21), under MIT. The list leaves out `bb.binast` and
-`random_chunks`, which have no stream.
+The script also fetches the [JSON corpora](../../benches/data/README.md#fetched-files).
 
 | Directory | Upstream | Version | License |
 | --- | --- | --- | --- |

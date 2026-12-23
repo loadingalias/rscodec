@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Fetches the test data that Git does not hold, and checks each file. README.md and benches/data/README.md give the sources.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+# fetch <checksum list> <URL of a directory> [pattern]: gets each file that the list names and the pattern selects.
+fetch() {
+  local list
+  list=$(grep -- "${3:-}" "$1")
+  sha256sum -c - <<< "$list" > /dev/null 2>&1 && return
+  awk -v url="$2" '{ n = split($2, path, "/"); printf "url = \"%s/%s\"\noutput = \"%s\"\n", url, path[n], $2 }' <<< "$list" |
+    curl -fsSLZ --parallel-max 8 --compressed --fail-early --create-dirs -K -
+  sha256sum -c - <<< "$list"
+}
+
+github=https://raw.githubusercontent.com
+unicode=https://www.unicode.org/Public/MAPPINGS
+(cd ../../benches/data && fetch corpora.sha256 $github/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples)
+fetch numbers.sha256 $github/nigeltao/parse-number-fxx-test-data/55d79b184b7d8fac2e143e89dc19b766ec4e54b8/data
+fetch brotli.sha256 $github/google/brotli/db24a98aed38a16de78cc05ca15cdd8dc2a0d92d/tests/testdata
+fetch unicode.sha256 $unicode/ISO8859 /8859-
+fetch unicode.sha256 $unicode/VENDORS/MICSFT/WINDOWS /CP
+fetch xmlconf.sha256 https://www.w3.org/XML/Test
+tar -xzf fetched/xmlts20130923.tar.gz -C fetched

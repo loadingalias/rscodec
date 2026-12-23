@@ -33,7 +33,8 @@ lint rscodec with no default feature: its library with each codec on
 wasm32v1-none, a target with no `std`, without and with simd128, and all of its
 targets, the tests too, on the host. They also lint its library with each codec
 alone, on wasm32v1-none without and with simd128, and with `std` on the host.
-rustdoc documents each codec.
+check also builds the library with each codec for Windows on ARM64 and x64, and
+documents it with rustdoc.
 ";
 
 const NO_STD_TARGET: &str = "wasm32v1-none";
@@ -237,6 +238,23 @@ impl Repo {
                 .args(&scope),
         )?;
         self.clippy_no_std(&scope)?;
+        // Clippy generates no code, so only a build finds assembly that LLVM refuses for Windows.
+        step(
+            "build for Windows",
+            &mut self.cargo(&[
+                "build",
+                "--locked",
+                "--quiet",
+                "--lib",
+                "--all-features",
+                "--package",
+                NO_STD_PACKAGE,
+                "--target",
+                "aarch64-pc-windows-msvc",
+                "--target",
+                "x86_64-pc-windows-msvc",
+            ]),
+        )?;
         step(
             "rustdoc",
             self.cargo(&["doc", "--locked", "--no-deps", "--all-features", "--quiet"])

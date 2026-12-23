@@ -18,17 +18,7 @@ Synthetic identifiers, keys, and accounts use fixed test values. The generated i
 
 ## Fetched Files
 
-The upstream corpora have no stated license. Fetch the pinned files before tests or JSON benchmarks.
-
-```sh
-cd benches/data
-mkdir -p fetched
-for name in twitter citm_catalog canada; do
-  curl -fsSL -o "fetched/$name.json" \
-    "https://raw.githubusercontent.com/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples/$name.json"
-done
-sha256sum -c corpora.sha256    # On macOS: shasum -a 256 -c corpora.sha256
-```
+The upstream corpora have no stated license. [`tests/data/fetch.sh`](../../tests/data/fetch.sh) fetches the pinned files for the tests and the JSON benchmarks.
 
 | File | Bytes | Content | Source |
 | --- | --- | --- | --- |
@@ -48,7 +38,7 @@ mkdir -p fetched/silesia
 curl -fsSL -o fetched/silesia.zip https://sun.aei.polsl.pl/~sdeor/corpus/silesia.zip
 python3 -I -m zipfile -e fetched/silesia.zip fetched/silesia
 rm fetched/silesia.zip
-sha256sum -c silesia.sha256    # On macOS: shasum -a 256 -c silesia.sha256
+sha256sum -c silesia.sha256
 ```
 
 The archive has 68,182,744 bytes and SHA-256 `0626e25f45c0ffb5dc801f13b7c82a3b75743ba07e3a71835a41e3d9f63c77af`. [Silesia corpus](https://sun.aei.polsl.pl/~sdeor/index.php?page=silesia)
