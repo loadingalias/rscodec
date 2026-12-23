@@ -841,7 +841,7 @@ type Refusal = (ErrorKind, usize);
 
 /// Each token of a visit with its offset, then the refusal. No limit applies.
 #[cfg(not(target_family = "wasm"))]
-fn outcome(input: &[u8]) -> (Vec<(usize, String)>, Option<Refusal>) {
+fn outcome(input: &[u8], scratch: &mut [Slot]) -> (Vec<(usize, String)>, Option<Refusal>) {
     let wide = Limits {
         input_bytes_max: u32::MAX,
         depth_max: u16::MAX,
@@ -853,11 +853,10 @@ fn outcome(input: &[u8]) -> (Vec<(usize, String)>, Option<Refusal>) {
         entity_depth_max: 64,
     };
     let mut tokens = Vec::new();
-    let mut scratch = vec![Slot::EMPTY; 1 << 16];
     let result = xml::visit(
         input,
         &wide,
-        &mut scratch,
+        scratch,
         &mut vec![0; input.len() * 7],
         None,
         |at, token| {
@@ -874,16 +873,14 @@ fn outcome(input: &[u8]) -> (Vec<(usize, String)>, Option<Refusal>) {
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn each_document_in_each_encoding_gives_the_tokens_of_its_utf8_form_at_its_offsets() {
-    type Encode = Box<dyn Fn(char) -> Option<Vec<u8>>>;
+    /// Appends a character, or gives `None` for one that the encoding does not have.
+    type Encode = Box<dyn Fn(char, &mut Vec<u8>) -> Option<()>>;
     let utf16 = |be: bool| -> Encode {
-        Box::new(move |c: char| {
-            let units = c.encode_utf16(&mut [0; 2]).to_vec();
-            Some(
-                units
-                    .into_iter()
-                    .flat_map(|unit| if be { unit.to_be_bytes() } else { unit.to_le_bytes() })
-                    .collect(),
-            )
+        Box::new(move |c, out| {
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                out.extend(if be { unit.to_be_bytes() } else { unit.to_le_bytes() });
+            }
+            Some(())
         })
     };
     let mut encodings: Vec<(Option<&str>, &[u8], Encode)> = vec![
@@ -900,12 +897,9 @@ fn each_document_in_each_encoding_gives_the_tokens_of_its_utf8_form_at_its_offse
         } else {
             mapping(file).into_iter().map(|(byte, c)| (c, byte)).collect()
         };
-        let encode: Encode = Box::new(move |c| {
-            if c.is_ascii() {
-                Some(vec![c as u8])
-            } else {
-                Some(vec![*bytes.get(&c)?])
-            }
+        let encode: Encode = Box::new(move |c, out| {
+            out.push(if c.is_ascii() { c as u8 } else { *bytes.get(&c)? });
+            Some(())
         });
         encodings.push((Some(name), &[], encode));
     }
@@ -923,6 +917,7 @@ fn each_document_in_each_encoding_gives_the_tokens_of_its_utf8_form_at_its_offse
             }
         }
     }
+    let mut scratch = vec![Slot::EMPTY; 1 << 16];
     let (mut compared, mut converted) = (0, 0);
     for document in &documents {
         let Ok(text) = core::str::from_utf8(document) else {
@@ -936,18 +931,19 @@ fn each_document_in_each_encoding_gives_the_tokens_of_its_utf8_form_at_its_offse
         if body.starts_with('\u{feff}') {
             continue;
         }
-        let (tokens, refusal) = outcome(body.as_bytes());
+        let (tokens, refusal) = outcome(body.as_bytes(), &mut scratch);
         'encodings: for (name, bom, encode) in &encodings {
             let mut input = bom.to_vec();
             let declaration = name.map(|name| format!("<?xml version=\"1.0\" encoding=\"{name}\"?>"));
             for c in declaration.unwrap_or_default().chars() {
-                input.extend(encode(c).expect("an ASCII character"));
+                encode(c, &mut input).expect("an ASCII character");
             }
             let mut offsets = vec![usize::MAX; body.len() + 1];
             for (at, c) in body.char_indices() {
                 offsets[at] = input.len();
-                let Some(bytes) = encode(c) else { continue 'encodings };
-                input.extend(bytes);
+                if encode(c, &mut input).is_none() {
+                    continue 'encodings;
+                }
             }
             offsets[body.len()] = input.len();
             let expected = (
@@ -958,7 +954,7 @@ fn each_document_in_each_encoding_gives_the_tokens_of_its_utf8_form_at_its_offse
                 refusal.map(|(kind, at)| (kind, offsets[at])),
             );
             assert_eq!(
-                outcome(&input),
+                outcome(&input, &mut scratch),
                 expected,
                 "{name:?} {:?}",
                 String::from_utf8_lossy(&body.as_bytes()[..body.len().min(80)])
