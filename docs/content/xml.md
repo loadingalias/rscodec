@@ -1,11 +1,11 @@
 # XML
 
-Read or write one XML 1.0 document, whole or in pieces. The writer gives UTF-8. Each operation uses caller storage and allocates nothing.
-The examples use `main` for sessions, namespaces, document type definitions (DTDs), and external entities.
+Read or write one XML 1.0 document, whole or in pieces. The reader handles namespaces, document type definitions (DTDs), and external entities. The writer gives UTF-8.
+Each operation uses caller storage and allocates nothing.
 
 ```toml
 [dependencies]
-rscodec = { git = "https://github.com/loadingalias/rscodec", branch = "main", features = ["xml"] }
+rscodec = { version = "0.3.0", features = ["xml"] }
 ```
 
 [Read](#read-a-document) · [Read in pieces](#read-a-document-in-pieces) · [External entities](#read-external-entities) · [Write](#write-a-document) · [Write namespaces](#write-namespaces) · [Write in pieces](#write-a-document-in-pieces) · [Limits](#set-the-limits) · [Errors](#errors) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
@@ -16,6 +16,7 @@ rscodec = { git = "https://github.com/loadingalias/rscodec", branch = "main", fe
 2. Use `name.is(uri, local)` to match a token by namespace. Use `name.as_str()` for the original spelling.
 3. Remove checks for `ErrorKind::Doctype`. Zero expansion limits reject entity expansion and defaults. They still allow a DOCTYPE.
 4. Pass `None` for `external`, the new argument of `visit` and `read` before the closure. The reader then reads no external data.
+   `Reader`, `Element`, and `Children` hold this callback, so they are not `Send` now.
 5. Declare each prefix that you write. The writer now refuses an undeclared one. [Write namespaces](#write-namespaces)
 6. Expect no token for a text that the end of the input cuts. The reader now gives only the `End` error.
 

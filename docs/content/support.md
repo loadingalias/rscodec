@@ -1,12 +1,12 @@
 # Platform and Feature Support
 
-rscodec 0.2.2 requires Rust 1.101 and uses no unstable feature. The tested toolchain is `nightly-2026-11-02`. The API can change before 1.0.
+rscodec 0.3.0 requires Rust 1.101 and uses no unstable feature. The tested toolchain is `nightly-2026-11-02`. The API can change before 1.0.
 
 `base64`, `brotli`, `deflate`, `hex`, `json`, `xml`, `xz`, and `zstd` are independent features. `gzip` and `zlib` each turn on `deflate`.
 The default enables only `std`. Without it, the library uses only `core`.
 The one dependency is rscrypto, for the checksums of `gzip`, `zlib`, `xz`, and `zstd`.
 
-XML [sessions](xml.md#read-a-document-in-pieces), [namespaces](xml.md#resolve-namespaces), [DTDs](xml.md#read-an-internal-dtd), and [external entities](xml.md#read-external-entities) require `main`. [Migrate from 0.2.2](xml.md#migrate-from-022)
+Version 0.3.0 changes the XML API. [Migrate from 0.2.2](xml.md#migrate-from-022)
 
 ## Kernels
 

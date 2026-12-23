@@ -2,7 +2,7 @@
 
 ```toml
 [dependencies]
-rscodec = { version = "0.2.2", features = ["xz"] }
+rscodec = { version = "0.3.0", features = ["xz"] }
 ```
 
 The experimental `xz` feature decodes one XZ stream with an LZMA2 filter in each block.

@@ -4,7 +4,7 @@ The `brotli` feature decodes and encodes RFC 7932 streams with window bits from 
 
 ```toml
 [dependencies]
-rscodec = { version = "0.2.2", default-features = false, features = ["brotli"] }
+rscodec = { version = "0.3.0", default-features = false, features = ["brotli"] }
 ```
 
 ## Decode Into One Buffer

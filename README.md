@@ -11,7 +11,7 @@ Use Rust 1.101 or later. Enable only the codecs you need.
 
 ```toml
 [dependencies]
-rscodec = { version = "0.2.2", features = ["base64"] }
+rscodec = { version = "0.3.0", features = ["base64"] }
 ```
 
 Decode a public base64url value into a stack buffer.
@@ -32,7 +32,7 @@ fn main() -> Result<(), rscodec::base64::Error> {
 | --- | --- |
 | [`base64`, `hex`](https://github.com/loadingalias/rscodec/blob/main/docs/content/base64-and-hex.md) | Encode and decode public or secret data. |
 | [`json`](https://github.com/loadingalias/rscodec/blob/main/docs/content/json.md) | Read tokens or typed values. Write compact JSON. Reject duplicate keys. |
-| [`xml`](https://github.com/loadingalias/rscodec/blob/main/docs/content/xml.md) | Read XML 1.0 in 26 encodings. Write UTF-8. Sessions, namespaces, DTDs, and external entities require `main`. |
+| [`xml`](https://github.com/loadingalias/rscodec/blob/main/docs/content/xml.md) | Read XML 1.0 in 26 encodings, with namespaces, DTDs, and external entities. Write UTF-8. |
 | [`deflate`](https://github.com/loadingalias/rscodec/blob/main/docs/content/deflate.md) | Decode raw DEFLATE. Encode at levels 1, 6, and 9. |
 | [`gzip`, `zlib`](https://github.com/loadingalias/rscodec/blob/main/docs/content/gzip-and-zlib.md) | Encode and decode DEFLATE with headers and checksums. |
 | [`brotli`](https://github.com/loadingalias/rscodec/blob/main/docs/content/brotli.md) | Decode Brotli. Encode at qualities 4, 5, and 6. |

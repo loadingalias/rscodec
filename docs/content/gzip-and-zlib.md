@@ -2,7 +2,7 @@
 
 ```toml
 [dependencies]
-rscodec = { version = "0.2.2", features = ["gzip", "zlib"] }
+rscodec = { version = "0.3.0", features = ["gzip", "zlib"] }
 ```
 
 gzip ([RFC 1952](https://www.rfc-editor.org/rfc/rfc1952.html)) and zlib ([RFC 1950](https://www.rfc-editor.org/rfc/rfc1950.html)) put a header and a checksum around a raw DEFLATE stream.
