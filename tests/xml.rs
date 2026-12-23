@@ -1933,15 +1933,15 @@ fn in_pieces<'p>(
     for piece in pieces.map(Some).chain([None]) {
         let mut rest = piece.unwrap_or_default();
         loop {
-            let each = |at, token: Token<'_>| {
+            let mut each = |at, token: Token<'_>| {
                 equal += usize::from(tokens.get(given) == Some(&(at, token)));
                 given += 1;
                 Ok(())
             };
             let result = if piece.is_some() {
-                session.visit(&mut rest, external.as_deref_mut(), each)
+                session.visit(&mut rest, external.as_deref_mut(), &mut each)
             } else {
-                session.finish(external.as_deref_mut(), each)
+                session.finish(external.as_deref_mut(), &mut each)
             };
             match result {
                 Err(error) if error.kind() == ErrorKind::Token => {
@@ -2137,7 +2137,7 @@ fn session_tokens<S: AsMut<[Slot]>, B: AsMut<[u8]>>(
     piece: &mut &[u8],
 ) -> (Vec<String>, Result<(), Error>) {
     let mut out = Vec::new();
-    let outcome = session.visit(piece, None, |at, token| {
+    let outcome = session.visit(piece, None, &mut |at, token| {
         out.push(format!("{at} {token:?}"));
         Ok(())
     });
@@ -2163,7 +2163,7 @@ fn a_session_holds_one_token_and_asks_for_the_room_of_a_longer_one() {
             tokens += given.len();
         }
         // The end of a document is the start of the next one.
-        assert_eq!((tokens, session.finish(None, late)), (4002, Ok(())));
+        assert_eq!((tokens, session.finish(None, &mut late)), (4002, Ok(())));
     }
     // The text has 100 bytes. The refusal gives a length that is sufficient, and the session goes on with the rest of
     // the piece. Before that, the end of the document cannot pass the token that waits.
@@ -2173,8 +2173,8 @@ fn a_session_holds_one_token_and_asks_for_the_room_of_a_longer_one() {
     let (given, refusal) = session_tokens(&mut session, &mut piece);
     let refusal = refusal.unwrap_err();
     assert_eq!((given.len(), refusal.kind()), (1, ErrorKind::Token));
-    assert_eq!(session.finish(None, late), Err(refusal));
-    assert_eq!(session.finish(None, late), Err(refusal));
+    assert_eq!(session.finish(None, &mut late), Err(refusal));
+    assert_eq!(session.finish(None, &mut late), Err(refusal));
     assert_eq!(
         session.grow(vec![0; refusal.offset()]).len(),
         64,
@@ -2186,7 +2186,7 @@ fn a_session_holds_one_token_and_asks_for_the_room_of_a_longer_one() {
         given[0].starts_with("3 Text") && given[1].starts_with("103 End"),
         "{given:?}"
     );
-    assert_eq!(session.finish(None, late), Ok(()));
+    assert_eq!(session.finish(None, &mut late), Ok(()));
     // A shorter buffer does not replace a longer one.
     assert_eq!(session.grow(vec![0; 1]).len(), 1);
 }
@@ -2199,7 +2199,7 @@ fn each_other_refusal_of_a_session_is_final_until_a_reset() {
     };
     let mut session = Session::new(&limits, [Slot::EMPTY; 4], [0; 64]);
     let refused = |session: &mut Session<_, _>, piece: &str, expected: (ErrorKind, usize)| {
-        let outcome = session.visit(&mut piece.as_bytes(), None, |_, token| match token {
+        let outcome = session.visit(&mut piece.as_bytes(), None, &mut |_, token| match token {
             Token::Comment(_) => Err(Error::new(ErrorKind::Type, 2)),
             _ => Ok(()),
         });
@@ -2207,7 +2207,7 @@ fn each_other_refusal_of_a_session_is_final_until_a_reset() {
         assert_eq!((refusal.kind(), refusal.offset()), expected, "{piece}");
         let (given, again) = session_tokens(session, &mut &b"<a/>"[..]);
         assert_eq!(
-            (given.len(), again, session.finish(None, late)),
+            (given.len(), again, session.finish(None, &mut late)),
             (0, Err(refusal), Err(refusal)),
             "{piece}"
         );
@@ -2233,10 +2233,10 @@ fn read_long(start: &str, part: &str, end: &str) {
     let mut session = Session::new(&LONG, vec![Slot::EMPTY; 1 << 17], vec![0; 1 << 25]);
     for mut piece in core::iter::once(start.as_bytes()).chain(rest.as_bytes().chunks(1)) {
         session
-            .visit(&mut piece, None, |_, _| Ok(()))
+            .visit(&mut piece, None, &mut |_, _| Ok(()))
             .expect("the document has no refusal");
     }
-    assert_eq!(session.finish(None, |_, _| Ok(())), Ok(()), "{part}");
+    assert_eq!(session.finish(None, &mut |_, _| Ok(())), Ok(()), "{part}");
 }
 
 #[test]

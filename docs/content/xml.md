@@ -61,9 +61,9 @@ echo '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Content
 ```
 
 1. Call `Session::new(&limits, scratch, buf)`. The [scratch](#size-the-scratch) has the slots that one call needs. `buf` can start empty.
-2. For each piece, call `session.visit(&mut piece, None, |at, token| ...)`. The call moves `piece` past the bytes that it read.
+2. Declare one callback for all calls: `let mut each = |at: usize, token: Token<'_>| ...`. For each piece, call `session.visit(&mut piece, None, &mut each)`. The call moves `piece` past the bytes that it read.
 3. When a call gives the error `Token`, lend a buffer of `error.offset()` bytes with `session.grow(buf)`. Then repeat the call, with the same `piece` for `visit`.
-4. After the last piece, call `session.finish(None, |at, token| ...)`. It gives the tokens that wait. The document is complete only when this call succeeds.
+4. After the last piece, call `session.finish(None, &mut each)`. It gives the tokens that wait. The document is complete only when this call succeeds.
 
 After `finish` succeeds, the session can read the next document. Each other error is final, and `session.reset()` starts the next document after it.
 The session keeps its limits and storage.

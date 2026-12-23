@@ -63,7 +63,7 @@ impl<S: AsMut<[Slot]>, B: AsMut<[u8]>> Session<S, B> {
     /// that it read, which are all of them unless the call refuses.
     ///
     /// The buffer keeps the DOCTYPE, and the names and the namespace declarations of the open elements. When they take
-    /// more than 16 KiB, a token can wait for a later call or for [`finish`](Self::finish).
+    /// more than 16 KiB, a token can wait for a later call or for [`finish`](Self::finish). So give `each` to both.
     ///
     /// The callbacks work as those of [`visit`](crate::xml::visit), but the session can ask `external` for one entity
     /// more than one time: for a reference in a later piece, and after a refusal for room.
@@ -79,7 +79,7 @@ impl<S: AsMut<[Slot]>, B: AsMut<[u8]>> Session<S, B> {
         &mut self,
         piece: &mut &[u8],
         external: Option<&mut External<'_>>,
-        each: impl FnMut(usize, Token<'_>) -> Result<(), Error>,
+        each: &mut impl FnMut(usize, Token<'_>) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let (scratch, buf, len) = (self.scratch.as_mut(), self.buf.as_mut(), piece.len());
         let result = self.window.visit(scratch, buf, piece, external, each);
@@ -98,7 +98,7 @@ impl<S: AsMut<[Slot]>, B: AsMut<[u8]>> Session<S, B> {
     pub fn finish(
         &mut self,
         external: Option<&mut External<'_>>,
-        each: impl FnMut(usize, Token<'_>) -> Result<(), Error>,
+        each: &mut impl FnMut(usize, Token<'_>) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let result = self
             .window
@@ -207,7 +207,7 @@ impl Window {
         buf: &mut [u8],
         piece: &mut &[u8],
         mut external: Option<&mut External<'_>>,
-        mut each: impl FnMut(usize, Token<'_>) -> Result<(), Error>,
+        each: &mut impl FnMut(usize, Token<'_>) -> Result<(), Error>,
     ) -> Result<(), Error> {
         self.outcome?;
         let max = self.limits.input_bytes_max as usize;
@@ -218,7 +218,7 @@ impl Window {
         loop {
             // A token that waits for room comes before more input.
             if self.due(buf) {
-                self.run(scratch, buf, external.as_deref_mut(), MORE, &mut each)?;
+                self.run(scratch, buf, external.as_deref_mut(), MORE, each)?;
                 full = false;
             } else if full {
                 return Err(self.short(buf.len()));
@@ -235,7 +235,7 @@ impl Window {
         scratch: &mut [Slot],
         buf: &mut [u8],
         mut external: Option<&mut External<'_>>,
-        mut each: impl FnMut(usize, Token<'_>) -> Result<(), Error>,
+        each: &mut impl FnMut(usize, Token<'_>) -> Result<(), Error>,
     ) -> Result<(), Error> {
         self.outcome?;
         // The caller must visit the rest of the last piece first.
@@ -253,7 +253,7 @@ impl Window {
                 ErrorKind::End
             }
         };
-        while !self.run(scratch, buf, external.as_deref_mut(), end, &mut each)? {}
+        while !self.run(scratch, buf, external.as_deref_mut(), end, each)? {}
         *self = Self::new(&self.limits);
         Ok(())
     }
@@ -373,7 +373,7 @@ impl Window {
         buf: &mut [u8],
         external: Option<&mut External<'_>>,
         end: ErrorKind,
-        mut each: impl FnMut(usize, Token<'_>) -> Result<(), Error>,
+        each: &mut impl FnMut(usize, Token<'_>) -> Result<(), Error>,
     ) -> Result<bool, Error> {
         // The reader has one lifetime for the callback, for its data, and for the scratch.
         let mut external = external.map(|external| move |id: ExternalId<'_>| external(id));

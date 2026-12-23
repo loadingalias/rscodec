@@ -4,7 +4,7 @@
 use std::io::{self, BufRead, Read};
 
 use criterion::Criterion;
-use rscodec::xml::{Session, Slot};
+use rscodec::xml::{Session, Slot, Token};
 
 use super::{
     CELLS, LIMITS, SLOTS, Sink, Visit, bytes, common::Group, pages::Failure, quick_xml_event, rscodec_token, utf8,
@@ -21,17 +21,11 @@ struct Rscodec {
 impl Visit for Rscodec {
     #[inline(always)]
     fn visit(&mut self, doc: &[u8], sink: &mut impl Sink) -> Result<(), Failure> {
+        let mut each = |_: usize, token: Token<'_>| rscodec_token(token, &mut self.buf, sink);
         for mut piece in doc.chunks(PIECE_BYTES) {
-            self.session.visit(
-                &mut piece,
-                None,
-                #[inline(always)]
-                |_, token| rscodec_token(token, &mut self.buf, sink),
-            )?;
+            self.session.visit(&mut piece, None, &mut each)?;
         }
-        Ok(self
-            .session
-            .finish(None, |_, token| rscodec_token(token, &mut self.buf, sink))?)
+        Ok(self.session.finish(None, &mut each)?)
     }
 }
 
