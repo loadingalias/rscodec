@@ -184,6 +184,13 @@ jobs:
           cargo run --locked --profile test --example ceremony_options --features json,base64
           cargo run --locked --profile test --example deflate_body --features deflate
           cargo run --locked --profile test --example gzip_body --features gzip
+          cargo run --locked --profile test --example s3_list --features xml
+          cargo run --locked --profile test --example xml_entities --features xml
+          # The stream examples read standard input.
+          page='<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Contents><Key>a.txt</Key></Contents></ListBucketResult>'
+          test "$(cargo run --locked --profile test --example xml_stream --features xml <<< "$page")" = a.txt
+          test "$(cargo run --locked --profile test --example xz_stream --features xz < tests/data/xz/crc64.xz | wc -c)" -eq 15523
+          test "$(cargo run --locked --profile test --example zstd_threads --features zstd -- 4 < tests/data/zstd/records.zst | wc -c)" -eq 201747
 
       # The runner of wasm32-wasip1 in .cargo/config.toml. The SHA-256 is the
       # digest that GitHub publishes for the archive.
