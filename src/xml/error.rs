@@ -47,8 +47,8 @@ pub enum ErrorKind {
     Unmapped,
     /// The conversion, a DTD rewrite, or an external entity exceeds the caller buffer or the `u32` offset range.
     Buffer,
-    /// The buffer of a [`Session`](super::Session) is too short for the next token. The offset is the length of the
-    /// buffer to lend. After [`Session::grow`](super::Session::grow) the session continues, so this refusal is not final.
+    /// The buffer of a [`Session`](super::Session) is too short. The offset is the length of the buffer to lend. After
+    /// [`Session::grow`](super::Session::grow) the session continues, so this refusal is not final.
     Token,
     /// The input exceeds one of the [limits](super::Limits). For expansion, the offset identifies
     /// the outer reference or the tag that needs a default.

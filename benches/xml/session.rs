@@ -21,7 +21,6 @@ struct Rscodec {
 impl Visit for Rscodec {
     #[inline(always)]
     fn visit(&mut self, doc: &[u8], sink: &mut impl Sink) -> Result<(), Failure> {
-        self.session.reset();
         for mut piece in doc.chunks(PIECE_BYTES) {
             self.session.visit(
                 &mut piece,
@@ -30,7 +29,9 @@ impl Visit for Rscodec {
                 |_, token| rscodec_token(token, &mut self.buf, sink),
             )?;
         }
-        Ok(self.session.finish(None)?)
+        Ok(self
+            .session
+            .finish(None, |_, token| rscodec_token(token, &mut self.buf, sink))?)
     }
 }
 

@@ -1933,14 +1933,15 @@ fn in_pieces<'p>(
     for piece in pieces.map(Some).chain([None]) {
         let mut rest = piece.unwrap_or_default();
         loop {
+            let each = |at, token: Token<'_>| {
+                equal += usize::from(tokens.get(given) == Some(&(at, token)));
+                given += 1;
+                Ok(())
+            };
             let result = if piece.is_some() {
-                session.visit(&mut rest, external.as_deref_mut(), |at, token| {
-                    equal += usize::from(tokens.get(given) == Some(&(at, token)));
-                    given += 1;
-                    Ok(())
-                })
+                session.visit(&mut rest, external.as_deref_mut(), each)
             } else {
-                session.finish(external.as_deref_mut())
+                session.finish(external.as_deref_mut(), each)
             };
             match result {
                 Err(error) if error.kind() == ErrorKind::Token => {
@@ -2047,6 +2048,16 @@ const REFUSED: [&[u8]; 22] = [
     b"\0<\0\xf0\x9f\x98\x80",
 ];
 
+/// `form` with a comment of 17 KiB in its DOCTYPE, or after a DOCTYPE that holds only the comment. A session keeps the
+/// DOCTYPE, so the tokens after it wait for more input or for the end.
+fn after_a_long_doctype(form: &[u8]) -> Vec<u8> {
+    let subset = format!(" [<!--{}-->", "x".repeat(17 << 10));
+    match form.windows(2).position(|pair| pair == b" [") {
+        Some(at) => [&form[..at], subset.as_bytes(), &form[at + 2..]].concat(),
+        None => [b"<!DOCTYPE a", subset.as_bytes(), b"]>", form].concat(),
+    }
+}
+
 #[test]
 fn each_split_of_a_document_gives_the_tokens_and_the_refusal_of_one_call() {
     let external = |id: ExternalId<'_>| -> Option<&[u8]> {
@@ -2077,10 +2088,14 @@ fn each_split_of_a_document_gives_the_tokens_and_the_refusal_of_one_call() {
         for encoded in encodings(form) {
             _ = same_in_pieces("an encoded form", &encoded, &LIMITS, Some(1), external);
         }
+        let held = after_a_long_doctype(form.as_bytes());
+        _ = same_in_pieces("a form that waits", &held, &LIMITS, None, external);
     }
     for form in REFUSED {
         let outcome = same_in_pieces("a refused form", form, &LIMITS, Some(1), external);
         assert!(outcome.is_err(), "{}", form.escape_ascii());
+        let held = after_a_long_doctype(form);
+        _ = same_in_pieces("a refused form that waits", &held, &LIMITS, None, external);
     }
     #[cfg(not(target_family = "wasm"))]
     {
@@ -2129,18 +2144,27 @@ fn session_tokens<S: AsMut<[Slot]>, B: AsMut<[u8]>>(
     (out, outcome)
 }
 
+/// Refuses a token that `finish` gives. A session that keeps a short text gives each token in the call that reads its
+/// end.
+const fn late(at: usize, _: Token<'_>) -> Result<(), Error> {
+    Err(Error::new(ErrorKind::Type, at))
+}
+
 #[test]
 fn a_session_holds_one_token_and_asks_for_the_room_of_a_longer_one() {
     // 64 bytes hold each token of a document of 17,007 bytes, and the names of its open elements.
     let doc = format!("<r>{}</r>", "<e a='1'>text</e>".repeat(1000));
     let mut session = Session::new(&LIMITS, [Slot::EMPTY; 3], [0; 64]);
-    let mut tokens = 0;
-    for mut piece in doc.as_bytes().chunks(16) {
-        let (given, outcome) = session_tokens(&mut session, &mut piece);
-        assert_eq!((outcome, piece.len()), (Ok(()), 0));
-        tokens += given.len();
+    for _ in 0..2 {
+        let mut tokens = 0;
+        for mut piece in doc.as_bytes().chunks(16) {
+            let (given, outcome) = session_tokens(&mut session, &mut piece);
+            assert_eq!((outcome, piece.len()), (Ok(()), 0));
+            tokens += given.len();
+        }
+        // The end of a document is the start of the next one.
+        assert_eq!((tokens, session.finish(None, late)), (4002, Ok(())));
     }
-    assert_eq!((tokens, session.finish(None)), (4002, Ok(())));
     // The text has 100 bytes. The refusal gives a length that is sufficient, and the session goes on with the rest of
     // the piece. Before that, the end of the document cannot pass the token that waits.
     let doc = format!("<a>{}</a>", "x".repeat(100));
@@ -2149,8 +2173,8 @@ fn a_session_holds_one_token_and_asks_for_the_room_of_a_longer_one() {
     let (given, refusal) = session_tokens(&mut session, &mut piece);
     let refusal = refusal.unwrap_err();
     assert_eq!((given.len(), refusal.kind()), (1, ErrorKind::Token));
-    assert_eq!(session.finish(None), Err(refusal));
-    assert_eq!(session.finish(None), Err(refusal));
+    assert_eq!(session.finish(None, late), Err(refusal));
+    assert_eq!(session.finish(None, late), Err(refusal));
     assert_eq!(
         session.grow(vec![0; refusal.offset()]).len(),
         64,
@@ -2162,7 +2186,7 @@ fn a_session_holds_one_token_and_asks_for_the_room_of_a_longer_one() {
         given[0].starts_with("3 Text") && given[1].starts_with("103 End"),
         "{given:?}"
     );
-    assert_eq!(session.finish(None), Ok(()));
+    assert_eq!(session.finish(None, late), Ok(()));
     // A shorter buffer does not replace a longer one.
     assert_eq!(session.grow(vec![0; 1]).len(), 1);
 }
@@ -2183,7 +2207,7 @@ fn each_other_refusal_of_a_session_is_final_until_a_reset() {
         assert_eq!((refusal.kind(), refusal.offset()), expected, "{piece}");
         let (given, again) = session_tokens(session, &mut &b"<a/>"[..]);
         assert_eq!(
-            (given.len(), again, session.finish(None)),
+            (given.len(), again, session.finish(None, late)),
             (0, Err(refusal), Err(refusal)),
             "{piece}"
         );
@@ -2197,11 +2221,23 @@ fn each_other_refusal_of_a_session_is_final_until_a_reset() {
 /// Limits that no document of the cost tests reaches. An implementation with a quadratic cost does not end within the
 /// time limit of a test.
 const LONG: Limits = Limits {
-    input_bytes_max: 1 << 24,
+    input_bytes_max: 1 << 25,
     name_bytes_max: 1 << 24,
     text_bytes_max: 1 << 24,
     ..LIMITS
 };
+
+/// Reads `start` in one piece, then 1 MiB of `part` and `end` in pieces of one byte.
+fn read_long(start: &str, part: &str, end: &str) {
+    let rest = part.repeat((1 << 20) / part.len()) + end;
+    let mut session = Session::new(&LONG, vec![Slot::EMPTY; 1 << 17], vec![0; 1 << 25]);
+    for mut piece in core::iter::once(start.as_bytes()).chain(rest.as_bytes().chunks(1)) {
+        session
+            .visit(&mut piece, None, |_, _| Ok(()))
+            .expect("the document has no refusal");
+    }
+    assert_eq!(session.finish(None, |_, _| Ok(())), Ok(()), "{part}");
+}
 
 #[test]
 fn a_long_token_in_pieces_of_one_byte_has_a_linear_cost() {
@@ -2221,15 +2257,17 @@ fn a_long_token_in_pieces_of_one_byte_has_a_linear_cost() {
         ("", "<!---->", "<a/>"),
         ("", " ", "<a/>"),
     ] {
-        let doc = [start, &part.repeat((1 << 20) / part.len()), end].concat();
-        let mut session = Session::new(&LONG, vec![Slot::EMPTY; 1 << 17], vec![0; 1 << 22]);
-        for mut piece in doc.as_bytes().chunks(1) {
-            session
-                .visit(&mut piece, None, |_, _| Ok(()))
-                .expect("the document has no refusal");
-        }
-        assert_eq!(session.finish(None), Ok(()), "{start}{part}");
+        read_long(start, part, end);
     }
+}
+
+#[test]
+fn a_long_text_that_a_session_keeps_has_a_linear_cost() {
+    // The session keeps the DOCTYPE, and the name of each open element.
+    let long = "x".repeat(1 << 23);
+    read_long(&format!("<!DOCTYPE a [<!--{long}-->]>"), "<?p?>", "<a/>");
+    read_long(&format!("<!DOCTYPE a [<!--{long}-->]><a>"), "<b/>", "</a>");
+    read_long(&format!("<{long}>"), "<b/>", &format!("</{long}>"));
 }
 
 #[test]

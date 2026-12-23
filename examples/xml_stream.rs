@@ -22,24 +22,25 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
     let mut session = Session::new(&limits, [Slot::EMPTY; 6], vec![0; 256]);
     let mut input = io::stdin().lock();
     let (mut keys, mut in_key, mut decoded) = (String::new(), false, [0; 1 << 12]);
+    let mut each = |_: usize, token: Token<'_>| {
+        match token {
+            Token::Start(name) => in_key = name.is(S3, "Key"),
+            Token::Text(text) | Token::Cdata(text) if in_key => keys.push_str(text.decode(&mut decoded)?),
+            Token::End(_) if in_key => {
+                keys.push('\n');
+                in_key = false;
+            }
+            _ => {}
+        }
+        Ok(())
+    };
     loop {
         let mut piece = input.fill_buf()?;
         let len = piece.len();
         if len == 0 {
             break;
         }
-        while let Err(error) = session.visit(&mut piece, None, |_, token| {
-            match token {
-                Token::Start(name) => in_key = name.is(S3, "Key"),
-                Token::Text(text) | Token::Cdata(text) if in_key => keys.push_str(text.decode(&mut decoded)?),
-                Token::End(_) if in_key => {
-                    keys.push('\n');
-                    in_key = false;
-                }
-                _ => {}
-            }
-            Ok(())
-        }) {
+        while let Err(error) = session.visit(&mut piece, None, &mut each) {
             // A longer buffer lets the session read the rest of the piece.
             if error.kind() != ErrorKind::Token || error.offset() > BUFFER_BYTES_MAX {
                 return Err(error.into());
@@ -48,7 +49,7 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
         }
         input.consume(len);
     }
-    session.finish(None)?;
+    session.finish(None, &mut each)?;
     io::stdout().lock().write_all(keys.as_bytes())?;
     Ok(())
 }

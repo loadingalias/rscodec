@@ -14,6 +14,10 @@ use super::{
 /// The refusal at the end of the window while more input can follow. The reader gives this kind at no other place.
 const MORE: ErrorKind = ErrorKind::Token;
 
+/// The longest kept text with which each token comes in the call that reads its end. Each run checks the kept text
+/// again. Above this length, a run waits until the window has 1/16 of the rest, so the cost stays linear in the input.
+const PROMPT_BYTES_MAX: usize = 1 << 14;
+
 /// The first bytes that tell an encoding: a byte-order mark, or `<?` in UTF-16.
 const HEADS: [&[u8]; 5] = [b"\xef\xbb\xbf", b"\xfe\xff", b"\xff\xfe", b"\0<\0?", b"<\0?\0"];
 
@@ -58,13 +62,16 @@ impl<S: AsMut<[Slot]>, B: AsMut<[u8]>> Session<S, B> {
     /// Reads `piece`, and visits each token that ends in it with its offset in the input. Moves `piece` past the bytes
     /// that it read, which are all of them unless the call refuses.
     ///
+    /// The buffer keeps the DOCTYPE, and the names and the namespace declarations of the open elements. When they take
+    /// more than 16 KiB, a token can wait for a later call or for [`finish`](Self::finish).
+    ///
     /// The callbacks work as those of [`visit`](crate::xml::visit), but the session can ask `external` for one entity
     /// more than one time: for a reference in a later piece, and after a refusal for room.
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::Token`] when the buffer is too short for the next token. Its offset is the length of the buffer to
-    /// lend. Give that buffer to [`grow`](Self::grow), then call again with the same `piece`.
+    /// [`ErrorKind::Token`] when the buffer is too short. Its offset is the length of the buffer to lend. Give that
+    /// buffer to [`grow`](Self::grow), then call again with the same `piece`.
     ///
     /// Each other refusal is final, also that of `each`, and each later call gives it again. A piece that passes
     /// [`Limits::input_bytes_max`] gives [`Limit::InputBytes`] before its tokens.
@@ -77,18 +84,25 @@ impl<S: AsMut<[Slot]>, B: AsMut<[u8]>> Session<S, B> {
         let (scratch, buf, len) = (self.scratch.as_mut(), self.buf.as_mut(), piece.len());
         let result = self.window.visit(scratch, buf, piece, external, each);
         self.window.read += len - piece.len();
+        self.window.rest = !piece.is_empty();
         self.window.settle(result)
     }
 
-    /// Checks that the pieces end the document. It gives no token, because [`visit`](Self::visit) gave each one.
-    /// `external` is that of `visit`, for a DOCTYPE that the input cuts.
+    /// Visits the tokens that wait, and checks that the pieces end the document. The callbacks are those of
+    /// [`visit`](Self::visit). After a success, the session is at the start of the next document.
     ///
     /// # Errors
     ///
     /// The refusal of the document at the end of the input. [`ErrorKind::Token`] is not final here too. It also comes
     /// while the last `visit` waits for a longer buffer.
-    pub fn finish(&mut self, external: Option<&mut External<'_>>) -> Result<(), Error> {
-        let result = self.window.finish(self.scratch.as_mut(), self.buf.as_mut(), external);
+    pub fn finish(
+        &mut self,
+        external: Option<&mut External<'_>>,
+        each: impl FnMut(usize, Token<'_>) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let result = self
+            .window
+            .finish(self.scratch.as_mut(), self.buf.as_mut(), external, each);
         self.window.settle(result)
     }
 
@@ -125,7 +139,7 @@ struct Window {
     end: usize,
     origin: usize,
     /// Whether bytes of the last piece wait for a longer buffer.
-    full: bool,
+    rest: bool,
     scan: Scan,
     // The state of the reader at the start of the window.
     state: State,
@@ -168,7 +182,7 @@ impl Window {
             start: 0,
             end: 0,
             origin: 0,
-            full: false,
+            rest: false,
             scan: Scan::START,
             state: State::Prolog,
             depth: 0,
@@ -200,18 +214,18 @@ impl Window {
         if piece.len() > max - self.read {
             return Err(Error::new(ErrorKind::Limit(Limit::InputBytes), max));
         }
-        self.full = false;
+        let mut full = false;
         loop {
             // A token that waits for room comes before more input.
-            if self.bad != MORE || self.waits(buf) {
+            if self.due(buf) {
                 self.run(scratch, buf, external.as_deref_mut(), MORE, &mut each)?;
-                self.full = false;
-            } else if self.full {
+                full = false;
+            } else if full {
                 return Err(self.short(buf.len()));
             } else if piece.is_empty() {
                 return Ok(());
             } else {
-                self.full = self.fill(buf, piece);
+                full = self.fill(buf, piece);
             }
         }
     }
@@ -221,10 +235,11 @@ impl Window {
         scratch: &mut [Slot],
         buf: &mut [u8],
         mut external: Option<&mut External<'_>>,
+        mut each: impl FnMut(usize, Token<'_>) -> Result<(), Error>,
     ) -> Result<(), Error> {
         self.outcome?;
-        // The caller must visit the rest of the last piece, or the token that waits for a longer buffer.
-        if self.full || self.waits(buf) {
+        // The caller must visit the rest of the last piece first.
+        if self.rest {
             return Err(self.short(buf.len()));
         }
         let end = match self.encoding {
@@ -238,14 +253,19 @@ impl Window {
                 ErrorKind::End
             }
         };
-        while !self.run(scratch, buf, external.as_deref_mut(), end, |_, _| Ok(()))? {}
+        while !self.run(scratch, buf, external.as_deref_mut(), end, &mut each)? {}
+        *self = Self::new(&self.limits);
         Ok(())
     }
 
-    /// Whether the window holds a token, or a refusal of one, that the session did not give yet.
-    fn waits(&mut self, buf: &[u8]) -> bool {
+    /// Whether the reader runs before the session reads more input: for a refusal, for an entity that waits for room,
+    /// or for a token in a window that pays for the check of the kept text.
+    fn due(&mut self, buf: &[u8]) -> bool {
         let content = self.state == State::Content;
-        self.entity.is_some() || self.scan.ends(&buf[self.start..self.end], content)
+        self.bad != MORE
+            || self.entity.is_some()
+            || self.start.saturating_sub(PROMPT_BYTES_MAX) / 16 <= self.end - self.start
+                && self.scan.ends(&buf[self.start..self.end], content)
     }
 
     /// The refusal of a buffer of `len` bytes, which has no room for the token at the start of the window.
@@ -312,9 +332,9 @@ impl Window {
         };
         // The input can be UTF-16, so a zero byte after `<` does not start a name.
         let root = matches!(token.trim_ascii_start(), &[b'<', next, ..] if next > b'?');
-        // Before the root, the window ends after each `>`. So no byte after the XML declaration comes before its
-        // encoding, and the reader writes the text of the DTD directly after the DOCTYPE.
-        let take = if root || self.state != State::Prolog {
+        // Before the root and the end of the DOCTYPE, the window ends after each `>`. So no byte after the XML
+        // declaration comes before its encoding, and the reader writes the text of the DTD directly after the DOCTYPE.
+        let take = if root || self.facts.seen || self.state != State::Prolog {
             piece.len()
         } else if carried {
             0

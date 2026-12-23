@@ -62,14 +62,16 @@ echo '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Content
 
 1. Call `Session::new(&limits, scratch, buf)`. The [scratch](#size-the-scratch) has the slots that one call needs. `buf` can start empty.
 2. For each piece, call `session.visit(&mut piece, None, |at, token| ...)`. The call moves `piece` past the bytes that it read.
-3. If the call gives `Token`, lend a buffer of `error.offset()` bytes with `session.grow(buf)`. Then call `visit` again with the same `piece`.
-4. After the last piece, call `session.finish(None)?`. The document is complete only when this call succeeds.
+3. When a call gives the error `Token`, lend a buffer of `error.offset()` bytes with `session.grow(buf)`. Then repeat the call, with the same `piece` for `visit`.
+4. After the last piece, call `session.finish(None, |at, token| ...)`. It gives the tokens that wait. The document is complete only when this call succeeds.
 
-Each other error is final. For the next document, or after an error, call `session.reset()`. The session keeps its limits and storage.
+After `finish` succeeds, the session can read the next document. Each other error is final, and `session.reset()` starts the next document after it.
+The session keeps its limits and storage.
 
 - Set a maximum length for the buffer. The reader checks the limits of a token at its end. So a token with no end asks for more room up to `input_bytes_max`.
 - The buffer also holds the names and the namespace declarations of the open elements, and the DOCTYPE. After a DOCTYPE, a token can use half of the remaining space.
-- `input_bytes_max` counts all pieces. The tokens of earlier pieces come before its error.
+- When this text is longer than 16 KiB, a token can wait for a later piece or for `finish`. The wait needs room for at most 1/8 of the text.
+- `input_bytes_max` counts all pieces. Tokens of earlier pieces can come before its error.
 - The session can call `external` more than one time for one [external entity](#read-external-entities).
 - A session gives tokens only. `xml::read` needs the whole document.
 
@@ -240,6 +242,7 @@ Initialize the scratch with `Slot::EMPTY`. Count the maximum simultaneous use.
 - Add one slot per entity and declared attribute. Reserve `min(entity_count, entity_depth_max)` slots for expansion.
 - With a callback, add one slot for each external parsed entity.
 - During DTD parsing, each open entity and nested content group needs a slot. These can reuse slots for tags.
+- Lend only the slots that your documents need. With a DTD, the reader compares the name of each start tag, attribute, and entity reference with each declaration. The slots bound the count of the declarations.
 
 ## Write a Document
 
@@ -320,7 +323,7 @@ Invalid UTF-8 takes precedence over syntax at the same byte.
 | `Limit` | Inspect the [limit](#set-the-limits) before increasing it. |
 | `Scratch` | Lend more [slots](#size-the-scratch). |
 | `Buffer` | Check the [conversion and rewrite sizes](#read-other-encodings) and the [entity sizes](#bound-external-data) before retrying with a larger buffer. |
-| `Token` | Lend the [session](#read-a-document-in-pieces) a buffer of `offset()` bytes, then call again with the same piece. |
+| `Token` | Lend the [session](#read-a-document-in-pieces) a buffer of `offset()` bytes, then repeat the call. |
 | `Output` | For decoded text, `offset()` gives the required buffer length. |
 | `Type` | A child element interrupts leaf text, or the writer received content in the wrong place. |
 | `Full` | The writer needs more space for the next bytes and all open end tags. |
