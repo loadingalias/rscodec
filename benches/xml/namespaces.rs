@@ -1,8 +1,8 @@
-//! The namespace cells of C702. A visit row gives each element and attribute name as its namespace URI and its local
-//! part, with each text and value decoded. A namespace declaration is an attribute in `http://www.w3.org/2000/xmlns/`,
-//! as rscodec gives it. The inputs are the S3 list pages, whose elements are in a default namespace, and Atom feeds.
-//! A feed has prefixes, declarations in nested scopes, a declaration after the attribute that it binds, and a
-//! rebinding of the default namespace. A typed row reads an S3 page by namespace and local part.
+//! The namespace cells. A visit row gives each element and attribute name as its namespace URI and its local part, with
+//! each text and value decoded. A namespace declaration is an attribute in `http://www.w3.org/2000/xmlns/`, as rscodec
+//! gives it. The inputs are the S3 list pages, whose elements are in a default namespace, and Atom feeds. A feed has
+//! prefixes, declarations in nested scopes, a declaration after the attribute that it binds, and a rebinding of the
+//! default namespace. A typed row reads an S3 page by namespace and local part.
 
 use core::{fmt::Write as _, hint::black_box};
 use std::sync::LazyLock;

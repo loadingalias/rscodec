@@ -38,8 +38,8 @@ sha256sum -c corpora.sha256    # On macOS: shasum -a 256 -c corpora.sha256
 
 ## Silesia Corpus
 
-The DEFLATE benchmark reads the 12 files of the Silesia corpus. Each row uses the first 512 B, 4 KiB, 64 KiB, or 1 MiB of one file.
-It also reads the three fetched JSON files. The XML benchmark reads the documents of `xml`, a tar archive of 21 documents.
+The compression benchmarks read the 12 files of the Silesia corpus and the three fetched JSON files, cut at 512 B, 4 KiB, 64 KiB, and 1 MiB.
+The XML benchmark reads the 21 documents of `xml`, a tar archive.
 Fetch the archive, extract it with Python, and check each file.
 
 ```sh

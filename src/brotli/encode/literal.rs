@@ -135,7 +135,7 @@ pub(super) const CHANGE_SAMPLE: usize = 512;
 pub(super) const SIGNAL_PREFIX: usize = REPEAT_SAMPLE + 1;
 
 /// Whether the samples of `sample` change slowly: at one of the distances 1 to 4, the size of a sample in bytes, at
-/// least 3 in 10 bytes differ by at most 1 from the byte before. In the first 512 bytes of the windows of the C305
+/// least 3 in 10 bytes differ by at most 1 from the byte before. In the first 512 bytes of the windows of the benchmark
 /// inputs, at least 46 in 100 bytes of each signal do, and at most 20 in 100 of the other windows that have few
 /// repeats. The test reads each byte 4 times with no table, so it comes first.
 pub(super) fn changes_slowly(sample: &[u8]) -> bool {
@@ -157,8 +157,8 @@ pub(super) fn changes_slowly(sample: &[u8]) -> bool {
 /// literals codes it in fewer bytes than a parse, in a small part of the time. Most data fails one of the first
 /// two tests, which cost less.
 ///
-/// A run of one value counts as a repeat only in a window of at most 4 KiB. On the C305 inputs, windows of 512 B in
-/// tables of executables pass the second test, and their runs of padding fail the first. In a longer window, a run
+/// A run of one value counts as a repeat only in a window of at most 4 KiB. On the benchmark inputs, windows of 512 B
+/// in tables of executables pass the second test, and their runs of padding fail the first. In a longer window, a run
 /// is a border or a header of an image, and the contexts code it in almost no bits. `test` holds `TEST_WORDS` words,
 /// all zero, which stay zero after the test.
 pub(super) fn is_signal(window: &[u8], p1: u8, p2: u8, test: &mut [u32]) -> bool {

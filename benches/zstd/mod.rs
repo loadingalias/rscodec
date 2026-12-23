@@ -1,12 +1,11 @@
-//! The Zstd rivals of C304. A rotating row decodes the frames of one rotation of the compression measurement profile
-//! in turn, and a repeated row decodes the frame of one input again. Before any timing, each decoder decodes each
-//! frame back to its input.
-//! libzstd 1.6.0 writes each frame at levels 1, 3, 9, and 19, with the content size and the checksum.
-//! Each destination has the exact content size, as an archive reader that trusts the declared size allocates it.
+//! The Zstd rows. A rotating row decodes the frames of one rotation in turn, and a repeated row decodes the frame of
+//! one input again. Before any timing, each decoder decodes each frame back to its input. libzstd 1.6.0 writes each
+//! frame at levels 1, 3, 9, and 19, with the content size and the checksum. Each destination has the exact content
+//! size, as an archive reader that trusts the declared size allocates it.
 //!
-//! With a filter that names the group `zstd-decode-threads`, the bench measures the threaded rows of C319 and no
-//! other row. A threaded row decodes frames of 1 MiB and of 8 MiB on 2 and on 4 threads: rscodec with the pool of
-//! the `zstd_threads` example, whose threads the row starts, and zefiro with its own threads.
+//! With a filter that names the group `zstd-decode-threads`, the bench measures the threaded rows and no other row. A
+//! threaded row decodes frames of 1 MiB and of 8 MiB on 2 and on 4 threads: rscodec with the pool of the `zstd_threads`
+//! example, whose threads the row starts, and zefiro with its own threads.
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -27,7 +26,7 @@ use rscodec::{
     zstd::{Decoder, Dictionary, FrameHeader, Limits, Sequence},
 };
 
-/// The compression levels of the frames (the user, 2026-12-12).
+/// The compression levels of the frames.
 const LEVELS: [i32; 4] = [1, 3, 9, 19];
 /// The input and the output of each session call.
 const PIECE_BYTES: usize = 4096;

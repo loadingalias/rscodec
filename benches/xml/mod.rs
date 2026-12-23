@@ -1,9 +1,9 @@
-//! The XML rivals of C403. A visit row gives each name and each decoded text of one document to a sink, and a tree
-//! row builds its tree. Before timing, each row must give the events of rscodec for its document: the same names,
-//! decoded text, and attribute values, with adjacent character data joined and the attributes of a tag in name order.
-//! A typed row must give the page of its generator. The output of a write row must read back to the events of its
-//! document. A session row reads or writes its document in pieces of at most 4 KiB, with the same check. The inputs are
-//! the list pages of S3 and Azure, and each document of Silesia `xml` that rscodec admits.
+//! The XML rows. A visit row gives each name and each decoded text of one document to a sink, and a tree row builds its
+//! tree. Before timing, each row must give the events of rscodec for its document: the same names, decoded text, and
+//! attribute values, with adjacent character data joined and the attributes of a tag in name order. A typed row must
+//! give the page of its generator. The output of a write row must read back to the events of its document. A session
+//! row reads or writes its document in pieces of at most 4 KiB, with the same check. The inputs are the list pages of
+//! S3 and Azure, and each document of Silesia `xml` that rscodec admits.
 
 #[path = "../common/aligned.rs"]
 mod aligned;

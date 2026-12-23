@@ -1,9 +1,0 @@
-operation,input,chunk_bytes,chunks,codec,quality,output_bytes,elapsed_ns
-encode,mozilla,1048576,2,rscodec,4,1597331,22276625
-encode,mozilla,1048576,2,mbrotli,5,1596100,14609875
-encode,canada,4096,256,rscodec,4,304271,31307709
-encode,canada,4096,256,mbrotli,5,302399,27588500
-session,canada,4096,256,rscodec,4,304271,31577041
-session,canada,4096,256,mbrotli,5,302399,27692208
-encode,canada,65536,16,rscodec,4,278597,19761042
-encode,canada,65536,16,mbrotli,5,277901,18230125

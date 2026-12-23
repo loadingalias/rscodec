@@ -1,4 +1,4 @@
-//! Measure the XML rivals of C403: token visits, typed reads of list pages, and writes of request bodies.
+//! Measure the XML reader and writer against their rivals: token visits, typed reads of list pages, and writes.
 //! The rivals build only where the benches measure: not on WebAssembly.
 
 #[cfg(not(target_family = "wasm"))]

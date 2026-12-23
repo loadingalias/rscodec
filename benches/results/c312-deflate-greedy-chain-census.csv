@@ -1,5 +1,0 @@
-input,distinct_first_4096,input_bytes,verified_literals_and_matches,parser_decisions,positions_written,long_nodes_read,newest_prefix_misses,three_byte_matches,no_matches,best_at_depth_1,best_at_depth_2,best_at_depth_3,best_at_depth_4,best_at_depth_5,best_at_depth_6,only_older_match,longer_older_match,extra_match_bytes_over_first
-x-ray,256,65536,36099,36099,65462,27723,15432,9541,23598,2204,579,137,31,4,2,734,19,3305
-sao,256,65536,40915,40915,65533,46174,14902,1189,33891,4235,869,341,183,126,78,672,925,4816
-osdb,233,65536,21928,21928,65533,25367,5179,891,16836,3047,575,272,146,97,61,530,621,8279
-mr,206,65536,10638,10638,53980,46564,146,496,1799,5428,735,623,588,490,477,11,2902,10046

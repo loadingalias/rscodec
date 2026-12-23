@@ -1,4 +1,4 @@
-//! The Brotli rivals of C305. Each row measures one rival in one cell of the compression measurement profile.
+//! The Brotli rows. Each row measures one codec in one cell.
 //! Before any timing, each decoder decodes the stream of each encoder back to its input.
 //! Each decode row checks its output against the input, and Google's decoder decodes the output of each encode row.
 //! A cell writes its streams when its first row runs, so a filtered run writes only the streams that it times.
@@ -26,9 +26,9 @@ const DECODE_QUALITIES: [u8; 5] = [0, 2, 5, 8, 11];
 /// The windows of the decode cells, in bits. A window of 22 bits holds each input of at most 1 MiB, so the window
 /// changes only the stream header and the history that a decoder sets up.
 const WINDOWS: [u8; 2] = [22, 24];
-/// The encode qualities of N614 (the user, 2026-12-02).
+/// The qualities of the rscodec encoder.
 const ENCODE_QUALITIES: [u8; 3] = [4, 5, 6];
-/// The warm rivals also run at every supported quality outside the N614 profile.
+/// The warm rivals also run at each other quality that they support.
 /// For example, a higher quality can be the first to write as few bytes as rscodec.
 const OTHER_QUALITIES: [u8; 9] = [0, 1, 2, 3, 7, 8, 9, 10, 11];
 /// The window of the encode cells: the default of Google's encoder.

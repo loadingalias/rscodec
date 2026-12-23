@@ -1,4 +1,4 @@
-//! Measure the pure-Rust Brotli rivals of C305, with Google's C library as a reference row.
+//! Measure the Brotli codec against its pure-Rust rivals, with Google's C library as a reference row.
 //! The native benchmarks compare the same streams on Linux, Windows, and macOS.
 
 #[cfg(not(target_family = "wasm"))]

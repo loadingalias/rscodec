@@ -1,3 +1,0 @@
-host,input,chunk_bytes,level,encoder,chunks,rotations,calls,encoded_bytes_per_rotation,instructions,instruction_counter_running_pct,cycles,cycle_counter_running_pct
-graviton4,x-ray,65536,6,compact,16,256,4096,718420,31382904297,100.0,7983044545,100.0
-graviton4,x-ray,65536,6,compact-interval,16,256,4096,718420,31355973097,100.0,7924537914,100.0

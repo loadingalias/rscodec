@@ -1,4 +1,4 @@
-//! Measure the Zstd archive decoders of C304: zefiro, structured-zstd, rust-zstd, and libzstd as a reference row.
+//! Measure the Zstd decoder against zefiro, structured-zstd, and rust-zstd, with libzstd as a reference row.
 
 #[cfg(not(target_family = "wasm"))]
 #[path = "zstd/mod.rs"]

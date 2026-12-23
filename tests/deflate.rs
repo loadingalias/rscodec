@@ -376,7 +376,7 @@ fn far(len: usize, period: usize) -> Vec<u8> {
     random(period, 9).into_iter().cycle().take(len).collect()
 }
 
-/// The levels of rsnetwork N611.
+/// Each level of the encoder.
 const LEVELS: [Level; 3] = [Level::L1, Level::L6, Level::L9];
 
 fn boxed_encoder(level: Level) -> Box<Encoder> {

@@ -1,8 +1,7 @@
-//! The XZ rivals of C303. A rotating row decodes the streams of one rotation of the compression measurement profile
-//! in turn, and a repeated row decodes the stream of one input again. Before its timing, each row decodes each stream
-//! of its cell back to its input.
-//! lzma-turbo's encoder writes each stream at preset 6, with CRC-64/XZ and a dictionary of the cut, at least 4 KiB.
-//! A row names its input with the preset, as a DEFLATE row names it with the level.
+//! The XZ rows. A rotating row decodes the streams of one rotation in turn, and a repeated row decodes the stream of
+//! one input again. Before its timing, each row decodes each stream of its cell back to its input. lzma-turbo's encoder
+//! writes each stream at preset 6, with CRC-64/XZ and a dictionary of the cut, at least 4 KiB. A row names its input
+//! with the preset, as a DEFLATE row names it with the level.
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -246,7 +245,7 @@ fn rows(criterion: &mut Criterion, name: &str, cells: &'static [Cell]) {
         row::<Rscodec>(&mut group, "rscodec", cell);
         row::<Session>(&mut group, "rscodec-session", cell);
         row::<Turbo>(&mut group, "lzma-turbo", cell);
-        // A batch times the rival of the gate. lzma-turbo was the fastest rival in each of the 936 cases of C303.
+        // A batch times the rival of the gate. lzma-turbo was the fastest rival in each of the 936 cells.
         if BATCH.is_none() {
             row::<Rust2>(&mut group, "lzma-rust2", cell);
         }

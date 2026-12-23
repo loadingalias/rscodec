@@ -1,5 +1,0 @@
-operation,input,chunk_bytes,chunks,quality,rscodec_bytes,rscodec_ns,rival,rival_quality,rival_bytes,rival_ns,other_activity
-one-call,reymont,1048576,2,4,536789,43328958,mbrotli,6,530756,42833042,
-one-call,dickens,1048576,2,4,715267,51006042,mbrotli,5,706058,39073416,
-one-call,canada,4096,256,4,307298,46558417,burli,5,304820,19764250,
-one-call,mozilla,1048576,2,4,1597331,26030958,mbrotli,5,1596100,14038625,

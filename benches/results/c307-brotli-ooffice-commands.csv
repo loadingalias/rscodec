@@ -1,5 +1,0 @@
-encoder,chunk,stream_bytes,raw_bytes,commands,literals,literal_bits,command_bits,distance_bits,copies,copy_bytes,copies_le5,copy_bytes_le5,dictionary_words,dictionary_bytes,blocks,structural_bits,short_copies_after_64k,different_seven_byte_keys,rscodec_literals_at_these_copies,copies_entirely_rscodec_literals
-rscodec,0,611420,0,50517,551350,3701749,424911,695539,50512,497200,4763,21777,4,26,1,69161,3163,3163,0,0
-rscodec,1,596728,0,49500,535370,3616491,425442,658552,49499,513206,5046,23529,0,0,1,73339,3062,3062,0,0
-burli,0,600334,0,84188,435280,3043380,583945,1098870,84187,613296,38808,191846,0,0,43,76477,37073,37073,113940,19747
-burli,1,582600,0,82118,421761,2961205,580671,1045307,82117,626815,36608,181191,0,0,41,73617,34506,34506,107194,18585

@@ -417,7 +417,7 @@ fn the_typed_walk_reads_the_published_s3_list_by_name_and_by_namespace() {
         434_234,
         false,
     );
-    // The names as written, as C401 reads them, and the namespace with the local part give one page.
+    // The names as written, and the namespace with the local part, give one page.
     assert_eq!(s3_page(|field, local| field.name() == local), Ok(page.clone()));
     assert_eq!(s3_page(|field, local| field.is(S3, local)), Ok(page));
     // The elements are in the S3 namespace, so a walk for names in no namespace finds none.

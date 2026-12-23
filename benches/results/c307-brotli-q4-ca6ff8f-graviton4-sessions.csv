@@ -1,7 +1,0 @@
-input,chunk_bytes,operation,codec,quality,chunks,output_bytes,elapsed_ns
-canada,65536,session,rscodec,4,16,281713,18545631
-canada,65536,session,mbrotli,5,16,277901,20770697
-nci,65536,session,rscodec,4,16,99822,8925087
-nci,65536,session,mbrotli,5,16,96538,10037253
-reymont,1048576,session,rscodec,4,2,556620,32996104
-reymont,1048576,session,mbrotli,6,2,556162,51486658

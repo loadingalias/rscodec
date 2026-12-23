@@ -1,5 +1,5 @@
-//! The session rows of C704 and C705: one document in pieces, as the buffers of a network body arrive or go out. Each
-//! reader keeps its storage from one document to the next.
+//! The session rows: one document in pieces, as the buffers of a network body arrive or go out. Each reader keeps its
+//! storage from one document to the next.
 
 use core::hint::black_box;
 use std::io::{self, BufRead, BufWriter, Read, Write};

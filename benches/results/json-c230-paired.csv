@@ -1,5 +1,0 @@
-target,build,input,iterations,previous_ns,current_ns,speedup
-x86_64,native,b1-sparse-index,64,1134343,1095824,1.03515
-x86_64,native,a2-jose-header,64000,786,674,1.16617
-aarch64,native,b1-sparse-index,64,1460447,1445786,1.01014
-aarch64,native,a2-jose-header,64000,960,893,1.07503

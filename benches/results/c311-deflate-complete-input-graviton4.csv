@@ -1,4 +1,0 @@
-host,input,chunk_bytes,level,decoder,end_of_input,streams,public_calls,instructions,instruction_counter_running_pct,cycles,cycle_counter_running_pct
-graviton4,reymont,1048576,6,sirocco,true,1024,1024,8427923495,100.0,2232753884,100.0
-graviton4,reymont,1048576,6,sirocco,false,1024,1024,8428500520,100.0,2231501110,100.0
-graviton4,reymont,1048576,6,rscodec,implicit,1024,1024,7517428264,100.0,2358249112,100.0

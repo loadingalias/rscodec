@@ -14,7 +14,7 @@ use rscodec::{
 /// The most calls of one session. A decoder that makes no progress fails at this limit.
 const CALLS_MAX: usize = 1 << 20;
 
-/// The levels of rsnetwork N611.
+/// Each level of the encoder.
 const LEVELS: [Level; 3] = [Level::L1, Level::L6, Level::L9];
 
 const ONE: NonZero<u32> = NonZero::<u32>::MIN;

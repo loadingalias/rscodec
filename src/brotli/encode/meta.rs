@@ -62,9 +62,9 @@ const fn literal_histograms(contexts: usize) -> usize {
     (256 / contexts + 1) * contexts
 }
 
-/// The distance parameters that the splitters of a meta-block of many distances try. Without four more sets, of 2 and
-/// 4 direct codes and of 2 and 3 postfix bits, each C305 encode cell stays no larger than Google's. Those sets took a
-/// fifth of the instructions at 64 KiB.
+/// The distance parameters that the splitters of a meta-block of many distances try. Without four more sets, of 2 and 4
+/// direct codes and of 2 and 3 postfix bits, each benchmark cell stays no larger than Google's. Those sets took a fifth
+/// of the instructions at 64 KiB.
 pub(super) const CANDIDATES: [Distances; 2] =
     [Distances { postfix: 0, direct: 0 }, Distances { postfix: 1, direct: 0 }];
 

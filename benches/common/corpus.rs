@@ -1,5 +1,4 @@
-//! The compression measurement profile: the 12 files of the Silesia corpus and the three fetched JSON files, cut
-//! at four sizes. The DEFLATE and Brotli benches read it.
+//! The compression inputs: the 12 files of the Silesia corpus and the three fetched JSON files, cut at four sizes.
 
 #[path = "aligned.rs"]
 mod aligned;

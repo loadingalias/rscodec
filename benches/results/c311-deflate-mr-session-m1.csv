@@ -1,6 +1,0 @@
-host,operation,input,codec,median_ns,low_ns,high_ns,allocations,allocated_bytes,peak_bytes
-m1-pro,deflate-session-decode-rotation,mr-4096-6,rscodec,6270.60,6246.38,6310.00,0,0,0
-m1-pro,deflate-session-decode-rotation,mr-4096-6,sirocco,6344.54,6327.70,6365.30,0,0,0
-m1-pro,deflate-session-decode-rotation,mr-4096-6,zenflate,8675.40,8649.23,8756.42,3,16384,12288
-m1-pro,deflate-session-decode-rotation,mr-4096-6,zlib-rs,10487.15,10443.37,10572.66,0,0,0
-m1-pro,deflate-session-decode-rotation,mr-4096-6,miniz_oxide,13071.09,13015.36,13099.75,0,0,0

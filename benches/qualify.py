@@ -20,7 +20,7 @@ MANIFESTS = ["silesia.sha256", "corpora.sha256"]
 POSITIONS = range(8)
 LIMIT_SECONDS = 870
 # The check and one position of one input took at most this on a loaded M1 Pro, below 1 MiB and at 1 MiB: DEFLATE at
-# `2f8ea7f`, and XZ in C501 with a margin of one half.
+# `2f8ea7f`, and XZ with a margin of one half.
 INPUT_SECONDS = {
     "deflate": {"decode": ((1, 22.5), (3, 31.5)), "repeat": ((1, 22.5), (3, 31.5)), "encode": ((10, 20), (16, 36))},
     "xz": {"decode": ((1.2, 0.9), (2, 1.5)), "repeat": ((0.4, 0.3), (1, 0.8))},

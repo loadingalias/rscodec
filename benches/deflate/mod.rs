@@ -1,5 +1,4 @@
-//! The DEFLATE rivals of C301 and C309. Each row measures one rival in one cell of the compression measurement
-//! profile.
+//! The DEFLATE rows. Each row measures one codec in one cell.
 //! Before any timing, each decoder decodes the stream of each encoder back to its input.
 //! Each decode row checks its output against the input, and libdeflate decodes the output of each encode row.
 
@@ -41,7 +40,7 @@ impl Format {
     }
 }
 
-/// The encode levels of N611, on the scale of zlib.
+/// The levels of the rscodec encoder, on the scale of zlib.
 const LEVELS: [u8; 3] = [1, 6, 9];
 /// The highest effort of zenflate that the gate scans. Higher efforts run its Zopfli parser.
 const ZENFLATE_EFFORT_MAX: u8 = 30;

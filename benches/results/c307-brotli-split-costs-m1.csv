@@ -1,5 +1,0 @@
-input,chunk_index,chunk_bytes,split_position,estimated_literal_bits_saved,original_bytes,split_bytes,difference_bytes
-mozilla,0,1048576,839680,378923,648406,647998,-408
-mozilla,1,1048576,839680,53720,948925,948895,-30
-ooffice,0,1048576,581632,10294,533775,536652,2877
-ooffice,1,1048576,761856,27108,518168,519876,1708

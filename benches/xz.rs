@@ -1,4 +1,4 @@
-//! Measure the XZ decoders of C303: lzma-turbo with 7-Zip's assembly loop, and lzma-rust2.
+//! Measure the XZ decoder against lzma-turbo, with 7-Zip's assembly loop, and lzma-rust2.
 
 #[cfg(not(target_family = "wasm"))]
 #[path = "xz/mod.rs"]

@@ -1,7 +1,0 @@
-input,chunk_bytes,change,encoder,instructions,cycles,chunks,output_bytes
-citm_catalog,4096,range,ca6ff8f,118075943,39619479,256,75426
-citm_catalog,4096,range,range,101943568,40705706,256,75426
-citm_catalog,4096,repeated_keys,ca6ff8f,117718521,36567008,256,75426
-citm_catalog,4096,repeated_keys,repeated_keys,96801246,32782779,256,75426
-ooffice,4096,repeated_keys,ca6ff8f,290065129,98710903,256,676247
-ooffice,4096,repeated_keys,repeated_keys,289010194,99114944,256,676247

@@ -1,9 +1,0 @@
-change,input,chunk_bytes,operation,before_instructions,after_instructions,before_cycles,after_cycles,before_ns,after_ns
-grouped sequence fields,dickens,275000,one-call,14030387,12370463,3481365,3511001,1575459,1589042
-grouped sequence fields,mozilla,275000,one-call,2997074,2706722,948347,941889,428375,425333
-grouped sequence fields,dickens,275000,session-4096,14113189,12458296,3507932,3498310,1587542,1583292
-grouped sequence fields,ooffice,4096,one-call,67425,65842,29956,30682,12541,12709
-interleaved literals,dickens,275000,one-call,14025290,14332943,3463737,3346126,1071916,1035583
-interleaved literals,mozilla,275000,one-call,2997074,3166690,952384,902862,294084,278458
-interleaved literals,dickens,275000,session-4096,14113189,14420842,3500022,3398149,1083125,1051709
-interleaved literals,ooffice,4096,one-call,67375,72324,30783,30333,8667,8209
