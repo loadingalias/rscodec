@@ -5135,3 +5135,57 @@ Each host also built the writer of `2a0310b`, which checks no namespace. It ran 
   A first attribute that declares the prefix of its element now makes that step unnecessary. `files-1` then took 0.81 to 0.83.
 - A recursive caller takes 336 bytes of stack for each open element on x86-64, and 352 on AArch64. Before C703 it took 128. The start tag of each open element and its table are there.
 - The reader and the writer now share the rule for reserved prefixes. On the M1 Pro, reads took 0.1% to 0.8% more instructions than in C707.
+
+## XML Sessions of C704
+
+On 2026-12-22, the reader of `90c12da` passed all 46 XML tests on Xeon 6975P-C and Graviton4 before timing.
+The hosts are `c8i.xlarge` and `c8g.xlarge`. Each row took 10 samples after 40 ms of warm-up, with 150 ms of measurement, on one pinned core with address randomization off.
+Each session cell ran at eight stack positions, 512 bytes apart. Each one-call cell ran at one position.
+[All 816 scores, and 108 rows without a rival](results/c704-xml-scores.csv) · [All 2,208 medians and heap measurements](results/c704-xml-rows.csv)
+
+rscodec won all 816 comparisons: 21 session cells at eight positions and 36 one-call cells, on two hosts in two builds.
+Its median confidence interval ended below that of the fastest rival in each one. The slowest session took 0.86 of the time of quick-xml. No rscodec row allocated memory.
+
+| Session time against quick-xml at all positions, median (range) | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | --- | --- | --- | --- |
+| S3 pages, 3 cells | 0.65 (0.64–0.81) | 0.61 (0.60–0.79) | 0.61 (0.60–0.77) | 0.60 (0.60–0.75) |
+| Azure pages, 3 cells | 0.65 (0.64–0.86) | 0.61 (0.60–0.83) | 0.61 (0.60–0.79) | 0.61 (0.59–0.76) |
+| Silesia documents, 15 cells | 0.65 (0.59–0.82) | 0.62 (0.57–0.79) | 0.60 (0.57–0.71) | 0.61 (0.57–0.75) |
+
+| One-call time against the fastest rival, median (range) | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | --- | --- | --- | --- |
+| Token visit, 21 cells | 0.67 (0.57–0.79) | 0.67 (0.58–0.77) | 0.75 (0.68–0.83) | 0.75 (0.70–0.83) |
+| Typed read, 6 cells | 0.70 (0.65–0.72) | 0.69 (0.68–0.74) | 0.92 (0.88–0.95) | 0.92 (0.91–0.98) |
+| Namespace visit, 6 cells | 0.62 (0.56–0.79) | 0.62 (0.57–0.75) | 0.67 (0.59–0.70) | 0.67 (0.60–0.68) |
+| Namespace typed read, 3 cells | 0.57 (0.52–0.57) | 0.56 (0.52–0.56) | 0.73 (0.61–0.73) | 0.74 (0.62–0.74) |
+
+Each host also built the reader of `ff69503`, the last commit without sessions. It ran after the C704 reader of the same build, at the same stack offset.
+The code of quick-xml is the same in both binaries, so its rows show how much two builds differ with no change.
+
+| Time in the C704 binary against that binary, median (range) | Xeon shipped | Xeon native | Graviton4 shipped | Graviton4 native |
+| --- | --- | --- | --- | --- |
+| rscodec read rows, 39 | 1.012 (0.972–1.069) | 1.003 (0.970–1.032) | 1.013 (0.977–1.029) | 1.016 (0.973–1.037) |
+| quick-xml read rows, 36 | 0.986 (0.953–1.064) | 0.964 (0.931–1.036) | 0.983 (0.950–1.013) | 0.978 (0.961–1.009) |
+
+The one-call code is the same in the three runs of C704, but a new binary can place it at other addresses. On Graviton4 native, the visit of `s3-1000` took 1.161, 1.123, and 1.024 of its time at `ff69503`.
+
+- A session took a median of 1.09 to 1.13 times the time of one `visit` call on the same document. It copies each piece, and it finds the end of the last token before the reader runs.
+- The pages with one object gave the highest ratios, 0.75 to 0.86.
+- quick-xml held at most 3,136 bytes in 4 to 10,288 allocations for each document. The rscodec session used 64 KiB of buffer and 768 slots of the caller, for all documents.
+- The first run measured `bac36c9`, and rscodec won the same 816 comparisons. The session rows of the last run took a median of 1.002 of their time in the first run, and those of quick-xml 0.990.
+- After the first run, a sweep over 29 forms of a document found that each token paid for the length of the DOCTYPE and of the open names. The table below gives the cost before and after its correction.
+- The second run measured this correction at `987d89a`, which passed the callback on as an `impl FnMut`. LLVM did not inline the forwarding function of `core`, and each token called it.
+  The sessions took a median of 1.21 times the time of the first run on Xeon and 1.31 times on Graviton4. 13 of the 672 session cells were slower than quick-xml.
+  In `90c12da`, `visit` and `finish` take a `&mut impl FnMut`, and the call is direct.
+
+The table gives the time of a session against one call on the M1 Pro. Each number is the least of at least 7 runs.
+
+| Kept text, then the rest of the document | Piece | `bac36c9` | `90c12da` |
+| --- | ---: | ---: | ---: |
+| DOCTYPE of 1 MiB, 10,000 instructions | 64 KiB | 813 | 1.2 |
+| DOCTYPE of 1 MiB, 1 MiB of elements | 64 B | 118 | 1.3 |
+| DOCTYPE of 1 MiB, 1 MiB of elements | 1,460 B | 6.3 | 1.2 |
+| 250 open names of 1,000 bytes, 1 MiB of elements | 64 B | 32 | 1.3 |
+| DOCTYPE of 16 KiB, 1 MiB of elements | 64 B | 3.6 | 3.5 |
+| None, 1 MiB of elements | 64 B | 1.6 | 1.5 |
+| None, 1 MiB of elements | 4 KiB | 1.1 | 1.0 |
