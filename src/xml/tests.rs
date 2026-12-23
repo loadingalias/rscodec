@@ -29,7 +29,7 @@ fn kernels() -> Vec<Kernel> {
 
 /// The tokens of `input` with their offsets and decoded text, then the outcome of the walk.
 fn outcome(kernel: Kernel, input: &[u8]) -> Vec<String> {
-    let mut scratch = [Slot::EMPTY; 256];
+    let mut scratch = [Slot::EMPTY; 512];
     let mut buf = vec![0; input.len()];
     let mut tokens = Vec::new();
     let result = Reader::new(

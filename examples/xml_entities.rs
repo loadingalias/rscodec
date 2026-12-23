@@ -28,8 +28,9 @@ fn main() -> Result<(), xml::Error> {
         // The external subset is one open entity, and so is `terms` in the content.
         entity_depth_max: 1,
     };
-    // The DTD: the default, the entity, its identifier, and one open entity. The content: two open elements.
-    let mut scratch = [Slot::EMPTY; 6];
+    // The DTD: two slots each for the element, its attribute, and the entity, one for the identifier of the entity, and
+    // one for an open entity. The content: two open elements.
+    let mut scratch = [Slot::EMPTY; 10];
     // The document of 57 bytes, then the DTD of 71 bytes and the entity of 72 bytes in UTF-8.
     let mut buf = [0; 200];
     xml::read(

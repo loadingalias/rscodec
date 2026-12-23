@@ -43,7 +43,8 @@ pub struct Limits {
     pub input_bytes_max: u32,
     /// The elements that are open at one time. The root element has depth 1.
     pub depth_max: u16,
-    /// The bytes of one element name, attribute name, entity name, or instruction target.
+    /// The bytes of one element name, attribute name, entity name, or instruction target. A name in a DTD has at most
+    /// 512 MiB.
     pub name_bytes_max: u32,
     /// The attributes of one tag.
     pub attributes_max: u16,
@@ -67,9 +68,9 @@ pub type External<'s> = dyn FnMut(ExternalId<'_>) -> Option<&'s [u8]> + 's;
 
 /// Reader storage. Lend one slot for each open element, for each attribute of one tag, and for each namespace
 /// declaration in scope. Count default attributes too. Initialize each slot with [`Slot::EMPTY`].
-/// A DTD also needs one slot per entity and declared attribute. Reserve the smaller of the entity count and
-/// [`Limits::entity_depth_max`] for expansion. Each nested content group can reuse a slot for a tag.
-/// With an [`External`] callback, each external parsed entity needs a second slot.
+/// A DTD also needs two slots for each entity, each declared attribute, and each element with an attribute list.
+/// Reserve the smaller of the entity count and [`Limits::entity_depth_max`] for expansion. Each nested content group
+/// can reuse a slot for a tag. With an [`External`] callback, each external parsed entity needs a third slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slot {
     /// The offset of a name in the text.
@@ -82,7 +83,7 @@ pub struct Slot {
     start: u32,
     /// End of the value, or the number of declarations in scope before an element.
     end: u32,
-    /// A namespace link and the flags for plain and default values. DTD entries use this field for their type.
+    /// A namespace link and the flags for plain and default values. The slots of a DTD use each field in their own way.
     link: u32,
 }
 

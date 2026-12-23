@@ -681,7 +681,7 @@ fn the_w3c_conformance_suite_gives_the_outcome_of_its_catalog() {
             let outcome = xml::visit(
                 &input,
                 &limits,
-                &mut [Slot::EMPTY; 512],
+                &mut [Slot::EMPTY; 1 << 11],
                 &mut vec![0; input.len() * 7 + (1 << 16)],
                 Some(&mut |id| {
                     calls += 1;
@@ -1413,7 +1413,7 @@ fn nine_levels_of_ten_entities_stop_before_the_first_leaf() {
     let outcome = xml::visit(
         doc.as_bytes(),
         &limits,
-        &mut [Slot::EMPTY; 21],
+        &mut [Slot::EMPTY; 31],
         &mut [],
         None,
         |pos, token| {
@@ -1598,7 +1598,7 @@ fn parameter_declarations_supply_defaults_before_namespace_resolution() {
         <!ATTLIST p:r p:n CDATA 'ignored' a CDATA #FIXED 'unused'>
         ]><p:r a='set' p:k='ok'><child/></p:r>"#;
     let at = doc.find("<p:r ").unwrap();
-    let output = tokens(doc.as_bytes(), &LIMITS, &mut [Slot::EMPTY; 24]).unwrap();
+    let output = tokens(doc.as_bytes(), &LIMITS, &mut [Slot::EMPTY; 27]).unwrap();
     let xmlns = "http://www.w3.org/2000/xmlns/";
     assert_eq!(
         output[..8],
@@ -1616,7 +1616,7 @@ fn parameter_declarations_supply_defaults_before_namespace_resolution() {
     xml::read(
         doc.as_bytes(),
         &LIMITS,
-        &mut [Slot::EMPTY; 24],
+        &mut [Slot::EMPTY; 27],
         &mut [0; 1024],
         None,
         |reader| {
@@ -1647,7 +1647,7 @@ fn declared_types_normalize_spaces_after_entity_and_character_references() {
         let doc =
             format!("<!DOCTYPE r [<!ENTITY w '&#13;&#10;'><!ATTLIST r a {kind} #IMPLIED>]><r a='  x&w;  y&#9; '/>");
         let want = if kind == "CDATA" { "  x    y\t " } else { "x y\t" };
-        let output = tokens(doc.as_bytes(), &LIMITS, &mut [Slot::EMPTY; 8]).unwrap();
+        let output = tokens(doc.as_bytes(), &LIMITS, &mut [Slot::EMPTY; 9]).unwrap();
         assert_eq!(
             output[1],
             format!("{} attribute a {want}", doc.find("a='").unwrap()),
@@ -1658,18 +1658,124 @@ fn declared_types_normalize_spaces_after_entity_and_character_references() {
     let output = tokens(doc, &LIMITS, &mut [Slot::EMPTY; 6]).unwrap();
     assert!(output[2].ends_with(" attribute a x  y"));
     let doc = b"<!DOCTYPE r [<!ENTITY a '&#13;&amp;'>]><r>1&a;2</r>";
-    xml::read(doc, &LIMITS, &mut [Slot::EMPTY; 5], &mut [0; 128], None, |reader| {
+    xml::read(doc, &LIMITS, &mut [Slot::EMPTY; 4], &mut [0; 128], None, |reader| {
         assert_eq!(reader.root()?.text(&mut [0; 8])?, "1\r&2");
         Ok(())
     })
     .unwrap();
 }
 
+/// Declares names that are the start of others, and that differ in each pair of bits of a byte. The model keeps the
+/// first declaration of each name.
+#[test]
+fn each_declaration_of_a_dtd_applies_to_its_own_name() {
+    use core::fmt::Write;
+    use std::collections::BTreeMap;
+    let letters = "defgimAQq\u{e8}\u{e9}\u{20ac}\u{1f600}";
+    let symbols = format!("1{letters}");
+    let long = letters
+        .chars()
+        .flat_map(|first| symbols.chars().map(move |last| format!("{first}{last}")));
+    let names: Vec<String> = letters.chars().map(String::from).chain(long).collect();
+    let mut state = 1_u32;
+    let mut pick = |count: usize| {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 16) as usize % count
+    };
+    let mut doc = String::from("<!DOCTYPE r [");
+    // The parameter entity `x` declares the general entity `x-`.
+    let mut entities = BTreeMap::new();
+    for n in 0..400 {
+        let name = &names[pick(names.len())];
+        if n % 2 == 0 {
+            write!(doc, "<!ENTITY {name} '{n}'>").unwrap();
+            entities.entry(name.clone()).or_insert(n);
+        } else {
+            write!(doc, "<!ENTITY % {name} \"<!ENTITY {name}- '{n}'>\">").unwrap();
+            entities.entry(format!("{name}-")).or_insert(n);
+        }
+    }
+    let parameters: Vec<&str> = entities.keys().filter_map(|name| name.strip_suffix('-')).collect();
+    for name in &parameters {
+        write!(doc, "%{name};").unwrap();
+    }
+    // The attributes of each element in the order of their declarations, each with its number and its type. No element
+    // and no attribute has a name with an odd index.
+    let mut elements: BTreeMap<&str, Vec<(&str, usize, &str)>> = BTreeMap::new();
+    for n in 0..1500 {
+        let (element, attribute) = (&names[2 * pick(names.len() / 2)], &names[2 * pick(24)]);
+        let kind = ["CDATA", "NMTOKENS"][n % 2];
+        write!(doc, "<!ATTLIST {element} {attribute} {kind} ").unwrap();
+        if n % 3 == 0 {
+            doc.push_str("#IMPLIED>");
+        } else {
+            write!(doc, "' {n}  x '>").unwrap();
+        }
+        let attributes = elements.entry(element).or_default();
+        if attributes.iter().all(|(name, ..)| name != attribute) {
+            attributes.push((attribute, n, kind));
+        }
+    }
+    doc.push_str("]><r>");
+    let mut expected = vec![format!("{} start r", doc.len() - 3)];
+    for name in names.iter().flat_map(|name| [name.clone(), format!("{name}-")]) {
+        // A DTD that refers to a parameter entity can lack the declaration. Then the reference is text.
+        let text = entities
+            .get(&name)
+            .map_or_else(|| format!("&{name};"), usize::to_string);
+        expected.push(format!("{} text {text}", doc.len()));
+        write!(doc, "&{name};").unwrap();
+    }
+    let value = |kind: &str, written: &str| match kind {
+        "CDATA" => written.to_owned(),
+        _ => written.split_whitespace().collect::<Vec<_>>().join(" "),
+    };
+    let mut attributes_max = 0;
+    for element in &names {
+        let attributes = elements.get(element.as_str()).map_or(&[][..], Vec::as_slice);
+        for written in &names[..48] {
+            let at = doc.len();
+            write!(doc, "<{element} {written}=' 1  2 '/>").unwrap();
+            expected.push(format!("{at} start {element}"));
+            let first = expected.len();
+            let kind = attributes.iter().find(|(name, ..)| name == written);
+            let written_value = value(kind.map_or("CDATA", |&(.., kind)| kind), " 1  2 ");
+            expected.push(format!(
+                "{} attribute {written} {written_value}",
+                at + element.len() + 2
+            ));
+            for &(name, n, kind) in attributes.iter().filter(|&&(name, n, _)| name != written && n % 3 != 0) {
+                expected.push(format!("{at} attribute {name} {}", value(kind, &format!(" {n}  x "))));
+            }
+            attributes_max = attributes_max.max(expected.len() - first);
+            expected.push(format!("{} end {element}", doc.len() - 2));
+        }
+    }
+    expected.push(format!("{} end r", doc.len()));
+    doc.push_str("</r>");
+    let limits = Limits {
+        attributes_max: 32,
+        entity_depth_max: 1,
+        ..LIMITS
+    };
+    let attributes: usize = elements.values().map(Vec::len).sum();
+    let declarations = entities.len() + parameters.len() + elements.len() + attributes;
+    // One open entity, two open elements, and the attributes of a tag follow the declarations.
+    let slots = 2 * declarations + 1 + 2 + attributes_max;
+    let output = tokens(doc.as_bytes(), &limits, &mut vec![Slot::EMPTY; slots]).unwrap();
+    for (output, expected) in output.iter().zip(&expected) {
+        assert_eq!(output, expected);
+    }
+    assert_eq!(output.len(), expected.len());
+    assert_eq!(refusal(doc.as_bytes(), &limits, slots - 1).0, ErrorKind::Scratch);
+    assert_eq!(same_in_pieces("a DTD", doc.as_bytes(), &limits, None, |_| None), Ok(()));
+}
+
 #[test]
 fn a_standalone_reference_needs_a_local_declaration_and_predefined_names_keep_their_meaning() {
     let doc = r#"<?xml version="1.0" standalone="yes"?><!DOCTYPE r [<!ENTITY % p "<!ENTITY x 'v'>">%p;]><r>&x;</r>"#;
     assert_eq!(
-        refusal(doc.as_bytes(), &LIMITS, 6),
+        refusal(doc.as_bytes(), &LIMITS, 7),
         (ErrorKind::Entity, doc.find("&x;").unwrap())
     );
     for declaration in ["amp '&#38;'", "lt '<'", "gt SYSTEM 'x'", "apos 'a'", "quot '&quot;'"] {
@@ -1686,20 +1792,20 @@ fn a_standalone_reference_needs_a_local_declaration_and_predefined_names_keep_th
 #[test]
 fn only_a_rewritten_value_needs_bytes_beside_the_declaration_and_frame_slots() {
     let doc = b"<!DOCTYPE r [<!ENTITY x 'word'>]><r a='&amp;&#32;'>&x;</r>";
-    xml::read(doc, &LIMITS, &mut [Slot::EMPTY; 4], &mut [], None, |reader| {
+    xml::read(doc, &LIMITS, &mut [Slot::EMPTY; 5], &mut [], None, |reader| {
         let root = reader.root()?;
         assert_eq!(root.attribute("a").unwrap().decode(&mut [0; 2])?, "& ");
         assert_eq!(root.text(&mut [])?, "word");
         Ok(())
     })
     .unwrap();
-    assert_eq!(refusal(doc, &LIMITS, 3).0, ErrorKind::Scratch);
+    assert_eq!(refusal(doc, &LIMITS, 4).0, ErrorKind::Scratch);
     let doc = b"<!DOCTYPE r [<!ENTITY x 'word'>]><r a='&x;'/>";
     let mut bytes = [0; 64];
     let error = xml::visit(
         doc,
         &LIMITS,
-        &mut [Slot::EMPTY; 4],
+        &mut [Slot::EMPTY; 5],
         &mut bytes[..doc.len() + 3],
         None,
         |_, _| Ok(()),
@@ -1709,7 +1815,7 @@ fn only_a_rewritten_value_needs_bytes_beside_the_declaration_and_frame_slots() {
     let value = xml::read(
         doc,
         &LIMITS,
-        &mut [Slot::EMPTY; 4],
+        &mut [Slot::EMPTY; 5],
         &mut bytes[..doc.len() + 4],
         None,
         |reader| Ok(reader.root()?.attribute("a").unwrap().raw()),
@@ -1722,7 +1828,7 @@ fn only_a_rewritten_value_needs_bytes_beside_the_declaration_and_frame_slots() {
 fn a_default_prefix_cannot_duplicate_a_written_expanded_name() {
     let doc = "<!DOCTYPE r [<!ATTLIST r xmlns:p CDATA 'u' p:a CDATA 'x'>]><r q:a='y' xmlns:q='u'/>";
     assert_eq!(
-        refusal(doc.as_bytes(), &LIMITS, 12),
+        refusal(doc.as_bytes(), &LIMITS, 13),
         (ErrorKind::Duplicate, doc.find("<r ").unwrap())
     );
 }
@@ -1754,7 +1860,7 @@ fn the_callback_gets_each_identifier_with_its_base_and_its_entity_gives_tokens_a
         asked.push((id.public().map(String::from), id.system().to_owned(), path));
         bytes
     };
-    let output = tokens_from(doc.as_bytes(), &LIMITS, &mut [Slot::EMPTY; 24], Some(&mut external));
+    let output = tokens_from(doc.as_bytes(), &LIMITS, &mut [Slot::EMPTY; 25], Some(&mut external));
     let (root, at) = (doc.find("<r>").unwrap(), doc.find("&chapter;").unwrap());
     // Each default follows the internal subset, so the external subset gives both. Each token of an entity has the
     // offset of the reference in the document.
@@ -1966,7 +2072,7 @@ fn same_in_pieces<'s>(
     more: Option<usize>,
     mut external: impl FnMut(ExternalId<'_>) -> Option<&'s [u8]>,
 ) -> Result<(), Error> {
-    let (mut scratch, mut again) = ([Slot::EMPTY; 256], [Slot::EMPTY; 256]);
+    let (mut scratch, mut again) = ([Slot::EMPTY; 1 << 12], [Slot::EMPTY; 1 << 12]);
     let mut storage = vec![0; input.len() * 7 + (1 << 20)];
     let mut tokens = Vec::new();
     let outcome = {
@@ -2013,7 +2119,7 @@ fn same_in_pieces<'s>(
 const ACCEPTED: [&str; 6] = [
     "<!--a-b--><?p q?x?>\r\n<r xmlns='urn:d' xmlns:\u{e9}=\"urn:p\">t&amp;u;\u{20ac}\r\n<\u{e9}:a b='>\"' \u{e9}:c=\"&#x20AC;'\t\"/><b xmlns=''><c\n/>]] ></b><\u{e9}:d ><![CDATA[]] >\u{1f600}<&]]]></\u{e9}:d ></r\t><!--\u{1f600}--> <?e?>\n",
     "<!DOCTYPE r [<!--]>\"--><?p ]>'?><!ENTITY e \"x<b c='&#38;d;'>\r\n&d;</b>\"><!ENTITY d '\u{e9}'><!ELEMENT r (a|b)*><!ATTLIST r xmlns:q CDATA 'urn:&d;' k NMTOKENS ' 1  2 '><!NOTATION n SYSTEM ']>'>]>\n<r q:z='&d;&lt;'>1&e;2<q:s a=' &d;\t'/>&e;</r>",
-    "<?xml version='1.0' standalone='no'?><!DOCTYPE r SYSTEM 's' [<!ENTITY % l SYSTEM 'l'>%l;]><r><a/>&x;<a b='&i;'/>&x;]]</r>",
+    "<?xml version='1.0' standalone='no'?><!DOCTYPE r SYSTEM 's' [<!ENTITY % l SYSTEM 'l'>%l;]><r><a/>&x;&y;<a b='&i;'/>&x;&y;]]</r>",
     "<!DOCTYPE r [<!ENTITY e '<e/>'>]><r xmlns:p='u'>&e;<a xmlns:p='&#38;' p:b='c'><p:c/></a><p:d/></r>",
     // The first byte of a document in UTF-16 can be that of a tag too.
     "<\u{1f600}/>",
@@ -2063,7 +2169,7 @@ fn each_split_of_a_document_gives_the_tokens_and_the_refusal_of_one_call() {
     let external = |id: ExternalId<'_>| -> Option<&[u8]> {
         match id.system() {
             "s" => Some(b"<!ATTLIST a d CDATA 'D'>"),
-            "l" => Some(b"<!ENTITY x SYSTEM 'x'><!ENTITY i 'I'>"),
+            "l" => Some(b"<!ENTITY x SYSTEM 'x'><!ENTITY y SYSTEM 'x'><!ENTITY i 'I'>"),
             "x" => Some(b"<?xml encoding='ISO-8859-1'?><y>\xe9\r\n&i;<z/></y>"),
             _ => None,
         }
@@ -2224,6 +2330,7 @@ const LONG: Limits = Limits {
     input_bytes_max: 1 << 25,
     name_bytes_max: 1 << 24,
     text_bytes_max: 1 << 24,
+    expansion_bytes_max: 1 << 24,
     ..LIMITS
 };
 
@@ -2268,6 +2375,55 @@ fn a_long_text_that_a_session_keeps_has_a_linear_cost() {
     read_long(&format!("<!DOCTYPE a [<!--{long}-->]>"), "<?p?>", "<a/>");
     read_long(&format!("<!DOCTYPE a [<!--{long}-->]><a>"), "<b/>", "</a>");
     read_long(&format!("<{long}>"), "<b/>", &format!("</{long}>"));
+}
+
+#[test]
+fn many_declarations_and_their_uses_have_a_linear_cost() {
+    use core::fmt::Write;
+    let (mut doc, count) = (String::from("<!DOCTYPE r ["), 1 << 17);
+    for n in 0..count {
+        write!(doc, "<!ENTITY % e{n} ''>%e{n};<!ENTITY e{n} 'x'>").unwrap();
+        write!(doc, "<!ATTLIST e{n} a CDATA 'x'><!ATTLIST r e{n} NMTOKEN #IMPLIED>").unwrap();
+    }
+    doc.push_str("]><r>");
+    for n in 0..count {
+        write!(doc, "&e{n};<e{n}/><r e{n}=' x'/>").unwrap();
+    }
+    doc.push_str("</r>");
+    let mut scratch = vec![Slot::EMPTY; 10 * count + 128];
+    let mut read = |doc: &str| {
+        let (mut found, mut buf) = (0, vec![0; 2 * doc.len()]);
+        let outcome = xml::visit(doc.as_bytes(), &LONG, &mut scratch, &mut buf, None, |_, token| {
+            if let Token::Text(text) | Token::Attribute(_, text) = token {
+                found += usize::from(text.raw() == "x");
+            }
+            Ok(())
+        });
+        (outcome, found)
+    };
+    assert_eq!(read(&doc), (Ok(()), 3 * count));
+    // Each long name differs from the next one at a later byte. A search for `d` must not follow them past its own end.
+    doc = String::from("<!DOCTYPE r [");
+    for n in 1..=1 << 12 {
+        write!(doc, "<!ATTLIST {}e a CDATA 'x'>", "d".repeat(n)).unwrap();
+    }
+    write!(doc, "]><r>{}</r>", "<d/>".repeat(1 << 22)).unwrap();
+    assert_eq!(read(&doc), (Ok(()), 0));
+}
+
+#[test]
+fn nested_ignored_sections_have_a_linear_cost() {
+    let depth = 1 << 19;
+    let subset = format!("<![IGNORE[{}{}]]>", "<![".repeat(depth), "]]>".repeat(depth));
+    let outcome = xml::visit(
+        b"<!DOCTYPE r SYSTEM 's'><r/>",
+        &LONG,
+        &mut [Slot::EMPTY; 2],
+        &mut vec![0; subset.len() + 64],
+        Some(&mut |_| Some(subset.as_bytes())),
+        |_, _| Ok(()),
+    );
+    assert_eq!(outcome, Ok(()));
 }
 
 #[test]

@@ -23,6 +23,8 @@ const NONE: u32 = 0;
 const XML: u32 = 1;
 const XMLNS: u32 = 2;
 const FIRST: u32 = 3;
+/// The link of an element with no attribute list, before the link to its namespace.
+const UNDECLARED: u32 = u32::MAX;
 /// The bit of `Slot::link` that marks a value that decoding leaves as written.
 const PLAIN: u32 = 1 << 31;
 /// A default attribute follows each written attribute and has the offset of the tag.
@@ -473,8 +475,8 @@ impl<'a, 's> Reader<'a, 's> {
                 // A declaration binds the name and each attribute of its tag, also one before it. So the tag is
                 // read to its end before its first token, and XML 1.0 refuses before a namespace rule.
                 self.tag()?;
-                if self.dtd.facts.attributes {
-                    self.defaults(at, name)?;
+                if self.dtd.facts.elements != 0 {
+                    self.defaults(at)?;
                 }
                 let (namespace, plain) = if prefix == 0 {
                     self.default
@@ -525,7 +527,8 @@ impl<'a, 's> Reader<'a, 's> {
         }
     }
 
-    /// Reads the attribute at `at` into the scratch, and declares its namespace when it is a declaration. A call keeps this code out of the loop of each tag with no attribute.
+    /// Reads the attribute at `at` into the scratch, and declares its namespace when it is a declaration. A call keeps
+    /// this code out of the loop of each tag with no attribute.
     #[inline(never)]
     fn store(&mut self, at: usize) -> Result<(), Error> {
         let name = self.name()?;
@@ -568,7 +571,10 @@ impl<'a, 's> Reader<'a, 's> {
         let (end, spelling) = self.scan(start, Some(quote))?;
         self.limit(start, end - start)?;
         self.at = end + 1;
-        let tokenized = self.dtd.facts.attributes && self.dtd.tokenized(self.open(self.scratch[self.depth - 1]), name);
+        // The type of an attribute can change only a value with a space or an escape.
+        let tokenized = self.dtd.facts.elements != 0
+            && (spelling != Spelling::Plain || self.text.as_bytes()[start..end].contains(&b' '))
+            && self.tokenized(name);
         let (start, end, plain) = if tokenized || spelling == Spelling::Rewrite {
             let (start, end) = self.dtd.value(start, end, tokenized, &self.limits)?;
             (start, end, true)
@@ -586,14 +592,38 @@ impl<'a, 's> Reader<'a, 's> {
         self.record(place, name, slot)
     }
 
+    /// The declaration of the element of the open tag. The link of the element holds it until [`bind`](Self::bind) sets
+    /// the namespace, so all attributes of the tag use one search.
+    fn declared_element(&mut self) -> Option<usize> {
+        let slot = &mut self.scratch[self.depth - 1];
+        if slot.link == NONE {
+            let element = self
+                .dtd
+                .find(self.dtd.facts.elements, named(self.dtd.storage.text(), *slot));
+            slot.link = element.map_or(UNDECLARED, |element| index(element + 1));
+        }
+        (slot.link != UNDECLARED).then(|| slot.link as usize - 1)
+    }
+
+    /// Whether the DTD gives attribute `name` of the open tag a type other than CDATA. A call keeps this code out of
+    /// [`store`](Self::store), which a document with no DTD uses too.
+    #[inline(never)]
+    fn tokenized(&mut self, name: &str) -> bool {
+        self.declared_element()
+            .is_some_and(|element| self.dtd.tokenized(element, name))
+    }
+
     /// Supply missing attributes before binding any name in the tag.
-    fn defaults(&mut self, at: usize, element: &str) -> Result<(), Error> {
+    fn defaults(&mut self, at: usize) -> Result<(), Error> {
+        let Some(element) = self.declared_element() else {
+            return Ok(());
+        };
         let written = self.attributes;
-        for i in 0..self.dtd.declarations().len() {
+        let mut next = self.dtd.declarations()[element].prefix;
+        while next != 0 {
+            let i = next as usize - 1;
             let entry = self.dtd.declarations()[i];
-            if entry.start == 0 || !self.dtd.applies(entry, element) {
-                continue;
-            }
+            next = entry.prefix;
             let name = self.open(entry);
             let explicit = &self.scratch[self.depth..self.depth + written];
             let supplied = if written > LINEAR {
@@ -757,7 +787,7 @@ impl<'a, 's> Reader<'a, 's> {
     /// Puts the attributes of the open tag in input order.
     fn sort(&mut self) {
         let attrs = &mut self.scratch[self.depth..self.depth + self.attributes];
-        if self.dtd.facts.attributes {
+        if self.dtd.facts.elements != 0 {
             attrs.sort_unstable_by_key(|slot| {
                 if slot.link & DEFAULT == 0 {
                     (0, slot.at)

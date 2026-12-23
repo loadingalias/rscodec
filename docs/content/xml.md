@@ -136,7 +136,7 @@ fn main() -> Result<(), xml::Error> {
         text_bytes_max: 64, bindings_max: 1, expansion_bytes_max: 32, entity_depth_max: 1,
     };
     let mut buf = [0; 288];
-    xml::read(input, &limits, &mut [Slot::EMPTY; 8], &mut buf, None, |reader| {
+    xml::read(input, &limits, &mut [Slot::EMPTY; 13], &mut buf, None, |reader| {
         let item = reader.root()?;
         assert!(item.is("urn:shop", "item"));
         assert_eq!(item.attribute("tags").unwrap().decode(&mut [])?, "new large");
@@ -148,6 +148,7 @@ fn main() -> Result<(), xml::Error> {
 Each replacement costs its UTF-8 length, with a minimum of one byte.
 The reader charges each level before use, including parameter entities and supplied defaults.
 The five predefined entities and numeric references need no expansion budget.
+A DTD can hold many declarations. A search for one takes at most four steps for each byte of its name, and four for its end.
 
 After a parameter reference or an external subset that the reader read, a non-standalone document can omit a general entity declaration.
 The reader keeps that unresolved reference in content as text. If an external subset stays unread, the reference gives `External`.
@@ -239,10 +240,9 @@ fn main() -> Result<(), xml::Error> {
 Initialize the scratch with `Slot::EMPTY`. Count the maximum simultaneous use.
 
 - At each start tag, add open elements, attributes on that tag, and namespace declarations in scope. Count defaults too.
-- Add one slot per entity and declared attribute. Reserve `min(entity_count, entity_depth_max)` slots for expansion.
-- With a callback, add one slot for each external parsed entity.
+- With a DTD, add two slots for each entity, each declared attribute, and each element with an attribute list. Reserve `min(entity_count, entity_depth_max)` slots for expansion.
+- With a callback, add one more slot for each external parsed entity.
 - During DTD parsing, each open entity and nested content group needs a slot. These can reuse slots for tags.
-- Lend only the slots that your documents need. With a DTD, the reader compares the name of each start tag, attribute, and entity reference with each declaration. The slots bound the count of the declarations.
 
 ## Write a Document
 

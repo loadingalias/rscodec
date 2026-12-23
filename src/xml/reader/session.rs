@@ -494,9 +494,12 @@ impl Window {
     /// the elements that the window opened, then the window from `at`.
     fn gather(&mut self, scratch: &mut [Slot], buf: &mut [u8], at: usize) {
         let (declarations, scratch) = scratch.split_at_mut(self.slots);
-        // The text of an external entity in content follows the window. The next reference loads it again.
-        for slot in declarations.iter_mut().filter(|slot| slot.start as usize >= self.fixed) {
-            (slot.start, slot.end) = (0, 0);
+        // The text of an external entity in content follows the window. The next reference loads it again, and no
+        // reference to an entity that the DTD loaded follows the DTD.
+        while let Some(slot) = (self.facts.loaded as usize).checked_sub(1) {
+            let entity = &mut declarations[slot];
+            (entity.start, entity.end) = (0, 0);
+            self.facts.loaded = entity.prefix;
         }
         let opened = scratch[..self.depth].partition_point(|slot| (slot.at as usize) < self.start);
         // `start` of an open element is the end of the kept text up to its declarations.
