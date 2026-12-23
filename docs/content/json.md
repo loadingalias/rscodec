@@ -9,8 +9,7 @@ rscodec = { version = "0.2.2", features = ["json"] }
 
 Check the duplicate policy first. Both [profiles](#select-the-profile) reject repeated decoded keys, including keys in skipped objects.
 Keep the existing reader if callers need every occurrence or depend on the last value.
-The [Linux measurements](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#json-comparison-at-48d75bd) cover the source at `48d75bd`.
-The [bound on duplicate comparisons](#set-the-limits) applies from version 0.2.0.
+The [bound on duplicate comparisons](#set-the-limits) applies from version 0.2.0. [Speed against other readers](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#results)
 
 1. Frame each document before parsing. For JSON Lines, pass one record at a time.
 2. Use [typed reads](#read-a-document) for known fields or [tokens](#read-the-tokens) for input order. Neither reader builds a tree.

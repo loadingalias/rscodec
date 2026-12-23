@@ -87,32 +87,24 @@ Other architectures use the portable code. [Platform test coverage](support.md)
 
 ## Timing Evidence
 
-Secret kernels avoid branches and memory addresses derived from secret bytes. Length, padding, validity, error kind, and error offset are public.
-An instruction scan checks the compiled binary. Hardware counters, stack inspection, and timing samples test different properties.
+Secret kernels have no branch and no memory address that depends on secret bytes. Length, padding, validity, error kind, and error offset are public.
 A default build uses the default target features. A native build uses `-C target-cpu=native`.
 
-| Check                                   | Recorded result                                                                                                                                                                                                                                                                                                               |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Arm instruction transfer                | At `7074899`, the corrected scanner found six transfers through general `FMOV`. The decoders now use the DIT-listed byte transfer `UMOV`. The timing effect of the old instruction is unmeasured.                                                                                                                             |
-| Instruction scan at `ea85a8e`           | Zero findings in each build: default Xeon 6975P-C and default Graviton4 with 21 entries, and native Graviton4 with 20. The entries include the classifiers of `json::read_secret`. Corrected cross-builds also had zero findings: Arm musl with default features and with Neoverse V2, and x86_64 musl with default features. |
-| Stack check at `ea85a8e`                | Each build left no residue in 2,787 secret calls, 531 of them reads of a secret JSON string. The public control found residue in 36 of 11,745 calls on Xeon and 40 of 6,171 on Graviton4. The check searches for runs of eight decoded bytes or 16 encoded characters, excluding single-byte repetitions.                     |
-| Path counts at `ea85a8e`                | For each tested length and outcome, instructions and branches had one count. Xeon tested 15,606 cases. Each Graviton4 build tested 9,620. Each build tested 570 for the secret JSON string.                                                                                                                                   |
-| Fixed versus random inputs at `28bdb86` | All six secret operations passed at 16, 32, 64, and 4,096 decoded bytes on default Xeon, default Graviton4, and native Graviton4. At 4,096 bytes the largest absolute t statistic was 3.15 against a threshold of 8.                                                                                                          |
+| Check | Result |
+| --- | --- |
+| Instruction scan of the binary | No finding at `f5736c5` in the default Linux builds for x86-64 and AArch64, and none at `ea85a8e` in the native Graviton4 build. The scan includes the classifiers of `json::read_secret`. |
+| Stack residue | None in 2,787 secret calls of each build at `ea85a8e`: default Xeon 6975P-C, default Graviton4, and native Graviton4. A public control left residue in 36 of 11,745 calls on Xeon and in 40 of 6,171 on Graviton4. |
+| Instruction and branch counts | One count for each length and outcome, in the same builds at `ea85a8e`. Xeon ran 15,606 cases, and each Graviton4 build ran 9,620. |
+| Fixed versus random inputs | All six secret operations passed at 16, 32, 64, and 4,096 decoded bytes, in the same builds at `28bdb86`. The largest absolute t statistic was 3.15, against a limit of 8. |
+| The later hex decoder of `927d7db` | It passed the four checks in the default Xeon build. The largest absolute t statistic was 2.48. |
 
-The shipped Xeon build with the hex decoder from `927d7db` passed the instruction scan at all 21 entries.
-No secret call left residue in 2,787 checks. The public control found residue in 36 of 11,745 calls.
-Hex decode had one instruction and branch count for each of 2,562 lengths and outcomes.
-Fixed and random inputs passed at 1, 7, 8, 9, 15, 16, 32, 64, and 4,096 decoded bytes.
-An invalid digit at 64 bytes also passed. The largest absolute t statistic was 2.48 against a limit of 8.
+One result has no known cause. In the native Graviton4 build, standard base64 encode at 4,096 bytes exceeded the limit in two of 35 runs.
+The largest absolute t statistic was 17.04. All 12 runs of the default build passed.
 
-Graviton4 native standard base64 encode at 4,096 bytes exceeded the timing threshold in two of 35 runs on four instances.
-The largest absolute t statistic was 17.04. All 12 default-build runs passed. The cause is unknown.
-Earlier tests prepared fixed and random inputs differently. Tests with matched preparation did not reproduce the earlier default-build result.
+No timing claim covers WebAssembly engines, or native x86-64 builds that emit VBMI or FP16 instructions outside Intel's list.
+Intel's guarantee needs data operand independent timing mode (DOITM), which the operating system must enable. The tests did not set it.
 
-Intel's hardware timing guarantee requires the operating system to enable data operand independent timing mode (DOITM). The tests did not set it.
-Native x86_64 builds that emit unlisted VBMI or FP16 instructions and WebAssembly engines have no timing claim.
-
-From the checkout, scan your Linux build with GNU `objdump` available.
+To scan your own Linux build, run this command from the checkout. It needs `objdump`.
 The command turns off overflow checks, as the default release profile of a dependent crate does.
 
 ```sh

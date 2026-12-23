@@ -24,9 +24,6 @@ Both formats have public-data timing. The DEFLATE guide tells what that means fo
 
 ## Encode in One Call
 
-An encoder upgrade can change the bytes of a gzip member or zlib stream at levels 6 and 9.
-See [Reproduce Compressed Bytes](deflate.md#reproduce-compressed-bytes).
-
 Give the whole input, `Flush::Finish`, and an output of `Encoder::bound(input.len())` bytes. One call then returns `Status::Done`.
 
 ```rust
@@ -57,7 +54,7 @@ fn main() {
 
 The gzip encoder writes one member with a 10-byte header: no file name or other optional field, MTIME 0, and OS 255. The zlib encoder never sets FDICT, the flag of a preset dictionary.
 XFL and FLEVEL follow the compression level, as in zlib and libdeflate.
-For a fixed encoder revision, equal input, level, and flush points give equal bytes.
+An upgrade of rscodec can change the bytes of a stream. [Reproduce Compressed Bytes](deflate.md#reproduce-compressed-bytes)
 
 To encode in pieces or into a short output, use the loop of [Encode a Body in Pieces](deflate.md#encode-a-body-in-pieces). An output of 1 byte also works: the encoder keeps the rest of its header and trailer for the next call.
 `Status::Done` means that the output so far holds the whole stream, with its trailer. To encode the next stream, call `reset` with its level.

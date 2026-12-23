@@ -8,7 +8,7 @@ The examples use `main` for sessions, namespaces, document type definitions (DTD
 rscodec = { git = "https://github.com/loadingalias/rscodec", branch = "main", features = ["xml"] }
 ```
 
-[Read](#read-a-document) · [Read in pieces](#read-a-document-in-pieces) · [External entities](#read-external-entities) · [Write](#write-a-document) · [Write namespaces](#write-namespaces) · [Write in pieces](#write-a-document-in-pieces) · [Limits](#set-the-limits) · [Errors](#errors) · [Platform support](support.md#xml-reader-and-writer)
+[Read](#read-a-document) · [Read in pieces](#read-a-document-in-pieces) · [External entities](#read-external-entities) · [Write](#write-a-document) · [Write namespaces](#write-namespaces) · [Write in pieces](#write-a-document-in-pieces) · [Limits](#set-the-limits) · [Errors](#errors) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
 
 ## Migrate From 0.2.2
 
@@ -395,8 +395,7 @@ A callback gives the files of the suite, and 239 cases ask it for external data.
 The test excludes 270 XML 1.1 cases, 9 for a reader without namespaces, 309 for earlier editions, and 33 optional errors.
 
 The tests compare 71,578 encoded inputs with their UTF-8 sources and check all 24 single-byte mappings.
-The session test reads all 3,078 XML files of the suite in pieces of 1, 63, 64, and 65 bytes. It also cuts each of the 2,996 files of at most 600 bytes at each byte.
-Each split gives the tokens, the offsets, and the error of one call.
+In pieces of 1, 63, 64, and 65 bytes, a session gives the tokens, the offsets, and the error of one call for all 3,078 XML files of the suite.
 The writer round-trips 1,823 documents with the same elements, attributes, namespaces, and text.
 Over 120,605 small documents, it refuses the namespaces that the reader refuses, with the same kind at the same name.
 A write session gives the same bytes and errors for these documents, with one call for each token.

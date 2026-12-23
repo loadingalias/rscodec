@@ -1,7 +1,7 @@
 # Contributing
 
 Run `rustup toolchain install` in the checkout. Run `cargo install --locked cargo-nextest@0.9.150`.
-Fetch the [number data](tests/data/README.md) and [JSON corpora](benches/data/README.md). WebAssembly tests also need Wasmtime.
+Fetch the [test data](tests/data/README.md) and the [JSON corpora](benches/data/README.md). WebAssembly tests also need Wasmtime.
 
 Run `cargo xtask fix`, `cargo xtask check`, and `cargo xtask test`.
 On Windows aarch64, set `RSCODEC_TEST_CPU_DIT` to `1` or `0` for a CPU with or without DIT. Its `std` reports no DIT to the tests.

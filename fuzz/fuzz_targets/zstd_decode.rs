@@ -1,6 +1,7 @@
 //! Decodes each input as a Zstandard frame in four ways: one call, a session of short pieces and outputs, the
-//! three stages of a frame, and the stages with a `Check`. Each way must end in the same way and give the same bytes. libzstd must accept each
-//! frame that this crate accepts, at the same byte with the same bytes. The README gives each rule.
+//! three stages of a frame, and the stages with a `Check`. Each way must end in the same way and give the same bytes.
+//! libzstd must accept each frame that this crate accepts, at the same byte with the same bytes. The README gives
+//! each rule.
 
 #![no_main]
 

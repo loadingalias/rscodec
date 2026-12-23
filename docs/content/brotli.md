@@ -1,9 +1,6 @@
 # Brotli Streams
 
-The `brotli` feature decodes and encodes RFC 7932 streams with window bits from 10 to 24. The decoder and the encoder use caller-owned storage and allocate nothing.
-The shipped and native decoder builds passed the Linux speed comparison on Xeon and Graviton4. [Decoder comparison](../../benches/README.md#brotli-decoder-with-inlined-table-writes)
-
-Enable `brotli` in a project that uses Rust 1.101 or later.
+The `brotli` feature decodes and encodes RFC 7932 streams with window bits from 10 to 24. The decoder and the encoder use caller-owned storage and allocate nothing. [Platform support](support.md) · [Speed](../../benches/README.md#results)
 
 ```toml
 [dependencies]
@@ -37,9 +34,6 @@ fn main() -> Result<(), rscodec::brotli::Error> {
     Ok(())
 }
 ```
-
-Save the example as `src/main.rs`. With the project lockfile in place, run `cargo +nightly-2026-11-02 run --locked`.
-The assertions check the decoded bytes and the stream boundary.
 
 For each successful call, consume `read` input bytes and use the `written` new output bytes.
 
@@ -121,23 +115,18 @@ A table that exceeds the arena or work limit reports the byte where its prefix c
 Discard the incomplete result and call `reset` before starting another stream.
 For `ErrorKind::Buffer`, restore the expected offset and history, then continue. That call preserves the decoder state.
 
-The decoder uses the RFC static dictionary. Brotli streams carry no checksum. [Platform evidence](support.md#brotli-decoder)
+The decoder uses the RFC static dictionary. Brotli streams carry no checksum.
 
 ## Encode a Stream
 
-The encoder supports qualities 4, 5, and 6.
-At `1333c86`, the encoder won 1,382 of 1,392 Linux speed cases on Xeon and Graviton4. It tied six and lost four.
-The comparison uses the fastest measured Rust rival that writes no more bytes. If all write more, it uses the smallest output.
-All four losses were one-call 1 MiB `xml` on Xeon. The largest gap was 2.64%. [Encoder comparison](../../benches/README.md#brotli-encoder-release-comparison-at-1333c86)
-No measurement qualifies the maximum work of one call.
-A session can pass 4 GiB using the same workspace. Its history buffer reuses slots as old bytes leave the window.
-Quality 4 writes the same stream as quality 5 and needs the same workspace. Quality 6 needs more.
-Choose the quality and window bits before sizing both buffers. Window bits range from 10 to 24.
-Budget `4 * Encoder::words(quality) + Encoder::bytes(quality, window_bits)` bytes per encoder for its two caller-owned buffers.
-The encoder writes its long match table only for a stream past 64 KiB. Lend zeroed buffers that the system maps at the first write, such as `vec![0; n]`, and an encoder of shorter bodies leaves those pages unused.
-On macOS, a process that encoded 4 KiB bodies with one encoder at window 22 peaked at 4.7 MiB resident at quality 5 and 5.9 MiB at quality 6. [Measurements](../../benches/README.md#resident-memory-of-short-bodies)
+The encoder supports qualities 4, 5, and 6. Quality 4 writes the same stream as quality 5 and needs the same workspace. Quality 6 needs more.
+Choose the quality and the window bits, from 10 to 24, before you size both buffers.
+Budget `4 * Encoder::words(quality) + Encoder::bytes(quality, window_bits)` bytes for the two buffers of each encoder.
+The encoder writes its long match table only for a stream past 64 KiB. Lend zeroed buffers that the system maps at the first write, such as `vec![0; n]`. An encoder of shorter bodies then leaves those pages unused.
+On macOS, a process that encoded 4 KiB bodies at window 22 peaked at 4.7 MiB resident at quality 5 and 5.9 MiB at quality 6.
+A session can pass 4 GiB with the same workspace. The maximum work of one call has no measured bound.
 
-The caller allocates the workspace once. This example finishes a body in one call.
+This example finishes a body in one call.
 
 ```rust
 use rscodec::{

@@ -7,7 +7,7 @@ rscodec = { version = "0.2.2", features = ["zstd"] }
 
 The `zstd` feature decodes one standard or skippable frame. Supply the input, destination, and workspace.
 The decoder accepts raw, run-length, and compressed blocks. It supports raw and trained dictionaries.
-The archive reader can use [several threads](#decode-one-frame-on-several-threads). It does not encode HTTP bodies. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html)
+The archive reader can use [several threads](#decode-one-frame-on-several-threads). It does not encode. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
 
 ## Decode One Frame
 
@@ -65,8 +65,7 @@ To decode a frame from standard input on 4 threads, run this command from the so
 cargo run --release --example zstd_threads --features zstd -- 4 < frame.zst > frame
 ```
 
-At `f877418`, the example took no more than 5% more time than zefiro in each of 672 cases: 84 cases on 2 and on 4 threads, on Xeon and Graviton4, in the shipped and native builds.
-The largest gap was 4.45%: 1 MiB of `reymont` at level 9 on 2 threads, shipped on Graviton4. [Thread comparison](../../benches/README.md#zstandard-frames-on-several-threads-at-f877418)
+[Speed on 2 and 4 threads](../../benches/README.md#results)
 
 ## Decode in Pieces
 
