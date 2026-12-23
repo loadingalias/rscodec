@@ -41,7 +41,7 @@ These hosts last passed the tests at these commits:
 | Brotli | `96a5749` | `92f4224`, decoder | None |
 | Zstandard | `5ed06d7` | None | None |
 | XZ | `7c70c7c` | None | None |
-| XML | `90c12da` | None | None |
+| XML | `77b0f55` | None | None |
 
 No Windows CPU without data independent timing (DIT) has run the tests.
 

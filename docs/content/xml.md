@@ -12,7 +12,7 @@ rscodec = { git = "https://github.com/loadingalias/rscodec", branch = "main", fe
 
 ## Migrate From 0.2.2
 
-1. Add `bindings_max`, `expansion_bytes_max`, and `entity_depth_max` to `Limits`. [Size the scratch](#size-the-scratch) for namespace declarations and DTDs.
+1. Add `bindings_max`, `expansion_bytes_max`, and `entity_depth_max` to `Limits`. [Size the scratch](#size-the-scratch) for namespace declarations and DTDs. A `Slot` now takes 24 bytes, not 8.
 2. Use `name.is(uri, local)` to match a token by namespace. Use `name.as_str()` for the original spelling.
 3. Remove checks for `ErrorKind::Doctype`. Zero expansion limits reject entity expansion and defaults. They still allow a DOCTYPE.
 4. Pass `None` for `external`, the new argument of `visit` and `read` before the closure. The reader then reads no external data.
@@ -399,3 +399,6 @@ In pieces of 1, 63, 64, and 65 bytes, a session gives the tokens, the offsets, a
 The writer round-trips 1,823 documents with the same elements, attributes, namespaces, and text.
 Over 120,605 small documents, it refuses the namespaces that the reader refuses, with the same kind at the same name.
 A write session gives the same bytes and errors for these documents, with one call for each token.
+
+Two [fuzz targets](../../fuzz/README.md#last-campaigns) compare one call with a session, for the reader and for the writer. Ten minutes of each on two Linux hosts found no failure.
+On an Intel Xeon and an AWS Graviton4, rscodec took less time than its fastest rival in each XML comparison. [Results](../../benches/README.md#results)

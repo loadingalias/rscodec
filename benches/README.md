@@ -23,12 +23,12 @@ A negative gap means that rscodec took less time. No cell is more than 5% behind
 | [Zstandard decode](results/zstd-decode-8f2aa0c-linux.csv) | `8f2aa0c` | 1,785 / 63 / 8 | −7% | +4.01%: 64 KiB `citm_catalog`, level 1, shipped Graviton4 |
 | [Zstandard decode on macOS](results/zstd-decode-8f2aa0c-macos.csv) | `8f2aa0c` | 154 / 774 / 0 | −9% | +4.97%: 512 B `dickens`, level 1, native build |
 | [Zstandard decode on 2 and 4 threads](results/zstd-threads-f877418.csv) | `f877418` | 659 / 4 / 9 | −18% | +4.45%: 1 MiB `reymont`, level 9, 2 threads, shipped Graviton4 |
-| [XML read](results/xml-read-90c12da.csv) | `90c12da` | 144 / 0 / 0 | −30% | −2.30%: typed page of 1,000 S3 objects, native Graviton4 |
-| [XML read in pieces](results/xml-read-90c12da.csv) | `90c12da` | 672 / 0 / 0 | −38% | −13.80%: page of one Azure blob, shipped Xeon |
-| [XML write](results/xml-write-6d5eabc.csv) | `6d5eabc` | 60 / 0 / 0 | −41% | −16.80%: WebDAV listing of 1,000 files, shipped Graviton4 |
+| [XML read](results/xml-read-77b0f55.csv) | `77b0f55` | 144 / 0 / 0 | −30% | −4.23%: typed page of 100 S3 objects, native Graviton4 |
+| [XML read in pieces](results/xml-read-77b0f55.csv) | `77b0f55` | 84 / 0 / 0 | −37% | −15.07%: page of one Azure blob, shipped Xeon |
+| [XML write](results/xml-write-77b0f55.csv) | `77b0f55` | 60 / 0 / 0 | −41% | −12.33%: WebDAV listing of 1,000 files, shipped Graviton4 |
+| [XML write in pieces](results/xml-write-77b0f55.csv) | `77b0f55` | 12 / 0 / 0 | −77% | −48.08%: S3 request that deletes 1,000 objects, native Graviton4 |
 
 The source is the rscodec commit that ran. macOS ran on virtual Apple M1 runners, where the times of rscodec and its rivals overlapped in most cells.
-The XML write session and the DTD lookup of `030407b` have no comparison yet.
 Commit `030407b` holds the [raw medians and heap counts](https://github.com/loadingalias/rscodec/tree/030407b/benches/results) and the [earlier comparisons and experiments](https://github.com/loadingalias/rscodec/blob/030407b/benches/README.md).
 
 ## Losses
@@ -58,7 +58,8 @@ The table leaves out the repeated Brotli streams, and the cells at most 1% behin
 - The gap compares the means of the eight medians. rscodec wins a cell when each of its medians is below each median of every rival.
   It loses the cell when each of its medians is above each median of one rival. Each other cell is a tie.
 - DEFLATE, XZ, and threaded Zstandard cells run at one address first. Only a near cell, more than 1% behind, runs at eight.
-  The one-call XML cells ran at one address. A win there needs separate confidence intervals.
+  The XML cells ran at one address. A win there needs separate confidence intervals.
+  Their rows at the other addresses compare rscodec only with its earlier commit.
 - Compression inputs are the chunks of 512 B, 4 KiB, 64 KiB, and 1 MiB of the Silesia files and of three JSON files.
   A row takes the chunks of one file in turn, because a repeated chunk trains the branch predictor.
 - An encoder cell compares time at equal size. Its rival is the fastest pure-Rust configuration, at any level, that writes no more bytes.
@@ -130,7 +131,8 @@ python3 -I benches/qualify.py deflate measure decode --near scores.csv --build n
 | `zstd` | `zstd-decode*` | Frames of libzstd at levels 1, 3, 9, and 19, with a checksum. `-threads` rows take frames of 1 MiB and 8 MiB. | zefiro, structured-zstd, rust-zstd |
 | `xml` | `xml-read`, `xml-typed`, `xml-session` | S3 and Azure list pages, and the documents of Silesia `xml`: each token, a typed page, or pieces of 4 KiB. | quick-xml, roxmltree, aws-smithy-xml |
 | `xml` | `xml-ns-read`, `xml-ns-typed` | S3 pages and Atom feeds, with each name as a namespace URI and a local part. | quick-xml, roxmltree |
-| `xml` | `xml-write`, `xml-write-session` | S3 and Azure request bodies, Atom feeds, and WebDAV listings. Only rscodec checks names and namespaces. | quick-xml, aws-smithy-xml |
+| `xml` | `xml-write` | S3 and Azure request bodies, Atom feeds, and WebDAV listings. Only rscodec checks names and namespaces. | quick-xml, aws-smithy-xml |
+| `xml` | `xml-write-session` | The largest request bodies through a buffer of 4 KiB, with one call for each child of the root element. | quick-xml |
 
 In the compression groups, `-rotation` takes the chunks of one file in turn, and `-session` moves 4 KiB in each call.
 `zstd-decode` always rotates, and `zstd-decode-repeated` repeats one frame. Google Brotli and libzstd are reference rows from C libraries.

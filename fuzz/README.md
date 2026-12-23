@@ -207,4 +207,5 @@ These campaigns ran with AddressSanitizer on Linux. No input failed, ran out of 
 | `zstd_decode` | `5ed06d7` | 2,402,413 | 3,442,209 | None |
 | `zstd_frames` | `8f2aa0c` | 82,695 | 212,826 | The split of the sequence kernel in two halves |
 | `xz_decode` | `96a5749` | 2,353,497 | 2,488,397 | Edits of the assembly loops |
-| `xml_read` | `d1c6558` | 39,232,178 | None | Encodings, namespaces, DTDs, and sessions |
+| `xml_read` | `77b0f55` | 1,904,408 | 4,292,508 | None |
+| `xml_write` | `77b0f55` | 470,416 | 897,485 | None |
