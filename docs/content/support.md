@@ -31,19 +31,19 @@ Each push to `main` runs the tests of every codec in CI:
 - Linux x86-64 on an AMD EPYC with AVX-512, with and without `std`.
 - wasm32 in Wasmtime, with and without SIMD128.
 
-It also builds every codec for Windows x64 and ARM64, and runs no test there.
+It also builds every codec for Windows x64 and ARM64. A workflow that starts by hand runs the tests there.
 
 The same tests pass on macOS AArch64, on an M1 Pro, before each merge. macOS x86-64 runs only under Rosetta 2.
 These hosts last passed the tests at these commits:
 
 | Codec | Linux on Xeon 6975P-C and Graviton4 | Windows x64 | Windows ARM64 on Cobalt 100 |
 | --- | --- | --- | --- |
-| base64, hex, JSON | `96a5749` | `7074899` | `ea85a8e` |
-| DEFLATE, gzip, zlib | `621b206` | None | None |
-| Brotli | `96a5749` | `92f4224`, decoder | None |
-| Zstandard | `5ed06d7` | None | None |
-| XZ | `7c70c7c` | None | None |
-| XML | `77b0f55` | None | None |
+| base64, hex, JSON | `96a5749` | `8ef41da` | `ea85a8e` |
+| DEFLATE, gzip, zlib | `621b206` | `8ef41da` | None |
+| Brotli | `96a5749` | `8ef41da` | None |
+| Zstandard | `5ed06d7` | `8ef41da` | None |
+| XZ | `7c70c7c` | `8ef41da` | None |
+| XML | `77b0f55` | `8ef41da` | None |
 
 No Windows CPU without data independent timing (DIT) has run the tests.
 
