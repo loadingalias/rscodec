@@ -1,7 +1,8 @@
 //! A bounded reader and writer of XML 1.0 documents, for caller-owned storage.
 //!
 //! [`visit`] gives each token of one document with its offset. [`read`] walks its elements by name. A [`Session`] gives
-//! the tokens of a document that arrives in pieces. [`write()`] writes a compact document in UTF-8. None allocates.
+//! the tokens of a document that arrives in pieces. [`write()`] writes a compact document in UTF-8, and a
+//! [`WriteSession`] writes it in pieces. None allocates.
 //!
 //! The reader checks the DTD. It expands entities and supplies default attributes within [`Limits`]. It does no I/O:
 //! only the [`External`] callback of the caller gives the bytes of an external entity or of the external subset. It does
@@ -33,7 +34,7 @@ mod x86;
 
 pub use error::{Error, ErrorKind, Limit};
 pub use reader::{Children, Element, ExternalId, Reader, Session};
-pub use write::{Writer, write};
+pub use write::{WriteSession, Writer, write};
 
 /// Resource limits for one document. Set the limits for the input you accept.
 /// Exceeding a limit gives [`ErrorKind::Limit`] with its offset.

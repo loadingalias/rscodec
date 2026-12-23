@@ -3,7 +3,7 @@
 
 #![cfg(feature = "xml")]
 
-use rscodec::xml::{self, Error, ErrorKind, ExternalId, Limit, Limits, Name, Session, Slot, Token};
+use rscodec::xml::{self, Error, ErrorKind, ExternalId, Limit, Limits, Name, Session, Slot, Token, WriteSession};
 
 const LIMITS: Limits = Limits {
     input_bytes_max: 1 << 20,
@@ -1003,14 +1003,16 @@ fn complete(doc: &mut xml::Writer<'_>, parts: u64) -> Result<(), Error> {
     })
 }
 
+/// The document of [`complete`] with one part.
+const COMPLETE: &str = "<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Part>\
+<ETag>\"a54357aff0632cce46d942af68356b38\"</ETag><PartNumber>1</PartNumber></Part></CompleteMultipartUpload>";
+
 #[test]
 fn the_writer_gives_the_published_s3_body_and_short_outputs_refuse() {
-    let expected: &[u8] = b"<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Part>\
-<ETag>\"a54357aff0632cce46d942af68356b38\"</ETag><PartNumber>1</PartNumber></Part></CompleteMultipartUpload>";
-    let mut out = vec![0; expected.len()];
-    assert_eq!(xml::write(&mut out, |doc| complete(doc, 1)), Ok(expected.len()));
-    assert_eq!(out, expected);
-    for len in 0..expected.len() {
+    let mut out = vec![0; COMPLETE.len()];
+    assert_eq!(xml::write(&mut out, |doc| complete(doc, 1)), Ok(COMPLETE.len()));
+    assert_eq!(out, COMPLETE.as_bytes());
+    for len in 0..COMPLETE.len() {
         let error = xml::write(&mut out[..len], |doc| complete(doc, 1)).expect_err("the output is short");
         assert!(
             error.kind() == ErrorKind::Full && error.offset() <= len,
@@ -1090,8 +1092,95 @@ fn the_writer_refuses_each_document_that_a_reader_would_refuse() {
     assert_eq!(len.map(|len| &out[..len]), Ok(&b"<a/>"[..]));
 }
 
+/// One event of a document for the writer.
+#[derive(Clone, Debug, PartialEq)]
+enum Event {
+    Start(String),
+    Attribute(String, String),
+    Text(String),
+    End,
+}
+
+/// The tags, the attributes, and the text of a document.
+fn events(input: &[u8]) -> Result<Vec<Event>, Error> {
+    let (mut events, mut buf, mut storage) = (Vec::new(), vec![0; input.len()], vec![0; input.len() * 7]);
+    xml::read(input, &LIMITS, &mut [Slot::EMPTY; 64], &mut storage, None, |reader| {
+        while let Some((_, token)) = reader.next()? {
+            events.push(match token {
+                Token::Start(name) => Event::Start(name.as_str().to_owned()),
+                Token::Attribute(name, value) => {
+                    Event::Attribute(name.as_str().to_owned(), value.decode(&mut buf)?.to_owned())
+                }
+                Token::Text(text) | Token::Cdata(text) => Event::Text(text.decode(&mut buf)?.to_owned()),
+                Token::End(_) => Event::End,
+                Token::Comment(_) | Token::Instruction(..) => continue,
+            });
+        }
+        Ok(())
+    })?;
+    Ok(events)
+}
+
+/// Writes at most `items` items of the content of an element: each attribute, text, or element.
+fn write_items(writer: &mut xml::Writer<'_>, events: &mut &[Event], items: usize) -> Result<(), Error> {
+    for _ in 0..items {
+        let [event, rest @ ..] = *events else { break };
+        let mut rest = rest;
+        match event {
+            Event::Start(name) => {
+                writer.element(name, |element| write_items(element, &mut rest, usize::MAX))?;
+                rest = &rest[1..];
+            }
+            Event::Attribute(name, value) => writer.attribute(name, value)?,
+            Event::Text(text) => writer.text(text)?,
+            Event::End => break,
+        }
+        *events = rest;
+    }
+    Ok(())
+}
+
+/// Writes `events` with a session, and gives all its output. One call opens or ends an element, or writes `items`
+/// items. An element inside `depth` open elements is one item. After a call, the caller takes the output, swaps the
+/// buffer, or does neither, by turns. The buffer starts empty. A call that has no room gets `more` bytes.
+fn write_in_pieces(mut events: &[Event], depth: usize, items: usize, more: usize) -> Result<Vec<u8>, Error> {
+    let (mut body, mut doc) = (Vec::new(), WriteSession::new(Vec::new()));
+    let (mut open, mut len, mut turn) = (0, 0, 0);
+    while let [event, rest @ ..] = events {
+        let mut after = rest;
+        let written = match event {
+            Event::Start(name) if open < depth => doc.open(name).map(|()| open += 1),
+            Event::End => doc.close().map(|()| open -= 1),
+            _ => {
+                after = events;
+                doc.write(|writer| write_items(writer, &mut after, items))
+            }
+        };
+        let full = written.is_err_and(|error| error.kind() == ErrorKind::Full && *event != Event::End);
+        if !full {
+            written?;
+            (events, turn) = (after, turn + 1);
+        }
+        if full || turn % 3 == 0 {
+            let output = doc.take();
+            if !output.is_empty() {
+                body.extend_from_slice(output);
+                continue;
+            }
+        }
+        if full || turn % 3 == 1 {
+            len += if full { more } else { 0 };
+            let mut buf = vec![0xa5; len];
+            let output = doc.swap(&mut buf)?;
+            body.extend_from_slice(&buf[..output]);
+        }
+    }
+    body.extend_from_slice(doc.finish()?);
+    Ok(body)
+}
+
 /// The writer gives the text of each small document that the reader reads. It refuses each other one with the kind of
-/// the reader, at the byte before the name at which the reader refuses.
+/// the reader, at the byte before the name at which the reader refuses. A session does the same, one event in a call.
 #[test]
 fn the_writer_takes_the_namespaces_that_the_reader_takes() {
     type Tag<'a> = (&'a str, Vec<(&'a str, &'a str)>);
@@ -1105,18 +1194,12 @@ fn the_writer_takes_the_namespaces_that_the_reader_takes() {
             .flat_map(|name| lists.iter().map(move |list| (name, list.clone())));
         tags.collect()
     }
-    fn write(
-        doc: &mut xml::Writer<'_>,
-        (name, attributes): &Tag<'_>,
-        content: impl FnOnce(&mut xml::Writer<'_>) -> Result<(), Error>,
-    ) -> Result<(), Error> {
-        doc.element(name, |tag| {
-            attributes
-                .iter()
-                .try_for_each(|(name, value)| tag.attribute(name, value))?;
-            content(tag)
-        })
-    }
+    let start = |(name, attributes): &Tag<'_>| -> Vec<Event> {
+        let attributes = attributes
+            .iter()
+            .map(|&(name, value)| Event::Attribute(name.into(), value.into()));
+        [Event::Start((*name).into())].into_iter().chain(attributes).collect()
+    };
     let (mut out, mut taken) = ([0; 512], 0);
     let mut compare = |root: &Tag<'_>, first: &Tag<'_>, second: &Tag<'_>, nested: bool| {
         let [open, one, two] = [root, first, second].map(|(name, attributes)| {
@@ -1136,22 +1219,22 @@ fn the_writer_takes_the_namespaces_that_the_reader_takes() {
             None,
             |_, _| Ok(()),
         );
-        let written = xml::write(&mut out, |doc| {
-            write(doc, root, |root| {
-                if nested {
-                    return write(root, first, |first| write(first, second, |_| Ok(())));
-                }
-                write(root, first, |_| Ok(()))?;
-                write(root, second, |_| Ok(()))
-            })
-        });
+        let expected = read
+            .map(|()| text.as_bytes())
+            .map_err(|error| (error.kind(), error.offset()));
+        let refusal = |error: Error| (error.kind(), error.offset() + 1);
+        let (mut events, ends) = (start(root), [Event::End, Event::End, Event::End]);
+        events.extend(start(first));
+        events.extend_from_slice(&ends[..usize::from(!nested)]);
+        events.extend(start(second));
+        events.extend_from_slice(&ends[usize::from(!nested)..]);
+        let written = xml::write(&mut out, |doc| write_items(doc, &mut &events[..], 1));
+        assert_eq!(written.map(|len| &out[..len]).map_err(refusal), expected, "{text}");
+        let written = write_in_pieces(&events, usize::MAX, 1, 512);
         assert_eq!(
-            written
-                .map(|len| &out[..len])
-                .map_err(|error| (error.kind(), error.offset() + 1)),
-            read.map(|()| text.as_bytes())
-                .map_err(|error| (error.kind(), error.offset())),
-            "{text}"
+            written.as_deref().map_err(|&error| refusal(error)),
+            expected,
+            "{text} in pieces"
         );
         taken += usize::from(read.is_ok());
     };
@@ -1229,27 +1312,6 @@ fn content(input: &[u8]) -> Result<Vec<String>, Error> {
     Ok(out)
 }
 
-/// Writes the document of `reader` again with the writer.
-#[cfg(not(target_family = "wasm"))]
-fn rewrite(
-    reader: &mut xml::Reader<'_, '_>,
-    writer: &mut xml::Writer<'_>,
-    name: &str,
-    buf: &mut [u8],
-) -> Result<(), Error> {
-    writer.element(name, |element| {
-        loop {
-            match reader.next()? {
-                Some((_, Token::Attribute(name, value))) => element.attribute(name.as_str(), value.decode(buf)?)?,
-                Some((_, Token::Text(text) | Token::Cdata(text))) => element.text(text.decode(buf)?)?,
-                Some((_, Token::Start(child))) => rewrite(reader, element, child.as_str(), buf)?,
-                Some((_, Token::End(_))) | None => return Ok(()),
-                Some(_) => {}
-            }
-        }
-    })
-}
-
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn each_document_of_the_suite_that_reads_writes_back_to_the_same_content() {
@@ -1269,29 +1331,150 @@ fn each_document_of_the_suite_that_reads_writes_back_to_the_same_content() {
     for path in documents {
         let input = std::fs::read(path).expect("a document");
         let Ok(expected) = content(&input) else { continue };
-        let mut out = vec![0; input.len() * 6 + 64];
-        let mut buf = vec![0; input.len()];
-        let len = xml::write(&mut out, |writer| {
-            xml::read(
-                &input,
-                &LIMITS,
-                &mut [Slot::EMPTY; 64],
-                &mut vec![0; input.len() * 7],
-                None,
-                |reader| {
-                    loop {
-                        if let Some((_, Token::Start(name))) = reader.next()? {
-                            return rewrite(reader, writer, name.as_str(), &mut buf);
-                        }
-                    }
-                },
-            )
-        });
-        assert_eq!(content(&out[..len.expect("the document writes")]), Ok(expected));
+        let (mut out, events) = (
+            vec![0; input.len() * 6 + 64],
+            events(&input).expect("the document reads"),
+        );
+        let len = xml::write(&mut out, |doc| write_items(doc, &mut &events[..], 1)).expect("the document writes");
+        assert_eq!(content(&out[..len]), Ok(expected));
+        for (depth, items) in [(usize::MAX, 1), (1, usize::MAX)] {
+            let pieces = write_in_pieces(&events, depth, items, 64 + len / 16);
+            assert_eq!(pieces.as_deref(), Ok(&out[..len]));
+        }
         rewritten += 1;
     }
     // This count also covers documents outside the catalog and editions before the fifth.
     assert_eq!(rewritten, 1823, "the documents that read and write at these limits");
+}
+
+/// The buffer grows by one byte at each refusal, so each call runs at the exact length that it needs.
+#[test]
+fn a_session_gives_the_bytes_of_one_call_at_each_buffer_length() {
+    let each = |of: fn(char) -> String| ('a'..='p').map(of).collect::<String>();
+    let declared = each(|prefix| format!(" xmlns:{prefix}=\"{}\"", u32::from(prefix)));
+    let (elements, attributes) = (
+        each(|prefix| format!("<{prefix}:e/>")),
+        each(|prefix| format!(" {prefix}:x=\"\"")),
+    );
+    for document in [
+        "<a/>",
+        COMPLETE,
+        // The two attributes of the last element have two namespaces again after the end of `e`.
+        "<a:r xmlns:a=\"1\" xmlns:i=\"2\"><e xmlns:i=\"1\" i:x=\"&lt;&quot;\">t&amp;<a:e xmlns:a=\"3\"/>\u{e9}</e>\
+         <i:e a:x=\"\" i:x=\"\"/></a:r>",
+        &format!("<r{declared}>{elements}<e{attributes}/></r>"),
+    ] {
+        let events = events(document.as_bytes()).expect("the document reads");
+        for (depth, items) in [0, 1, 2, usize::MAX]
+            .into_iter()
+            .flat_map(|depth| [1, 2, usize::MAX].map(|n| (depth, n)))
+        {
+            let pieces = write_in_pieces(&events, depth, items, 1).map(|pieces| String::from_utf8(pieces).unwrap());
+            assert_eq!(
+                pieces.as_deref(),
+                Ok(document),
+                "{items} items in a call, inside {depth} open elements"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_refused_call_of_a_session_changes_nothing_and_counts_from_the_start_of_the_document() {
+    let refusal = |result: Result<(), Error>| result.map_err(|error| (error.kind(), error.offset()));
+    let (mut body, mut doc) = (Vec::new(), WriteSession::new([0; 128]));
+    assert_eq!(refusal(doc.write(|doc| doc.text("t"))), Err((ErrorKind::Type, 0)));
+    assert_eq!(refusal(doc.open("1a")), Err((ErrorKind::Name, 0)));
+    assert_eq!(refusal(doc.close()), Err((ErrorKind::Type, 0)));
+    assert_eq!(refusal(doc.finish().map(|_| ())), Err((ErrorKind::Type, 0)));
+    assert_eq!(doc.write(|doc| doc.declaration()), Ok(()));
+    body.extend_from_slice(doc.take());
+    assert_eq!(refusal(doc.write(|doc| doc.declaration())), Err((ErrorKind::Type, 38)));
+
+    assert_eq!(doc.open("a"), Ok(()));
+    assert_eq!(doc.write(|a| a.attribute("b", "1")), Ok(()));
+    assert_eq!(doc.take(), b"", "the start tag can get more attributes");
+    assert_eq!(
+        refusal(doc.write(|a| a.attribute("b", "2"))),
+        Err((ErrorKind::Duplicate, 46))
+    );
+    // For example, the refusal of a decode in `content`.
+    let own = Error::new(ErrorKind::Output, 7);
+    let declare = |a: &mut xml::Writer<'_>| {
+        a.attribute("xmlns:p", "u")?;
+        a.element("p:c", |_| Ok(()))
+    };
+    assert_eq!(doc.write(|a| declare(a).and(Err(own))), Err(own));
+    let undeclared = doc.write(|a| a.element("p:c", |_| Ok(())));
+    assert_eq!(refusal(undeclared), Err((ErrorKind::Prefix, 47)));
+
+    assert_eq!(doc.write(|a| a.text("t")), Ok(()));
+    assert_eq!(
+        refusal(doc.write(|a| a.attribute("c", "1"))),
+        Err((ErrorKind::Type, 48))
+    );
+    assert_eq!(refusal(doc.finish().map(|_| ())), Err((ErrorKind::Type, 0)));
+    assert_eq!(
+        doc.open("c").and_then(|()| doc.close()).and_then(|()| doc.close()),
+        Ok(())
+    );
+    assert_eq!(refusal(doc.open("d")), Err((ErrorKind::Type, 56)));
+    assert_eq!(refusal(doc.close()), Err((ErrorKind::Type, 56)));
+    body.extend_from_slice(doc.finish().expect("the root element is complete"));
+    assert_eq!(body, b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><a b=\"1\">t<c/></a>");
+    assert_eq!(refusal(doc.close()), Err((ErrorKind::Type, 0)), "the next document");
+}
+
+/// A session keeps the end tag of each open element, the text of each declaration in scope, and a `usize` for each.
+#[test]
+fn a_session_fills_its_room_and_no_more() {
+    let kept = "</p:a>p=\"u\"".len() + 2 * size_of::<usize>();
+    let mut doc = WriteSession::new(vec![0; kept + 40]);
+    assert_eq!(doc.open("p:a"), Ok(()));
+    let start = |a: &mut xml::Writer<'_>| a.attribute("xmlns:p", "u").and_then(|()| a.text(""));
+    assert_eq!(doc.write(start), Ok(()));
+    assert_eq!(doc.room(), 40 - "<p:a xmlns:p=\"u\">".len());
+    let (fits, longer) = ("x".repeat(doc.room()), "x".repeat(doc.room() + 1));
+    let refused = doc.write(|a| a.text(&longer));
+    assert_eq!(refused.map_err(|error| error.kind()), Err(ErrorKind::Full));
+    assert_eq!((doc.write(|a| a.text(&fits)), doc.room()), (Ok(()), 0));
+
+    let (mut short, mut buf) = (vec![0; kept - 1], vec![0; kept]);
+    assert_eq!(doc.swap(&mut short).map_err(|error| error.kind()), Err(ErrorKind::Full));
+    assert_eq!((doc.swap(&mut buf), buf.len()), (Ok(40), kept + 40));
+    assert_eq!((doc.room(), doc.close()), (0, Ok(())), "the end tag has its room");
+    assert_eq!(doc.finish(), Ok(&b"</p:a>"[..]));
+}
+
+/// A session that walks its open elements for a prefix, or at the end of an element, does not end within the time limit
+/// of a test.
+#[test]
+fn the_open_elements_of_a_session_have_a_linear_cost() {
+    let depth = 1 << 19;
+    let (mut body, mut doc) = (Vec::new(), WriteSession::new(vec![0; 1 << 25]));
+    let mut write = || -> Result<(), Error> {
+        doc.open("p:r")?;
+        doc.write(|r| r.attribute("xmlns:p", "u"))?;
+        for _ in 0..depth {
+            doc.open("p:e")?;
+            doc.write(|e| e.attribute("xmlns:q", "u"))?;
+            body.extend_from_slice(doc.take());
+        }
+        for _ in 0..depth {
+            doc.write(|e| e.element("q:s", |s| s.attribute("p:x", "")))?;
+            doc.open("p:s")?;
+            doc.write(|s| s.attribute("xmlns:q", "v"))?;
+            doc.close()?;
+        }
+        (0..=depth).try_for_each(|_| doc.close())?;
+        body.extend_from_slice(doc.finish()?);
+        Ok(())
+    };
+    assert_eq!(write(), Ok(()));
+    let nested = ["<p:r xmlns:p=\"u\">", &"<p:e xmlns:q=\"u\">".repeat(depth)].concat();
+    let siblings = "<q:s p:x=\"\"/><p:s xmlns:q=\"v\"/>".repeat(depth);
+    let expected = [&nested, &siblings, &"</p:e>".repeat(depth), "</p:r>"].concat();
+    assert!(body == expected.as_bytes(), "the document of the session differs");
 }
 
 /// The refusals of XML 1.0 section 4.3.3 and of a short conversion buffer, each at its offset in the input.

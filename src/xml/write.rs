@@ -1,6 +1,10 @@
+mod session;
+
 use core::{fmt::NumBuffer, iter};
 
 use super::{Error, ErrorKind, NAME_START, holds, name_len, part, reserved};
+use session::Before;
+pub use session::WriteSession;
 
 cfg_select! {
     target_arch = "x86_64" => {
@@ -63,7 +67,7 @@ pub fn write(out: &mut [u8], document: impl FnOnce(&mut Writer<'_>) -> Result<()
         start: 0,
         end: 1,
         first: [0; CLASSES],
-        outer: None,
+        outer: Outer::Before(&Before::NOTHING),
     };
     let mut writer = Writer {
         out,
@@ -78,7 +82,7 @@ pub fn write(out: &mut [u8], document: impl FnOnce(&mut Writer<'_>) -> Result<()
     Ok(writer.len)
 }
 
-/// The cursor of [`write()`]: at the top of the document, or in an element.
+/// The cursor of [`write()`] and of [`WriteSession::write`]: at the top of the document, or in an element.
 /// After a failed call, the writer is as it was before the call.
 #[derive(Debug)]
 pub struct Writer<'w> {
@@ -111,7 +115,14 @@ struct Tag<'w> {
     end: usize,
     /// The first attribute of each class of local parts: its offset from `end`, plus one. Zero is none.
     first: [u16; CLASSES],
-    outer: Option<&'w Self>,
+    outer: Outer<'w>,
+}
+
+/// The start tag around a start tag, or what is before the output of the call.
+#[derive(Clone, Copy, Debug)]
+enum Outer<'w> {
+    Tag(&'w Tag<'w>),
+    Before(&'w Before<'w>),
 }
 
 const CLASSES: usize = 64;
@@ -123,8 +134,8 @@ impl Writer<'_> {
     ///
     /// [`ErrorKind::Type`] after the start of the document, or [`ErrorKind::Full`].
     pub fn declaration(&mut self) -> Result<(), Error> {
-        if self.len != 0 {
-            return Err(Error::new(ErrorKind::Type, self.len));
+        if (self.before().len, self.len) != (0, 0) {
+            return Err(self.error(ErrorKind::Type, self.len));
         }
         self.put(b"", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>", b"")
     }
@@ -142,31 +153,11 @@ impl Writer<'_> {
     ) -> Result<(), Error> {
         self.attempt(|parent| {
             let top = parent.place == Place::Top;
-            if !top {
-                parent.open()?;
-            }
-            let start = parent.len;
-            let (prefix, _) = check(name, parent.tag.prefix, start)?;
-            let unchecked = !parent.binds(prefix);
-            parent.put(b"<", name, b"")?;
-            let end = parent.len;
-            let room = parent.out.len().checked_sub(name.len() + 3).filter(|&room| end <= room);
-            let room = room.ok_or_else(|| Error::new(ErrorKind::Full, end))?;
-            let mut element = Writer {
-                out: &mut parent.out[..room],
-                len: end,
-                place: Place::Tag { unchecked },
-                tag: Tag {
-                    prefix,
-                    start,
-                    end,
-                    first: [0; CLASSES],
-                    outer: Some(&parent.tag),
-                },
-            };
-            content(&mut element)?;
-            let empty = element.checked()?;
-            parent.len = element.len;
+            let (len, empty) = parent.start(name, |element| {
+                content(element)?;
+                Ok((element.len, element.checked()?))
+            })?;
+            parent.len = len;
             if top {
                 parent.place = Place::End;
             }
@@ -175,6 +166,34 @@ impl Writer<'_> {
             } else {
                 parent.put(b"</", name, b">")
             }
+        })
+    }
+
+    /// Starts an element after the start tag around it, and runs `write` in it. Its output leaves the room for its end
+    /// tag.
+    #[inline(always)]
+    fn start<T>(&mut self, name: &str, write: impl FnOnce(&mut Writer<'_>) -> Result<T, Error>) -> Result<T, Error> {
+        if self.place != Place::Top {
+            self.open()?;
+        }
+        let start = self.len;
+        let (prefix, _) = self.check(name)?;
+        let unchecked = !self.binds(prefix);
+        self.put(b"<", name, b"")?;
+        let end = self.len;
+        let room = self.out.len().checked_sub(name.len() + 3).filter(|&room| end <= room);
+        let room = room.ok_or_else(|| self.error(ErrorKind::Full, end))?;
+        write(&mut Writer {
+            out: &mut self.out[..room],
+            len: end,
+            place: Place::Tag { unchecked },
+            tag: Tag {
+                prefix,
+                start,
+                end,
+                first: [0; CLASSES],
+                outer: Outer::Tag(&self.tag),
+            },
         })
     }
 
@@ -194,13 +213,13 @@ impl Writer<'_> {
         self.attempt(|writer| {
             let at = writer.len;
             let Place::Tag { mut unchecked } = writer.place else {
-                return Err(Error::new(ErrorKind::Type, at));
+                return Err(writer.error(ErrorKind::Type, at));
             };
-            let (prefix, local) = check(name, writer.tag.prefix, at)?;
+            let (prefix, local) = writer.check(name)?;
             let class = class(local.as_bytes());
             for (_, earlier) in writer.attributes(writer.tag.end, writer.tag.first[class]) {
                 if earlier == name.as_bytes() {
-                    return Err(Error::new(ErrorKind::Duplicate, at));
+                    return Err(writer.error(ErrorKind::Duplicate, at));
                 }
                 // Two prefixes can have one namespace.
                 unchecked |= earlier.ends_with(local.as_bytes());
@@ -208,7 +227,7 @@ impl Writer<'_> {
             if let ("xmlns", declared) | (declared @ "", "xmlns") = (prefix, local)
                 && reserved(declared.as_bytes(), |uri| value == uri)
             {
-                return Err(Error::new(ErrorKind::Binding, at));
+                return Err(writer.error(ErrorKind::Binding, at));
             }
             unchecked |= prefix != "xmlns" && !writer.binds(prefix);
             // The first attribute often declares the prefix of its element. Then no name is open.
@@ -269,7 +288,7 @@ impl Writer<'_> {
                 self.place = Place::Content;
                 Ok(())
             }
-            Place::Top | Place::End => Err(Error::new(ErrorKind::Type, self.len)),
+            Place::Top | Place::End => Err(self.error(ErrorKind::Type, self.len)),
         }
     }
 
@@ -285,9 +304,12 @@ impl Writer<'_> {
     /// Refuses a name of the start tag whose prefix has no declaration in scope, then a repeated expanded name.
     #[inline(never)]
     fn names(&self) -> Result<(), Error> {
-        let Tag { prefix, start, end, .. } = self.tag;
-        if !matches!(prefix, "" | "xml") && self.uri(prefix.as_bytes()).is_none() {
-            return Err(Error::new(ErrorKind::Prefix, start));
+        let Tag { start, end, .. } = self.tag;
+        if let Some((prefix, _)) = self.out[start + 1..end].split_once(|&byte| byte == b':')
+            && prefix != b"xml"
+            && self.uri(prefix).is_none()
+        {
+            return Err(self.error(ErrorKind::Prefix, start));
         }
         let mut repeated = Ok(());
         for (at, name) in self.attributes(end, 1) {
@@ -295,13 +317,13 @@ impl Writer<'_> {
                 continue;
             };
             if uri.is_none() {
-                return Err(Error::new(ErrorKind::Prefix, at));
+                return Err(self.error(ErrorKind::Prefix, at));
             }
             let mut earlier = self
                 .attributes(end, self.tag.first[class(local)])
                 .take_while(|&(earlier, _)| earlier < at);
             if repeated.is_ok() && earlier.any(|(_, name)| self.expanded(name) == Some((uri, local))) {
-                repeated = Err(Error::new(ErrorKind::Duplicate, at));
+                repeated = Err(self.error(ErrorKind::Duplicate, at));
             }
         }
         repeated
@@ -321,36 +343,30 @@ impl Writer<'_> {
         matches!(prefix, "" | "xml") || prefix == self.tag.prefix || self.uri(prefix.as_bytes()).is_some()
     }
 
-    /// The output from the URI of the innermost declaration of `prefix` in scope.
+    /// The text from the URI of the innermost declaration of `prefix` in scope.
     fn uri(&self, prefix: &[u8]) -> Option<&[u8]> {
         let class = class(prefix);
-        let tags = iter::successors(Some(&self.tag), |tag| tag.outer);
-        tags.filter(|tag| tag.first[class] != 0).find_map(|tag| {
-            let mut names = self.attributes(tag.end, tag.first[class]);
-            let (at, _) = names.find(|(_, name)| name.strip_prefix(b"xmlns:") == Some(prefix))?;
-            Some(&self.out[at + prefix.len() + 9..self.len])
-        })
+        let mut tag = &self.tag;
+        loop {
+            if tag.first[class] != 0 {
+                let mut names = self.attributes(tag.end, tag.first[class]);
+                if let Some((at, _)) = names.find(|(_, name)| name.strip_prefix(b"xmlns:") == Some(prefix)) {
+                    return Some(&self.out[at + prefix.len() + 9..self.len]);
+                }
+            }
+            match tag.outer {
+                Outer::Tag(outer) => tag = outer,
+                Outer::Before(before) => return before.uri(prefix),
+            }
+        }
     }
 
     /// The offset and the name of each attribute of the start tag whose name ends at `end`, from `first` in the form of
     /// [`Tag::first`].
     #[inline(always)]
     fn attributes(&self, end: usize, first: u16) -> impl Iterator<Item = (usize, &[u8])> {
-        let text = &self.out[..self.len];
-        // For no attribute, `at` is in the name, where no space is.
-        let (mut at, mut open) = (end + usize::from(first) - 1, None);
-        iter::from_fn(move || {
-            if let Some(open) = open {
-                // An escaped value holds no `"`, so an attribute ends at its second quote.
-                at = quote(text, open + 1) + 1;
-            }
-            if text.get(at) != Some(&b' ') {
-                return None;
-            }
-            let value = quote(text, at);
-            open = Some(value);
-            Some((at, &text[at + 1..value - 1]))
-        })
+        // For no attribute, the offset is in the name, where no space is.
+        attributes(&self.out[..self.len], end + usize::from(first) - 1)
     }
 
     /// Writes `text` with each byte that a reader would change escaped. A `VALUE` is an attribute value.
@@ -377,7 +393,7 @@ impl Writer<'_> {
                 }
                 _ => {
                     self.put(b"", part(text, start, at), b"")?;
-                    return Err(Error::new(ErrorKind::Character, self.len));
+                    return Err(self.error(ErrorKind::Character, self.len));
                 }
             };
             self.put(b"", part(text, start, at), b"")?;
@@ -395,10 +411,9 @@ impl Writer<'_> {
         after: &[u8; A],
     ) -> Result<(), Error> {
         let len = self.len + (B + A) + text.len();
-        let out = self
-            .out
-            .get_mut(self.len..len)
-            .ok_or_else(|| Error::new(ErrorKind::Full, self.len))?;
+        let Some(out) = self.out.get_mut(self.len..len) else {
+            return Err(self.error(ErrorKind::Full, self.len));
+        };
         if let Some((first, rest)) = out.split_first_chunk_mut()
             && let Some((middle, last)) = rest.split_last_chunk_mut()
         {
@@ -408,6 +423,33 @@ impl Writer<'_> {
         }
         self.len = len;
         Ok(())
+    }
+
+    /// The prefix, empty for none, and the local part of `name`, a `QName` of Namespaces in XML 1.0. In an element with
+    /// a prefix, most names have one too.
+    #[inline(always)]
+    fn check<'n>(&self, name: &'n str) -> Result<(&'n str, &'n str), Error> {
+        if self.tag.prefix.is_empty() && simple(name) {
+            return Ok(("", name));
+        }
+        qualified(name).ok_or_else(|| self.error(ErrorKind::Name, self.len))
+    }
+
+    /// The refusal of `kind` at the offset `at` of the output.
+    #[cold]
+    #[inline(never)]
+    fn error(&self, kind: ErrorKind, at: usize) -> Error {
+        Error::new(kind, self.before().len.saturating_add(at))
+    }
+
+    fn before(&self) -> &Before<'_> {
+        let mut tag = &self.tag;
+        loop {
+            match tag.outer {
+                Outer::Tag(outer) => tag = outer,
+                Outer::Before(before) => return before,
+            }
+        }
     }
 }
 
@@ -489,20 +531,28 @@ fn quote(text: &[u8], at: usize) -> usize {
     at
 }
 
+/// The offset and the name of each attribute of `text` from `at`, up to the first byte that is no space.
+#[inline(always)]
+fn attributes(text: &[u8], mut at: usize) -> impl Iterator<Item = (usize, &[u8])> {
+    let mut open = None;
+    iter::from_fn(move || {
+        if let Some(open) = open {
+            // An escaped value holds no `"`, so an attribute ends at its second quote.
+            at = quote(text, open + 1) + 1;
+        }
+        if text.get(at) != Some(&b' ') {
+            return None;
+        }
+        let value = quote(text, at);
+        open = Some(value);
+        Some((at, &text[at + 1..value - 1]))
+    })
+}
+
 /// The class of the local part of an attribute, from its length and its first and last bytes.
 #[inline(always)]
 fn class(local: &[u8]) -> usize {
     (usize::from(local[0]) + 7 * usize::from(local[local.len() - 1]) + 5 * local.len()) % CLASSES
-}
-
-/// The prefix, empty for none, and the local part of `name`, a `QName` of Namespaces in XML 1.0. In an element with the
-/// prefix `around`, most names have one too.
-#[inline(always)]
-fn check<'n>(name: &'n str, around: &str, at: usize) -> Result<(&'n str, &'n str), Error> {
-    if around.is_empty() && simple(name) {
-        return Ok(("", name));
-    }
-    qualified(name).ok_or_else(|| Error::new(ErrorKind::Name, at))
 }
 
 /// Whether `name` is a name of ASCII bytes with no colon, which passes in blocks of 16.
@@ -513,7 +563,7 @@ fn simple(name: &str) -> bool {
         && bytes.chunks(16).all(|part| name_chars(&block(part)))
 }
 
-/// [`check`] of a name with a colon or a character outside ASCII.
+/// [`Writer::check`] of a name with a colon or a character outside ASCII.
 #[inline(never)]
 fn qualified(name: &str) -> Option<(&str, &str)> {
     let valid = |part: &str| simple(part) || !part.is_empty() && !part.contains(':') && name_len(part) == part.len();

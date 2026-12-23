@@ -2,8 +2,8 @@
 //! row builds its tree. Before timing, each row must give the events of rscodec for its document: the same names,
 //! decoded text, and attribute values, with adjacent character data joined and the attributes of a tag in name order.
 //! A typed row must give the page of its generator. The output of a write row must read back to the events of its
-//! document. A session row reads its document in pieces and gives the events of a visit row. The inputs are the list
-//! pages of S3 and Azure, and each document of Silesia `xml` that rscodec admits.
+//! document. A session row reads or writes its document in pieces of at most 4 KiB, with the same check. The inputs are
+//! the list pages of S3 and Azure, and each document of Silesia `xml` that rscodec admits.
 
 #[path = "../common/aligned.rs"]
 mod aligned;
@@ -48,7 +48,15 @@ pub(crate) fn main() {
     let marker = 0_u8;
     // A run at eight stack positions checks that each position moves this address.
     note(&format!("stack {}", (&raw const marker).addr() % 4096));
-    common::run(&[read, typed, write, namespaces::read, namespaces::typed, session::read]);
+    common::run(&[
+        read,
+        typed,
+        write,
+        namespaces::read,
+        namespaces::typed,
+        session::read,
+        session::write,
+    ]);
 }
 
 /// The receiver of the events of one document, with each text and attribute value decoded.

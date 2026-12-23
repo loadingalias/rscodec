@@ -140,7 +140,7 @@ At eight positions, each of those 6 cases ties or wins: 64 KiB `reymont` and `we
 ## XML Reader and Writer
 
 The [XML reader](xml.md) accepts 26 encodings. The writer produces UTF-8.
-[Sessions](xml.md#read-a-document-in-pieces), namespaces, [DTDs](xml.md#read-an-internal-dtd), and [external entities](xml.md#read-external-entities) require `main`. [Migrate from 0.2.2](xml.md#migrate-from-022)
+Sessions that [read](xml.md#read-a-document-in-pieces) or [write](xml.md#write-a-document-in-pieces) in pieces, namespaces, [DTDs](xml.md#read-an-internal-dtd), and [external entities](xml.md#read-external-entities) require `main`. [Migrate from 0.2.2](xml.md#migrate-from-022)
 
 The reader selects AVX-512 BW with VBMI2, AVX2, Neon, SIMD128, or portable Rust.
 The writer uses SSE2, Neon, SIMD128, or scalar code. Conversion, namespace resolution, and DTD processing use portable Rust.
@@ -152,6 +152,8 @@ The writer uses SSE2, Neon, SIMD128, or scalar code. Conversion, namespace resol
 | macOS AArch64 | 46 passed on M1 Pro with and without `std`, including the [W3C suite](xml.md#conformance). |
 | macOS x86-64 | 46 passed under Rosetta 2 on M1 Pro. |
 | WebAssembly | 41 passed in Wasmtime with SIMD128 enabled and disabled. These tests need no files. |
+
+The write session is newer than this table and the next comparisons. Its tests pass on macOS and in Wasmtime.
 
 rscodec led all 57 [read comparisons](../../benches/README.md#xml-sessions-of-c704) and all 15 [write comparisons](../../benches/README.md#xml-writer-namespaces-of-c703) on both Linux hosts in the shipped and native builds.
 The read comparisons ran at `90c12da`. 21 of them compare sessions at eight stack positions, where rscodec took a median of 0.61 to 0.65 of the time of quick-xml.

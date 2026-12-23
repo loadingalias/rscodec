@@ -1,6 +1,6 @@
 # XML
 
-Read one XML 1.0 document, whole or in pieces, or write one in UTF-8. Each operation uses caller storage and allocates nothing.
+Read or write one XML 1.0 document, whole or in pieces. The writer gives UTF-8. Each operation uses caller storage and allocates nothing.
 The examples use `main` for sessions, namespaces, document type definitions (DTDs), and external entities.
 
 ```toml
@@ -8,7 +8,7 @@ The examples use `main` for sessions, namespaces, document type definitions (DTD
 rscodec = { git = "https://github.com/loadingalias/rscodec", branch = "main", features = ["xml"] }
 ```
 
-[Read](#read-a-document) · [Read in pieces](#read-a-document-in-pieces) · [External entities](#read-external-entities) · [Write](#write-a-document) · [Write namespaces](#write-namespaces) · [Limits](#set-the-limits) · [Errors](#errors) · [Platform support](support.md#xml-reader-and-writer)
+[Read](#read-a-document) · [Read in pieces](#read-a-document-in-pieces) · [External entities](#read-external-entities) · [Write](#write-a-document) · [Write namespaces](#write-namespaces) · [Write in pieces](#write-a-document-in-pieces) · [Limits](#set-the-limits) · [Errors](#errors) · [Platform support](support.md#xml-reader-and-writer)
 
 ## Migrate From 0.2.2
 
@@ -249,6 +249,7 @@ Initialize the scratch with `Slot::EMPTY`. Count the maximum simultaneous use.
 `xml::write(out, |doc| ...)` writes one compact document and returns its length. Call `doc.element(name, |element| ...)` for the root.
 In the closure, call `attribute` first, then `text`, `u64`, or `element` for each child. An element with no content closes as `<name/>`.
 `doc.declaration()` writes `<?xml version="1.0" encoding="UTF-8"?>` before the root.
+To write a document that is longer than your buffer, [write it in pieces](#write-a-document-in-pieces).
 
 ```rust
 use rscodec::xml;
@@ -304,10 +305,68 @@ The writer applies the [rules of the reader](#resolve-namespaces). It needs no s
 - Two attributes with one namespace URI and local name give `Duplicate`, also with different prefixes.
 - A declaration that breaks a rule gives `Binding`.
 
+## Write a Document in Pieces
+
+A `WriteSession` writes a document that is longer than its buffer. The pieces are the bytes of one `xml::write` call.
+
+```rust
+use rscodec::xml::WriteSession;
+use std::io::Write;
+
+fn main() -> Result<(), Box<dyn core::error::Error>> {
+    // A socket or a file takes the pieces in the same way.
+    let mut body = Vec::new();
+    let mut doc = WriteSession::new([0; 4096]);
+    doc.open("CompleteMultipartUpload")?;
+    doc.write(|upload| upload.attribute("xmlns", "http://s3.amazonaws.com/doc/2006-03-01/"))?;
+    for number in 1..=10_000 {
+        // Each part takes at most 90 bytes.
+        if doc.room() < 90 {
+            body.write_all(doc.take())?;
+        }
+        doc.write(|upload| {
+            upload.element("Part", |part| {
+                part.element("ETag", |etag| etag.text("\"a54357aff0632cce46d942af68356b38\""))?;
+                part.element("PartNumber", |n| n.u64(number))
+            })
+        })?;
+    }
+    doc.close()?;
+    body.write_all(doc.finish()?)?;
+    assert!(body.ends_with(b"<PartNumber>10000</PartNumber></Part></CompleteMultipartUpload>"));
+    Ok(())
+}
+```
+
+1. Call `WriteSession::new(buf)` with a `Vec`, a boxed slice, an array, or `&mut` of one.
+2. Call `doc.open(name)` for the root. `doc.write(|root| ...)` gives the cursor of `xml::write`. Write the attributes first.
+3. Write each child in one `write` call. When `doc.room()` is less than the longest child, send `doc.take()` before the call.
+4. Call `doc.close()`, then send `doc.finish()`. The document is complete only when `finish` succeeds. The session is then at the start of the next document.
+
+A refused call changes nothing in the document. After `Full`, send `doc.take()` and repeat the call. The call runs your closure again, so take the next item of an iterator before the call.
+If the output is empty, the buffer is too short: `doc.swap(&mut longer)` moves the session to a longer one.
+`swap` also gives the filled buffer to a send operation that must own it. It returns the length of the output in that buffer.
+
+To change a document while you read it, give each token to one call. `open` and `close` nest to any depth.
+
+| Token | Call |
+| --- | --- |
+| `Start(name)` | `doc.open(name.as_str())` |
+| `Attribute(name, value)` | `doc.write(\|e\| e.attribute(name.as_str(), value.decode(&mut buf)?))` |
+| `Text(text)`, `Cdata(text)` | `doc.write(\|e\| e.text(text.decode(&mut buf)?))` |
+| `End(_)` | `doc.close()` |
+
+In the callback of `xml::visit` or of a reader session, check `doc.room()` and send the output before the call. An error that the callback returns ends the read.
+
+- The buffer holds the output that you did not take. A start tag stays in the buffer until its element has content or ends.
+- For each open element, the buffer also holds the end tag and each `p="uri"` that the element declares, with a `usize` for each of them.
+- An escaped character takes at most 5 bytes in text and 6 in an attribute value. For an empty element, reserve the room of an end tag.
+- Some requests need the length or the hash of the body in a header. Write the document two times with one session: count or hash the pieces, then send them.
+
 ## Errors
 
 Use `error.kind()` and `error.offset()`. Reader offsets count original input bytes, including after conversion.
-Writer offsets count the output bytes before the refused name, character, or write.
+Writer offsets count the output bytes before the refused name, character, or write. In a session, they count from the start of the document.
 Invalid UTF-8 takes precedence over syntax at the same byte.
 
 | Kind | Cause or recovery |
@@ -325,8 +384,8 @@ Invalid UTF-8 takes precedence over syntax at the same byte.
 | `Buffer` | Check the [conversion and rewrite sizes](#read-other-encodings) and the [entity sizes](#bound-external-data) before retrying with a larger buffer. |
 | `Token` | Lend the [session](#read-a-document-in-pieces) a buffer of `offset()` bytes, then repeat the call. |
 | `Output` | For decoded text, `offset()` gives the required buffer length. |
-| `Type` | A child element interrupts leaf text, or the writer received content in the wrong place. |
-| `Full` | The writer needs more space for the next bytes and all open end tags. |
+| `Type` | A child element interrupts leaf text, or the writer received content in the wrong place. At offset zero, the written document has no complete root element. |
+| `Full` | The writer needs more space for the next bytes and all open end tags. A [session](#write-a-document-in-pieces) can continue. |
 
 ## Conformance
 
@@ -340,3 +399,4 @@ The session test reads all 3,078 XML files of the suite in pieces of 1, 63, 64, 
 Each split gives the tokens, the offsets, and the error of one call.
 The writer round-trips 1,823 documents with the same elements, attributes, namespaces, and text.
 Over 120,605 small documents, it refuses the namespaces that the reader refuses, with the same kind at the same name.
+A write session gives the same bytes and errors for these documents, with one call for each token.

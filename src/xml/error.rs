@@ -62,7 +62,8 @@ pub enum ErrorKind {
     /// content does not belong at its place, for example text outside the root or a second root.
     Type,
     /// The writer: the output has no room for the next bytes and the end tags of the open elements.
-    /// The offset is the written length before the failed write.
+    /// The offset is the written length before the failed write. A [`WriteSession`](super::WriteSession) can continue
+    /// after this refusal.
     Full,
 }
 

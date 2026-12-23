@@ -112,6 +112,7 @@ Base64 and hex benchmarks require a host that can run `with_dit`. Fetch the thre
 | `xml-session` | Read one document in pieces of 4 KiB, with the same work for each token. |
 | `xml-typed` | Read the fields of each object of one S3 or Azure list page into the same page type. |
 | `xml-write` | Write one document from its events. |
+| `xml-write-session` | Write one document from its events in pieces of at most 4 KiB. rscodec writes each child of the root in one call. quick-xml writes through a `BufWriter`. |
 
 Base64 and hex rows share 64-byte-aligned buffers. Base64 and hex output must match the reference bytes.
 Brotli timings align compressed inputs, output buffers, and the rscodec history and prefix table buffers to 64 bytes.

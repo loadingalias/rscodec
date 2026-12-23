@@ -1,14 +1,15 @@
-//! The session rows of C704: one document in pieces, as the buffers of a network body arrive. Each reader keeps its
-//! storage from one document to the next.
+//! The session rows of C704 and C705: one document in pieces, as the buffers of a network body arrive or go out. Each
+//! reader keeps its storage from one document to the next.
 
-use std::io::{self, BufRead, Read};
+use core::hint::black_box;
+use std::io::{self, BufRead, BufWriter, Read, Write};
 
 use criterion::Criterion;
-use rscodec::xml::{Session, Slot, Token};
+use rscodec::xml::{Session, Slot, Token, WriteSession};
 
 use super::{
-    CELLS, LIMITS, SLOTS, Sink, Visit, bytes, common::Group, pages::Failure, quick_xml_event, rscodec_token, utf8,
-    visit_row,
+    CELLS, Item, LIMITS, SLOTS, Sink, Visit, bodies, bytes, common::Group, events, pages::Failure, quick_xml_event,
+    rscodec_token, utf8, visit_row,
 };
 
 const PIECE_BYTES: usize = 4096;
@@ -83,5 +84,70 @@ pub(super) fn read(criterion: &mut Criterion) {
         if utf8(cell) {
             visit_row(&mut group, cell, "quick-xml", QuickXml(Vec::new()));
         }
+    }
+}
+
+/// The output of a writer that sends each buffer.
+struct Send<'a>(&'a mut dyn FnMut(&[u8]));
+
+impl Write for Send<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        (self.0)(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn write_row<S>(
+    group: &mut Group<'_>,
+    input: &str,
+    expected: &[Item],
+    codec: &str,
+    state: S,
+    write: impl Fn(&mut S, &mut dyn FnMut(&[u8])) -> bool,
+) {
+    group.row(
+        codec,
+        input,
+        state,
+        |state| {
+            write(state, &mut |piece| {
+                black_box(piece);
+            })
+        },
+        |written, state| {
+            let (mut text, mut piece_bytes_max) = (Vec::new(), 0);
+            let again = write(state, &mut |piece| {
+                piece_bytes_max = piece_bytes_max.max(piece.len());
+                text.extend_from_slice(piece);
+            });
+            assert!(
+                written && again && piece_bytes_max <= PIECE_BYTES && events(&text).as_deref() == Ok(expected),
+                "{codec} writes {input} in pieces that read back to its events"
+            );
+        },
+    );
+}
+
+pub(super) fn write(criterion: &mut Criterion) {
+    let mut group = Group::new(criterion, "xml-write-session");
+    for (input, doc) in [
+        ("complete-10000", bodies::complete(10_000)),
+        ("delete-1000", bodies::delete(1_000)),
+        ("blocks-50000", bodies::blocks(50_000)),
+    ] {
+        let items = events(doc.as_bytes()).expect("rscodec reads each document");
+        group.throughput(bytes(doc.len()));
+        let session = WriteSession::new(vec![0; PIECE_BYTES]);
+        write_row(&mut group, input, &items, "rscodec", session, |doc, send| {
+            bodies::rscodec_pieces(&items, doc, send).is_ok()
+        });
+        write_row(&mut group, input, &items, "quick-xml", (), |(), send| {
+            let mut out = BufWriter::with_capacity(PIECE_BYTES, Send(send));
+            bodies::quick_xml_into(&items, &mut out).is_ok() && out.flush().is_ok()
+        });
     }
 }

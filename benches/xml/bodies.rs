@@ -6,7 +6,7 @@ use std::io;
 
 use aws_smithy_xml::encode::{ElWriter, XmlWriter};
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
-use rscodec::xml;
+use rscodec::xml::{self, WriteSession};
 
 use super::{
     Item,
@@ -67,25 +67,68 @@ pub(crate) fn rscodec(items: &[Item], out: &mut [u8]) -> Result<usize, xml::Erro
     xml::write(out, |doc| rscodec_content(doc, &mut items.iter()))
 }
 
+/// Writes an element that starts with `name` and `attributes`, with the items to its end.
+#[inline(always)]
+fn rscodec_element(
+    parent: &mut xml::Writer<'_>,
+    name: &str,
+    attributes: &[(String, String)],
+    items: &mut slice::Iter<'_, Item>,
+) -> Result<(), xml::Error> {
+    parent.element(name, |element| {
+        for (name, value) in attributes {
+            element.attribute(name, value)?;
+        }
+        rscodec_content(element, items)
+    })
+}
+
 /// Writes the items to the end of the open element.
 fn rscodec_content(element: &mut xml::Writer<'_>, items: &mut slice::Iter<'_, Item>) -> Result<(), xml::Error> {
     loop {
         match items.next() {
-            Some(Item::Start(name, attributes)) => element.element(name, |element| {
-                for (name, value) in attributes {
-                    element.attribute(name, value)?;
-                }
-                rscodec_content(element, items)
-            })?,
+            Some(Item::Start(name, attributes)) => rscodec_element(element, name, attributes, items)?,
             Some(Item::Chars(text)) => element.text(text)?,
             _ => return Ok(()),
         }
     }
 }
 
+/// Writes each child of the root element in one call. The output goes to `send` when the buffer has less than 512 bytes
+/// of room. Each child of the three request bodies is shorter.
+pub(crate) fn rscodec_pieces(
+    items: &[Item],
+    doc: &mut WriteSession<Vec<u8>>,
+    send: &mut dyn FnMut(&[u8]),
+) -> Result<(), xml::Error> {
+    let mut items = items.iter();
+    if let Some(Item::Start(name, attributes)) = items.next() {
+        doc.open(name)?;
+        doc.write(|root| {
+            attributes
+                .iter()
+                .try_for_each(|(name, value)| root.attribute(name, value))
+        })?;
+    }
+    while let Some(Item::Start(name, attributes)) = items.next() {
+        if doc.room() < 512 {
+            send(doc.take());
+        }
+        doc.write(|root| rscodec_element(root, name, attributes, &mut items))?;
+    }
+    doc.close()?;
+    send(doc.finish()?);
+    Ok(())
+}
+
 pub(crate) fn quick_xml(items: &[Item], out: &mut Vec<u8>) -> io::Result<usize> {
     out.clear();
-    let mut writer = quick_xml::Writer::new(&mut *out);
+    quick_xml_into(items, &mut *out)?;
+    Ok(out.len())
+}
+
+pub(crate) fn quick_xml_into(items: &[Item], out: impl io::Write) -> io::Result<()> {
+    let mut writer = quick_xml::Writer::new(out);
     let mut items = items.iter().peekable();
     while let Some(item) = items.next() {
         writer.write_event(match item {
@@ -104,7 +147,7 @@ pub(crate) fn quick_xml(items: &[Item], out: &mut Vec<u8>) -> io::Result<usize> 
             Item::Comment(_) | Item::Instruction(..) => continue,
         })?;
     }
-    Ok(out.len())
+    Ok(())
 }
 
 /// Writes with the writer of aws-smithy-xml, as the code of the AWS SDK for Rust does. It writes into a `String`.
