@@ -46,11 +46,7 @@ impl<'a> Message<'a> {
         if self.at >= self.input.len() {
             return Ok(None);
         }
-        let (tag, at) = tag(self.input, self.at)?;
-        if tag & 7 == END {
-            return Err(Error::new(ErrorKind::Group, self.at));
-        }
-        (self.tag, self.at) = (tag, at);
+        (self.tag, self.at) = tag(self.input, self.at, STARTS)?;
         Ok(Some(Field { message: self }))
     }
 }
@@ -78,7 +74,7 @@ impl<'a> Field<'_, 'a> {
     #[inline(always)]
     pub fn string(self) -> Result<&'a str, Error> {
         self.take(LEN, |input, at| {
-            let (start, end) = span(input, at)?;
+            let (start, end) = span(input, at, None)?;
             match text(&input[start..end]) {
                 Ok(text) => Ok((text, end)),
                 Err(error) => Err(Error::new(ErrorKind::Utf8, start + error.valid_up_to())),
@@ -94,7 +90,8 @@ impl<'a> Field<'_, 'a> {
     #[inline(always)]
     pub fn bytes(self) -> Result<&'a [u8], Error> {
         self.take(LEN, |input, at| {
-            let (start, end) = span(input, at)?;
+            // These values are often long. A length from one word needs no call.
+            let (start, end) = span(input, at, short(input, at))?;
             Ok((&input[start..end], end))
         })
     }
@@ -111,7 +108,7 @@ impl<'a> Field<'_, 'a> {
             if depth == DEPTH_MAX {
                 return Err(Error::new(ErrorKind::Depth, at));
             }
-            let (start, end) = span(input, at)?;
+            let (start, end) = span(input, at, None)?;
             let message = Message {
                 input: &input[..end],
                 at: start,
@@ -140,7 +137,7 @@ impl<'a> Field<'_, 'a> {
     fn list(&self, wire: u32) -> Result<(usize, usize), Error> {
         let Message { input, at, tag, .. } = *self.message;
         match tag & 7 {
-            LEN => span(input, at),
+            LEN => span(input, at, None),
             kind if kind == wire => Ok((at, raw(input, at, wire)?.1)),
             _ => Err(Error::new(ErrorKind::Type, at)),
         }
@@ -164,7 +161,7 @@ impl<'a> Field<'_, 'a> {
                 [a @ ..0x80, rest @ ..] => (u64::from(*a), rest),
                 [a, b @ ..0x80, rest @ ..] => (u64::from(a & 0x7F) | u64::from(*b) << 7, rest),
                 _ => {
-                    let (value, count) = number::<10, 1>(rest);
+                    let (value, count) = long(rest).unwrap_or_else(|| groups::<10, 1>(rest, 0));
                     (value, &rest[count..])
                 }
             };
@@ -247,20 +244,33 @@ scalars!(fields);
 /// The bit of each byte of a word that a number sets when it has another byte.
 const MORE: u64 = 0x8080_8080_8080_8080;
 
-/// The tag at `at`, and the offset after it. Its wire type is at most 5.
+/// The wire types that start a field, one bit for each.
+pub(super) const STARTS: u32 = 1 << VARINT | 1 << FIXED64 | 1 << LEN | 1 << START | 1 << FIXED32;
+
+/// The tag at `at`, and the offset after it. Its wire type has its bit in `wires`.
 #[inline(always)]
-pub(super) fn tag(input: &[u8], at: usize) -> Result<(u32, usize), Error> {
+pub(super) fn tag(input: &[u8], at: usize, wires: u32) -> Result<(u32, usize), Error> {
     let (tag, end) = varint::<5, 0x0F>(input, at, ErrorKind::Tag)?;
-    if tag < 8 || tag & 7 > 5 {
-        return Err(Error::new(ErrorKind::Tag, at));
+    let tag = low(tag);
+    if tag < 8 || wires >> (tag & 7) & 1 == 0 {
+        let kind = if tag > 7 && tag & 7 == END {
+            ErrorKind::Group
+        } else {
+            ErrorKind::Tag
+        };
+        return Err(Error::new(kind, at));
     }
-    Ok((low(tag), end))
+    Ok((tag, end))
 }
 
-/// The offsets of the start and the end of the bytes whose length is at `at`.
+/// The offsets of the start and the end of the bytes whose length is at `at`. The caller can give that length from
+/// [`short`].
 #[inline(always)]
-fn span(input: &[u8], at: usize) -> Result<(usize, usize), Error> {
-    let (len, start) = length(input, at)?;
+fn span(input: &[u8], at: usize, known: Option<(u64, usize)>) -> Result<(usize, usize), Error> {
+    let (len, start) = match known {
+        Some((len, start)) => (low(len) as usize, start),
+        None => length(input, at)?,
+    };
     let end = start + len;
     if end > input.len() {
         return Err(Error::new(ErrorKind::End, at));
@@ -296,48 +306,60 @@ pub(super) fn raw(input: &[u8], at: usize, wire: u32) -> Result<(u64, usize), Er
 /// longer number gives `kind`.
 #[inline(always)]
 fn varint<const BYTES: usize, const LAST: u8>(input: &[u8], at: usize, kind: ErrorKind) -> Result<(u64, usize), Error> {
-    let rest = &input[at..];
-    match rest {
-        [byte @ ..0x80, ..] => Ok((u64::from(*byte), at + 1)),
-        _ => match groups::<BYTES, LAST>(rest) {
-            (_, 0) => Err(Error::new(if rest.len() < BYTES { ErrorKind::End } else { kind }, at)),
-            (value, count) => Ok((value, at + count)),
-        },
+    if let Some(byte @ ..0x80) = input.get(at) {
+        return Ok((u64::from(*byte), at + 1));
+    }
+    match groups::<BYTES, LAST>(input, at) {
+        (early, 0) => Err(Error::new(if early == 0 { kind } else { ErrorKind::End }, at)),
+        found => Ok(found),
     }
 }
 
-/// [`number`] out of line, for the longer numbers of single fields.
-#[inline(never)]
-fn groups<const BYTES: usize, const LAST: u8>(bytes: &[u8]) -> (u64, usize) {
-    number::<BYTES, LAST>(bytes)
-}
-
-/// The number of [`varint`] at the start of `bytes`, and the count of its bytes, or 0 for no number. The result fits two
-/// registers.
-#[inline(always)]
-fn number<const BYTES: usize, const LAST: u8>(bytes: &[u8]) -> (u64, usize) {
+/// The number of [`varint`], and the offset after it. An offset of 0 is no number: the value is then 1 if `input` ends too
+/// early. The result fits two registers.
+#[cold]
+fn groups<const BYTES: usize, const LAST: u8>(input: &[u8], at: usize) -> (u64, usize) {
+    if let Some(number) = short(input, at) {
+        return number;
+    }
+    let bytes = &input[at..];
     let mut value = 0;
     for (group, &byte) in bytes.iter().take(BYTES).enumerate() {
-        value |= u64::from(byte & 0x7F) << (7 * group);
+        value |= u64::from(byte) << (7 * group);
         if byte < 0x80 && (group < BYTES - 1 || byte <= LAST) {
-            return (value, group + 1);
+            return (value, at + group + 1);
         }
-        if BYTES > 8
-            && group == 1
-            && let Some((&word, rest)) = bytes.split_first_chunk()
-            && let word = u64::from_le_bytes(word)
-            && word & MORE == MORE
-        {
-            return match *rest {
-                [last @ ..0x80, ..] => (join(word) | u64::from(last) << 56, 9),
-                [next, last, ..] if last <= LAST => {
-                    (join(word) | u64::from(next & 0x7F) << 56 | u64::from(last) << 63, 10)
-                }
-                _ => (0, 0),
-            };
-        }
+        value ^= 0x80 << (7 * group);
     }
-    (0, 0)
+    (u64::from(bytes.len() < BYTES), 0)
+}
+
+/// The number at `at` from one word, and the offset after it. `None` is a number of more than four bytes, or an input that
+/// ends in the word.
+#[inline(always)]
+fn short(input: &[u8], at: usize) -> Option<(u64, usize)> {
+    let word = u32::from_le_bytes(*input[at..].first_chunk()?);
+    let ends = !word & 0x8080_8080;
+    if ends == 0 {
+        return None;
+    }
+    let number = join(u64::from(word & (ends - 1)));
+    Some((number, at + ends.trailing_zeros() as usize / 8 + 1))
+}
+
+/// The number at the start of `bytes`, and the count of its bytes, 9 or 10, or `None` for a shorter one.
+#[inline(always)]
+fn long(bytes: &[u8]) -> Option<(u64, usize)> {
+    let (word, rest) = bytes.split_first_chunk()?;
+    let word = u64::from_le_bytes(*word);
+    if word & MORE != MORE {
+        return None;
+    }
+    match *rest {
+        [last @ ..0x80, ..] => Some((join(word) | u64::from(last) << 56, 9)),
+        [next, last, ..] => Some((join(word) | u64::from(next & 0x7F) << 56 | u64::from(last) << 63, 10)),
+        _ => None,
+    }
 }
 
 /// Joins the groups of seven bits in the bytes of `word`.
@@ -412,10 +434,10 @@ fn text(bytes: &[u8]) -> Result<&str, Utf8Error> {
 #[cold]
 fn skip(input: &[u8], mut at: usize, field: u32, depth: u32) -> Result<usize, Error> {
     match field & 7 {
-        LEN => span(input, at).map(|(_, end)| end),
+        LEN => span(input, at, None).map(|(_, end)| end),
         START if depth == DEPTH_MAX => Err(Error::new(ErrorKind::Depth, at)),
         START => loop {
-            let (inner, value) = tag(input, at)?;
+            let (inner, value) = tag(input, at, STARTS | 1 << END)?;
             if inner & 7 == END {
                 let closes = inner >> 3 == field >> 3;
                 return if closes {

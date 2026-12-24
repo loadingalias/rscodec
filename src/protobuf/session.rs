@@ -1,6 +1,6 @@
 use super::{
     DEPTH_MAX, END, Error, ErrorKind, FIXED32, FIXED64, LEN, START, VARINT, convert, low,
-    read::{length, raw, tag},
+    read::{STARTS, length, raw, tag},
 };
 
 /// The bytes of the longest header: a tag of 5 bytes and a number of 10 bytes.
@@ -215,7 +215,7 @@ scalars!(parts);
 /// The header at the start of `bytes`: its tag, the offset after the tag, its number or length, and the offset after
 /// that.
 fn header(bytes: &[u8]) -> Result<(u32, usize, u64, usize), Error> {
-    let (tag, value) = tag(bytes, 0)?;
+    let (tag, value) = tag(bytes, 0, STARTS | 1 << END)?;
     let (number, end) = match tag & 7 {
         START | END => (0, value),
         LEN => length(bytes, value).map(|(len, end)| (len as u64, end))?,

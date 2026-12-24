@@ -150,7 +150,7 @@ The codec branches on the data. Do not use it for a secret whose timing an attac
 | `Utf8` | A string that is not UTF-8. The offset is that of its first wrong byte. |
 | `Depth` | The 101st nested message or group |
 | `Type` | The value has another wire type than the method. The field stays unread, so you can continue as for an unknown field. |
-| `Full` | The writer needs a longer buffer. The offset is the length that it wrote. |
+| `Full` | The writer needs a longer buffer. The offset is the length that it wrote, with its room for the lengths of the open messages. |
 
 After an error, the reader is as it was before the call. A session gives the same error again.
 

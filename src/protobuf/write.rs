@@ -1,13 +1,10 @@
-use core::{borrow::Borrow, cell::Cell};
+use core::{borrow::Borrow, cell::Cell, hint::cold_path};
 
 use super::{DEPTH_MAX, Error, ErrorKind, FIXED32, FIXED64, LEN, LENGTH_MAX, VARINT, convert, low};
 use crate::copy::copy;
 
 /// The highest field number.
 const NUMBER_MAX: u32 = (1 << 29) - 1;
-
-/// The bytes of the longest tag and number.
-const HEAD_MAX: usize = 15;
 
 /// The highest length that has a width of 1 to 5 bytes.
 const MOST: [usize; 5] = [(1 << 7) - 1, (1 << 14) - 1, (1 << 21) - 1, (1 << 28) - 1, LENGTH_MAX];
@@ -22,10 +19,13 @@ const MOST: [usize; 5] = [(1 << 7) - 1, (1 << 14) - 1, (1 << 21) - 1, (1 << 28) 
 pub fn write(out: &mut [u8], message: impl FnOnce(&mut Writer<'_>) -> Result<(), Error>) -> Result<usize, Error> {
     let open = Open {
         start: Cell::new(0),
+        width: Cell::new(0),
         limit: Cell::new(out.len()),
+        last: Cell::new(1),
         outer: None,
     };
     let mut writer = Writer {
+        limit: out.len(),
         out,
         len: 0,
         depth: 0,
@@ -60,8 +60,7 @@ pub fn write_head(
 ) -> Result<usize, Error> {
     write(out, |out| {
         message(out)?;
-        out.head(number, len, 0)?;
-        Ok(())
+        out.number(true, number, LEN, len as u64)
     })
 }
 
@@ -70,18 +69,24 @@ pub fn write_head(
 pub struct Writer<'w> {
     out: &'w mut [u8],
     len: usize,
+    /// The limit of `open`. A field checks it with no load through the reference.
+    limit: usize,
     depth: u32,
     open: &'w Open<'w>,
 }
 
-/// The length of a field whose content is not complete. It has the width for the content so far. Each writer borrows
-/// the lengths around it, so they need no table. The outermost message has no length field.
+/// The length of a field whose content is not complete. Each writer borrows the lengths around it, so they need no table.
+/// The outermost message has no length field.
 #[derive(Debug)]
 struct Open<'w> {
     /// The offset of the content.
     start: Cell<usize>,
+    /// The bytes of the length, which are before the content. They can be more than the present content needs.
+    width: Cell<usize>,
     /// The end of the content that this length and those around it can count with their widths, or of the output.
     limit: Cell<usize>,
+    /// The bytes of the length of the last nested message. The next one is often similar.
+    last: Cell<usize>,
     outer: Option<&'w Self>,
 }
 
@@ -101,71 +106,117 @@ impl Writer<'_> {
         if self.depth >= DEPTH_MAX {
             return Err(Error::new(ErrorKind::Depth, self.len));
         }
-        let before = self.len;
-        self.number(number, LEN, 0)?;
+        self.number(true, number, LEN, 0)?;
+        let begin = self.len;
         let open = Open {
-            start: Cell::new(self.len),
-            limit: Cell::new(self.open.limit.get().min(self.len + MOST[0])),
+            start: Cell::new(begin),
+            width: Cell::new(1),
+            limit: Cell::new(self.limit.min(begin.wrapping_add(MOST[0]))),
+            last: Cell::new(1),
             outer: Some(self.open),
         };
+        let last = self.open.last.get();
+        if last > 1 && last <= self.limit.wrapping_sub(begin) {
+            cold_path();
+            // Room for the length before the content saves a move of the content.
+            open.place(begin + last - 1, last, self.limit);
+        }
         let mut inner = Writer {
             out: self.out,
-            len: self.len,
+            len: open.start.get(),
+            limit: open.limit.get(),
             depth: self.depth + 1,
             open: &open,
         };
         let result = message(&mut inner);
-        let (start, end) = (open.start.get(), inner.len);
-        let head = start - width((end - start) as u64);
-        if result.is_ok() {
-            varint(self.out, head, (end - start) as u64);
-            self.len = end;
+        let (start, used, mut end) = (open.start.get(), open.width.get(), inner.len);
+        let len = end.wrapping_sub(start) as u64;
+        if result.is_err() {
+            // The field goes, from its tag. The lengths around it can stay too wide until their own end.
+            end = start - used - width(u64::from(number << 3));
+        } else if used == 1 {
+            fill(&mut self.out[start - 1..start], VARINT, len);
+        } else if used == 2 && len >= 0x80 {
+            fill(&mut self.out[start - 2..start], VARINT, len);
+            self.open.last.set(2);
         } else {
-            // The lengths around this field can have a width for a value that is now gone.
-            let keep = head - width(u64::from(number << 3));
-            self.open.fit(self.out, end, keep, keep)?;
-            self.len = before;
+            end = open.close(self.out, end)?;
+            self.open.last.set(open.width.get());
         }
+        self.len = end;
+        self.limit = self.open.limit.get();
         result
     }
 
-    /// Appends a field with the bytes `value`.
+    /// Appends a field with the bytes `value`, if it is `set`.
     #[inline(always)]
-    fn field(&mut self, number: u32, value: &[u8]) -> Result<(), Error> {
-        copy(self.head(number, value.len(), value.len())?, value);
-        Ok(())
-    }
-
-    /// Appends the tag and the length `len` of a field, and `room` bytes, which the caller then writes.
-    #[inline(always)]
-    fn head(&mut self, number: u32, len: usize, room: usize) -> Result<&mut [u8], Error> {
-        if len > LENGTH_MAX {
-            return Err(Error::new(ErrorKind::Length, self.len));
+    fn field(&mut self, set: bool, number: u32, value: &[u8]) -> Result<(), Error> {
+        let len = value.len();
+        // A constant width needs no count and no loop.
+        match len {
+            ..0x80 => self.put::<1>(set, number, LEN, len as u64, len, value),
+            0x80..0x4000 => self.put::<2>(set, number, LEN, len as u64, len, value),
+            _ => {
+                self.len = long(Writer { out: self.out, ..*self }, number, value)?;
+                self.limit = self.open.limit.get();
+                Ok(())
+            }
         }
-        self.put(tag(number, LEN, self.len)?, len as u64, room)
     }
 
-    /// Appends a field with the raw number `raw`.
+    /// Appends a field with the raw number `raw`, if it is `set`.
     #[inline(always)]
-    fn number(&mut self, number: u32, wire: u32, raw: u64) -> Result<(), Error> {
-        self.put(tag(number, wire, self.len)?, raw, 0)?;
+    fn number(&mut self, set: bool, number: u32, wire: u32, raw: u64) -> Result<(), Error> {
+        self.put::<0>(set, number, wire, raw, 0, &[])
+    }
+
+    /// Appends a tag, the number or the length `raw`, and `room` bytes that start with `value`, if the field is `set`. `SIZE`
+    /// is the width of `raw`, or 0 to calculate it. The load and the store of the length are there for each field, so LLVM
+    /// holds it in a register from field to field.
+    #[inline(always)]
+    fn put<const SIZE: usize>(
+        &mut self,
+        set: bool,
+        number: u32,
+        wire: u32,
+        raw: u64,
+        room: usize,
+        value: &[u8],
+    ) -> Result<(), Error> {
+        let mut end = self.len;
+        if set {
+            if wire == LEN && raw > LENGTH_MAX as u64 {
+                return Err(Error::new(ErrorKind::Length, end));
+            }
+            let tag = u64::from(tag(number, wire, end)?);
+            let first = width(tag);
+            let head = first + if SIZE == 0 { size(wire, raw) } else { SIZE };
+            let count = head + room;
+            if count > self.limit.wrapping_sub(end) {
+                cold_path();
+                end = self.open.fit(self.out, end, end.saturating_add(count))?;
+                self.limit = self.open.limit.get();
+            }
+            let start = end;
+            end = start.wrapping_add(count);
+            let (head, room) = self.out[start..end].split_at_mut(head);
+            let (first, second) = head.split_at_mut(first);
+            fill(first, VARINT, tag);
+            fill(second, wire, raw);
+            copy(room, value);
+        }
+        self.len = end;
         Ok(())
     }
+}
 
-    /// Appends a tag, the number or the length `raw`, and `len` bytes, which the caller then writes.
-    #[inline(always)]
-    fn put(&mut self, tag: u32, raw: u64, len: usize) -> Result<&mut [u8], Error> {
-        let start = if let Some(room) = self.out.get_mut(self.len..self.open.limit.get())
-            && let Some(count) = encode(room, tag, raw)
-            && len <= room.len() - count
-        {
-            self.len + count
-        } else {
-            self.open.append(self.out, self.len, tag, raw, len)?
-        };
-        self.len = start + len;
-        Ok(&mut self.out[start..self.len])
-    }
+/// Appends a field with the bytes `value`, whose length has more than two bytes, and returns the offset after it. The copy
+/// of the value takes much longer than the call, so all fields share this code.
+#[cold]
+#[inline(never)]
+fn long(mut writer: Writer<'_>, number: u32, value: &[u8]) -> Result<usize, Error> {
+    writer.put::<0>(true, number, LEN, value.len() as u64, value.len(), value)?;
+    Ok(writer.len)
 }
 
 /// The tag of a field, or the refusal of its number at the offset `at`.
@@ -178,42 +229,52 @@ fn tag(number: u32, wire: u32, at: usize) -> Result<u32, Error> {
 }
 
 impl Open<'_> {
-    /// Appends as [`Writer::put`] where the output ends or a length needs another byte. Gives the offset of the `len` bytes.
+    /// Writes the length of the content up to `end`, and returns the offset after the content. The content moves if its
+    /// length needs fewer bytes than it has.
+    #[cold]
     #[inline(never)]
-    fn append(&self, out: &mut [u8], end: usize, tag: u32, raw: u64, len: usize) -> Result<usize, Error> {
-        let count = encode(&mut [0; HEAD_MAX], tag, raw).unwrap_or_default();
-        let end = self.fit(out, end, end, end.saturating_add(count + len))?;
-        encode(&mut out[end..], tag, raw);
-        Ok(end + count)
+    fn close(&self, out: &mut [u8], end: usize) -> Result<usize, Error> {
+        let len = end.wrapping_sub(self.start.get()) as u64;
+        let end = self.fit(out, end, end)?;
+        let start = self.start.get();
+        fill(&mut out[start - self.width.get()..start], VARINT, len);
+        Ok(end)
     }
 
-    /// Gives each length the width for content up to `end`, and moves the content, which is complete up to `keep`. The
-    /// lengths have the widths for content up to `was`. Gives the new `keep`.
-    fn fit(&self, out: &mut [u8], was: usize, keep: usize, end: usize) -> Result<usize, Error> {
-        if keep == was && end <= self.limit.get() {
-            return Ok(keep);
-        }
+    /// Puts the content at `start`, after a length of `width` bytes. The lengths around it can count content up to `limit`.
+    #[inline(always)]
+    fn place(&self, start: usize, width: usize, limit: usize) {
+        self.start.set(start);
+        self.width.set(width);
+        self.limit.set(limit.min(start.wrapping_add(MOST[width - 1])));
+    }
+
+    /// Gives this length, and those around it that need it, the width for content up to `end`. Moves the content, which is
+    /// complete up to `kept`, and returns the new `kept`.
+    #[inline(never)]
+    fn fit(&self, out: &mut [u8], kept: usize, end: usize) -> Result<usize, Error> {
         let Some(outer) = self.outer else {
-            return if keep == was {
-                Err(Error::new(ErrorKind::Full, was))
-            } else {
-                Ok(keep)
-            };
+            return Err(Error::new(ErrorKind::Full, kept));
         };
-        let start = self.start.get();
-        if end - start > LENGTH_MAX {
-            return Err(Error::new(ErrorKind::Length, was));
+        let (start, used) = (self.start.get(), self.width.get());
+        let len = end.wrapping_sub(start);
+        if len > LENGTH_MAX {
+            return Err(Error::new(ErrorKind::Length, kept));
         }
-        let (old, new) = (width((was - start) as u64), width((end - start) as u64));
-        let kept = outer.fit(out, was, keep, end + new - old)?;
-        let from = start + kept - keep;
-        let to = from + new - old;
+        let new = width(len as u64);
+        let end = end.saturating_add(new).wrapping_sub(used);
+        let moved = if end <= outer.limit.get() {
+            kept
+        } else {
+            outer.fit(out, kept, end)?
+        };
+        let from = start.wrapping_add(moved).wrapping_sub(kept);
+        let to = from.wrapping_add(new).wrapping_sub(used);
+        self.place(to, new, outer.limit.get());
         if to != from {
-            out.copy_within(from..kept, to);
+            out.copy_within(from..moved, to);
         }
-        self.start.set(to);
-        self.limit.set(outer.limit.get().min(to + MOST[new - 1]));
-        Ok(kept + new - old)
+        Ok(moved.wrapping_add(new).wrapping_sub(used))
     }
 }
 
@@ -228,7 +289,7 @@ macro_rules! byte_fields {
                 /// A refusal of the writer.
                 #[inline(always)]
                 pub fn $name(&mut self, number: u32, value: &$type) -> Result<(), Error> {
-                    if value.is_empty() { Ok(()) } else { self.field(number, value.as_ref()) }
+                    self.field(!value.is_empty(), number, value.as_ref())
                 }
 
                 #[doc = concat!("Writes an `optional ", stringify!($name), "` field or a member of a `oneof`, also when it is empty.")]
@@ -238,7 +299,8 @@ macro_rules! byte_fields {
                 /// A refusal of the writer.
                 #[inline(always)]
                 pub fn $optional(&mut self, number: u32, value: Option<&$type>) -> Result<(), Error> {
-                    value.map_or(Ok(()), |value| self.field(number, value.as_ref()))
+                    let Some(value) = value else { return Ok(()) };
+                    self.field(true, number, value.as_ref())
                 }
 
                 #[doc = concat!("Writes each value of a `repeated ", stringify!($name), "` field, also an empty one.")]
@@ -252,7 +314,10 @@ macro_rules! byte_fields {
                     number: u32,
                     values: impl IntoIterator<Item: AsRef<$type>>,
                 ) -> Result<(), Error> {
-                    values.into_iter().try_for_each(|value| self.field(number, value.as_ref().as_ref()))
+                    for value in values {
+                        self.field(true, number, value.as_ref().as_ref())?;
+                    }
+                    Ok(())
                 }
             )*
         }
@@ -274,10 +339,8 @@ macro_rules! numbers {
                 /// A refusal of the writer.
                 #[inline(always)]
                 pub fn $name(&mut self, number: u32, value: $type) -> Result<(), Error> {
-                    match convert(value, $into) {
-                        0 => Ok(()),
-                        raw => self.number(number, $wire, raw),
-                    }
+                    let raw = convert(value, $into);
+                    self.number(raw != 0, number, $wire, raw)
                 }
 
                 #[doc = concat!("Writes an `optional ", stringify!($name), "` field or a member of a `oneof`, also with the default value.")]
@@ -287,7 +350,8 @@ macro_rules! numbers {
                 /// A refusal of the writer.
                 #[inline(always)]
                 pub fn $optional(&mut self, number: u32, value: Option<$type>) -> Result<(), Error> {
-                    value.map_or(Ok(()), |value| self.number(number, $wire, convert(value, $into)))
+                    let Some(value) = value else { return Ok(()) };
+                    self.number(true, number, $wire, convert(value, $into))
                 }
 
                 #[doc = concat!("Writes a `repeated ", stringify!($name), "` field in the packed form. No values write nothing.")]
@@ -314,48 +378,61 @@ impl Writer<'_> {
     /// Appends a packed field: its length from one pass over the values, and then the values.
     #[inline(always)]
     fn packed(&mut self, number: u32, wire: u32, values: impl Iterator<Item = u64> + Clone) -> Result<(), Error> {
-        let fixed = fixed(wire);
         // The values can take more bytes than a 32-bit `usize` counts.
-        let size = |raw| if fixed == 0 { width(raw) } else { fixed } as u64;
-        let len = values.clone().fold(0, |len, raw| len + size(raw));
+        let len = values.clone().fold(0, |len, raw| len + size(wire, raw) as u64);
         if len == 0 {
             return Ok(());
         }
         let len = usize::try_from(len).unwrap_or(usize::MAX);
-        let room = self.head(number, len, len)?;
-        if fixed == 0 {
+        self.put::<0>(true, number, LEN, len as u64, len, &[])?;
+        let room = &mut self.out[self.len - len..self.len];
+        if wire == VARINT {
             let mut at = 0;
             for raw in values {
                 at = varint(room, at, raw).unwrap_or(at);
             }
         } else {
-            for (to, raw) in room.chunks_exact_mut(fixed).zip(values) {
-                to.copy_from_slice(&raw.to_le_bytes()[..fixed]);
+            let size = size(wire, 0);
+            for (to, raw) in room.chunks_exact_mut(size).zip(values) {
+                to.copy_from_slice(&raw.to_le_bytes()[..size]);
             }
         }
         Ok(())
     }
 }
 
-/// Writes a tag and a number to the start of `room`, and returns the count of their bytes, or `None` for no room.
+/// The bytes of `raw` with the wire type `wire`.
 #[inline(always)]
-fn encode(room: &mut [u8], tag: u32, raw: u64) -> Option<usize> {
-    let at = varint(room, 0, u64::from(tag))?;
-    let fixed = fixed(tag & 7);
-    if fixed == 0 {
-        return varint(room, at, raw);
-    }
-    room.get_mut(at..at + fixed)?
-        .copy_from_slice(&raw.to_le_bytes()[..fixed]);
-    Some(at + fixed)
-}
-
-/// The bytes of a number with the wire type `wire`, or 0 for a varint.
-const fn fixed(wire: u32) -> usize {
+const fn size(wire: u32, raw: u64) -> usize {
     match wire {
         FIXED32 => 4,
         FIXED64 => 8,
-        _ => 0,
+        _ => width(raw),
+    }
+}
+
+/// Fills `room`, whose length is the [`size`] of `raw`.
+#[inline(always)]
+fn fill(mut room: &mut [u8], wire: u32, mut raw: u64) {
+    if wire == FIXED32 || wire == FIXED64 {
+        let len = room.len();
+        return room.copy_from_slice(&raw.to_le_bytes()[..len]);
+    }
+    if room.len() > 8
+        && let Some((word, rest)) = room.split_first_chunk_mut()
+    {
+        *word = (spread(raw) | 0x8080_8080_8080_8080).to_le_bytes();
+        (room, raw) = (rest, raw >> 56);
+    }
+    if let [last] = room {
+        *last = low(raw).to_le_bytes()[0];
+    } else if let [first, rest @ .., last] = room {
+        *first = low(raw).to_le_bytes()[0] | 0x80;
+        for byte in rest {
+            raw >>= 7;
+            *byte = low(raw).to_le_bytes()[0] | 0x80;
+        }
+        *last = low(raw >> 7).to_le_bytes()[0];
     }
 }
 
@@ -385,6 +462,7 @@ const fn spread(raw: u64) -> u64 {
 }
 
 /// The bytes of `raw` as a varint.
+#[inline(always)]
 const fn width(raw: u64) -> usize {
-    (raw | 1).bit_width().div_ceil(7) as usize
+    ((raw | 1).ilog2() * 9 + 73) as usize / 64
 }

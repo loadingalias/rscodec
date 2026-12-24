@@ -3,16 +3,19 @@
 #[inline(always)]
 pub(crate) fn copy(dest: &mut [u8], src: &[u8]) {
     match src.len() {
+        // The nested `match` makes at most four comparisons for each length.
+        len @ ..16 => match len {
+            8.. => copy_ends::<8>(dest, src),
+            4.. => copy_ends::<4>(dest, src),
+            0 => {}
+            _ => {
+                for at in [0, len / 2, len - 1] {
+                    dest[at] = src[at];
+                }
+            }
+        },
         16..=32 => copy_ends::<16>(dest, src),
         33..=64 => copy_ends::<32>(dest, src),
-        8..16 => copy_ends::<8>(dest, src),
-        4..8 => copy_ends::<4>(dest, src),
-        len @ 1..4 => {
-            for at in [0, len / 2, len - 1] {
-                dest[at] = src[at];
-            }
-        }
-        0 => {}
         _ => dest.copy_from_slice(src),
     }
 }

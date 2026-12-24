@@ -861,6 +861,7 @@ fn invalid() -> Vec<(&'static str, Vec<u8>, ErrorKind, usize)> {
             ErrorKind::Length,
             1,
         ),
+        ("the end of a group with the number 0", end(0), ErrorKind::Tag, 0),
         ("UnmatchedEndGroup", end(201), ErrorKind::Group, 0),
         ("UnmatchedEndGroupNested", group(201, &end(202)), ErrorKind::Group, 2),
         (
@@ -1072,6 +1073,11 @@ fn a_message_or_a_group_at_depth_101_is_refused() {
         }
         Ok(())
     }
+    fn nest(out: &mut Writer<'_>, refused: &mut Option<(ErrorKind, usize)>) -> Result<(), Error> {
+        let result = out.message(1, |out| nest(out, refused));
+        *refused = refused.or(refusal(result));
+        Ok(())
+    }
     let groups = |depth| (0..depth).fold(Vec::new(), |inner, _| group(1, &inner));
     let messages = |depth, inner: Vec<u8>| (0..depth).fold(inner, |inner, _| len(1, &inner));
     for messages in [messages(100, Vec::new()), groups(100), messages(60, groups(40))] {
@@ -1093,6 +1099,9 @@ fn a_message_or_a_group_at_depth_101_is_refused() {
     );
     check_splits(&groups(100));
     check_splits(&groups(101));
+    let (mut refused, expected) = (None, messages(100, Vec::new()));
+    assert_eq!(written(|out| nest(out, &mut refused)), expected);
+    assert_eq!(refused, Some((ErrorKind::Depth, expected.len())));
 }
 
 fn random(state: &mut u64) -> usize {

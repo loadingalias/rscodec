@@ -121,10 +121,11 @@ impl Run<'_> {
             } else {
                 None
             };
-            let expected = refusal.map_or(Ok(()), |kind| Err((kind, total(content.len()))));
-            assert_eq!(written.map_err(|error| (error.kind(), error.offset())), expected);
-            if refusal.is_none() {
-                content.append(&mut field);
+            assert_eq!(written.err().map(|error| error.kind()), refusal);
+            match written {
+                Ok(()) => content.append(&mut field),
+                // The lengths of the open messages can have more bytes than these messages need yet.
+                Err(error) => assert!((total(content.len())..=self.room).contains(&error.offset())),
             }
         }
         Ok(())

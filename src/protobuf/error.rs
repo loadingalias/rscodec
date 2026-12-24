@@ -52,7 +52,7 @@ impl Error {
     }
 
     /// The byte offset in the outermost message. For a value, the offset after its tag. For the writer, the written
-    /// length at the refusal.
+    /// length at the refusal, with its room for the lengths of the open messages.
     #[must_use]
     pub const fn offset(&self) -> usize {
         self.offset
