@@ -17,6 +17,16 @@ const CALLS_MAX: usize = 1 << 20;
 /// Each level of the encoder.
 const LEVELS: [Level; 3] = [Level::L1, Level::L6, Level::L9];
 
+/// Constructs an encoder in its box. It takes about 650 KiB, and the stack of a WASI program holds 1 MiB.
+macro_rules! boxed_encoder {
+    ($format:ident, $level:expr) => {
+        cfg_select! {
+            feature = "std" => $format::Encoder::in_box(Box::new_uninit(), $level),
+            _ => Box::new($format::Encoder::new($level)),
+        }
+    };
+}
+
 const ONE: NonZero<u32> = NonZero::<u32>::MIN;
 const TWO: NonZero<u32> = NonZero::new(2).expect("2 is not 0");
 
@@ -376,11 +386,11 @@ fn each_split_of_the_input_and_the_output_gives_the_bytes_of_one_call() {
     // Outputs of 1 to 11 bytes split the header and the trailer of each format.
     let input = words(3000, 1);
     for level in LEVELS {
-        let mut gzip = Box::new(gzip::Encoder::new(level));
+        let mut gzip = boxed_encoder!(gzip, level);
         let mut once = vec![0; gzip::Encoder::bound(input.len())];
         let done = gzip.encode(&input, &mut once, Flush::Finish);
         once.truncate(done.written);
-        let mut zlib = Box::new(zlib::Encoder::new(level));
+        let mut zlib = boxed_encoder!(zlib, level);
         let mut zlib_once = vec![0; zlib::Encoder::bound(input.len())];
         let done = zlib.encode(&input, &mut zlib_once, Flush::Finish);
         zlib_once.truncate(done.written);
@@ -553,8 +563,8 @@ mod independent {
     fn rivals_decode_each_stream_of_the_encoders_to_its_input_and_the_headers_are_those_of_libdeflate() {
         let mut inputs = inputs();
         inputs.push(random(1 << 20, 18));
-        let mut gzip = Box::new(gzip::Encoder::new(Level::L1));
-        let mut zlib = Box::new(zlib::Encoder::new(Level::L1));
+        let mut gzip = boxed_encoder!(gzip, Level::L1);
+        let mut zlib = boxed_encoder!(zlib, Level::L1);
         for input in inputs {
             for level in LEVELS {
                 let label = format!("{level:?}, {} bytes", input.len());
