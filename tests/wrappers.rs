@@ -256,6 +256,36 @@ fn each_malformed_gzip_stream_gives_its_kind_at_its_offset() {
     assert_eq!(gzip_refusal(&[&GZIP[..], &FIELDS].concat(), ONE), (Members, 37));
 }
 
+/// The caller owns the bytes after the member, as with the `GzDecoder` of flate2: the decoder neither reads nor
+/// refuses them, wherever the input splits.
+#[test]
+fn a_decoder_of_one_member_leaves_the_bytes_after_it_to_the_caller() {
+    for suffix in [&GZIP[..], &[0; 4], b"no member", &[]] {
+        let stream = [&GZIP[..], suffix].concat();
+        for piece in 1..=stream.len() {
+            let mut decoder = gzip::Decoder::one_member();
+            let (mut out, mut read, mut written) = ([0; 64], 0, 0);
+            for input in stream.chunks(piece) {
+                let progress = decoder.decode(input, &mut out[written..]).expect("the member is valid");
+                read += progress.read;
+                written += progress.written;
+                let status = if read == GZIP.len() {
+                    Status::Done
+                } else {
+                    Status::Input
+                };
+                assert_eq!(progress.status, status, "{read} bytes read in pieces of {piece}");
+            }
+            assert_eq!((read, &out[..written]), (GZIP.len(), TEXT), "pieces of {piece}");
+        }
+    }
+    let mut decoder = gzip::Decoder::one_member();
+    let error = decoder
+        .decode(&with(&GZIP, 33, GZIP[33] + 1), &mut [0; 64])
+        .map_err(gzip::Error::kind);
+    assert_eq!(error, Err(gzip::ErrorKind::Length));
+}
+
 /// The refusal of a zlib `stream`.
 fn zlib_refusal(stream: &[u8]) -> (zlib::ErrorKind, u64) {
     let mut decoder = zlib::Decoder::new();

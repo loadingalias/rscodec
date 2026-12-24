@@ -219,7 +219,8 @@ pub struct Decoder {
     trailer: Frame,
     /// The members that ended.
     members: u32,
-    members_max: NonZero<u32>,
+    /// The limit of members, or `None` to stop at the end of the first.
+    members_max: Option<NonZero<u32>>,
     /// The bytes read since the start of the stream.
     offset: u64,
     /// The offset of the start of the part.
@@ -252,11 +253,22 @@ impl Decoder {
             flags: 0,
             trailer: Frame::new([]),
             members: 0,
-            members_max,
+            members_max: Some(members_max),
             offset: 0,
             from: 0,
             failed: None,
         }
+    }
+
+    /// A decoder that stops at the end of the first member and leaves the bytes after it to the caller.
+    ///
+    /// [`Status::Done`] then means that the member ended. [`Progress::read`] counts to its last byte, and a later
+    /// call reads and writes nothing until [`reset`](Self::reset).
+    #[must_use]
+    pub fn one_member() -> Self {
+        let mut decoder = Self::new(NonZero::<u32>::MIN);
+        decoder.members_max = None;
+        decoder
     }
 
     /// Returns to the start of a stream, with the same limit of members.
@@ -326,8 +338,9 @@ impl Decoder {
         let start = at.unwrap_or(0);
         let (mut rest, mut pos) = (input, start);
         let status = loop {
+            let stopped = self.members > 0 && self.members_max.is_none();
             // The DEFLATE stream can end with no more input, from the bits that it holds.
-            if rest.is_empty() && self.part != Part::Body {
+            if (rest.is_empty() || stopped) && self.part != Part::Body {
                 break if self.part == Part::Fixed(0) && self.members > 0 {
                     Status::Done
                 } else {
@@ -431,7 +444,7 @@ impl Decoder {
         let (kind, offset) = match i {
             0 | 1 if byte != ID[i] && later => (ErrorKind::TrailingData, self.from),
             0 | 1 if byte != ID[i] => (ErrorKind::Header, self.offset),
-            1 if self.members == self.members_max.get() => (ErrorKind::Members, self.from),
+            1 if self.members_max.is_some_and(|max| self.members == max.get()) => (ErrorKind::Members, self.from),
             2 if byte != DEFLATE => (ErrorKind::Header, self.offset),
             3 if byte & RESERVED != 0 => (ErrorKind::Header, self.offset),
             _ => return Ok(()),

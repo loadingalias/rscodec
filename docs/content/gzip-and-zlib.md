@@ -70,6 +70,7 @@ Give each piece of the body to `decode`, and keep the status of the last call. T
 | `Done` | The call read all of its input, and the input ended at the end of a gzip member or zlib stream. | If the body continues, give the next piece. It must start another gzip member. |
 
 A call reads on through each gzip member that ends in its input. So `Done` never leaves bytes after a member to you: the decoder reads them as the start of the next member, or refuses them.
+To keep them, use a [decoder of one member](#gzip-members).
 A zlib stream ends at its trailer, and the decoder refuses each later byte with `ErrorKind::TrailingData`.
 
 The decoded bytes of a member are provisional until its trailer passes. If you must not act on data that is not verified, keep the output until the last call gives `Done`.
@@ -85,6 +86,9 @@ cargo run --locked --example gzip_body --features gzip
 
 A gzip body is a series of members. `gzip::Decoder::new` takes the most members that a body can hold, as a `NonZero<u32>`. The body of one encoder usually holds one member, so `NonZero::<u32>::MIN` admits it.
 Each member passes its own CRC-32 and length checks, and its header CRC when FHCRC is set. One decoder decodes each member in turn, and `reset` keeps the limit.
+
+`gzip::Decoder::one_member` stops at the end of the first member. `Done` then leaves each later byte to you, and `Progress::read` tells where they start.
+Use it for a gzip member inside another format, or where `flate2::read::GzDecoder` read only the first member. `Decoder::new` replaces `MultiGzDecoder`.
 
 The decoder reads the optional header fields FEXTRA, FNAME, and FCOMMENT, and keeps none of their bytes. Their bytes count as input, so your limit of compressed bytes also bounds them.
 
