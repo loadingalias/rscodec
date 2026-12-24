@@ -236,4 +236,6 @@ These campaigns ran with AddressSanitizer on Linux. No input failed, ran out of 
 | `zstd_frames` | `8f2aa0c` | 82,695 | 212,826 | The split of the sequence kernel in two halves |
 | `xz_decode` | `96a5749` | 2,353,497 | 2,488,397 | Edits of the assembly loops |
 | `xml_read` | `77b0f55` | 1,904,408 | 4,292,508 | None |
-| `xml_write` | `77b0f55` | 470,416 | 897,485 | None |
+| `xml_write` | `77b0f55` | 470,416 | 897,485 | The copy of short values |
+| `protobuf_read` | `c927357` | 1,863,511 | 3,848,167 | None |
+| `protobuf_write` | `c927357` | 1,770,769 | 3,291,571 | None |

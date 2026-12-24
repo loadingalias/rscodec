@@ -27,6 +27,8 @@ A negative gap means that rscodec took less time. No cell is more than 5% behind
 | [XML read in pieces](results/xml-read-77b0f55.csv) | `77b0f55` | 84 / 0 / 0 | −37% | −15.07%: page of one Azure blob, shipped Xeon |
 | [XML write](results/xml-write-77b0f55.csv) | `77b0f55` | 60 / 0 / 0 | −41% | −12.33%: WebDAV listing of 1,000 files, shipped Graviton4 |
 | [XML write in pieces](results/xml-write-77b0f55.csv) | `77b0f55` | 12 / 0 / 0 | −77% | −48.08%: S3 request that deletes 1,000 objects, native Graviton4 |
+| [Protocol Buffers read](results/protobuf-c927357.csv) | `c927357` | 68 / 0 / 0 | −39% | −4.33%: `analytics-event`, shipped Xeon |
+| [Protocol Buffers write](results/protobuf-c927357.csv) | `c927357` | 59 / 5 / 4 | −34% | +4.04%: `media-frame`, shipped Xeon |
 
 The source is the rscodec commit that ran. macOS ran on virtual Apple M1 runners, where the times of rscodec and its rivals overlapped in most cells.
 Commit `030407b` holds the [raw medians and heap counts](https://github.com/loadingalias/rscodec/tree/030407b/benches/results) and the [earlier comparisons and experiments](https://github.com/loadingalias/rscodec/blob/030407b/benches/README.md).
@@ -48,6 +50,7 @@ Commit `030407b` holds the [raw medians and heap counts](https://github.com/load
 | Zstandard decode | On Graviton4: 64 KiB `citm_catalog`, and `canada` at 512 B and 4 KiB | +0.4% to +4.0% | zefiro |
 | Zstandard decode | 4 KiB `nci` at level 3 on native Xeon | +0.6% | structured-zstd |
 | Zstandard decode, 2 threads | On shipped Graviton4: 1 MiB `reymont` and `webster` at level 9, 8 MiB `nci` at level 1 | +1.8% to +4.5% | zefiro |
+| Protocol Buffers write | `media-frame` on native Xeon | +3.8% | buffa |
 
 The table leaves out the repeated Brotli streams, and the cells at most 1% behind that ran at one stack address. The score files name each one.
 
@@ -57,9 +60,9 @@ The table leaves out the repeated Brotli streams, and the cells at most 1% behin
 - Eight processes run in turn on one CPU, with address randomization off. Each one times the rows at another stack address, 512 bytes from the last.
 - The gap compares the means of the eight medians. rscodec wins a cell when each of its medians is below each median of every rival.
   It loses the cell when each of its medians is above each median of one rival. Each other cell is a tie.
-- DEFLATE, XZ, and threaded Zstandard cells run at one address first. Only a near cell, more than 1% behind, runs at eight.
-  The XML cells ran at one address. A win there needs separate confidence intervals.
-  Their rows at the other addresses compare rscodec only with its earlier commit.
+- DEFLATE, XZ, threaded Zstandard, and Protocol Buffers cells run at one address first. Only a near cell, more than 1% behind, runs at eight.
+  The XML cells ran at one address. Their rows at the other addresses compare rscodec only with its earlier commit.
+  An XML or Protocol Buffers cell at one address is a win only with separate confidence intervals.
 - Compression inputs are the chunks of 512 B, 4 KiB, 64 KiB, and 1 MiB of the Silesia files and of three JSON files.
   A row takes the chunks of one file in turn, because a repeated chunk trains the branch predictor.
 - An encoder cell compares time at equal size. Its rival is the fastest pure-Rust configuration, at any level, that writes no more bytes.
