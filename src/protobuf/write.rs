@@ -24,13 +24,7 @@ pub fn write(out: &mut [u8], message: impl FnOnce(&mut Writer<'_>) -> Result<(),
         last: Cell::new(1),
         outer: None,
     };
-    let mut writer = Writer {
-        limit: out.len(),
-        out,
-        len: 0,
-        depth: 0,
-        open: &open,
-    };
+    let mut writer = open.writer(out, 0, 0);
     message(&mut writer)?;
     Ok(writer.len)
 }
@@ -121,13 +115,7 @@ impl Writer<'_> {
             // Room for the length before the content saves a move of the content.
             open.place(begin + last - 1, last, self.limit);
         }
-        let mut inner = Writer {
-            out: self.out,
-            len: open.start.get(),
-            limit: open.limit.get(),
-            depth: self.depth + 1,
-            open: &open,
-        };
+        let mut inner = open.writer(self.out, open.start.get(), self.depth + 1);
         let result = message(&mut inner);
         let (start, used, mut end) = (open.start.get(), open.width.get(), inner.len);
         let len = end.wrapping_sub(start) as u64;
@@ -157,7 +145,7 @@ impl Writer<'_> {
             ..0x80 => self.put::<1>(set, number, LEN, len as u64, len, value),
             0x80..0x4000 => self.put::<2>(set, number, LEN, len as u64, len, value),
             _ => {
-                self.len = long(Writer { out: self.out, ..*self }, number, value)?;
+                self.len = self.open.long(self.out, self.len, number, value)?;
                 self.limit = self.open.limit.get();
                 Ok(())
             }
@@ -210,15 +198,6 @@ impl Writer<'_> {
     }
 }
 
-/// Appends a field with the bytes `value`, whose length has more than two bytes, and returns the offset after it. The copy
-/// of the value takes much longer than the call, so all fields share this code.
-#[cold]
-#[inline(never)]
-fn long(mut writer: Writer<'_>, number: u32, value: &[u8]) -> Result<usize, Error> {
-    writer.put::<0>(true, number, LEN, value.len() as u64, value.len(), value)?;
-    Ok(writer.len)
-}
-
 /// The tag of a field, or the refusal of its number at the offset `at`.
 #[inline(always)]
 fn tag(number: u32, wire: u32, at: usize) -> Result<u32, Error> {
@@ -229,6 +208,29 @@ fn tag(number: u32, wire: u32, at: usize) -> Result<u32, Error> {
 }
 
 impl Open<'_> {
+    /// A writer that appends to this message at `len`, inside `depth` others.
+    #[inline(always)]
+    fn writer<'w>(&'w self, out: &'w mut [u8], len: usize, depth: u32) -> Writer<'w> {
+        Writer {
+            out,
+            len,
+            limit: self.limit.get(),
+            depth,
+            open: self,
+        }
+    }
+
+    /// Appends a field with the bytes `value`, whose length has more than two bytes, at `len`, and returns the offset after
+    /// it. The copy of the value takes much longer than the call, so all fields share this code. It takes no `Writer`: a load
+    /// of two of its fields at once waited until the last copy was in the cache.
+    #[cold]
+    #[inline(never)]
+    fn long(&self, out: &mut [u8], len: usize, number: u32, value: &[u8]) -> Result<usize, Error> {
+        let mut writer = self.writer(out, len, 0);
+        writer.put::<0>(true, number, LEN, value.len() as u64, value.len(), value)?;
+        Ok(writer.len)
+    }
+
     /// Writes the length of the content up to `end`, and returns the offset after the content. The content moves if its
     /// length needs fewer bytes than it has.
     #[cold]
