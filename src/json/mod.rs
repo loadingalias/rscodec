@@ -78,6 +78,9 @@ pub enum Profile {
     /// Rejects noncharacters, binary64 overflow, nonzero underflow, and more than 17 significant digits.
     /// Integers without a fraction or exponent must lie within ±(2^53 − 1).
     IJson,
+    /// [`Profile::Rfc8259`], but an object can repeat a key, as RFC 8259 permits. The caller owns the rule for it.
+    /// The reader keeps no key, so it needs one [`Slot`] per open container and none per key.
+    RepeatedKeys,
 }
 
 /// Resource limits for one document. Set all six for the input you accept.

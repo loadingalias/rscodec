@@ -1,4 +1,4 @@
-use super::{Error, ErrorKind, escape, float, integer};
+use super::{Error, ErrorKind, Number, Str, escape, float, integer};
 
 #[cfg(test)]
 mod tests;
@@ -149,6 +149,26 @@ impl Place<'_> {
         Ok(())
     }
 
+    /// Writes a string of the reader as its document has it, with the same escapes.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Full`] if the slice ends.
+    #[inline]
+    pub fn raw_str(self, text: Str<'_>) -> Result<(), Error> {
+        self.copy([b"\"", text.raw().as_bytes(), b"\""])
+    }
+
+    /// Writes a number of the reader as its document has it, with the same digits and exponent.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Full`] if the slice ends.
+    #[inline]
+    pub fn raw_number(self, number: Number<'_>) -> Result<(), Error> {
+        self.copy([number.as_str().as_bytes()])
+    }
+
     /// Writes `true` or `false`.
     ///
     /// # Errors
@@ -156,7 +176,7 @@ impl Place<'_> {
     /// [`ErrorKind::Full`] if the slice ends.
     #[inline]
     pub fn bool(self, value: bool) -> Result<(), Error> {
-        self.literal(if value { b"true" } else { b"false" })
+        self.copy([if value { b"true" } else { b"false" }])
     }
 
     /// Writes `null`.
@@ -166,7 +186,7 @@ impl Place<'_> {
     /// [`ErrorKind::Full`] if the slice ends.
     #[inline]
     pub fn null(self) -> Result<(), Error> {
-        self.literal(b"null")
+        self.copy([b"null"])
     }
 
     /// Writes the bytes in base64url without padding (RFC 4648 section 5), as a JSON string. The
@@ -288,12 +308,15 @@ impl Place<'_> {
     }
 
     #[inline(always)]
-    fn literal(mut self, text: &'static [u8]) -> Result<(), Error> {
-        let end = self.begin().and_then(|at| {
-            self.out.get_mut(at..at + text.len())?.copy_from_slice(text);
-            Some(at + text.len())
-        });
-        *self.len = end.ok_or_else(|| Error::new(ErrorKind::Full, *self.len))?;
+    fn copy<const N: usize>(mut self, parts: [&[u8]; N]) -> Result<(), Error> {
+        let full = Error::new(ErrorKind::Full, *self.len);
+        let mut at = self.begin().ok_or(full)?;
+        for part in parts {
+            let end = at + part.len();
+            self.out.get_mut(at..end).ok_or(full)?.copy_from_slice(part);
+            at = end;
+        }
+        *self.len = at;
         Ok(())
     }
 

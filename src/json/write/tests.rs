@@ -5,7 +5,7 @@ use std::{format, fs, string::String, vec, vec::Vec};
 use serde_json::Value as Tree;
 
 use super::{Place, write};
-use crate::json::{Error, ErrorKind, Limits, Profile, Slot, read, reader::tests::tree, string_len};
+use crate::json::{Error, ErrorKind, Kind, Limits, Profile, Slot, read, reader::tests::tree, string_len};
 
 /// The JSON string of `text` with the escapes of RFC 8785, one character at a time.
 fn reference(text: &str) -> String {
@@ -340,6 +340,42 @@ fn each_float_of_a_fixed_seed_sample_writes_a_number_that_reads_back() {
         panic!("the reader reads the written floats as an array");
     };
     assert_eq!(read.len(), values.len());
+}
+
+/// A program that edits one value of a document must keep the spelling of the others.
+#[test]
+fn a_raw_string_or_number_keeps_the_bytes_of_its_document_or_refuses() {
+    const DOCUMENT: &[u8] = br#"{"a":"\u0041\/\n","b":9007199254740993.00e+000,"c":"","d":-0,"e":"plain"}"#;
+    const LIMITS: Limits = Limits {
+        input_bytes_max: 128,
+        depth_max: 1,
+        string_bytes_max: 16,
+        members_max: 8,
+        elements_max: 0,
+        number_digits_max: 32,
+    };
+    let relay = |len| {
+        let mut scratch = [Slot::EMPTY; 6];
+        read(DOCUMENT, &LIMITS, Profile::Rfc8259, &mut scratch, |reader| {
+            let mut members = reader.value().members()?;
+            written(len, |place| {
+                place.object(|object| {
+                    while let Some((key, mut value)) = members.next()? {
+                        let place = object.member(key.borrowed().expect("a key with no escape"));
+                        match value.kind()? {
+                            Kind::Number => place.raw_number(value.number()?)?,
+                            _ => place.raw_str(value.str()?)?,
+                        }
+                    }
+                    Ok(())
+                })
+            })
+        })
+    };
+    assert_eq!(relay(DOCUMENT.len()).as_deref(), Ok(DOCUMENT));
+    for len in 0..DOCUMENT.len() {
+        assert_eq!(relay(len), Err(Error::new(ErrorKind::Full, 0)), "{len} bytes");
+    }
 }
 
 #[test]

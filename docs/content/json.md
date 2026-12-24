@@ -7,8 +7,8 @@ rscodec = { version = "0.3.0", features = ["json"] }
 
 ## Migrate a JSON Reader
 
-Check the duplicate policy first. Both [profiles](#select-the-profile) reject repeated decoded keys, including keys in skipped objects.
-Keep the existing reader if callers need every occurrence or depend on the last value.
+Check the rule for repeated keys first. `Rfc8259` and `IJson` reject repeated decoded keys, including keys in skipped objects.
+If callers need every occurrence or depend on the last value, select [`RepeatedKeys`](#select-the-profile).
 [Speed against other readers](../../benches/README.md#results)
 
 1. Frame each document before parsing. For JSON Lines, pass one record at a time.
@@ -19,11 +19,11 @@ Keep the existing reader if callers need every occurrence or depend on the last 
 
 | Input or requirement | What to check |
 | --- | --- |
-| `{"x":1,"\u0078":2}` | `Duplicate` at byte 7, the opening quote of the second key. |
-| `{"a":{"x":1,"x":2}}` | `Duplicate` at byte 12, even if the decoder skips the inner object. |
+| `{"x":1,"\u0078":2}` | `Duplicate` at byte 7, the opening quote of the second key. With `RepeatedKeys`, both members in order. |
+| `{"a":{"x":1,"x":2}}` | `Duplicate` at byte 12, even if the decoder skips the inner object. With `RepeatedKeys`, no error. |
 | Exact decimals | Use `Rfc8259` and [check the number type](#read-numbers). For `1.50`, `as_str()` preserves the spelling and `to_decimal()` gives 150 × 10⁻². `to_i64()` returns `Type`. |
 | Public SHA-256 digest | [Decode into 32 bytes](#decode-a-public-digest) and check the returned length. Accept escaped lowercase digits. Reject uppercase digits, invalid digits and incorrect lengths. |
-| Signed input | Keep the original bytes for signature verification. The [writer](#write-a-document) cannot replay arbitrary number text or raw JSON. |
+| Signed input | Keep the original bytes for signature verification. The [writer](#write-a-document) keeps the spelling of a [raw token](#edit-a-document), but not the space between tokens. |
 
 ## Read a Document
 
@@ -140,13 +140,18 @@ cargo run --locked --example sparse_index --features json
 
 ## Select the Profile
 
-Both profiles reject duplicate decoded keys within an object and unpaired surrogate escapes.
+Each profile rejects unpaired surrogate escapes. `Rfc8259` and `IJson` also reject duplicate decoded keys within an object.
 `Profile::Rfc8259` accepts any JSON number within the caller's digit limit. Its accessors check the requested representation.
 
 `Profile::IJson` also rejects Unicode noncharacters, regardless of how they are encoded.
 Its number policy rejects integers outside ±(2⁵³ − 1), numbers with more than 17 significant digits,
 overflow to infinity, and nonzero values that round to zero.
 An integer here has no fraction or exponent. Leading and trailing zero digits of the coefficient do not count as significant.
+
+`Profile::RepeatedKeys` is `Rfc8259` without the duplicate rule. `members` and `visit` give each occurrence in input order, and your code decides.
+`serde_json` skips a repeated unknown field, refuses a repeated field of a struct, and keeps the last value of a map.
+Two parsers that decide differently can read one document in two ways. Select this profile only for input whose keys do not guard an access decision.
+The reader keeps no key here, so it needs less work and fewer [slots](#size-the-scratch).
 
 ## Set the Limits
 
@@ -169,6 +174,7 @@ A `Duplicate` error identifies the opening quote of the first repeated key, even
 
 Lend one `Slot` per open container and one per key of each open object. An object with eight scalar members needs nine slots.
 Initialize them with `Slot::EMPTY`. For depth `d` and at most `m` members per object, `d × (m + 1)` slots suffice.
+With `Profile::RepeatedKeys`, `d` slots suffice for any number of members.
 A shorter slice sets a storage limit. `Scratch` identifies the container or key that exceeded it.
 
 ## Write a Document
@@ -183,6 +189,47 @@ The [ceremony options example](../../examples/ceremony_options.rs) writes a WebA
 
 ```sh
 cargo run --locked --example ceremony_options --features json,base64
+```
+
+### Edit a Document
+
+`Place::raw_str` and `Place::raw_number` write a token of the reader with its original bytes, for example the escapes of a string or the zeros of `1.500`.
+Use them to change one value and keep the spelling of the others. The token already passed the reader, so the writer checks only the space.
+
+```rust
+use rscodec::json::{self, Kind, Limits, Profile, Slot};
+
+fn main() -> Result<(), json::Error> {
+    let input = br#"{"level":"warn","text":"\u0041","cost":1.500}"#;
+    let limits = Limits {
+        input_bytes_max: 128,
+        depth_max: 1,
+        string_bytes_max: 64,
+        members_max: 8,
+        elements_max: 0,
+        number_digits_max: 32,
+    };
+    let (mut slots, mut out) = ([Slot::EMPTY; 9], [0; 128]);
+    let len = json::read(input, &limits, Profile::Rfc8259, &mut slots, |reader| {
+        let mut members = reader.value().members()?;
+        json::write(&mut out, |root| {
+            root.object(|object| {
+                let mut buf = [0; 64];
+                while let Some((key, mut value)) = members.next()? {
+                    let place = object.member(key.decode(&mut buf)?);
+                    match value.kind()? {
+                        _ if key == "level" => place.str("error")?,
+                        Kind::Number => place.raw_number(value.number()?)?,
+                        _ => place.raw_str(value.str()?)?,
+                    }
+                }
+                Ok(())
+            })
+        })
+    })?;
+    assert_eq!(out[..len], *br#"{"level":"error","text":"\u0041","cost":1.500}"#);
+    Ok(())
+}
 ```
 
 A write error restores the logical length of the failed value. The buffer can still contain bytes from that value.
@@ -207,7 +254,7 @@ Inspect `error.kind()` and `error.offset()`. Input offsets count bytes from zero
 | --- | --- |
 | `Syntax`, `End` | Invalid syntax at the offset, or an incomplete value at end of input |
 | `Utf8`, `Surrogate`, `Noncharacter` | Invalid UTF-8, an unpaired surrogate escape, or an I-JSON noncharacter |
-| `Duplicate` | Opening quote of the first repeated decoded key in the same object |
+| `Duplicate` | Opening quote of the first repeated decoded key in the same object. `RepeatedKeys` never gives it. |
 | `Number`, `Range` | The I-JSON profile rejects the number, or the requested type cannot represent it. |
 | `Limit(limit)`, `Scratch` | The configured limit or slot capacity was exceeded. |
 | `Type` | The value has the wrong type, or the writer closure supplied no root value. |
@@ -218,7 +265,8 @@ Inspect `error.kind()` and `error.offset()`. Input offsets count bytes from zero
 
 ## JSONTestSuite
 
-Both profiles reject every `n_` file in JSONTestSuite at `1ef36fa`. They accept the `y_` files with these exceptions.
+Each profile rejects every `n_` file in JSONTestSuite at `1ef36fa`. `RepeatedKeys` reads every `y_` file, and gives the result of `Rfc8259` for the `i_` files.
+The other two accept the `y_` files with these exceptions.
 
 | File | `Rfc8259` | `IJson` |
 | --- | --- | --- |

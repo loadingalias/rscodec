@@ -2,6 +2,7 @@ use super::{reader, string};
 
 /// Reader storage. Lend one slot per open container and per key of each open object.
 /// An object with eight scalar members needs nine slots. Initialize each slot with [`Slot::EMPTY`].
+/// [`Profile::RepeatedKeys`](super::Profile::RepeatedKeys) needs no slot for a key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slot {
     fingerprint: u64,

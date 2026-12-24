@@ -21,6 +21,7 @@ const WIDE: Limits = Limits {
     number_digits_max: 1024,
 };
 
+/// The profiles that refuse a repeated key.
 const PROFILES: [Profile; 2] = [Profile::Rfc8259, Profile::IJson];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -220,6 +221,7 @@ fn each_file_of_jsontestsuite_gives_its_decided_result() {
         ),
     ];
     // Each `i_` file: `None` accepts, and `Some` refuses at the offset, in `Rfc8259` and in `IJson`.
+    // `RepeatedKeys` decides as `Rfc8259` does.
     type Refusal = Option<(ErrorKind, usize)>;
     let implementation_defined: [(&str, Refusal, Refusal); 35] = [
         ("i_number_double_huge_neg_exp.json", None, Some((Number, 1))),
@@ -327,12 +329,12 @@ fn each_file_of_jsontestsuite_gives_its_decided_result() {
         "the files of the pinned commit"
     );
     for (name, text) in &files {
-        for profile in PROFILES {
+        for profile in PROFILES.into_iter().chain([Profile::RepeatedKeys]) {
             let result = check(text, &WIDE, profile, 2048);
             let expected = if let Some(&(_, profiles, kind, offset)) = refused.iter().find(|file| file.0 == name) {
                 profiles.contains(&profile).then_some((kind, offset))
             } else if let Some(&(_, rfc8259, ijson)) = implementation_defined.iter().find(|file| file.0 == name) {
-                if profile == Profile::Rfc8259 { rfc8259 } else { ijson }
+                if profile == Profile::IJson { ijson } else { rfc8259 }
             } else if name.starts_with("y_") {
                 None
             } else {
@@ -675,6 +677,36 @@ fn a_scratch_one_slot_too_short_refuses_at_the_item_that_needs_it() {
             "{document}"
         );
     }
+}
+
+/// The caller owns the rule for a repeated key. The reader gives each member in order, keeps no key, and names the
+/// first error of the input, also after a repeated key.
+#[test]
+fn repeated_keys_read_in_order_with_one_slot_for_each_open_container() {
+    let keys: Vec<String> = (0..40).map(|index| format!("k{}", index % 20)).collect();
+    let large = object_of(&keys, "");
+    let document = format!(r#"{{"a":{large},"\u0061":[{large}]}}"#);
+    let read = tokens(document.as_bytes(), &WIDE, Profile::RepeatedKeys, 3).map(|tokens| {
+        let keys = tokens.into_iter().filter_map(|token| match token {
+            Owned::Key(key) => Some(key),
+            _ => None,
+        });
+        keys.collect::<Vec<_>>()
+    });
+    let a = ["a".to_owned()];
+    assert_eq!(read, Ok([&a, &keys[..], &a, &keys[..]].concat()));
+    let skip = |slots| {
+        read_each(document.as_bytes(), &WIDE, Profile::RepeatedKeys, slots, |reader| {
+            reader.value().skip()
+        })
+    };
+    assert_eq!(skip(3), Ok(()));
+    assert_eq!(skip(2), error(ErrorKind::Scratch, document.rfind('{').unwrap()));
+    let broken = object_of(&keys, r#","x":tru"#);
+    assert_eq!(
+        check(broken.as_bytes(), &WIDE, Profile::RepeatedKeys, 1),
+        error(ErrorKind::Syntax, broken.len() - 1)
+    );
 }
 
 #[test]

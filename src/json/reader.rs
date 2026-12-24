@@ -541,24 +541,27 @@ impl<'a, 's> Reader<'a, 's> {
         if self.frame.count >= self.limits.members_max {
             return Err(Error::new(ErrorKind::Limit(Limit::Members), at));
         }
-        if self.top >= self.slots.len() {
+        let unique = self.profile != Profile::RepeatedKeys;
+        if unique && self.top >= self.slots.len() {
             return Err(Error::new(ErrorKind::Scratch, at));
         }
         let key = self.string(at)?;
         self.frame.count += 1;
         let input = self.cursor.input();
-        let new = Key::new(index(at), key);
-        self.slots[self.top] = new.save();
-        if self.frame.count <= LINEAR_KEYS_MAX {
-            let bit = new.bit();
-            let keys = self.frame.keys;
-            self.frame.keys |= bit;
-            let base = self.frame.base as usize;
-            if keys & bit != 0 && new.in_keys(&self.slots[base..self.top], input) {
-                return Err(Error::new(ErrorKind::Duplicate, at));
+        if unique {
+            let new = Key::new(index(at), key);
+            self.slots[self.top] = new.save();
+            if self.frame.count <= LINEAR_KEYS_MAX {
+                let bit = new.bit();
+                let keys = self.frame.keys;
+                self.frame.keys |= bit;
+                let base = self.frame.base as usize;
+                if keys & bit != 0 && new.in_keys(&self.slots[base..self.top], input) {
+                    return Err(Error::new(ErrorKind::Duplicate, at));
+                }
             }
+            self.top += 1;
         }
-        self.top += 1;
         match self.cursor.next() {
             Ok(Some(colon)) if input[colon] == b':' => {}
             Ok(Some(other)) => return Err(unexpected(input, other)),
@@ -1093,7 +1096,8 @@ pub struct Members<'r, 'a, 's>(Walk<'r, 'a, 's>);
 impl<'a, 's> Members<'_, 'a, 's> {
     /// The key and the value of the next member, or `None` after the `}`. The value is for this
     /// pass of the loop. The next call skips what the loop did not read of it. The walk refuses a
-    /// key that equals an earlier key of the object, after unescape.
+    /// key that equals an earlier key of the object, after unescape, except with
+    /// [`Profile::RepeatedKeys`].
     ///
     /// # Errors
     ///
