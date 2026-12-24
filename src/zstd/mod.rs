@@ -1,11 +1,14 @@
-//! Zstandard archive frames and dictionaries in caller-owned buffers.
-//! The destination supplies match history. Treat its contents as provisional until the frame succeeds.
+//! Zstandard frames in caller-owned buffers. [`Decoder`] reads them, and [`Encoder`] writes them.
+//! The destination of a decoder supplies match history. Treat its contents as provisional until the frame succeeds.
 
 mod block;
+mod encode;
 mod entropy;
 mod session;
+pub use crate::stream::Flush;
 #[cfg(target_has_atomic = "64")]
 pub use block::stage::{Check, Frame, Job, Sequence, Worker};
+pub use encode::{EncodeError, Encoder, Level, Settings};
 pub use session::Session;
 
 use crate::stream::{Progress, Status};

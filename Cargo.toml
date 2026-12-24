@@ -92,7 +92,7 @@ mbrotli = "=0.5.23"
 lzma-rust2 = { version = "=0.26.0", default-features = false, features = ["std", "optimization", "xz"] }
 lzma-turbo = { version = "=0.12.2", default-features = false, features = ["std", "asm", "enc", "native-crypto", "xz"] }
 # The Zstd rivals of `benches/zstd.rs`.
-# libzstd 1.6.0 writes the frames and is a reference row that sets no gate. Its C code stays in the benches and tests.
+# libzstd 1.6.0 writes the frames of the decoder, and is the rival of the encoder. Its C code stays in the benches and tests.
 rust-zstd = { version = "=0.4.2", default-features = false }
 structured-zstd = { version = "=0.4.4", default-features = false, features = ["hash", "std", "kernel-scalar", "kernel-sse", "kernel-bmi2", "kernel-avx2", "kernel-neon", "kernel-sve", "kernel-simd128"] }
 zefiro = "=1.1.0"

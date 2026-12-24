@@ -5,13 +5,13 @@
 //! The work of each call is linear in the lengths of its input and output.
 
 mod encode;
-mod huffman;
 mod parse;
 mod table;
 
 use core::fmt;
 
-pub use encode::{Encoder, Flush, Level};
+pub use crate::stream::Flush;
+pub use encode::{Encoder, Level};
 
 use crate::stream::{Progress, Status};
 use table::{

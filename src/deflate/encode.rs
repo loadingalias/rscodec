@@ -2,10 +2,10 @@
 
 use core::fmt;
 
-use super::huffman::{Scratch, codewords, lengths, used_codewords};
 use super::parse::{AHEAD, BLOCK_MAX, BLOCK_MIN, Chain, LEN_SLOT, Matcher, Seq, dist_slot};
 use super::table::{DIST_BASE, DIST_EXTRA, LENGTH_BASE, LENGTH_EXTRA};
-use super::{ORDER, Progress, Status, WINDOW};
+use super::{Flush, ORDER, Progress, Status, WINDOW};
+use crate::huffman::{Scratch, lengths};
 
 /// The window of a session: 32 KiB of history or the open block, and the input that the parser has not
 /// reached. A slide keeps at most the longest block and [`AHEAD`], so it frees at least 32 KiB.
@@ -45,18 +45,6 @@ impl Level {
             Self::L9 => Some(Chain { depth: 48, nice: 96 }),
         }
     }
-}
-
-/// What the input of a call ends with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Flush {
-    /// More input follows. The encoder can keep the end of the input for later calls.
-    None,
-    /// The output ends on a byte boundary with all of the input so far, so a decoder gives all of it. An
-    /// empty stored block, `00 00 ff ff`, ends it. A flush costs a few bytes and the block split there.
-    Sync,
-    /// The input ends the stream.
-    Finish,
 }
 
 /// Where the stream is.
@@ -949,5 +937,52 @@ fn write_body(out: &mut Out<'_>, bytes: &[u8], seqs: &[Seq], code: &Code) {
 impl Default for Encoder {
     fn default() -> Self {
         Self::new(Level::L6)
+    }
+}
+
+/// The canonical codewords of `lens` (RFC 1951 §3.2.2), bit-reversed, because the stream holds the first bit
+/// of a codeword in the low bit.
+#[expect(clippy::cast_possible_truncation, reason = "a codeword has at most 15 bits")]
+const fn codewords(lens: &[u8], codes: &mut [u16]) {
+    let mut counts = [0u32; 16];
+    let mut i = 0;
+    while i < lens.len() {
+        counts[lens[i] as usize] += 1;
+        i += 1;
+    }
+    counts[0] = 0;
+    let mut next = [0u32; 16];
+    let mut len = 1;
+    while len < 16 {
+        next[len] = (next[len - 1] + counts[len - 1]) << 1;
+        len += 1;
+    }
+    let mut i = 0;
+    while i < lens.len() {
+        let len = lens[i] as usize;
+        if len > 0 {
+            codes[i] = (next[len].reverse_bits() >> (32 - len)) as u16;
+            next[len] += 1;
+        }
+        i += 1;
+    }
+}
+
+/// The canonical codewords of the symbols `used`, in order, with their lengths in `lens`, as [`codewords`]
+/// gives them. Only the codewords of `used` change.
+#[expect(clippy::cast_possible_truncation, reason = "a codeword has at most 15 bits")]
+fn used_codewords(used: &[u16], lens: &[u8], codes: &mut [u16]) {
+    let mut counts = [0u32; 16];
+    for &symbol in used {
+        counts[usize::from(lens[usize::from(symbol)])] += 1;
+    }
+    let mut next = [0u32; 16];
+    for len in 2..16 {
+        next[len] = (next[len - 1] + counts[len - 1]) << 1;
+    }
+    for &symbol in used {
+        let len = usize::from(lens[usize::from(symbol)]);
+        codes[usize::from(symbol)] = (next[len].reverse_bits() >> (32 - len)) as u16;
+        next[len] += 1;
     }
 }

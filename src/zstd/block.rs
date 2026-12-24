@@ -13,25 +13,20 @@ pub(super) mod stage;
 
 type Result<T> = core::result::Result<T, ErrorKind>;
 
-const LL: Fse<64> = Fse::predefined(
-    &[
-        4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1,
-    ],
-    &LL_CODES,
-);
-const ML: Fse<64> = Fse::predefined(
-    &[
-        1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-        1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1,
-    ],
-    &ML_CODES,
-);
-const OF: Fse<32> = Fse::predefined(
-    &[
-        1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1,
-    ],
-    &OF_CODES,
-);
+/// The predefined distributions of RFC 8878, section 3.1.1.3.2.2.
+pub(super) const LL_COUNTS: [i16; 36] = [
+    4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1,
+];
+pub(super) const ML_COUNTS: [i16; 53] = [
+    1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1,
+];
+pub(super) const OF_COUNTS: [i16; 29] = [
+    1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1,
+];
+const LL: Fse<64> = Fse::predefined(&LL_COUNTS, &LL_CODES);
+const ML: Fse<64> = Fse::predefined(&ML_COUNTS, &ML_CODES);
+const OF: Fse<32> = Fse::predefined(&OF_COUNTS, &OF_CODES);
 
 /// Room after a sequence for the fixed-width copies, which can write past its end.
 pub(super) const WILD: usize = 32;
@@ -696,11 +691,11 @@ impl Literals<'_> {
 }
 
 // Each code follows the preceding range in RFC 8878, Tables 16 and 17.
-const LL_CODES: Codes = Codes::new(&lengths::<36>(
+pub(super) const LL_CODES: Codes = Codes::new(&lengths::<36>(
     0,
     &[1, 1, 1, 1, 2, 2, 3, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
 ));
-const ML_CODES: Codes = Codes::new(&lengths::<53>(
+pub(super) const ML_CODES: Codes = Codes::new(&lengths::<53>(
     3,
     &[1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
 ));

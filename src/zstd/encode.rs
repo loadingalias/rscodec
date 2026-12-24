@@ -1,0 +1,509 @@
+//! Zstandard encoding into caller-owned buffers. See [`Encoder`].
+
+/// Defines `$name`, which calls `$body`, an `#[inline(always)]` function. An x86-64 CPU with BMI2 runs a copy compiled
+/// for it, in which each shift by a variable is one instruction.
+macro_rules! bmi2_copy {
+    (fn $name:ident = $body:ident($($arg:ident: $type:ty),*) -> $out:ty) => {
+        #[cfg_attr(
+            target_arch = "x86_64",
+            expect(unsafe_code, reason = "the copy runs only on a CPU that has BMI2")
+        )]
+        fn $name($($arg: $type),*) -> $out {
+            #[cfg(target_arch = "x86_64")]
+            {
+                /// # Safety
+                ///
+                /// The CPU must support BMI2.
+                #[target_feature(enable = "bmi2")]
+                fn copy($($arg: $type),*) -> $out {
+                    $body($($arg),*)
+                }
+                if crate::zstd::bmi2() {
+                    // SAFETY: the CPU has BMI2.
+                    return unsafe { copy($($arg),*) };
+                }
+            }
+            $body($($arg),*)
+        }
+    };
+}
+
+mod bits;
+mod fse;
+mod literals;
+mod parse;
+mod sequences;
+
+use core::{fmt, hash::Hasher as _, ops::Range};
+
+use rscrypto::Xxh64Hasher;
+
+use super::{BLOCK_MAX, MAGIC};
+use crate::stream::{Flush, Progress, Status, word_bytes};
+use bits::store;
+use literals::Literals;
+use parse::{SLOTS_BITS, Search, Store};
+use sequences::{Sequence, Sequences};
+
+/// A compression level on the scale of libzstd.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Level(i32);
+
+impl Level {
+    /// The level with this number in libzstd, or `None` for a level that this version does not encode.
+    /// This version encodes level 1.
+    #[must_use]
+    pub const fn new(level: i32) -> Option<Self> {
+        if level == 1 { Some(Self(level)) } else { None }
+    }
+}
+
+/// What the frames of an encoder have in common, and the sizes of the buffers that the caller lends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Settings {
+    /// The level of compression.
+    pub level: Level,
+    /// The base-two logarithm of the window, from 10 to the 19 of level 1. A match reaches at most this far back. A
+    /// smaller window takes less memory in the encoder and in a decoder that streams.
+    pub window_bits: u32,
+    /// Each frame ends with the low 32 bits of the XXH64 of its content.
+    pub checksum: bool,
+}
+
+/// Why an encoder refuses its settings, its buffers, or its input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EncodeError {
+    /// The window has fewer than 10 bits or more bits than the level.
+    Window,
+    /// The lent workspace is shorter than this many words.
+    Workspace {
+        /// The words that the call requires.
+        required: usize,
+    },
+    /// The output cannot hold the frame.
+    Output,
+    /// The input is longer or shorter than the size that the frame declares.
+    ContentSize,
+}
+
+impl fmt::Display for EncodeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            Self::Window => f.write_str("window outside the bits of the level"),
+            Self::Workspace { required } => write!(f, "workspace requires {required} words"),
+            Self::Output => f.write_str("output is too short for the frame"),
+            Self::ContentSize => f.write_str("input differs from the declared content size"),
+        }
+    }
+}
+
+impl core::error::Error for EncodeError {}
+
+/// The most sequences of a block. A block that needs more ends early, which saves memory on all other data.
+const SEQUENCES_MAX: usize = 1 << 14;
+/// The bytes past the literals of a block that their fixed-width copies can change.
+const LITERALS_SPARE: usize = 16;
+/// The bytes of a frame header, a block header, a checksum, and the last store past them.
+const OVERHEAD_MAX: usize = 14 + 3 + 4 + 8;
+/// The window bits of level 1.
+const WINDOW_BITS_MIN: u32 = 10;
+const WINDOW_BITS_MAX: u32 = 19;
+
+const fn least(a: usize, b: usize) -> usize {
+    if a < b { a } else { b }
+}
+
+impl Settings {
+    /// The settings of `level`: its largest window, and no checksum.
+    #[must_use]
+    pub const fn new(level: Level) -> Self {
+        Self {
+            level,
+            window_bits: WINDOW_BITS_MAX,
+            checksum: false,
+        }
+    }
+
+    /// The words that an encoder needs for [`Encoder::frame`].
+    #[must_use]
+    pub const fn frame_words(&self) -> usize {
+        self.slots() + 2 * self.sequences() + (self.block_max(true) + LITERALS_SPARE) / 4
+    }
+
+    /// The words that an encoder needs for [`Encoder::encode`], which also keeps the window.
+    #[must_use]
+    pub const fn session_words(&self) -> usize {
+        // The history, the input of a block and one byte more, and a block that waits for output.
+        let window = self.window() + 2 * self.block_max(true) + 1 + OVERHEAD_MAX;
+        self.frame_words() + window.div_ceil(4)
+    }
+
+    /// The output that holds each frame of `len` input bytes. Each [`Flush::Sync`] can add 3 bytes.
+    #[must_use]
+    pub const fn bound(&self, len: usize) -> usize {
+        // A block that is not the last has at least half of its most bytes.
+        let blocks = len / (self.block_max(false) / 2) + 1;
+        len.saturating_add(3 * blocks + OVERHEAD_MAX)
+    }
+
+    /// The bytes of the window. [`Encoder::new`] refuses the bits that this function replaces.
+    const fn window(&self) -> usize {
+        1 << match self.window_bits {
+            bits @ WINDOW_BITS_MIN..=WINDOW_BITS_MAX => bits,
+            _ => WINDOW_BITS_MAX,
+        }
+    }
+
+    /// The most bytes of a block, for a frame with all of its content in the window or not. A block shares the window
+    /// with the history that its matches reach, so it takes at most half.
+    const fn block_max(&self, whole: bool) -> usize {
+        least(self.window() >> !whole as u32, BLOCK_MAX)
+    }
+
+    const fn slots(&self) -> usize {
+        least(self.window(), 1 << SLOTS_BITS)
+    }
+
+    const fn sequences(&self) -> usize {
+        least(self.block_max(true) / 4 + 1, SEQUENCES_MAX)
+    }
+
+    /// The workspace of a block, and the window of a session.
+    fn split<'w>(&self, words: &'w mut [u32]) -> (Workspace<'w>, &'w mut [u8]) {
+        let (words, window) = words.split_at_mut(self.frame_words());
+        let (slots, rest) = words.split_at_mut(self.slots());
+        let (sequences, literals) = rest.split_at_mut(2 * self.sequences());
+        let workspace = Workspace {
+            slots,
+            sequences: sequences.as_chunks_mut().0,
+            literals: word_bytes(literals),
+        };
+        (workspace, word_bytes(window))
+    }
+}
+
+/// The lent memory that each block uses.
+struct Workspace<'w> {
+    slots: &'w mut [u32],
+    sequences: &'w mut [Sequence],
+    literals: &'w mut [u8],
+}
+
+/// A Zstandard encoder for one frame at a time.
+///
+/// The caller lends the workspace, and encoding allocates nothing. [`frame`](Self::frame) encodes a whole input in one
+/// call and reads it in place. [`encode`](Self::encode) takes the input in pieces. A frame depends only on its
+/// content, the settings, the declared size, and the flushes: each split gives the same bytes.
+pub struct Encoder<W> {
+    words: W,
+    settings: Settings,
+    coder: Coder,
+    session: Session,
+}
+
+/// The open frame of [`Encoder::encode`].
+struct Session {
+    /// The size of the content that the caller declares.
+    content: Option<u64>,
+    /// The input that the calls read.
+    read: u64,
+    /// The input in the window that waits for a block. The history is before it.
+    waiting: Range<usize>,
+    /// The encoded bytes in the window that wait for output.
+    pending: Range<usize>,
+    /// The frame has its header, and has its last block.
+    started: bool,
+    ended: bool,
+}
+
+impl Session {
+    const fn new(content: Option<u64>) -> Self {
+        Self {
+            content,
+            read: 0,
+            waiting: 0..0,
+            pending: 0..0,
+            started: false,
+            ended: false,
+        }
+    }
+}
+
+impl<W> fmt::Debug for Encoder<W> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Encoder")
+            .field("settings", &self.settings)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<W: AsMut<[u32]>> Encoder<W> {
+    /// An encoder that works in `words`: [`Settings::frame_words`], or [`Settings::session_words`] for
+    /// [`encode`](Self::encode).
+    ///
+    /// # Errors
+    ///
+    /// The window is outside the level, or `words` is shorter than [`Settings::frame_words`].
+    pub fn new(settings: Settings, mut words: W) -> Result<Self, EncodeError> {
+        if !(WINDOW_BITS_MIN..=WINDOW_BITS_MAX).contains(&settings.window_bits) {
+            return Err(EncodeError::Window);
+        }
+        let required = settings.frame_words();
+        if words.as_mut().len() < required {
+            return Err(EncodeError::Workspace { required });
+        }
+        Ok(Self {
+            words,
+            settings,
+            coder: Coder::new(),
+            session: Session::new(None),
+        })
+    }
+
+    /// Encodes `input` as one frame that declares its size, and gives the length of the frame. An open frame of
+    /// [`encode`](Self::encode) ends without its last bytes.
+    ///
+    /// # Errors
+    ///
+    /// `output` is shorter than the frame. [`Settings::bound`] gives a length that always holds it.
+    pub fn frame(&mut self, input: &[u8], output: &mut [u8]) -> Result<usize, EncodeError> {
+        self.session = Session::new(None);
+        let (mut workspace, _) = self.settings.split(self.words.as_mut());
+        let content = Some(input.len() as u64);
+        let mut at = self.coder.start(&self.settings, content, workspace.slots, output);
+        let block_max = self.settings.block_max(input.len() <= 1 << self.settings.window_bits);
+        let mut from = 0;
+        loop {
+            let to = input.len().min(from + block_max);
+            let block = (&input[..to], from, to == input.len());
+            let (read, end) = self.coder.block(&self.settings, &mut workspace, block, output, at);
+            if end > output.len() {
+                return Err(EncodeError::Output);
+            }
+            (from, at) = (from + read, end);
+            if from == input.len() {
+                return Ok(at);
+            }
+        }
+    }
+
+    /// Starts another frame, which declares `content_bytes` as its size. Without it, a frame of more than one block
+    /// declares no size. An open frame ends without its last bytes.
+    pub const fn reset(&mut self, content_bytes: Option<u64>) {
+        self.session = Session::new(content_bytes);
+    }
+
+    /// Encodes the next `input` of a frame into `output`. `flush` tells what the input ends with.
+    ///
+    /// A call that gives [`Status::Input`] read all of its input. With [`Flush::Sync`], the output then holds all of
+    /// the input so far. A call that gives [`Status::Output`] filled the output: call again with more output, the
+    /// unread input, and the same flush. After [`Status::Done`], [`reset`](Self::reset) starts another frame.
+    ///
+    /// # Errors
+    ///
+    /// The workspace is shorter than [`Settings::session_words`], or the input differs from the declared size. The
+    /// call reads and writes nothing.
+    pub fn encode(&mut self, input: &[u8], output: &mut [u8], flush: Flush) -> Result<Progress, EncodeError> {
+        let required = self.settings.session_words();
+        let words = self.words.as_mut().get_mut(..required);
+        let words = words.ok_or(EncodeError::Workspace { required })?;
+        let (mut workspace, window) = self.settings.split(words);
+        let s = &mut self.session;
+        let total = s.read.saturating_add(input.len() as u64);
+        let finish = flush == Flush::Finish;
+        if !s.ended
+            && s.content
+                .is_some_and(|content| total > content || finish && total < content)
+        {
+            return Err(EncodeError::ContentSize);
+        }
+        let (mut read, mut written) = (0, 0);
+        let status = loop {
+            let n = s.pending.len().min(output.len() - written);
+            let from = s.pending.start;
+            output[written..written + n].copy_from_slice(&window[from..from + n]);
+            written += n;
+            s.pending.start += n;
+            if !s.pending.is_empty() {
+                break Status::Output;
+            }
+            if s.ended {
+                break Status::Done;
+            }
+            // Only one byte after a full block shows that the block is not the last.
+            let whole = s
+                .content
+                .is_some_and(|content| content <= 1 << self.settings.window_bits);
+            let block_max = self.settings.block_max(whole);
+            let n = (block_max + 1 - s.waiting.len()).min(input.len() - read);
+            if window.len() - s.waiting.end < n {
+                s.waiting = self.coder.slide(window, &s.waiting);
+            }
+            window[s.waiting.end..s.waiting.end + n].copy_from_slice(&input[read..read + n]);
+            s.waiting.end += n;
+            s.read += n as u64;
+            read += n;
+            let end = finish && s.waiting.len() <= block_max;
+            if s.waiting.len() <= block_max && (flush == Flush::None || !end && s.waiting.is_empty()) {
+                break Status::Input;
+            }
+            let direct = output.len() - written >= block_max + OVERHEAD_MAX;
+            if !direct && window.len() - s.waiting.end < block_max + OVERHEAD_MAX {
+                s.waiting = self.coder.slide(window, &s.waiting);
+            }
+            let to = s.waiting.end.min(s.waiting.start + block_max);
+            let (data, tail) = window.split_at_mut(s.waiting.end);
+            let out = if direct { &mut output[written..] } else { tail };
+            let mut at = 0;
+            if !s.started {
+                s.started = true;
+                if end {
+                    s.content = Some(s.read);
+                }
+                at = self.coder.start(&self.settings, s.content, workspace.slots, out);
+            }
+            let block = (&data[..to], s.waiting.start, end);
+            let (n, at) = self.coder.block(&self.settings, &mut workspace, block, out, at);
+            assert!(at <= out.len(), "the room of a block holds it");
+            s.waiting.start += n;
+            s.ended = end && s.waiting.is_empty();
+            if direct {
+                written += at;
+            } else {
+                s.pending = s.waiting.end..s.waiting.end + at;
+            }
+        };
+        Ok(Progress { read, written, status })
+    }
+}
+
+/// The state of a frame.
+struct Coder {
+    literals: Literals,
+    sequences: Sequences,
+    search: Search,
+    /// The last two distances.
+    offsets: [usize; 2],
+    /// The bytes before the next block that a match can reach. The slots count from the first of them.
+    reach: usize,
+    hash: Xxh64Hasher,
+}
+
+impl Coder {
+    fn new() -> Self {
+        Self {
+            literals: Literals::EMPTY,
+            sequences: Sequences::EMPTY,
+            search: Search::new(0),
+            offsets: [1, 4],
+            reach: 0,
+            hash: Xxh64Hasher::new(),
+        }
+    }
+
+    /// Starts a frame, writes its header at the start of `out`, and gives the position after it.
+    fn start(&mut self, settings: &Settings, content: Option<u64>, slots: &mut [u32], out: &mut [u8]) -> usize {
+        let window = 1 << settings.window_bits;
+        self.literals.forget();
+        self.sequences.forget();
+        self.search = Search::new(content.map_or(window, |content| content.min(window)));
+        self.search.clear(slots);
+        self.offsets = [1, 4];
+        self.reach = 0;
+        self.hash = Xxh64Hasher::new();
+        // A frame with all of its content in the window declares no window (RFC 8878, section 3.1.1.1).
+        let single = content.is_some_and(|content| content <= window);
+        let (flag, field, bytes) = match content {
+            Some(content @ 0x100..0x1_0100) => (1, content - 0x100, 2),
+            Some(content @ 0x1_0100..0x1_0000_0000) => (2, content, 4),
+            Some(content @ 0x1_0000_0000..) => (3, content, 8),
+            Some(content) if single => (0, content, 1),
+            _ => (0, 0, 0),
+        };
+        let descriptor = flag << 6 | u64::from(single) << 5 | u64::from(settings.checksum) << 2;
+        store(
+            out,
+            0,
+            MAGIC | descriptor << 32 | u64::from(settings.window_bits - 10) << 43,
+        );
+        let at = if single { 5 } else { 6 };
+        store(out, at, field);
+        at + bytes
+    }
+
+    /// Encodes one block at `at`: the bytes of `data` from `from` on, which `end` the frame or not. The history is
+    /// before them. Gives the bytes that the block takes, and the position after it, which is past `out` when the
+    /// block does not fit.
+    fn block(
+        &mut self,
+        settings: &Settings,
+        workspace: &mut Workspace<'_>,
+        (data, from, end): (&[u8], usize, bool),
+        out: &mut [u8],
+        at: usize,
+    ) -> (usize, usize) {
+        let waiting = &data[from..];
+        let start = at + 3;
+        // A decoder of libzstd before 1.4.4 refuses a first block of one repeated byte, so that block is never first.
+        let run = self.reach > 0 && waiting.len() > 1 && waiting[1..] == waiting[..waiting.len() - 1];
+        let past = (self.reach + waiting.len()).saturating_sub(1 << settings.window_bits);
+        if past > 0 {
+            self.search.advance(workspace.slots, past);
+            self.reach -= past;
+        }
+        let (kind, read, size, mut next) = if run {
+            store(out, start, u64::from(waiting[0]));
+            (1, waiting.len(), waiting.len(), start + 1)
+        } else {
+            let mut parsed = Store {
+                sequences: workspace.sequences,
+                literals: workspace.literals,
+                count: 0,
+                filled: 0,
+            };
+            let offsets = self.offsets;
+            let data = &data[from - self.reach..];
+            let read = self
+                .search
+                .parse(workspace.slots, data, self.reach, &mut self.offsets, &mut parsed)
+                - self.reach;
+            let next = self.literals.write(&parsed.literals[..parsed.filled], out, start);
+            let next = self.sequences.write(&parsed.sequences[..parsed.count], out, next);
+            let size = next - start;
+            if size + (read >> 6) + 2 < read && next <= out.len() {
+                (2, read, size, next)
+            } else {
+                // The decoder gets no table and no distance of these sequences.
+                self.literals.forget();
+                self.sequences.forget();
+                self.offsets = offsets;
+                if let Some(out) = out.get_mut(start..start + read) {
+                    out.copy_from_slice(&waiting[..read]);
+                }
+                (0, read, read, start + read)
+            }
+        };
+        let last = end && read == waiting.len();
+        let header = u64::from(last) | kind << 1 | (size as u64) << 3;
+        if let Some(out) = out.get_mut(at..start) {
+            out.copy_from_slice(&header.to_le_bytes()[..3]);
+        }
+        self.reach += read;
+        if settings.checksum {
+            self.hash.write(&waiting[..read]);
+            if last {
+                store(out, next, self.hash.finish() & u64::from(u32::MAX));
+                next += 4;
+            }
+        }
+        (read, next)
+    }
+
+    /// Moves the history and the `waiting` input to the start of the window, and gives the new place of the input.
+    fn slide(&self, window: &mut [u8], waiting: &Range<usize>) -> Range<usize> {
+        window.copy_within(waiting.start - self.reach..waiting.end, 0);
+        self.reach..self.reach + waiting.len()
+    }
+}

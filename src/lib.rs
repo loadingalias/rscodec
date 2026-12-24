@@ -4,7 +4,7 @@
 //! `json` for the JSON reader and writer, `xml` for the XML reader and writer, `protobuf` for the Protocol Buffers reader and writer,
 //! or `deflate` for the raw DEFLATE encoder and decoder.
 //! `gzip` and `zlib` add the gzip and zlib wrappers of DEFLATE, with their checksums from rscrypto.
-//! `brotli` decodes and encodes Brotli streams. `zstd` decodes archive frames and dictionaries with the rscrypto XXH64 checksum.
+//! `brotli` decodes and encodes Brotli streams. `zstd` decodes and encodes Zstandard frames with the rscrypto XXH64 checksum.
 //! `xz` decodes XZ streams with one LZMA2 filter and verifies their checks through rscrypto.
 //! The default feature, `std`, enables runtime CPU detection. Without it, the crate uses only
 //! `core` and build-time target features.
@@ -47,6 +47,8 @@ mod vector;
 #[cfg_attr(docsrs, doc(cfg(any(feature = "base64", feature = "hex"))))]
 pub use cpu::{Dit, DitUnknown, with_dit};
 
+#[cfg(any(feature = "deflate", feature = "zstd"))]
+mod huffman;
 #[cfg(any(feature = "gzip", feature = "zlib"))]
 mod wrapper;
 

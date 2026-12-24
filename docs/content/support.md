@@ -18,7 +18,7 @@ Each codec has portable Rust for every target, and Protocol Buffers has only tha
 | JSON | SSE2, AVX2, AVX-512 | Neon, with or without PMULL | SIMD128 |
 | XML | SSE2, AVX2, AVX-512 | Neon | SIMD128 |
 | DEFLATE, gzip, zlib | BMI2 and SSSE3 | Assembly decoder | None |
-| Zstandard | BMI2 | Assembly | None |
+| Zstandard | BMI2 | Assembly decoder | None |
 | Brotli decoder | BMI2 | None | None |
 | XZ | Assembly for each CPU | Assembly | None |
 

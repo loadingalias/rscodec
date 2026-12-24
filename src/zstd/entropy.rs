@@ -91,6 +91,39 @@ impl Codes {
             short,
         }
     }
+
+    const fn cell(&self, code: usize) -> Cell {
+        Cell(self.cells[code].to_le_bytes())
+    }
+
+    /// The bits after each code in the stream.
+    pub(super) const fn extras<const N: usize>(&self) -> [u8; N] {
+        let mut extras = [0; N];
+        let mut code = 0;
+        while code < N {
+            extras[code] = self.cell(code).extra();
+            code += 1;
+        }
+        extras
+    }
+
+    /// The code of each value below `N`. A value counts from the base of the first code.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a code is below 64, and a value below 128"
+    )]
+    pub(super) const fn of_values<const N: usize>(&self) -> [u8; N] {
+        let mut values = [0; N];
+        let (mut code, mut value) = (0, 0);
+        while value < N {
+            while self.cell(code + 1).base() - self.cell(0).base() <= value as u32 {
+                code += 1;
+            }
+            values[value] = code as u8;
+            value += 1;
+        }
+        values
+    }
 }
 
 /// A reverse bit stream in one 64-bit word. One reload serves every field of a sequence.
@@ -456,7 +489,7 @@ const HUFF_BITS: u8 = 11;
 
 /// The symbol of each state, with the step of RFC 8878, section 4.1.1.
 #[cfg_attr(target_arch = "x86_64", inline(always))]
-fn state_symbols<const N: usize>(log: u8, counts: &[i16]) -> [u8; N] {
+pub(super) fn state_symbols<const N: usize>(log: u8, counts: &[i16]) -> [u8; N] {
     if counts.iter().all(|&count| count >= 0) {
         spread_states(log, counts)
     } else {
@@ -465,7 +498,7 @@ fn state_symbols<const N: usize>(log: u8, counts: &[i16]) -> [u8; N] {
 }
 
 /// The symbol of each state for any counts: low-probability symbols take the last states.
-const fn spread_low<const N: usize>(log: u8, counts: &[i16]) -> [u8; N] {
+pub(super) const fn spread_low<const N: usize>(log: u8, counts: &[i16]) -> [u8; N] {
     let size = 1usize << log;
     let mut symbols = [0u8; N];
     let mut high = size;

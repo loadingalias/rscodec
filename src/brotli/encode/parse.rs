@@ -636,7 +636,9 @@ impl<'a, const KEYS: usize, const SLOTS: usize, const BYTES: u32> Tagged<'a, KEY
         );
         let (cursors, positions) = words.split_at_mut(KEYS / size_of::<u32>());
         Self {
-            cursors: super::word_bytes(cursors).try_into().expect("one cursor per hash row"),
+            cursors: crate::stream::word_bytes(cursors)
+                .try_into()
+                .expect("one cursor per hash row"),
             positions: positions.as_chunks_mut().0.try_into().expect("one position per slot"),
             tags: tags.as_chunks_mut().0.try_into().expect("one tag per slot"),
             origin,

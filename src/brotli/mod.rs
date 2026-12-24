@@ -7,7 +7,8 @@ mod encode;
 mod prefix;
 mod tables;
 
-pub use encode::{Encoder, Flush, Quality, SetupError};
+pub use crate::stream::Flush;
+pub use encode::{Encoder, Quality, SetupError};
 
 use core::fmt;
 

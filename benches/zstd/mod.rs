@@ -3,6 +3,8 @@
 //! frame at levels 1, 3, 9, and 19, with the content size and the checksum. Each destination has the exact content
 //! size, as an archive reader that trusts the declared size allocates it.
 //!
+//! `encode.rs` has the rows of `zstd-encode`.
+//!
 //! With a filter that names the group `zstd-decode-threads`, the bench measures the threaded rows and no other row. A
 //! threaded row decodes frames of 1 MiB and of 8 MiB on 2 and on 4 threads: rscodec with the pool of the `zstd_threads`
 //! example, whose threads the row starts, and zefiro with its own threads.
@@ -11,6 +13,7 @@
 mod common;
 #[path = "../common/corpus.rs"]
 mod corpus;
+mod encode;
 #[path = "../../examples/zstd_threads/pool.rs"]
 mod pool;
 
@@ -580,15 +583,18 @@ pub(super) fn main() -> Result<(), Box<dyn Error>> {
     {
         return once(rest);
     }
+    let named = |group| {
+        args.iter()
+            .any(|arg| arg.to_str().is_some_and(|arg| arg.contains(group)))
+    };
     // The threaded cells take long frames, so only a filter that names their group makes them.
-    if args
-        .iter()
-        .any(|arg| arg.to_str().is_some_and(|arg| arg.contains(THREADS_GROUP)))
-    {
+    if named(THREADS_GROUP) {
         common::run(&[threads]);
         return Ok(());
     }
-    cross_check();
-    common::run(&[decode]);
+    if !named(encode::GROUP) {
+        cross_check();
+    }
+    common::run(&[decode, encode::rows]);
     Ok(())
 }

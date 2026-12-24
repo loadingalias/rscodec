@@ -19,7 +19,7 @@ use meta::{Areas, Builder, Closed, META_MAX, MODEL_SAMPLE, ModelState, areas, pr
 use parse::{Command, Commands, LOOKAHEAD, Lookups, Parse, Prefix, Stop, Switch, Tagged, parse};
 use store::put_uncompressed_header;
 
-use crate::stream::{Progress, Status};
+use crate::stream::{Flush, Progress, Status};
 
 /// A quality of compression: a higher quality searches more and writes fewer bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -57,18 +57,6 @@ impl core::fmt::Display for SetupError {
 
 impl core::error::Error for SetupError {}
 
-/// What the input of a call ends with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Flush {
-    /// More input follows. The encoder can keep the end of the input for later calls.
-    None,
-    /// The output ends on a byte boundary with all of the input so far, so a decoder gives all of it. The meta-block
-    /// ends there, and an empty metadata block pads it to the byte boundary.
-    Sync,
-    /// The input ends the stream.
-    Finish,
-}
-
 /// The bytes after the start of a meta-block that choose its kind, and the most bytes of a meta-block of literals.
 /// Each meta-block of literals has its own codes, so it follows a change of the data within this length.
 const LITERAL_WINDOW: usize = 1 << 16;
@@ -102,14 +90,6 @@ const fn long_rows(prefix: Prefix) -> usize {
 /// Each hash row needs one cursor byte and one word per position.
 const fn table_words(keys: usize, slots: usize) -> usize {
     keys / size_of::<u32>() + keys * slots
-}
-
-/// Gives each byte of `words`. `align_to_mut` does not promise all bytes in its middle slice, so it does not serve.
-#[expect(unsafe_code, reason = "all bytes of a caller-owned word can store tags or cursors")]
-fn word_bytes(words: &mut [u32]) -> &mut [u8] {
-    // SAFETY: the span is the initialized memory of `words`, and `u8` has alignment one. Each byte value keeps each
-    // word valid. The result borrows `words` exclusively for its lifetime.
-    unsafe { core::slice::from_raw_parts_mut(words.as_mut_ptr().cast::<u8>(), size_of_val(words)) }
 }
 
 impl Quality {

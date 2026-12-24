@@ -66,7 +66,7 @@ The table leaves out the repeated Brotli streams, and the cells at most 1% behin
 - Compression inputs are the chunks of 512 B, 4 KiB, 64 KiB, and 1 MiB of the Silesia files and of three JSON files.
   A row takes the chunks of one file in turn, because a repeated chunk trains the branch predictor.
 - An encoder cell compares time at equal size. Its rival is the fastest pure-Rust configuration, at any level, that writes no more bytes.
-  If each rival writes more, the one with the fewest bytes competes.
+  If each rival writes more, the one with the fewest bytes competes. The rival of the Zstandard encoder is libzstd.
 - Each row checks its output before the timer starts. An independent decoder reads the output of each compression encoder.
 
 ## Run a Benchmark
@@ -133,6 +133,7 @@ python3 -I benches/qualify.py deflate measure decode --near scores.csv --build n
 | `brotli` | `brotli-*` | Streams of mbrotli at qualities 0, 2, 5, 8, and 11. Encodes at qualities 4, 5, and 6. | mbrotli, burli |
 | `xz` | `xz-decode*` | Streams of lzma-turbo at preset 6. | lzma-turbo, lzma-rust2 |
 | `zstd` | `zstd-decode*` | Frames of libzstd at levels 1, 3, 9, and 19, with a checksum. `-threads` rows take frames of 1 MiB and 8 MiB. | zefiro, structured-zstd, rust-zstd |
+| `zstd` | `zstd-encode` | Encodes at level 1. | libzstd at levels -1, 1, 2, and 3 |
 | `xml` | `xml-read`, `xml-typed`, `xml-session` | S3 and Azure list pages, and the documents of Silesia `xml`: each token, a typed page, or pieces of 4 KiB. | quick-xml, roxmltree, aws-smithy-xml |
 | `xml` | `xml-ns-read`, `xml-ns-typed` | S3 pages and Atom feeds, with each name as a namespace URI and a local part. | quick-xml, roxmltree |
 | `xml` | `xml-write` | S3 and Azure request bodies, Atom feeds, and WebDAV listings. Only rscodec checks names and namespaces. | quick-xml, aws-smithy-xml |
@@ -141,4 +142,4 @@ python3 -I benches/qualify.py deflate measure decode --near scores.csv --build n
 | `protobuf` | `protobuf-session` | The `data` of a `ReadResponse` of 2 MiB in pieces of 16 KiB. | None reads a field in parts. |
 
 In the compression groups, `-rotation` takes the chunks of one file in turn, and `-session` moves 4 KiB in each call.
-`zstd-decode` always rotates, and `zstd-decode-repeated` repeats one frame. Google Brotli and libzstd are reference rows from C libraries.
+`zstd-decode` always rotates, and `zstd-decode-repeated` repeats one frame. Google Brotli, and libzstd in the decode groups, are reference rows from C libraries.

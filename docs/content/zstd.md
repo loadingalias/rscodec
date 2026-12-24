@@ -1,13 +1,13 @@
-# Zstandard Archive Frames
+# Zstandard Frames
 
 ```toml
 [dependencies]
 rscodec = { version = "0.3.0", features = ["zstd"] }
 ```
 
-The `zstd` feature decodes one standard or skippable frame. Supply the input, destination, and workspace.
-The decoder accepts raw, run-length, and compressed blocks. It supports raw and trained dictionaries.
-The archive reader can use [several threads](#decode-one-frame-on-several-threads). It does not encode. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
+The `zstd` feature decodes and encodes Zstandard frames in caller-owned buffers, and allocates nothing.
+The decoder takes standard and skippable frames, raw and trained dictionaries, and [several threads](#decode-one-frame-on-several-threads).
+The encoder supports level 1, without a dictionary. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
 
 ## Decode One Frame
 
@@ -102,3 +102,42 @@ A session also charges output delivery and copies at a history boundary. Set bot
 The example above needs 22 work units in one call. A session needs 25 because it delivers three bytes.
 A work refusal ends the session. Start a new session at the frame boundary to try a larger limit.
 An oversized declared window fails before the decoder uses a dictionary or workspace. The HTTP window boundary is 8 MiB. [RFC 9659](https://www.rfc-editor.org/rfc/rfc9659.html)
+
+## Encode a Frame
+
+`Encoder::frame` reads the input in place and writes one frame that declares its size.
+
+```rust
+use rscodec::zstd::{EncodeError, Encoder, Level, Settings};
+
+const SETTINGS: Settings = Settings::new(Level::new(1).unwrap());
+
+fn main() -> Result<(), EncodeError> {
+    let mut encoder = Encoder::new(SETTINGS, vec![0; SETTINGS.frame_words()])?;
+    let input = b"hello from the server";
+    let mut output = vec![0; SETTINGS.bound(input.len())];
+    let len = encoder.frame(input, &mut output)?;
+    output.truncate(len);
+    Ok(())
+}
+```
+
+`Level::new` gives `None` for a level that this version does not encode. In a constant, that stops the build.
+Set `checksum` to end each frame with an XXH64 check. Set `window_bits` from 10 to 19, the default, to limit the memory of the encoder and of a decoder that streams.
+At 19 bits, `frame_words` takes 320 KiB, and the encoder itself 12 KB. Both serve frame after frame.
+
+For an input in pieces, lend `session_words`, 1.06 MiB at 19 bits:
+
+1. Call `reset(Some(len))` when you know the size of the content. The frame then declares it, so a decoder can size its buffers.
+2. Call `encode` with each piece and `Flush::None`, or with `Flush::Sync` when a decoder needs all bytes so far.
+3. End the frame with `Flush::Finish`. Call `reset` before the next frame.
+
+After each call, advance the input by `read` bytes and send the first `written` output bytes.
+
+| Status | Next action |
+| --- | --- |
+| `Input` | Supply the next piece. A requested `Flush::Sync` has completed. |
+| `Output` | Supply more output space, the unread input, and the same flush. |
+| `Done` | The frame is complete. |
+
+Input and output splits do not change the bytes of a frame. The settings, the declared size, the flush positions, and a new encoder version can.
