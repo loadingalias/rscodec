@@ -39,9 +39,11 @@ These hosts last passed the tests at these commits:
 | Host | Commit | Codecs |
 | --- | --- | --- |
 | Linux on Xeon 6975P-C and Graviton4 | `1e70cf1` | All |
-| Windows x64 | `8ef41da` | All except Protocol Buffers |
-| Windows ARM64 on Cobalt 100 | `ea85a8e` | base64, hex, and JSON |
+| Windows x64 | `bbeea35` | All |
+| Windows ARM64 on Neoverse V3 | `bbeea35` | All |
 
-No Windows CPU without data independent timing (DIT) has run the tests.
+On a Windows ARM64 CPU without data independent timing (DIT), the probe of `with_dit` faults, and `with_dit` recovers. No such CPU has run the tests.
+On Cobalt 100, the tests of base64, hex, and secret JSON strings pass with a probe that faults.
+Releases 0.1.0 to 0.2.2 do not recover, and the fault ends the process. Update to 0.3.0.
 
 [Speed against the fastest rivals](../../benches/README.md#results) · [Fuzz campaigns](../../fuzz/README.md#last-campaigns) · [Timing evidence for secrets](base64-and-hex.md#timing-evidence)
