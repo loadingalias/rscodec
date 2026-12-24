@@ -11,6 +11,8 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   NEXTEST_PROFILE: ci
+  # The std of Windows does not report DIT. The ARM64 runner has it, and a CPU without it fails the tests.
+  RSCODEC_TEST_CPU_DIT: "1"
   RUSTUP_AUTO_INSTALL: "0"
 
 defaults:
@@ -45,4 +47,6 @@ jobs:
         run: tests/data/fetch.sh
 
       - name: cargo xtask test
-        run: cargo xtask test
+        run: |
+          echo "$PROCESSOR_IDENTIFIER"
+          cargo xtask test
