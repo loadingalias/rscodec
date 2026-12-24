@@ -11,10 +11,10 @@ For gzip, or for zlib, which is HTTP `deflate`, use the `gzip` and `zlib` featur
 You own the encoder or decoder, the input, and the output. With `std`, pass `Box::new_uninit()` to `Encoder::in_box` on a worker thread.
 The constructor writes the workspace directly into your allocation. A caller with space for the complete value can use `Encoder::new`.
 
-| Type      | Size          | What it holds                                                         |
-| --------- | ------------- | --------------------------------------------------------------------- |
+| Type | Size | What it holds |
+| --- | --- | --- |
 | `Encoder` | about 650 KiB | Its match tables, a 128 KiB window, and room for one block of output. |
-| `Decoder` | about 44 KiB  | The 32 KiB history that DEFLATE needs and its code tables.            |
+| `Decoder` | about 44 KiB | The 32 KiB history that DEFLATE needs and its code tables. |
 
 Both have public-data timing: their time depends on the data. If you compress a secret together with data that an attacker controls, the length of the output can show the secret. Your application decides whether to compress such a body.
 Each call of either type returns a `Progress`: the bytes that it read, the bytes that it wrote, and a `Status`.
@@ -62,17 +62,17 @@ A session gives the input in pieces, for example the chunks of a streamed respon
 The same [byte guarantee](#reproduce-compressed-bytes) applies across the 32-bit position limit.
 The encoder copies each piece into its window, so the pieces can be in different buffers. The last argument tells what the input of the call ends with:
 
-| `Flush`  | Use                                                                                                                              |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `None`   | More input follows. The encoder can keep the end of the input for later matches, so a call can write nothing.                    |
-| `Sync`   | The peer must get all of the input so far, for example at the end of an event. The output then ends on a byte boundary with the empty stored block `00 00 ff ff`. |
-| `Finish` | The input ends the stream.                                                                                                       |
+| `Flush` | Use |
+| --- | --- |
+| `None` | More input follows. The encoder can keep the end of the input for later matches, so a call can write nothing. |
+| `Sync` | The peer must get all of the input so far, for example at the end of an event. The output then ends on a byte boundary with the empty stored block `00 00 ff ff`. |
+| `Finish` | The input ends the stream. |
 
-| Status   | Meaning                                                                                       | Next call                                                    |
-| -------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `Input`  | The call read all of its input. After `Flush::Sync`, the output so far holds all of the input. | Give the next piece.                                         |
-| `Output` | The output is full.                                                                           | Give the unread input, the same flush, and an output again.  |
-| `Done`   | The stream ended.                                                                             | Stop, or call `reset` for the next stream.                   |
+| Status | Meaning | Next call |
+| --- | --- | --- |
+| `Input` | The call read all of its input. After `Flush::Sync`, the output so far holds all of the input. | Give the next piece. |
+| `Output` | The output is full. | Give the unread input, the same flush, and an output again. |
+| `Done` | The stream ended. | Stop, or call `reset` for the next stream. |
 
 A flush takes effect when a call reads all of its input. After that, a call with `Flush::Finish` reads no more input until `Status::Done`.
 A sync flush costs a few bytes and ends a block, so do not flush after each small piece.
@@ -141,11 +141,11 @@ fn main() -> Result<(), rscodec::deflate::Error> {
 A session gives the stream in pieces, for example the chunks or DATA frames of an HTTP body. Each call can also get a short output.
 Each call returns the bytes that it read, the bytes that it wrote, and one status:
 
-| Status   | Meaning                                                               | Next call                                  |
-| -------- | --------------------------------------------------------------------- | ------------------------------------------ |
-| `Input`  | The call read all of its input, and the stream continues.             | Give the next piece.                       |
-| `Output` | The output is full.                                                   | Give the unread input and an output again. |
-| `Done`   | The stream ended. Bytes after it, such as a gzip trailer, are unread. | Stop, or call `reset` for the next stream. |
+| Status | Meaning | Next call |
+| --- | --- | --- |
+| `Input` | The call read all of its input, and the stream continues. | Give the next piece. |
+| `Output` | The output is full. | Give the unread input and an output again. |
+| `Done` | The stream ended. Bytes after it, such as a gzip trailer, are unread. | Stop, or call `reset` for the next stream. |
 
 Never give a byte again after a call reads it. The decoder keeps a partial codeword in its state.
 The pieces can be in different buffers, and each split gives the same bytes as one call.
@@ -208,14 +208,14 @@ Only the decoder refuses: each input to the encoder is valid.
 A call that finds a stream that breaks RFC 1951 returns an `Error`. `kind()` gives the cause, and `offset()` gives the byte of the stream that holds the start of the unit with the cause.
 A unit is one header field, one codeword length, or one symbol with its distance.
 
-| `ErrorKind`    | Cause                                                                           |
-| -------------- | ------------------------------------------------------------------------------- |
-| `BlockType`    | A block of type 3, which RFC 1951 reserves.                                     |
-| `StoredLength` | A stored block whose length is not the complement of its `NLEN`.                |
-| `CodeLengths`  | A dynamic header whose counts or codeword lengths give no valid code.           |
-| `Code`         | A codeword for literal and length 286 or 287, or for distance 30 or 31.         |
-| `Distance`     | A distance behind the start of the stream.                                      |
-| `Buffer`       | `at` is not where the last call of `decode_at` left the stream, or `decode` already read input for this stream. |
+| `ErrorKind` | Cause |
+| --- | --- |
+| `BlockType` | A block of type 3, which RFC 1951 reserves. |
+| `StoredLength` | A stored block whose length is not the complement of its `NLEN`. |
+| `CodeLengths` | A dynamic header whose counts or codeword lengths give no valid code. |
+| `Code` | A codeword for literal and length 286 or 287, or for distance 30 or 31. |
+| `Distance` | A distance behind the start of the stream. |
+| `Buffer` | `at` is not where the last call of `decode_at` left the stream, or `decode` already read input for this stream. |
 
 A `Buffer` refusal preserves the stream. Continue with its original entry point and the expected offset if it uses `decode_at`.
 After any other refusal, each call returns the same error until `reset`. The output of the stream is then incomplete.

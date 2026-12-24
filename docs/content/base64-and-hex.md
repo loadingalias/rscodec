@@ -7,11 +7,11 @@ Enable the codecs you need.
 rscodec = { version = "0.3.0", features = ["base64", "hex"] }
 ```
 
-| Format    | API                         | Accepted text                                           |
-| --------- | --------------------------- | ------------------------------------------------------- |
-| Base64    | `base64::Profile::Standard` | Standard alphabet (`+`, `/`), with required `=` padding |
-| Base64url | `base64::Profile::Url`      | URL alphabet (`-`, `_`), without padding                |
-| Hex       | `hex`                       | Two lowercase hexadecimal digits per byte               |
+| Format | API | Accepted text |
+| --- | --- | --- |
+| Base64 | `base64::Profile::Standard` | Standard alphabet (`+`, `/`), with required `=` padding |
+| Base64url | `base64::Profile::Url` | URL alphabet (`-`, `_`), without padding |
+| Hex | `hex` | Two lowercase hexadecimal digits per byte |
 
 Decoders reject whitespace, other alphabets, misplaced padding, and nonzero trailing bits.
 Both timing classes return the same bytes, error kind, and offset.
@@ -61,11 +61,11 @@ Registers and stack slots that the compiler uses to spill registers fall outside
 
 Read `error.kind()` and `error.offset()`. Decoders check length, output capacity, then characters and trailing bits.
 
-| Error          | Offset                        | Action                               |
-| -------------- | ----------------------------- | ------------------------------------ |
-| `Length`       | Input length                  | Correct the text length or padding.  |
-| `Output`       | Required output length        | Retry with a buffer of that size.    |
-| `Symbol`       | First invalid byte            | Reject the text.                     |
+| Error | Offset | Action |
+| --- | --- | --- |
+| `Length` | Input length | Correct the text length or padding. |
+| `Output` | Required output length | Retry with a buffer of that size. |
+| `Symbol` | First invalid byte | Reject the text. |
 | `TrailingBits` | Last character before padding | Reject the noncanonical base64 text. |
 
 Length and capacity errors leave the buffer untouched. After a character or trailing-bit error, public output is unspecified.
@@ -77,11 +77,11 @@ Secret decode clears the result region. Bytes beyond that region stay untouched.
 Use `encode_with` or `decode_with` to select a public backend explicitly.
 With `std`, dispatch can use CPU detection. Without it, dispatch uses build-time target features.
 
-| Target  | Base64                                                  | Hex                              |
-| ------- | ------------------------------------------------------- | -------------------------------- |
-| x86_64  | AVX-512 VBMI (public), AVX-512BW, AVX2, SSSE3, portable | AVX-512BW, AVX2, SSSE3, portable |
-| AArch64 | Neon, portable                                          | Neon, portable                   |
-| wasm32  | SIMD128 when enabled, portable                          | SIMD128 when enabled, portable   |
+| Target | Base64 | Hex |
+| --- | --- | --- |
+| x86_64 | AVX-512 VBMI (public), AVX-512BW, AVX2, SSSE3, portable | AVX-512BW, AVX2, SSSE3, portable |
+| AArch64 | Neon, portable | Neon, portable |
+| wasm32 | SIMD128 when enabled, portable | SIMD128 when enabled, portable |
 
 Other architectures use the portable code. [Platform test coverage](support.md)
 

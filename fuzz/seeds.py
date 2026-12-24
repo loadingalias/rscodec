@@ -1,0 +1,131 @@
+"""Writes the seeds of each fuzz target to fuzz/corpus. It reads the fetched test data and runs the zstd command."""
+
+import itertools
+import os
+import re
+import subprocess
+import zlib
+from pathlib import Path
+
+os.chdir(Path(__file__).resolve().parent.parent)
+
+
+def seed(target, name, content):
+    path = Path("fuzz/corpus", target, name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+
+
+tests, json = Path("tests/data"), Path("benches/data/json")
+for pattern in ("fuzz-seeds/*", "fuzz/*", "JSONTestSuite/test_parsing/*"):
+    for path in tests.glob(pattern):
+        seed("read", path.name, path.read_bytes())
+for path in json.glob("a*/*.json"):
+    seed("read", path.name, path.read_bytes())
+for path in json.glob("*/*.jsonl"):
+    for i, line in enumerate(path.read_bytes().splitlines()):
+        seed("read", f"{path.name}-{i}", line)
+
+data = (bytes(range(256)) + b"The decoder retains its history.\n" * 11) * 75
+for name, level, strategy in [("stored", 0, 0), ("fixed", 6, zlib.Z_FIXED), ("dynamic", 6, 0)]:
+    encoder = zlib.compressobj(level, zlib.DEFLATED, -15, 8, strategy)
+    seed("deflate", name, encoder.compress(data) + encoder.flush())
+
+vectors = sorted((tests / "fetched/brotli").iterdir())
+for path in vectors:
+    if ".compressed" in path.name:
+        seed("brotli_decode", path.name, path.read_bytes())
+bodies = [p for p in vectors if ".compressed" not in p.name and p.stat().st_size <= 160 << 10]
+for i, path in enumerate(bodies):
+    body = path.read_bytes()
+    # Each seed takes other parameters. Every fourth Brotli body adds sync flushes.
+    seed("brotli_encode", path.name, bytes([i % 3, i, 3 * i + 2, (7 * i + 13) % 64 | (i % 4 == 3) << 7]) + body)
+    seed("zstd_frames", path.name, bytes([i, 5 * i + 1]) + body)
+    for level in (1, 19):
+        command = ["zstd", "-q", f"-{level}", "--check", "-c", str(path)]
+        frame = subprocess.run(command, check=True, capture_output=True).stdout
+        if len(frame) <= 64 << 10:
+            seed("zstd_decode", f"{path.name}.{level}.zst", frame)
+# A window of 1 KiB. Each period has a match 6 bytes back and then a match 1,017 bytes back.
+ring = b"\x05\x0a" + b"".join(bytes([0xFE, i * 37 & 0xFF]) for i in range(40))
+seed("zstd_frames", "window-1024", ring + b"".join(bytes([2, 0x40 + i, 5, 5, 0x61, 0x7F]) for i in range(60)))
+
+for path in tests.glob("zstd/*.zst"):
+    seed("zstd_decode", path.name, path.read_bytes())
+for path in tests.glob("xz/*.xz"):
+    seed("xz_decode", path.name, path.read_bytes())
+
+
+def entities(path, found):
+    # The files that the external identifiers of a document name, and those of each entity.
+    for name in re.findall(rb"""(?:SYSTEM|PUBLIC\s+(?:"[^"]*"|'[^']*'))\s+["']([^"']+)""", path.read_bytes()):
+        file = path.parent / name.decode("latin-1")
+        if name not in found and file.is_file():
+            found[name] = file.read_bytes()
+            entities(file, found)
+    return found
+
+
+for i, path in enumerate(sorted(tests.glob("fetched/xmlconf/**/*.xml"))):
+    # Each fourth document takes one small limit or a long DOCTYPE, and each eighth one takes few slots.
+    head = bytes([1 << i // 4 % 8 if i % 4 == 0 else 0, 12 if i % 8 == 2 else 0, i % 5, i % 7, i % 256, 0])
+    files = b"".join(b"\f" + name + b"\n" + text for name, text in entities(path, {}).items())
+    seed("xml_read", "-".join(path.parts[4:]), head + path.read_bytes() + files)
+# 360 declarations. Each name is the start of others.
+names = ["".join(name) for count in (1, 2, 3, 4) for name in itertools.product("df\u00e9", repeat=count)]
+for order in (1, -1):
+    dtd = "".join(f"<!ENTITY {n} '{i}'><!ATTLIST {n} {n} NMTOKENS ' {i}  x '>" for i, n in enumerate(names[::order]))
+    uses = "".join(f"&{name};<{name}/>" for name in names)
+    seed("xml_read", f"names{order}", b"\0\0\1\5\t\0" + f"<!DOCTYPE r [{dtd}]><r>{uses}</r>".encode())
+# Each kind of entity and of default attribute, at each limit and with short steps of the buffer.
+form = (
+    "<!DOCTYPE r PUBLIC 'p' 's' [<!ENTITY % l SYSTEM 'l'>%l;<!ENTITY e \"<b c='&#38;d;'>\r\n&d;</b>\">"
+    "<!ENTITY d '\u00e9'><!ATTLIST r xmlns:q CDATA 'urn:&d;' k NMTOKENS ' 1  2 '>]>"
+    "<r q:z='&d;&lt;'>1&e;<q:s a=' &d;\t'/>&x;&x;</r>"
+    "\fs\n<![INCLUDE[<!ATTLIST q:s d CDATA 'D'>]]>\fl\n<!ENTITY x SYSTEM 'x'><!ENTITY i 'I'>"
+    "\fx\n<?xml encoding='UTF-8'?><y>\r\n&i;<z/></y>"
+)
+for i in range(72):
+    seed("xml_read", f"form{i}", bytes([1 << i % 9 & 0xFF, 0, i % 4, (0, 1, 7)[i // 24], 3 * i, 0]) + form.encode())
+# The value needs more room than its tag, so the session reads the tag and the entity again.
+seed("xml_read", "again", b"\x20\0\1\0\0\0<!DOCTYPE r [<!ENTITY e '" + b"x" * 30 + b"'>]><r a='&e;'/>")
+
+part = ["<Part", "<PartNumber", "1", ">", "<ETag", '"a<&>\r\n\t"', ">", ">"]
+prefixes = [f"@xmlns:p{i}={i}" for i in range(70)] + [f"@p{i}:x=\u20ac" for i in range(70)]
+programs = [
+    ["?", "<CompleteMultipartUpload", "@xmlns=http://s3.amazonaws.com/doc/2006-03-01/", *part * 3],
+    ["<a:r", "@xmlns:a=1", "@xmlns:i=2", "<e", "@xmlns:i=1", '@i:x=<"', "t&", "<a:e", "@xmlns:a=3", ">", "\u00e9", ">",
+     "<i:e", "@a:x=", "@i:x="],
+    ["<r", "@xmlns:a=1", "@xmlns:b=1", "<e", "@a:x=", "@b:x="],
+    ["<r", "@xmlns:p=u", "@xmlns:p=v", "@xmlns:xml=u", "@1a=", "@b=\x01", "@b=1", "@b=2", "\uffff", "@c=1", "?", "<p:e",
+     ">", "<q:e"],
+    ["<r", *prefixes, *["<p1:d"] * 40, "x", *[">", "y"] * 40],
+]
+for i, program in enumerate(programs * 16):
+    head = bytes([(0, 1, 2, 255)[i // 4 % 4], i // 16, 1 + i % 3, 37 * i % 256])
+    seed("xml_write", str(i), head + "\0".join(program).encode())
+
+
+def contents(message):
+    # The content of each field of a message that has only byte fields.
+    while message:
+        head = re.match(rb"[\x80-\xff]*[\0-\x7f]([\x80-\xff]*[\0-\x7f])", message)
+        end = head.end() + sum((byte & 127) << 7 * i for i, byte in enumerate(head[1]))
+        yield message[head.end() : end]
+        message = message[end:]
+
+
+for path in [tests / "protobuf/fixtures.binpb", *Path("benches/data/fetched").glob("*.pb")]:
+    for i, message in enumerate(itertools.islice(contents(path.read_bytes()), 40)):
+        seed("protobuf_read", f"{path.stem}-{i}", bytes([31 * i % 256, i]) + message)
+nested = b""
+for depth in range(1, 103):
+    nested = b"\x0a" + bytes([len(nested) & 127 | 128, len(nested) >> 7]) + nested
+    if depth in (1, 100, 101, 102):
+        seed("protobuf_read", f"messages-{depth}", b"\1\2" + nested)
+        seed("protobuf_read", f"groups-{depth}", b"\1\2" + b"\x0b" * depth + b"\x0c" * depth)
+# Each call at several depths and buffer lengths. A program refuses its last message.
+for i, (depth, half) in enumerate(itertools.product((0, 1, 3, 100, 101), (30, 300, 8_300, 65_535))):
+    calls = b"".join(bytes([call | i % 4 << 6, 8, *range(56, 64)][: 10 if call > 5 else 2]) for call in range(9))
+    program = b"\x0b\0" * depth + calls + b"\5\x7f\5\x01\x09\0" + calls + b"\x0b\0" + calls + b"\x0a\0" + calls
+    seed("protobuf_write", str(i), half.to_bytes(2, "little") + program)

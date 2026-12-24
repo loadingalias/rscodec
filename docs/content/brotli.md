@@ -54,7 +54,7 @@ The window needs `1 << WBITS` bytes for the window bits in the stream header. `b
 A smaller window sets a limit. The decoder reports `ErrorKind::Window` at the header if the stream exceeds it.
 
 To lend only the window that a stream declares, call `brotli::window_bytes` on the input before you make the decoder.
-It reads only the first byte, and it decodes and allocates nothing. Version 0.2.2 adds this call.
+It reads only the first byte, and it decodes and allocates nothing.
 
 | Result | Next action |
 | --- | --- |

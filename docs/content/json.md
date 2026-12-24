@@ -9,7 +9,7 @@ rscodec = { version = "0.3.0", features = ["json"] }
 
 Check the duplicate policy first. Both [profiles](#select-the-profile) reject repeated decoded keys, including keys in skipped objects.
 Keep the existing reader if callers need every occurrence or depend on the last value.
-The [bound on duplicate comparisons](#set-the-limits) applies from version 0.2.0. [Speed against other readers](https://github.com/loadingalias/rscodec/blob/main/benches/README.md#results)
+[Speed against other readers](../../benches/README.md#results)
 
 1. Frame each document before parsing. For JSON Lines, pass one record at a time.
 2. Use [typed reads](#read-a-document) for known fields or [tokens](#read-the-tokens) for input order. Neither reader builds a tree.
@@ -130,13 +130,13 @@ cargo run --locked --example sparse_index --features json
 
 ## Read Numbers
 
-| Method                     | Result                                                                                                                                                                          |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Number::as_str`           | Original number text                                                                                                                                                            |
-| `Number::class`            | Integer, decimal fraction, or exponent form                                                                                                                                     |
-| `Number::to_i64`, `to_u64` | Integer value. A fraction or exponent gives `Type`. A value outside the type gives `Range`.                                                                                     |
-| `Number::to_decimal`       | Sign, `u128` coefficient, and `i32` exponent. `1.50` gives 150 × 10⁻². More than 38 coefficient digits after leading zeros or a resulting exponent outside `i32` gives `Range`. |
-| `Number::to_f64`           | Nearest binary64 value, with ties to even. Underflow preserves the sign of zero. Overflow gives `Range`.                                                                        |
+| Method | Result |
+| --- | --- |
+| `Number::as_str` | Original number text |
+| `Number::class` | Integer, decimal fraction, or exponent form |
+| `Number::to_i64`, `to_u64` | Integer value. A fraction or exponent gives `Type`. A value outside the type gives `Range`. |
+| `Number::to_decimal` | Sign, `u128` coefficient, and `i32` exponent. `1.50` gives 150 × 10⁻². More than 38 coefficient digits after leading zeros or a resulting exponent outside `i32` gives `Range`. |
+| `Number::to_f64` | Nearest binary64 value, with ties to even. Underflow preserves the sign of zero. Overflow gives `Range`. |
 
 ## Select the Profile
 
@@ -152,13 +152,13 @@ An integer here has no fraction or exponent. Leading and trailing zero digits of
 
 Set all six fields of `Limits` for the documents you accept.
 
-| Field                         | What it counts                                                          |
-| ----------------------------- | ----------------------------------------------------------------------- |
-| `input_bytes_max`             | Bytes in the whole document, checked before parsing                     |
-| `depth_max`                   | Open containers. A scalar has depth 0 and `[]` has depth 1.             |
-| `string_bytes_max`            | Input bytes between the quotes of each string or key, including escapes |
-| `members_max`, `elements_max` | Members per object and elements per array                               |
-| `number_digits_max`           | Digits across the integer, fraction, and exponent                       |
+| Field | What it counts |
+| --- | --- |
+| `input_bytes_max` | Bytes in the whole document, checked before parsing |
+| `depth_max` | Open containers. A scalar has depth 0 and `[]` has depth 1. |
+| `string_bytes_max` | Input bytes between the quotes of each string or key, including escapes |
+| `members_max`, `elements_max` | Members per object and elements per array |
+| `number_digits_max` | Digits across the integer, fraction, and exponent |
 
 Duplicate checks compare each decoded key byte at most 16 times, even when many keys share a long prefix.
 This count excludes validation, fingerprint calculation, and sorting numeric values.
@@ -190,48 +190,48 @@ Retry the entire document in a larger buffer after `Full`. Clear caller-owned se
 
 ## Size the Slice
 
-| Value                   | Output bytes                                                           |
-| ----------------------- | ---------------------------------------------------------------------- |
-| String or key           | `json::string_len(text)`, including quotes and escapes                 |
-| Object key separator    | 1 for `:`                                                              |
-| Base64url string        | Encoded length plus 2 quotes                                           |
+| Value | Output bytes |
+| --- | --- |
+| String or key | `json::string_len(text)`, including quotes and escapes |
+| Object key separator | 1 for `:` |
+| Base64url string | Encoded length plus 2 quotes |
 | Integer or finite float | At most `I64_BYTES_MAX`, `U64_BYTES_MAX` (20), or `F64_BYTES_MAX` (24) |
-| `true`, `false`, `null` | 4, 5, 4                                                                |
-| Object or array         | 2 delimiters and 1 comma between adjacent items                        |
+| `true`, `false`, `null` | 4, 5, 4 |
+| Object or array | 2 delimiters and 1 comma between adjacent items |
 
 ## Errors
 
 Inspect `error.kind()` and `error.offset()`. Input offsets count bytes from zero.
 
-| Kind                                | Meaning                                                                                                                                   |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `Syntax`, `End`                     | Invalid syntax at the offset, or an incomplete value at end of input                                                                      |
-| `Utf8`, `Surrogate`, `Noncharacter` | Invalid UTF-8, an unpaired surrogate escape, or an I-JSON noncharacter                                                                    |
-| `Duplicate`                         | Opening quote of the first repeated decoded key in the same object                                                                        |
-| `Number`, `Range`                   | The I-JSON profile rejects the number, or the requested type cannot represent it.                                                         |
-| `Limit(limit)`, `Scratch`           | The configured limit or slot capacity was exceeded.                                                                                       |
-| `Type`                              | The value has the wrong type, or the writer closure supplied no root value.                                                               |
-| `Output`                            | An escaped string or a secret base64url string needs a larger buffer. The offset is the required size.                                    |
-| `Encoding`                          | A secret base64url string has a byte outside the alphabet, a length that no text has, or trailing bits that are not zero.                 |
-| `PublicReader`                      | `Value::base64url_secret` ran in a reader of `json::read` or `json::visit`. Read the document with `json::read_secret`.                   |
-| `Full`, `NonFinite`                 | The writer ran out of space or received NaN or infinity. The offset is the logical length before the failed value or enclosing container. |
+| Kind | Meaning |
+| --- | --- |
+| `Syntax`, `End` | Invalid syntax at the offset, or an incomplete value at end of input |
+| `Utf8`, `Surrogate`, `Noncharacter` | Invalid UTF-8, an unpaired surrogate escape, or an I-JSON noncharacter |
+| `Duplicate` | Opening quote of the first repeated decoded key in the same object |
+| `Number`, `Range` | The I-JSON profile rejects the number, or the requested type cannot represent it. |
+| `Limit(limit)`, `Scratch` | The configured limit or slot capacity was exceeded. |
+| `Type` | The value has the wrong type, or the writer closure supplied no root value. |
+| `Output` | An escaped string or a secret base64url string needs a larger buffer. The offset is the required size. |
+| `Encoding` | A secret base64url string has a byte outside the alphabet, a length that no text has, or trailing bits that are not zero. |
+| `PublicReader` | `Value::base64url_secret` ran in a reader of `json::read` or `json::visit`. Read the document with `json::read_secret`. |
+| `Full`, `NonFinite` | The writer ran out of space or received NaN or infinity. The offset is the logical length before the failed value or enclosing container. |
 
 ## JSONTestSuite
 
 Both profiles reject every `n_` file in JSONTestSuite at `1ef36fa`. They accept the `y_` files with these exceptions.
 
-| File                                                                                                                                                                                                                                                                                                                                       | `Rfc8259`   | `IJson`        |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- | -------------- |
-| `y_object_duplicated_key.json`, `y_object_duplicated_key_and_value.json`                                                                                                                                                                                                                                                                   | `Duplicate` | `Duplicate`    |
-| `y_string_escaped_noncharacter.json`, `y_string_last_surrogates_1_and_2.json`, `y_string_nonCharacterInUTF-8_U+10FFFF.json`, `y_string_nonCharacterInUTF-8_U+FFFF.json`, `y_string_unicode_U+10FFFE_nonchar.json`, `y_string_unicode_U+1FFFE_nonchar.json`, `y_string_unicode_U+FDD0_nonchar.json`, `y_string_unicode_U+FFFE_nonchar.json` | reads       | `Noncharacter` |
+| File | `Rfc8259` | `IJson` |
+| --- | --- | --- |
+| `y_object_duplicated_key.json`, `y_object_duplicated_key_and_value.json` | `Duplicate` | `Duplicate` |
+| `y_string_escaped_noncharacter.json`, `y_string_last_surrogates_1_and_2.json`, `y_string_nonCharacterInUTF-8_U+10FFFF.json`, `y_string_nonCharacterInUTF-8_U+FFFF.json`, `y_string_unicode_U+10FFFE_nonchar.json`, `y_string_unicode_U+1FFFE_nonchar.json`, `y_string_unicode_U+FDD0_nonchar.json`, `y_string_unicode_U+FFFE_nonchar.json` | reads | `Noncharacter` |
 
 The suite leaves the `i_` cases to the reader.
 
-| Files                                                                                               | `Rfc8259`                                      | `IJson`      |
-| --------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------ |
-| The 10 `i_number_` files: a huge exponent, an overflow, an underflow, and integers past ±(2^53 − 1) | reads, if `number_digits_max` holds the digits | `Number`     |
-| The 10 `i_string_` and `i_object_` files with a surrogate escape without its pair                   | `Surrogate`                                    | `Surrogate`  |
-| The 11 `i_string_` files that are not UTF-8, `i_string_UTF-16LE_with_BOM.json` among them           | `Utf8`                                         | `Utf8`       |
-| `i_string_utf16BE_no_BOM.json`, `i_string_utf16LE_no_BOM.json`                                      | `Syntax` (a NUL byte)                          | `Syntax`     |
-| `i_structure_500_nested_arrays.json`                                                                | reads, if `depth_max` is 500 or more           | as `Rfc8259` |
-| `i_structure_UTF-8_BOM_empty_object.json`                                                           | `Syntax` at offset 0 (a byte order mark)       | `Syntax`     |
+| Files | `Rfc8259` | `IJson` |
+| --- | --- | --- |
+| The 10 `i_number_` files: a huge exponent, an overflow, an underflow, and integers past ±(2^53 − 1) | reads, if `number_digits_max` holds the digits | `Number` |
+| The 10 `i_string_` and `i_object_` files with a surrogate escape without its pair | `Surrogate` | `Surrogate` |
+| The 11 `i_string_` files that are not UTF-8, `i_string_UTF-16LE_with_BOM.json` among them | `Utf8` | `Utf8` |
+| `i_string_utf16BE_no_BOM.json`, `i_string_utf16LE_no_BOM.json` | `Syntax` (a NUL byte) | `Syntax` |
+| `i_structure_500_nested_arrays.json` | reads, if `depth_max` is 500 or more | as `Rfc8259` |
+| `i_structure_UTF-8_BOM_empty_object.json` | `Syntax` at offset 0 (a byte order mark) | `Syntax` |

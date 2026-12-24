@@ -390,16 +390,6 @@ Invalid UTF-8 takes precedence over syntax at the same byte.
 
 ## Conformance
 
-The [test](../../tests/xml.rs) runs 1,965 cases of the [W3C XML Conformance Test Suite](https://www.w3.org/XML/Test/).
-All give the catalog outcome, including all 48 namespace cases. Eighteen namespace cases have a DOCTYPE.
-A callback gives the files of the suite, and 239 cases ask it for external data. The tokens of 354 documents give the canonical form of the suite.
-The test excludes 270 XML 1.1 cases, 9 for a reader without namespaces, 309 for earlier editions, and 33 optional errors.
-
-The tests compare 71,578 encoded inputs with their UTF-8 sources and check all 24 single-byte mappings.
-In pieces of 1, 63, 64, and 65 bytes, a session gives the tokens, the offsets, and the error of one call for all 3,078 XML files of the suite.
-The writer round-trips 1,823 documents with the same elements, attributes, namespaces, and text.
-Over 120,605 small documents, it refuses the namespaces that the reader refuses, with the same kind at the same name.
-A write session gives the same bytes and errors for these documents, with one call for each token.
-
-Two [fuzz targets](../../fuzz/README.md#last-campaigns) compare one call with a session, for the reader and for the writer. Ten minutes of each on two Linux hosts found no failure.
-On an Intel Xeon and an AWS Graviton4, rscodec took less time than its fastest rival in each XML comparison. [Results](../../benches/README.md#results)
+The reader gives the catalog outcome for all 1,965 cases of the [W3C XML Conformance Test Suite](https://www.w3.org/XML/Test/) that apply to it. [Test](../../tests/xml.rs)
+The other cases are for XML 1.1 (270), for readers without namespaces (9), for earlier editions (309), or for optional errors (33).
+A session gives the tokens, the offsets, and the error of one call for each XML file of the suite. The writer gives back the content of 1,823 of its documents.

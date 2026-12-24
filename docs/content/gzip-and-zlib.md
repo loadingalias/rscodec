@@ -9,10 +9,10 @@ gzip ([RFC 1952](https://www.rfc-editor.org/rfc/rfc1952.html)) and zlib ([RFC 19
 Each feature turns on `deflate` and the one checksum of rscrypto that its format uses. Enable only the formats that you read or write.
 With the default feature, `std`, rscrypto selects the fastest checksum kernel for the CPU at run time. Without `std`, it uses only the target features of the build.
 
-| Feature | Module          | HTTP `Content-Encoding` | Checksum                                         |
-| ------- | --------------- | ----------------------- | ------------------------------------------------ |
-| `gzip`  | `rscodec::gzip` | `gzip`, `x-gzip`        | CRC-32 and the length of the data of each member |
-| `zlib`  | `rscodec::zlib` | `deflate`               | Adler-32                                         |
+| Feature | Module | HTTP `Content-Encoding` | Checksum |
+| --- | --- | --- | --- |
+| `gzip` | `rscodec::gzip` | `gzip`, `x-gzip` | CRC-32 and the length of the data of each member |
+| `zlib` | `rscodec::zlib` | `deflate` | Adler-32 |
 
 HTTP `deflate` is zlib, not raw DEFLATE. The zlib decoder refuses a raw DEFLATE stream with `ErrorKind::Header`.
 
@@ -63,11 +63,11 @@ To encode in pieces or into a short output, use the loop of [Encode a Body in Pi
 
 Give each piece of the body to `decode`, and keep the status of the last call. The status tells whether the body is complete when it ends:
 
-| Status   | Meaning                                                                                       | Next call                                                                   |
-| -------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `Input`  | The call read all of its input, and the stream continues.                                      | Give the next piece. If the body ended, it is truncated.                    |
-| `Output` | The output is full.                                                                           | Give the unread input and an output again.                                  |
-| `Done`   | The call read all of its input, and the input ended at the end of a gzip member or zlib stream. | If the body continues, give the next piece. It must start another gzip member. |
+| Status | Meaning | Next call |
+| --- | --- | --- |
+| `Input` | The call read all of its input, and the stream continues. | Give the next piece. If the body ended, it is truncated. |
+| `Output` | The output is full. | Give the unread input and an output again. |
+| `Done` | The call read all of its input, and the input ended at the end of a gzip member or zlib stream. | If the body continues, give the next piece. It must start another gzip member. |
 
 A call reads on through each gzip member that ends in its input. So `Done` never leaves bytes after a member to you: the decoder reads them as the start of the next member, or refuses them.
 A zlib stream ends at its trailer, and the decoder refuses each later byte with `ErrorKind::TrailingData`.
@@ -98,24 +98,24 @@ A gzip member starts its history where the last member ended. So `slide` moves o
 A call that finds a stream that breaks a rule returns an `Error`. `kind()` gives the cause, and `offset()` gives the byte with the cause, from the start of the gzip or zlib stream.
 For a check, the offset is the first byte of its field. For `Deflate`, it is the byte of the DEFLATE unit with the cause, as in [Handle a Refusal](deflate.md#handle-a-refusal).
 
-| `gzip::ErrorKind` | Cause                                                                                    |
-| ----------------- | ---------------------------------------------------------------------------------------- |
-| `Header`          | A member header has a CM other than 8 or a reserved bit of FLG, or the first member has a wrong ID1 or ID2. |
-| `Deflate(kind)`   | The DEFLATE stream of a member breaks RFC 1951. `kind` is the `deflate::ErrorKind`.     |
-| `Checksum`        | The CRC-32 of a member, or its header CRC, does not match its bytes.                    |
-| `Length`          | ISIZE is not the length of the data of the member modulo 2³².                           |
-| `TrailingData`    | The bytes after a member do not start another member, for example zero padding.        |
-| `Members`         | Another member starts after the limit of `Decoder::new`.                                |
-| `Buffer`          | `at` is not where the last call of `decode_at` left the stream, or the stream started with `decode`. |
+| `gzip::ErrorKind` | Cause |
+| --- | --- |
+| `Header` | A member header has a CM other than 8 or a reserved bit of FLG, or the first member has a wrong ID1 or ID2. |
+| `Deflate(kind)` | The DEFLATE stream of a member breaks RFC 1951. `kind` is the `deflate::ErrorKind`. |
+| `Checksum` | The CRC-32 of a member, or its header CRC, does not match its bytes. |
+| `Length` | ISIZE is not the length of the data of the member modulo 2³². |
+| `TrailingData` | The bytes after a member do not start another member, for example zero padding. |
+| `Members` | Another member starts after the limit of `Decoder::new`. |
+| `Buffer` | `at` is not where the last call of `decode_at` left the stream, or the stream started with `decode`. |
 
-| `zlib::ErrorKind` | Cause                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------ |
-| `Header`          | CM is not 8, CINFO is above 7, or FCHECK is wrong. A raw DEFLATE stream gives this kind.  |
-| `Dictionary`      | The header sets FDICT. The decoder takes no preset dictionary and reads no DEFLATE byte.  |
-| `Deflate(kind)`   | The DEFLATE stream breaks RFC 1951. `kind` is the `deflate::ErrorKind`.                   |
-| `Checksum`        | The Adler-32 does not match the data.                                                     |
-| `TrailingData`    | A byte follows the trailer.                                                               |
-| `Buffer`          | As for gzip.                                                                              |
+| `zlib::ErrorKind` | Cause |
+| --- | --- |
+| `Header` | CM is not 8, CINFO is above 7, or FCHECK is wrong. A raw DEFLATE stream gives this kind. |
+| `Dictionary` | The header sets FDICT. The decoder takes no preset dictionary and reads no DEFLATE byte. |
+| `Deflate(kind)` | The DEFLATE stream breaks RFC 1951. `kind` is the `deflate::ErrorKind`. |
+| `Checksum` | The Adler-32 does not match the data. |
+| `TrailingData` | A byte follows the trailer. |
+| `Buffer` | As for gzip. |
 
 `Checksum` and `Length` are integrity failures: the stream is well formed, but its data does not match its checks. A body that ends before `Done` is truncated. The other kinds are format failures.
 
