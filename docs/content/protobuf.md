@@ -70,13 +70,21 @@ A buffer of the exact length is enough. A number takes at most 15 bytes. A strin
 A shorter buffer gives `Full`. If you do not know the length, keep one buffer for many messages and let it grow:
 
 ```rust
-let mut buffer = vec![0; 4096];
-let len = loop {
-    match protobuf::write(&mut buffer, |out| request.write(out)) {
-        Err(error) if error.kind() == ErrorKind::Full => buffer.resize(2 * buffer.len(), 0),
-        result => break result?,
-    }
-};
+use rscodec::protobuf::{self, ErrorKind};
+
+fn main() -> Result<(), protobuf::Error> {
+    let text = "x".repeat(5000);
+    let mut buffer = vec![0; 4096];
+    let len = loop {
+        match protobuf::write(&mut buffer, |out| out.string(1, &text)) {
+            Err(error) if error.kind() == ErrorKind::Full => buffer.resize(2 * buffer.len(), 0),
+            result => break result?,
+        }
+    };
+    // One byte of tag, two bytes of length, and the text.
+    assert_eq!(len, 5003);
+    Ok(())
+}
 ```
 
 A refused call adds nothing to the message. So you can fill a batch until `Full`, and send what the buffer holds.
