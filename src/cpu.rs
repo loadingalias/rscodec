@@ -597,7 +597,8 @@ mod windows {
                 out("x9") _,
                 out("x10") _,
                 out("x11") held,
-                options(nomem, nostack, preserves_flags),
+                // `resume` reads `PROBING` while this block runs. With `nomem`, the compiler removes the store above.
+                options(nostack, preserves_flags),
             );
         }
         PROBING.set(false);
