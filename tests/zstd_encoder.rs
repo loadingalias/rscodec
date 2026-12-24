@@ -288,9 +288,10 @@ fn an_input_that_differs_from_the_declared_size_is_refused_and_the_caller_contin
 
 #[test]
 fn an_output_shorter_than_the_frame_is_refused_and_the_next_call_gives_the_frame() {
-    let settings = settings(19, true);
-    let mut encoder = encoder(settings);
-    for input in [&[][..], &text()[..700], &random(300, 5), &[7; 5]] {
+    let text = text();
+    for input in [&[][..], &text[..700], &text[..701], &random(300, 5), &[7; 5]] {
+        let settings = settings(19, input.len() % 2 == 0);
+        let mut encoder = encoder(settings);
         let frame = once(settings, input);
         let mut out = vec![0; frame.len()];
         for len in 0..frame.len() {
@@ -333,9 +334,25 @@ fn libzstd_gives_the_input_of_each_frame() {
         far(1_300_000, (1 << 19) - 10),
     ];
     let long = past.iter().chain([&mixed]).map(Vec::as_slice);
+    // Raw blocks for which the encoder found a distance, a tree, or tables, each before a block that would repeat them.
+    let mut distance = random(512, 7);
+    distance.copy_within(..12, 40);
+    distance.extend(distance[472..].repeat(38));
+    let mut tree = random(48 << 10, 3);
+    for (symbols, bytes) in (212..).zip(tree.chunks_mut(4096)) {
+        bytes.iter_mut().for_each(|byte| *byte %= symbols);
+    }
+    let mut tables = random(128 << 10, 5);
+    for (block, gap) in tables.chunks_mut(32 << 10).zip([508, 158, 508, 308]) {
+        for bytes in block.chunks_exact_mut(gap) {
+            bytes[..8].copy_from_slice(b"the mark");
+        }
+    }
+    let raw = [(&distance, &[10][..]), (&tree, &[12]), (&tables, &[16])];
     for (input, windows) in short
         .map(|input| (input, &WINDOWS[2..]))
         .chain(long.map(|input| (input, &WINDOWS[..])))
+        .chain(raw.map(|(input, windows)| (&input[..], windows)))
     {
         for &window_bits in windows {
             let settings = settings(window_bits, input.len() % 2 == 0);

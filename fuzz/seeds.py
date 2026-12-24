@@ -2,6 +2,7 @@
 
 import itertools
 import os
+import random
 import re
 import subprocess
 import zlib
@@ -40,6 +41,7 @@ for i, path in enumerate(bodies):
     body = path.read_bytes()
     # Each seed takes other parameters. Every fourth Brotli body adds sync flushes.
     seed("brotli_encode", path.name, bytes([i % 3, i, 3 * i + 2, (7 * i + 13) % 64 | (i % 4 == 3) << 7]) + body)
+    seed("zstd_encode", path.name, bytes([i, 37 * i % 256, 61 * i % 256, i % 8]) + body)
     seed("zstd_frames", path.name, bytes([i, 5 * i + 1]) + body)
     for level in (1, 19):
         command = ["zstd", "-q", f"-{level}", "--check", "-c", str(path)]
@@ -49,6 +51,25 @@ for i, path in enumerate(bodies):
 # A window of 1 KiB. Each period has a match 6 bytes back and then a match 1,017 bytes back.
 ring = b"\x05\x0a" + b"".join(bytes([0xFE, i * 37 & 0xFF]) for i in range(40))
 seed("zstd_frames", "window-1024", ring + b"".join(bytes([2, 0x40 + i, 5, 5, 0x61, 0x7F]) for i in range(60)))
+
+noise = random.Random(1).randbytes(160 << 10)
+# A repeat 8 bytes past each window. The marks are matches, so the search looks at each byte.
+marked = b"".join(noise[i : i + 56] + b"the mark" for i in range(0, 160 << 10, 56))
+for i in range(8):
+    period = marked[: (1 << 10 + i) + 8]
+    seed("zstd_encode", f"window-{10 + i}", bytes([i, 255, 255, 3 * i % 8]) + (period * 200)[: 160 << 10])
+# More sequences than a block can hold: a repeat in which each sixth byte differs.
+dense = bytearray((noise[:30_000] * 6)[: 160 << 10])
+dense[31_000::6] = noise[31_000::6]
+seed("zstd_encode", "dense", b"\x09\x80\xff\2" + dense)
+# A block with a match that does not pay. The next block starts with the distance of that match.
+seed("zstd_encode", "distance", b"\0\xff\xff\2" + noise[:40] + noise[:12] + noise[52:512] + noise[472:512] * 38)
+# Raw blocks whose literals almost pay for a tree: each 4 KiB has one symbol more.
+seed("zstd_encode", "margin", b"\2\xff\xff\2" + bytes(byte % (198 + (i >> 12)) for i, byte in enumerate(noise)))
+# Counts that grow by the golden ratio, which need codewords longer than the limit.
+counts = b"".join(bytes([i]) * round(1.618**i) for i in range(23))
+seed("zstd_encode", "skewed", b"\x07\x40\x40\3" + bytes(random.Random(2).sample(counts, len(counts))))
+seed("zstd_encode", "run", b"\x09\x40\x40\3" + bytes(160 << 10))
 
 for path in tests.glob("zstd/*.zst"):
     seed("zstd_decode", path.name, path.read_bytes())

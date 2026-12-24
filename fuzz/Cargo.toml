@@ -22,8 +22,8 @@ rscodec = { path = "..", features = ["brotli", "deflate", "protobuf", "xml", "xz
 # Compare correctly rounded floats and check overflow syntax before converting the number.
 serde_json = { optional = true, version = "=1.0.154", features = ["float_roundtrip", "raw_value"] }
 
-# libzstd is the independent decoder of `zstd_decode` and writes the frames of `zstd_frames`. `experimental` gives the
-# literal compression mode.
+# libzstd is the independent decoder of `zstd_decode` and `zstd_encode`, and writes the frames of `zstd_frames`.
+# `experimental` gives the literal compression mode.
 zstd = { version = "=0.14.5", default-features = false, features = ["experimental"] }
 
 [build-dependencies]
@@ -57,6 +57,12 @@ bench = false
 [[bin]]
 name = "zstd_decode"
 path = "fuzz_targets/zstd_decode.rs"
+doc = false
+bench = false
+
+[[bin]]
+name = "zstd_encode"
+path = "fuzz_targets/zstd_encode.rs"
 doc = false
 bench = false
 

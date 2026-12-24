@@ -38,8 +38,7 @@ These hosts last passed the tests at these commits:
 
 | Host | Commit | Codecs |
 | --- | --- | --- |
-| Linux on Xeon 6975P-C | `1e70cf1` | All |
-| Linux on Graviton4 | `c927357` | All |
+| Linux on Xeon 6975P-C and Graviton4 | `1e70cf1` | All |
 | Windows x64 | `8ef41da` | All except Protocol Buffers |
 | Windows ARM64 on Cobalt 100 | `ea85a8e` | base64, hex, and JSON |
 
