@@ -4,7 +4,7 @@ Twelve targets compare each codec with an independent library, with another path
 
 | Target | Input | Check |
 | --- | --- | --- |
-| `read` | JSON text | Token visits, typed reads, and skips give the same values and the same first error, in both profiles. serde_json and simdjson 5.2.0 agree. |
+| `read` | JSON text | Token visits, typed reads, and skips give the same values and the same first error, with `Rfc8259` and `IJson`. serde_json and simdjson 5.2.0 agree. |
 | `deflate` | Raw DEFLATE stream | One call and the checked loops give the same bytes, status, and error. |
 | `brotli_decode` | Brotli stream | One call, a session, and `decode_at` give the same bytes and the same end. Google's decoder agrees. |
 | `brotli_encode` | Four parameter bytes and a body | A session without a sync flush gives the bytes of one call. This crate and Google's decoder decode each stream to the body. |

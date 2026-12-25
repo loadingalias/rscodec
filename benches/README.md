@@ -30,6 +30,7 @@ A negative gap means that rscodec took less time. No cell is more than 5% behind
 | [Protocol Buffers read](results/protobuf-c927357.csv) | `c927357` | 68 / 0 / 0 | −39% | −4.33%: `analytics-event`, shipped Xeon |
 | [Protocol Buffers write](results/protobuf-c927357.csv) | `c927357` | 59 / 5 / 4 | −34% | +4.04%: `media-frame`, shipped Xeon |
 
+The Zstandard encoder has no row yet. In its development run, single cells were up to 11% behind libzstd.
 The source is the rscodec commit that ran. macOS ran on virtual Apple M1 runners, where the times of rscodec and its rivals overlapped in most cells.
 Commit `030407b` holds the [raw medians and heap counts](https://github.com/loadingalias/rscodec/tree/030407b/benches/results) and the [earlier comparisons and experiments](https://github.com/loadingalias/rscodec/blob/030407b/benches/README.md).
 

@@ -12,13 +12,6 @@ slow-timeout = { period = "10s", terminate-after = 3 }
 inherits = "default"
 fail-fast = false
 
-[profile.ci.junit]
-path = "junit.xml"
-store-success-output = false
-store-failure-output = true
-report-skipped = "none"
-flaky-fail-status = "failure"
-
 [[profile.default.overrides]]
 filter = "test(float_sweep)"
 slow-timeout = { period = "60s", terminate-after = 60 }

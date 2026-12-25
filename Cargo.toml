@@ -21,7 +21,7 @@ default = ["std"]
 # portable kernels on Linux, and gzip decode took up to 6 times as long.
 std = ["rscrypto?/std"]
 base64 = []
-# The Brotli decoder, with the 122,784-byte dictionary of RFC 7932.
+# The Brotli decoder and encoder, with the 122,784-byte dictionary of RFC 7932.
 brotli = []
 hex = []
 json = []
