@@ -30,6 +30,7 @@ macro_rules! bmi2_copy {
 
 mod bits;
 mod fse;
+mod lazy;
 mod literals;
 mod parse;
 mod sequences;
@@ -39,6 +40,7 @@ use core::{fmt, hash::Hasher as _, ops::Range};
 use rscrypto::Xxh64Hasher;
 
 use super::{BLOCK_MAX, MAGIC};
+use crate::cache::{LINE_WORDS, Lines};
 use crate::stream::{Flush, Progress, Status, word_bytes};
 use bits::store;
 use literals::{Literals, raw};
@@ -51,19 +53,20 @@ pub struct Level(i32);
 
 impl Level {
     /// The level with this number in libzstd, or `None` for a level that this version does not encode.
-    /// This version encodes levels 1 to 3, and -1 to -131,072. A negative level skips more input the lower it is, and
+    /// This version encodes levels 1 to 12, and -1 to -131,072. A negative level skips more input the lower it is, and
     /// leaves the literals without a prefix code. libzstd reads 0 as its default, which is level 3.
     #[must_use]
     pub const fn new(level: i32) -> Option<Self> {
         match level {
-            -0x2_0000..=-1 | 1..=3 => Some(Self(level)),
+            -0x2_0000..=-1 | 1..=12 => Some(Self(level)),
             _ => None,
         }
     }
 
     const fn window_bits_max(self) -> u32 {
         match self.0 {
-            3 => 21,
+            9.. => 22,
+            3.. => 21,
             2 => 20,
             _ => 19,
         }
@@ -76,8 +79,9 @@ impl Level {
 pub struct Settings {
     /// The level of compression.
     pub level: Level,
-    /// The base-two logarithm of the window, from 10 to 19, to 20 at level 2, and to 21 at level 3. A match reaches at
-    /// most this far back. A smaller window takes less memory in the encoder and in a decoder that streams.
+    /// The base-two logarithm of the window, from 10 to 19, to 20 at level 2, to 21 at levels 3 to 8, and to 22 at
+    /// levels 9 to 12. A match reaches at most this far back. A smaller window takes less memory in the encoder and
+    /// in a decoder that streams.
     pub window_bits: u32,
     /// Each frame ends with the low 32 bits of the XXH64 of its content.
     pub checksum: bool,
@@ -121,6 +125,8 @@ const LITERALS_SPARE: usize = 16;
 const OVERHEAD_MAX: usize = 14 + 3 + 4 + 8;
 /// The fewest window bits of the format.
 const WINDOW_BITS_MIN: u32 = 10;
+/// The last distances at the start of a frame (RFC 8878, section 3.1.1.5).
+const OFFSETS: [usize; 3] = [1, 4, 8];
 
 const fn least(a: usize, b: usize) -> usize {
     if a < b { a } else { b }
@@ -140,6 +146,10 @@ impl Settings {
     /// The words that an encoder needs for [`Encoder::frame`].
     #[must_use]
     pub const fn frame_words(&self) -> usize {
+        LINE_WORDS - 1 + self.block_words()
+    }
+
+    const fn block_words(&self) -> usize {
         self.slots() + 2 * self.sequences() + (self.block_max(true) + LITERALS_SPARE) / 4
     }
 
@@ -184,7 +194,7 @@ impl Settings {
 
     /// The workspace of a block, and the window of a session.
     fn split<'w>(&self, words: &'w mut [u32]) -> (Workspace<'w>, &'w mut [u8]) {
-        let (words, window) = words.split_at_mut(self.frame_words());
+        let (words, window) = words.split_at_mut(self.block_words());
         let (slots, rest) = words.split_at_mut(self.slots());
         let (sequences, literals) = rest.split_at_mut(2 * self.sequences());
         let workspace = Workspace {
@@ -209,7 +219,7 @@ struct Workspace<'w> {
 /// call and reads it in place. [`encode`](Self::encode) takes the input in pieces. A frame depends only on its
 /// content, the settings, the declared size, and the flushes: each split gives the same bytes.
 pub struct Encoder<W> {
-    words: W,
+    words: Lines<W>,
     settings: Settings,
     coder: Coder,
     session: Session,
@@ -267,7 +277,7 @@ impl<W: AsMut<[u32]>> Encoder<W> {
             return Err(EncodeError::Workspace { required });
         }
         Ok(Self {
-            words,
+            words: Lines::new(words),
             settings,
             coder: Coder::new(),
             session: Session::new(None),
@@ -319,7 +329,8 @@ impl<W: AsMut<[u32]>> Encoder<W> {
     /// call reads and writes nothing.
     pub fn encode(&mut self, input: &[u8], output: &mut [u8], flush: Flush) -> Result<Progress, EncodeError> {
         let required = self.settings.session_words();
-        let words = self.words.as_mut().get_mut(..required);
+        let gap = self.words.gap;
+        let words = self.words.as_mut().get_mut(..required - gap);
         let words = words.ok_or(EncodeError::Workspace { required })?;
         let (mut workspace, window) = self.settings.split(words);
         let s = &mut self.session;
@@ -396,8 +407,8 @@ struct Coder {
     literals: Literals,
     sequences: Sequences,
     search: Search,
-    /// The last two distances.
-    offsets: [usize; 2],
+    /// The last three distances.
+    offsets: [usize; 3],
     /// The bytes before the next block that a match can reach. The slots count from the first of them.
     reach: usize,
     hash: Xxh64Hasher,
@@ -409,7 +420,7 @@ impl Coder {
             literals: Literals::EMPTY,
             sequences: Sequences::EMPTY,
             search: Search::new(1, 0),
-            offsets: [1, 4],
+            offsets: OFFSETS,
             reach: 0,
             hash: Xxh64Hasher::new(),
         }
@@ -422,7 +433,7 @@ impl Coder {
         self.sequences.forget();
         self.search = Search::new(settings.level.0, content.map_or(window, |content| content.min(window)));
         self.search.clear(slots);
-        self.offsets = [1, 4];
+        self.offsets = OFFSETS;
         self.reach = 0;
         self.hash = Xxh64Hasher::new();
         // A frame with all of its content in the window declares no window (RFC 8878, section 3.1.1.1).

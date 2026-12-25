@@ -1,5 +1,6 @@
 //! The match search: it turns the bytes of a block into sequences and literals.
 
+use super::lazy::{TAG_BITS, lazy};
 use super::least;
 use super::sequences::{MATCH_MAX, Sequence, sequence};
 use core::hint::cold_path;
@@ -22,7 +23,7 @@ impl Store<'_> {
 
     /// Adds the sequence of the `literals` bytes of `data` at `from`, and of a match of `length` bytes after them.
     #[inline(always)]
-    fn push(&mut self, data: &[u8], from: usize, literals: usize, value: u32, length: usize) {
+    pub(super) fn push(&mut self, data: &[u8], from: usize, literals: usize, value: u32, length: usize) {
         match (
             data[from..].first_chunk::<16>(),
             self.literals[self.filled..].first_chunk_mut::<16>(),
@@ -38,17 +39,22 @@ impl Store<'_> {
     }
 }
 
-/// Parses a block. See [`fast`].
-type Parse = fn(Search, &mut [u32], &[u8], usize, &mut [usize; 2], &mut Store<'_>) -> usize;
+/// Parses `data` from the given position on into the store. The bytes before it are the history that a match can reach,
+/// and each entry of the slots is a position in `data`. The offsets are the last three distances. Gives the count of the
+/// parsed bytes, which stop before the end of `data` only when the store is full.
+pub(super) type Parse = fn(Search, &mut [u32], &[u8], usize, &mut [usize; 3], &mut Store<'_>) -> usize;
 
 /// How a frame is searched.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Search {
     pub(super) parse: Parse,
     /// The slots of the short keys, and of the long keys.
-    slots: [usize; 2],
-    /// The distance between the first two pairs of positions after a match.
-    step: usize,
+    pub(super) slots: [usize; 2],
+    /// The bytes of a short key of [`lazy`], which puts a tag below the position in each slot. For [`fast`], 0.
+    pub(super) key: u32,
+    /// For [`fast`], the distance between the first two pairs of positions after a match. For [`lazy`], the positions
+    /// after a match that can give a better one.
+    pub(super) step: usize,
 }
 
 impl Search {
@@ -65,10 +71,18 @@ impl Search {
         match (level, bits) {
             (3, ..=14) => Self::with::<4, 13, 13>(reach / 2, step),
             (3, _) => Self::with::<5, 16, 17>(reach / 2, step),
-            (_, ..=14) => Self::with::<5, 14, 0>(reach, step),
+            (..=2, ..=14) => Self::with::<5, 14, 0>(reach, step),
             (2, _) => Self::with::<6, 16, 0>(reach, step),
-            (_, ..=18) => Self::with::<6, 14, 0>(reach, step),
-            _ => Self::with::<7, 14, 0>(reach, step),
+            (..=1, ..=18) => Self::with::<6, 14, 0>(reach, step),
+            (..=1, _) => Self::with::<7, 14, 0>(reach, step),
+            (4, _) => Self::rows::<1, 1>(reach, 1),
+            (5, _) => Self::rows::<1, 2>(reach, 1),
+            (6, _) => Self::rows::<2, 2>(reach, 2),
+            (7, _) => Self::rows::<2, 4>(reach, 2),
+            (8 | 9, _) => Self::rows::<4, 8>(reach, 2),
+            (10, _) => Self::rows::<4, 16>(reach, 2),
+            (11, _) => Self::rows::<8, 16>(reach, 2),
+            _ => Self::rows::<8, 32>(reach, 2),
         }
     }
 
@@ -80,6 +94,22 @@ impl Search {
                 least(slots, 1 << SHORT),
                 if LONG > 0 { least(slots, 1 << LONG) } else { 0 },
             ],
+            key: 0,
+            step,
+        }
+    }
+
+    /// The search with [`lazy`]: two slots for each position in reach, in at most 2^17 rows for each table. A reach above
+    /// 2 MiB has 2^18 rows of short keys, which find most matches of binary data. A far match of four bytes saves little,
+    /// so a long reach has keys of five.
+    const fn rows<const SHORT: usize, const LONG: usize>(reach: usize, step: usize) -> Self {
+        Self {
+            parse: lazy::<SHORT, LONG>,
+            slots: [
+                least(2 * reach, SHORT << if reach > 1 << 21 { 18 } else { 17 }),
+                least(2 * reach, LONG << 17),
+            ],
+            key: if reach > 1 << 17 { 5 } else { 4 },
             step,
         }
     }
@@ -98,11 +128,15 @@ impl Search {
     /// match can reach.
     #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
     pub(super) fn advance(self, slots: &mut [u32], by: usize) {
+        let by = (by as u32) << if self.key > 0 { TAG_BITS } else { 0 };
         for slot in &mut slots[..self.words()] {
-            *slot = slot.saturating_sub(by as u32);
+            *slot = slot.saturating_sub(by);
         }
     }
 }
+
+/// The multiplier of a hash. The top bits of the product are the hash.
+pub(super) const HASH: u64 = 0x9e37_79b1_85eb_ca87;
 
 /// The last position of each hash of `KEY` bytes in at most `1 << SHORT` slots, and of each hash of 8 bytes in at most
 /// `1 << LONG`. Without `LONG`, there is no second table.
@@ -135,13 +169,13 @@ impl<const KEY: u32, const SHORT: u32, const LONG: u32> Tables<'_, KEY, SHORT, L
     reason = "a hash and a position have fewer than 32 bits"
 )]
 fn put<const KEY: u32, const BITS: u32>(slots: &mut [u32], mask: usize, word: u64, at: usize) -> usize {
-    let hash = (word << (64 - 8 * KEY)).wrapping_mul(0x9e37_79b1_85eb_ca87);
+    let hash = (word << (64 - 8 * KEY)).wrapping_mul(HASH);
     replace(&mut slots[(hash >> (64 - BITS)) as usize & mask], at as u32) as usize
 }
 
 /// The words at `at` and at the next byte, with one comparison for both.
 #[inline(always)]
-fn pair(data: &[u8], at: usize) -> Option<(u64, u64)> {
+pub(super) fn pair(data: &[u8], at: usize) -> Option<(u64, u64)> {
     let last = data.len().checked_sub(9)?;
     if at > last {
         return None;
@@ -169,7 +203,7 @@ fn matches<const LONG: bool>(data: &[u8], old: usize, at: usize, word: u64) -> b
 
 /// The equal bytes at `old` and at `new`, which is after it. The first four are equal.
 #[inline(always)]
-fn equal(data: &[u8], old: usize, new: usize) -> usize {
+pub(super) fn equal(data: &[u8], old: usize, new: usize) -> usize {
     let new = &data[new.wrapping_add(4)..];
     let old = &data[old.wrapping_add(4)..][..new.len()];
     let mut length = 0usize;
@@ -184,17 +218,15 @@ fn equal(data: &[u8], old: usize, new: usize) -> usize {
     length + 4 + rest.take_while(|(a, b)| a == b).count()
 }
 
-/// Parses `data` from `from` on with a table of one position for each hash of `KEY` bytes. With `LONG`, a second table
-/// has the hashes of 8 bytes, and its matches go first. The bytes before `from` are the history that a match can reach.
-/// Each entry is a position in `data`. `offsets` holds the last two distances. Gives the end of the parsed bytes, which
-/// is before the end of `data` only when the store is full.
+/// Parses as [`Parse`] states, with a table of one position for each hash of `KEY` bytes. With `LONG`, a second table has
+/// the hashes of 8 bytes, and its matches go first. The search looks only at the last two distances.
 #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
 fn fast<const KEY: u32, const SHORT: u32, const LONG: u32>(
     search: Search,
     slots: &mut [u32],
     data: &[u8],
     from: usize,
-    offsets: &mut [usize; 2],
+    offsets: &mut [usize; 3],
     store: &mut Store<'_>,
 ) -> usize {
     let (short, long) = slots[..search.words()].split_at_mut(search.slots[0]);
@@ -203,14 +235,14 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32>(
         slots: [short, long],
         masks,
     };
-    let [mut near, mut far] = *offsets;
+    let [mut near, mut far, _] = *offsets;
     // An empty slot holds the position 0, so the search of a frame starts after it.
     let (mut anchor, mut at) = (from, from.max(2));
     // The search looks at two adjacent positions for each turn, and at the last distance once. The step to the next
     // two grows the longer it finds no match.
     'search: while let Some((mut first, mut second)) = pair(data, at) {
         if store.count == store.sequences.len() {
-            *offsets = [near, far];
+            *offsets = [near, far, 0];
             return anchor - from;
         }
         let old = at.wrapping_sub(far);
@@ -288,6 +320,6 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32>(
         }
     }
     store.literals(&data[anchor..]);
-    *offsets = [near, far];
+    *offsets = [near, far, 0];
     data.len() - from
 }

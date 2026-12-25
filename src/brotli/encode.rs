@@ -19,6 +19,7 @@ use meta::{Areas, Builder, Closed, META_MAX, MODEL_SAMPLE, ModelState, areas, pr
 use parse::{Command, Commands, LOOKAHEAD, Lookups, Parse, Prefix, Stop, Switch, Tagged, parse};
 use store::put_uncompressed_header;
 
+use crate::cache::{LINE_BYTES, LINE_WORDS, Lines};
 use crate::stream::{Flush, Progress, Status};
 
 /// A quality of compression: a higher quality searches more and writes fewer bytes.
@@ -224,8 +225,8 @@ struct BlockOutput {
 /// the whole input, [`Flush::Finish`], and an output of [`bound`](Self::bound) bytes encodes the stream at once, and
 /// copies no input. Each split of the input and of the output gives the bytes of one call.
 pub struct Encoder<W, B> {
-    words: W,
-    bytes: B,
+    words: Lines<W>,
+    bytes: Lines<B>,
     quality: Quality,
     window_bits: u32,
     s: State,
@@ -254,13 +255,16 @@ where
     /// The words that an encoder at `quality` needs.
     #[must_use]
     pub const fn words(quality: Quality) -> usize {
-        quality.hash_words() + TEST_WORDS + meta::words()
+        LINE_WORDS - 1 + quality.hash_words() + TEST_WORDS + meta::words()
     }
 
     /// The bytes that an encoder at `quality` with `window_bits` needs. A window of more than 24 bits counts as 24.
     #[must_use]
     pub const fn bytes(quality: Quality, window_bits: u32) -> usize {
-        quality.tag_bytes() + HEADER_MAX + window_bytes(if window_bits < 24 { window_bits } else { 24 })
+        LINE_BYTES - 1
+            + quality.tag_bytes()
+            + HEADER_MAX
+            + window_bytes(if window_bits < 24 { window_bits } else { 24 })
     }
 
     /// The output bound for one finished input. Each full signal window can add a meta-block header.
@@ -287,6 +291,7 @@ where
         if bytes.as_mut().len() < Self::bytes(quality, window_bits) {
             return Err(SetupError::Bytes);
         }
+        let (mut words, mut bytes) = (Lines::new(words), Lines::new(bytes));
         quality.clear_short(words.as_mut(), bytes.as_mut());
         let s = State::start(words.as_mut(), quality, window_bits, 1);
         Ok(Self {

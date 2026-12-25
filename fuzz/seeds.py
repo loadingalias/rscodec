@@ -18,9 +18,9 @@ def seed(target, name, content):
 
 
 def zstd_encode(name, window, piece, output, flags, body):
-    # The high bits of the flags select the levels 3, 2, 1, and -5.
-    for level in (0, 1, 2, 7):
-        seed("zstd_encode", f"{name}.{level}", bytes([window, piece, output, level << 3 | flags]) + body)
+    # The high bits of the flags select the level: 12 and down. Levels 8 and 9 have the same search.
+    for high in (0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 16):
+        seed("zstd_encode", f"{name}.{high}", bytes([window, piece, output, high << 3 | flags]) + body)
 
 
 tests, json = Path("tests/data"), Path("benches/data/json")
@@ -69,6 +69,13 @@ for i in range(8):
 dense = bytearray((noise[:30_000] * 6)[: 160 << 10])
 dense[31_000::6] = noise[31_000::6]
 zstd_encode("dense", 9, 128, 255, 2, dense)
+# The same, with the last four bytes again after each new one. A full block leaves this distance as the last one, and a
+# frame starts with it as the one before.
+again = bytearray()
+while len(again) < 160 << 10:
+    again += noise[len(again) :][:1]
+    again += again[-4:]
+zstd_encode("again", 9, 128, 255, 2, again[: 160 << 10])
 # Short repeats of random bytes. The search finds only those of the positions that it visited. A session that flushes
 # visits other positions than one call.
 sparse = bytearray(noise[:100_000])

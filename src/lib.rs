@@ -18,6 +18,8 @@
 #[cfg(feature = "std")]
 extern crate std;
 
+#[cfg(any(feature = "brotli", feature = "zstd"))]
+mod cache;
 #[cfg(any(feature = "protobuf", feature = "xml"))]
 mod copy;
 #[cfg(any(feature = "base64", feature = "hex", feature = "json", feature = "xml"))]

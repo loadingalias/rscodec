@@ -21,9 +21,9 @@ use super::{
 /// The group of these rows.
 pub(super) const GROUP: &str = "zstd-encode";
 /// The levels of rscodec.
-const LEVELS: [i32; 5] = [-5, -1, 1, 2, 3];
+const LEVELS: [i32; 14] = [-5, -1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 /// The levels of libzstd that can be the fastest with as few bytes.
-const RIVAL_LEVELS: [i32; 9] = [-5, -4, -3, -2, -1, 1, 2, 3, 4];
+const RIVAL_LEVELS: [i32; 18] = [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 
 type Rscodec = Encoder<Aligned<u32>>;
 type Libzstd = Compressor<'static>;

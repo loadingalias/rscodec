@@ -27,11 +27,11 @@ fuzz_target!(|data: &[u8]| {
     if body.len() > BODY_MAX {
         return;
     }
-    // From 3 down to -29, without 0.
-    let level = 3 - i32::from(flags >> 3);
+    // From 12 down to -20, without 0.
+    let level = 12 - i32::from(flags >> 3);
     let level = Level::new(if level > 0 { level } else { level - 1 });
     let mut settings = Settings::new(level.expect("a level of this version"));
-    settings.window_bits = settings.window_bits.min(10 + u32::from(window % 12));
+    settings.window_bits = settings.window_bits.min(10 + u32::from(window % 13));
     settings.checksum = flags & 1 != 0;
     let (declared, sync) = (flags & 2 != 0, flags & 4 != 0);
     // Up to 254 KiB, so a piece can hold several blocks, and an output has room for each block.

@@ -205,7 +205,9 @@ fn a_workspace_that_held_an_earlier_encoder_gives_the_bytes_of_a_zeroed_one() {
     let text = mixed();
     for quality in QUALITIES {
         let clean = once(&mut encoder(quality, 22), &text);
-        let (mut words, mut bytes) = (vec![0; Lent::words(quality)], vec![0; Lent::bytes(quality, 22)]);
+        // The second item of an allocation is as far from the next cache line as an item can be.
+        let (mut words, mut bytes) = (vec![0; 1 + Lent::words(quality)], vec![0; 1 + Lent::bytes(quality, 22)]);
+        let (words, bytes) = (&mut words[1..], &mut bytes[1..]);
         fn lend<'a>(
             quality: Quality,
             words: &'a mut [u32],
@@ -213,10 +215,10 @@ fn a_workspace_that_held_an_earlier_encoder_gives_the_bytes_of_a_zeroed_one() {
         ) -> Encoder<&'a mut [u32], &'a mut [u8]> {
             Encoder::new(quality, 22, words, bytes).expect("buffers of the sizes that the encoder gives")
         }
-        once(&mut lend(quality, &mut words, &mut bytes), &text);
-        let one_call = once(&mut lend(quality, &mut words, &mut bytes), &text);
+        once(&mut lend(quality, words, bytes), &text);
+        let one_call = once(&mut lend(quality, words, bytes), &text);
         assert!(one_call == clean, "{quality:?} in one call");
-        let pieces = session(&mut lend(quality, &mut words, &mut bytes), &text, 4097, 63);
+        let pieces = session(&mut lend(quality, words, bytes), &text, 4097, 63);
         assert!(pieces == clean, "{quality:?} in a session");
     }
 }

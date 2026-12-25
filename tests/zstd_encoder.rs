@@ -9,7 +9,20 @@ use rscodec::{
 };
 
 /// A level of each search, and the bits of its largest window.
-const LEVELS: [(i32, u32); 4] = [(-5, 19), (1, 19), (2, 20), (3, 21)];
+const LEVELS: [(i32, u32); 12] = [
+    (-5, 19),
+    (1, 19),
+    (2, 20),
+    (3, 21),
+    (4, 21),
+    (5, 21),
+    (6, 21),
+    (7, 21),
+    (9, 22),
+    (10, 22),
+    (11, 22),
+    (12, 22),
+];
 
 /// The most calls of one session. An encoder that makes no progress fails at this limit.
 const CALLS_MAX: usize = 1 << 22;
@@ -43,7 +56,13 @@ fn once(settings: Settings, input: &[u8]) -> Vec<u8> {
 
 /// The frame of a session that gives the input in pieces of `piece` bytes and has outputs of `output` bytes.
 /// Each piece ends with `flush`. Each call after a full output gives the unread input again.
-fn session(encoder: &mut Encoder<Vec<u32>>, input: &[u8], piece: usize, output: usize, flush: Flush) -> Vec<u8> {
+fn session<W: AsMut<[u32]>>(
+    encoder: &mut Encoder<W>,
+    input: &[u8],
+    piece: usize,
+    output: usize,
+    flush: Flush,
+) -> Vec<u8> {
     let mut frame = Vec::new();
     let mut buffer = vec![0; output];
     let (mut at, mut end) = (0, piece.min(input.len()));
@@ -61,7 +80,7 @@ fn session(encoder: &mut Encoder<Vec<u32>>, input: &[u8], piece: usize, output: 
                 assert_eq!(at, end, "a call that needs input reads all of it");
                 if flush == Flush::Sync {
                     assert!(
-                        decode(&frame, 21, at).0 == input[..at],
+                        decode(&frame, 22, at).0 == input[..at],
                         "a flush gives the input so far"
                     );
                 }
@@ -126,13 +145,24 @@ fn far(len: usize, period: usize) -> Vec<u8> {
     random(period, 7).into_iter().cycle().take(len).collect()
 }
 
-/// A repeat in which each sixth byte differs, after a start that gives its distance. So a block of 128 KiB needs more
-/// sequences than the workspace holds.
+/// Copies of five bytes, so a block of 128 KiB needs more sequences than the workspace holds. Of each three, two follow
+/// a new byte and have the last distance. The third follows no literal, and has the distance before it. So a full block
+/// leaves the two distances in the other order. The first copies are long, so the search finds the distances.
 fn dense(len: usize) -> Vec<u8> {
-    let mut out = far(len, 30_000);
-    for (byte, new) in out.iter_mut().skip(31_000).step_by(6).zip(random(len, 9)) {
-        *byte = new;
+    let (mut out, mut new) = (random(30_000, 7), random(len, 9).into_iter());
+    let (mut last, mut before) = (30_000, 32_002);
+    while out.len() < len {
+        let copy = if out.len() == 30_000 { 1000 } else { 5 };
+        for literals in [1, 1, 0] {
+            if literals == 0 {
+                (last, before) = (before, last);
+            }
+            out.extend(new.by_ref().take(literals));
+            let from = out.len() - last;
+            out.extend_from_within(from..from + copy);
+        }
     }
+    out.truncate(len);
     out
 }
 
@@ -155,7 +185,7 @@ fn mixed() -> Vec<u8> {
 #[test]
 fn a_level_a_window_or_a_workspace_that_the_encoder_does_not_take_is_refused() {
     assert!(Level::new(-131_072).is_some(), "the lowest level of libzstd");
-    for level in [i32::MIN, -131_073, 0, 4, i32::MAX] {
+    for level in [i32::MIN, -131_073, 0, 13, i32::MAX] {
         assert_eq!(Level::new(level), None, "level {level}");
     }
     for (level, largest) in LEVELS {
@@ -200,7 +230,7 @@ fn the_bound_holds_each_frame_of_bytes_with_no_structure() {
 fn the_history_keeps_its_matches_while_the_window_moves() {
     for (level, _) in LEVELS {
         let mut chunks = random(4096, 7);
-        if level == 3 {
+        if level >= 3 {
             // With four symbols, each short key occurs again and again. Only a long key finds the chunk.
             chunks.iter_mut().for_each(|byte| *byte &= 3);
         }
@@ -210,6 +240,37 @@ fn the_history_keeps_its_matches_while_the_window_moves() {
         let input: Vec<u8> = order.flat_map(|at| &chunks[at..at + 128]).copied().collect();
         let len = once(settings(level, 14, true), &input).len();
         assert!(len < input.len() / 10, "{len} bytes at level {level}");
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn a_long_match_at_a_later_position_replaces_a_short_one() {
+    // The marks are matches, so the search enters each position.
+    let mut source = random(200 * 64, 7);
+    source
+        .chunks_mut(64)
+        .for_each(|chunk| chunk[56..].copy_from_slice(b"the mark"));
+    for (level, _) in LEVELS.into_iter().filter(|(level, _)| *level >= 4) {
+        // Levels 4 and 5 look one position ahead, and the others two.
+        let ahead = if level < 6 { 1 } else { 2 };
+        // Each record has a match of `ahead + 4` bytes in the baits, and at the next positions one of 40 in the source.
+        let first = random(200 * ahead, 9);
+        let records = first.chunks(ahead).zip(source.chunks(64));
+        let baits = records
+            .clone()
+            .flat_map(|(first, chunk)| [first, &chunk[8..12], b"the mark"].concat());
+        let start: Vec<u8> = source.iter().copied().chain(baits).collect();
+        let records = records.flat_map(|(first, chunk)| [first, &chunk[8..48]].concat());
+        let whole: Vec<u8> = start.iter().copied().chain(records).collect();
+        let ours = |input: &[u8]| once(settings(level, 17, false), input).len();
+        let theirs = |input: &[u8]| zstd::bulk::compress(input, 8).expect("libzstd encodes").len();
+        let (ours, theirs) = (ours(&whole) - ours(&start), theirs(&whole) - theirs(&start));
+        // A parse that takes the first match, or that looks one position less ahead, is over the limit.
+        assert!(
+            25 * ours <= 26 * theirs,
+            "level {level}: {ours} bytes, and {theirs} of libzstd"
+        );
     }
 }
 
@@ -272,6 +333,40 @@ fn each_split_of_the_input_and_of_the_output_gives_the_bytes_of_one_call() {
             let frame = session(&mut encoder, &input, piece, output, Flush::None);
             assert!(frame == one, "{settings:?}, pieces of {piece}, outputs of {output}");
         }
+    }
+}
+
+/// A workspace that moves at each use to the next of 16 places, as an array moves with its encoder.
+struct Moving {
+    words: Vec<u32>,
+    place: usize,
+}
+
+impl AsMut<[u32]> for Moving {
+    fn as_mut(&mut self) -> &mut [u32] {
+        let (from, len) = (self.place, self.words.len() - 16);
+        self.place = (from + 1) % 16;
+        self.words.copy_within(from..from + len, self.place);
+        &mut self.words[self.place..][..len]
+    }
+}
+
+#[test]
+fn a_workspace_at_each_address_that_moves_in_a_frame_gives_the_same_bytes() {
+    let (settings, input) = (settings(4, 10, true), &text()[..5000]);
+    let (first, mut out) = (once(settings, input), vec![0; settings.bound(input.len())]);
+    for place in 0..16 {
+        let encoder = |len: usize| {
+            let words = vec![u32::MAX; len + 16];
+            Encoder::new(settings, Moving { words, place }).expect("a workspace of the size that it gives")
+        };
+        let len = encoder(settings.frame_words()).frame(input, &mut out);
+        let len = len.expect("the bound holds the frame");
+        assert!(out[..len] == first, "place {place}");
+        let mut encoder = encoder(settings.session_words());
+        encoder.reset(Some(input.len() as u64));
+        let frame = session(&mut encoder, input, 700, 700, Flush::None);
+        assert!(frame == first, "place {place} in a session");
     }
 }
 
