@@ -41,20 +41,32 @@ use rscrypto::Xxh64Hasher;
 use super::{BLOCK_MAX, MAGIC};
 use crate::stream::{Flush, Progress, Status, word_bytes};
 use bits::store;
-use literals::Literals;
-use parse::{SLOTS_BITS, Search, Store};
+use literals::{Literals, raw};
+use parse::{Search, Store};
 use sequences::{Sequence, Sequences};
 
-/// A compression level on the scale of libzstd.
+/// A compression level on the scale of libzstd. A lower level takes less time and gives a longer frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Level(i32);
 
 impl Level {
     /// The level with this number in libzstd, or `None` for a level that this version does not encode.
-    /// This version encodes level 1.
+    /// This version encodes levels 1 to 3, and -1 to -131,072. A negative level skips more input the lower it is, and
+    /// leaves the literals without a prefix code. libzstd reads 0 as its default, which is level 3.
     #[must_use]
     pub const fn new(level: i32) -> Option<Self> {
-        if level == 1 { Some(Self(level)) } else { None }
+        match level {
+            -0x2_0000..=-1 | 1..=3 => Some(Self(level)),
+            _ => None,
+        }
+    }
+
+    const fn window_bits_max(self) -> u32 {
+        match self.0 {
+            3 => 21,
+            2 => 20,
+            _ => 19,
+        }
     }
 }
 
@@ -64,8 +76,8 @@ impl Level {
 pub struct Settings {
     /// The level of compression.
     pub level: Level,
-    /// The base-two logarithm of the window, from 10 to the 19 of level 1. A match reaches at most this far back. A
-    /// smaller window takes less memory in the encoder and in a decoder that streams.
+    /// The base-two logarithm of the window, from 10 to 19, to 20 at level 2, and to 21 at level 3. A match reaches at
+    /// most this far back. A smaller window takes less memory in the encoder and in a decoder that streams.
     pub window_bits: u32,
     /// Each frame ends with the low 32 bits of the XXH64 of its content.
     pub checksum: bool,
@@ -75,7 +87,7 @@ pub struct Settings {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EncodeError {
-    /// The window has fewer than 10 bits or more bits than the level.
+    /// The window has fewer than 10 bits, or more than the level allows.
     Window,
     /// The lent workspace is shorter than this many words.
     Workspace {
@@ -91,7 +103,7 @@ pub enum EncodeError {
 impl fmt::Display for EncodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            Self::Window => f.write_str("window outside the bits of the level"),
+            Self::Window => f.write_str("window below 10 bits or above the limit of its level"),
             Self::Workspace { required } => write!(f, "workspace requires {required} words"),
             Self::Output => f.write_str("output is too short for the frame"),
             Self::ContentSize => f.write_str("input differs from the declared content size"),
@@ -107,9 +119,8 @@ const SEQUENCES_MAX: usize = 1 << 14;
 const LITERALS_SPARE: usize = 16;
 /// The bytes of a frame header, a block header, a checksum, and the last store past them.
 const OVERHEAD_MAX: usize = 14 + 3 + 4 + 8;
-/// The window bits of level 1.
+/// The fewest window bits of the format.
 const WINDOW_BITS_MIN: u32 = 10;
-const WINDOW_BITS_MAX: u32 = 19;
 
 const fn least(a: usize, b: usize) -> usize {
     if a < b { a } else { b }
@@ -121,7 +132,7 @@ impl Settings {
     pub const fn new(level: Level) -> Self {
         Self {
             level,
-            window_bits: WINDOW_BITS_MAX,
+            window_bits: level.window_bits_max(),
             checksum: false,
         }
     }
@@ -150,9 +161,10 @@ impl Settings {
 
     /// The bytes of the window. [`Encoder::new`] refuses the bits that this function replaces.
     const fn window(&self) -> usize {
+        let max = self.level.window_bits_max();
         1 << match self.window_bits {
-            bits @ WINDOW_BITS_MIN..=WINDOW_BITS_MAX => bits,
-            _ => WINDOW_BITS_MAX,
+            bits @ WINDOW_BITS_MIN.. if bits < max => bits,
+            _ => max,
         }
     }
 
@@ -163,7 +175,7 @@ impl Settings {
     }
 
     const fn slots(&self) -> usize {
-        least(self.window(), 1 << SLOTS_BITS)
+        Search::new(self.level.0, self.window() as u64).words()
     }
 
     const fn sequences(&self) -> usize {
@@ -245,9 +257,9 @@ impl<W: AsMut<[u32]>> Encoder<W> {
     ///
     /// # Errors
     ///
-    /// The window is outside the level, or `words` is shorter than [`Settings::frame_words`].
+    /// The level does not allow the window, or `words` is shorter than [`Settings::frame_words`].
     pub fn new(settings: Settings, mut words: W) -> Result<Self, EncodeError> {
-        if !(WINDOW_BITS_MIN..=WINDOW_BITS_MAX).contains(&settings.window_bits) {
+        if !(WINDOW_BITS_MIN..=settings.level.window_bits_max()).contains(&settings.window_bits) {
             return Err(EncodeError::Window);
         }
         let required = settings.frame_words();
@@ -339,7 +351,7 @@ impl<W: AsMut<[u32]>> Encoder<W> {
             let block_max = self.settings.block_max(whole);
             let n = (block_max + 1 - s.waiting.len()).min(input.len() - read);
             if window.len() - s.waiting.end < n {
-                s.waiting = self.coder.slide(window, &s.waiting);
+                s.waiting = self.coder.slide(&self.settings, workspace.slots, window, &s.waiting);
             }
             window[s.waiting.end..s.waiting.end + n].copy_from_slice(&input[read..read + n]);
             s.waiting.end += n;
@@ -351,7 +363,7 @@ impl<W: AsMut<[u32]>> Encoder<W> {
             }
             let direct = output.len() - written >= block_max + OVERHEAD_MAX;
             if !direct && window.len() - s.waiting.end < block_max + OVERHEAD_MAX {
-                s.waiting = self.coder.slide(window, &s.waiting);
+                s.waiting = self.coder.slide(&self.settings, workspace.slots, window, &s.waiting);
             }
             let to = s.waiting.end.min(s.waiting.start + block_max);
             let (data, tail) = window.split_at_mut(s.waiting.end);
@@ -396,7 +408,7 @@ impl Coder {
         Self {
             literals: Literals::EMPTY,
             sequences: Sequences::EMPTY,
-            search: Search::new(0),
+            search: Search::new(1, 0),
             offsets: [1, 4],
             reach: 0,
             hash: Xxh64Hasher::new(),
@@ -408,7 +420,7 @@ impl Coder {
         let window = 1 << settings.window_bits;
         self.literals.forget();
         self.sequences.forget();
-        self.search = Search::new(content.map_or(window, |content| content.min(window)));
+        self.search = Search::new(settings.level.0, content.map_or(window, |content| content.min(window)));
         self.search.clear(slots);
         self.offsets = [1, 4];
         self.reach = 0;
@@ -448,11 +460,7 @@ impl Coder {
         let start = at + 3;
         // A decoder of libzstd before 1.4.4 refuses a first block of one repeated byte, so that block is never first.
         let run = self.reach > 0 && waiting.len() > 1 && waiting[1..] == waiting[..waiting.len() - 1];
-        let past = (self.reach + waiting.len()).saturating_sub(1 << settings.window_bits);
-        if past > 0 {
-            self.search.advance(workspace.slots, past);
-            self.reach -= past;
-        }
+        self.shorten(settings, workspace.slots, waiting.len());
         let (kind, read, size, mut next) = if run {
             store(out, start, u64::from(waiting[0]));
             (1, waiting.len(), waiting.len(), start + 1)
@@ -465,11 +473,21 @@ impl Coder {
             };
             let offsets = self.offsets;
             let data = &data[from - self.reach..];
-            let read = self
-                .search
-                .parse(workspace.slots, data, self.reach, &mut self.offsets, &mut parsed)
-                - self.reach;
-            let next = self.literals.write(&parsed.literals[..parsed.filled], out, start);
+            let search = self.search;
+            let read = (search.parse)(
+                search,
+                workspace.slots,
+                data,
+                self.reach,
+                &mut self.offsets,
+                &mut parsed,
+            );
+            let literals = &parsed.literals[..parsed.filled];
+            let next = if settings.level.0 < 0 {
+                raw(literals, out, start)
+            } else {
+                self.literals.write(literals, out, start)
+            };
             let next = self.sequences.write(&parsed.sequences[..parsed.count], out, next);
             let size = next - start;
             if size + (read >> 6) + 2 < read && next <= out.len() {
@@ -501,8 +519,27 @@ impl Coder {
         (read, next)
     }
 
-    /// Moves the history and the `waiting` input to the start of the window, and gives the new place of the input.
-    fn slide(&self, window: &mut [u8], waiting: &Range<usize>) -> Range<usize> {
+    /// Drops the history that a match of the next `len` bytes cannot reach. Each drop visits all slots, so it takes a
+    /// multiple of an eighth of the window.
+    fn shorten(&mut self, settings: &Settings, slots: &mut [u32], len: usize) {
+        let window = settings.window();
+        let past = (self.reach + len).saturating_sub(window).next_multiple_of(window / 8);
+        if past > 0 {
+            self.search.advance(slots, past);
+            self.reach -= past;
+        }
+    }
+
+    /// Moves the history of the next block and the `waiting` input to the start of the window, and gives the new place
+    /// of the input.
+    fn slide(
+        &mut self,
+        settings: &Settings,
+        slots: &mut [u32],
+        window: &mut [u8],
+        waiting: &Range<usize>,
+    ) -> Range<usize> {
+        self.shorten(settings, slots, waiting.len().min(settings.block_max(false)));
         window.copy_within(waiting.start - self.reach..waiting.end, 0);
         self.reach..self.reach + waiting.len()
     }

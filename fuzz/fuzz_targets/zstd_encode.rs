@@ -1,6 +1,6 @@
-//! Encodes each body with the window, input piece, output size, checksum, declared size, and flushes that its first
-//! four bytes select. libzstd and the decoder of this crate give the body from each frame. A session that declares the
-//! size gives the bytes of one call, and so does an output with no byte to spare.
+//! Encodes each body with the window, input piece, output size, checksum, declared size, flushes, and level that its
+//! first four bytes select. libzstd and the decoder of this crate give the body from each frame. A session that
+//! declares the size gives the bytes of one call, and so does an output with no byte to spare.
 
 #![no_main]
 
@@ -27,8 +27,11 @@ fuzz_target!(|data: &[u8]| {
     if body.len() > BODY_MAX {
         return;
     }
-    let mut settings = Settings::new(Level::new(1).expect("a level of this version"));
-    settings.window_bits = 10 + u32::from(window % 10);
+    // From 3 down to -29, without 0.
+    let level = 3 - i32::from(flags >> 3);
+    let level = Level::new(if level > 0 { level } else { level - 1 });
+    let mut settings = Settings::new(level.expect("a level of this version"));
+    settings.window_bits = settings.window_bits.min(10 + u32::from(window % 12));
     settings.checksum = flags & 1 != 0;
     let (declared, sync) = (flags & 2 != 0, flags & 4 != 0);
     // Up to 254 KiB, so a piece can hold several blocks, and an output has room for each block.
@@ -44,19 +47,6 @@ fuzz_target!(|data: &[u8]| {
     once.truncate(len);
     check(&once, body, settings.window_bits);
 
-    let mut exact = vec![0; len];
-    assert_eq!(
-        encoder.frame(body, &mut exact[1..]),
-        Err(EncodeError::Output),
-        "an output that is one byte short"
-    );
-    assert_eq!(
-        encoder.frame(body, &mut exact),
-        Ok(len),
-        "an output of the length of the frame"
-    );
-    assert!(exact == once, "each output gives the same bytes");
-
     encoder.reset(declared.then_some(body.len() as u64));
     let encode = |input: &[u8], output: &mut [u8], flush| {
         encoder
@@ -69,6 +59,20 @@ fuzz_target!(|data: &[u8]| {
     } else {
         check(&frame, body, settings.window_bits);
     }
+
+    // The session left other blocks behind.
+    let mut exact = vec![0; len];
+    assert_eq!(
+        encoder.frame(body, &mut exact[1..]),
+        Err(EncodeError::Output),
+        "an output that is one byte short"
+    );
+    assert_eq!(
+        encoder.frame(body, &mut exact),
+        Ok(len),
+        "an output of the length of the frame"
+    );
+    assert!(exact == once, "each output gives the same bytes");
 });
 
 /// Checks that libzstd and the decoder of this crate give `body` in the window of the encoder. A match older than the

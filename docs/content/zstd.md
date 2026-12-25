@@ -7,7 +7,7 @@ rscodec = { version = "0.3.0", features = ["zstd"] }
 
 The `zstd` feature decodes and encodes Zstandard frames in caller-owned buffers, and allocates nothing.
 The decoder takes standard and skippable frames, raw and trained dictionaries, and [several threads](#decode-one-frame-on-several-threads).
-The encoder supports level 1, without a dictionary. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
+The encoder supports levels 1 to 3 and the negative levels, without a dictionary. Release 0.3.0 has only level 1. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
 
 ## Decode One Frame
 
@@ -122,11 +122,22 @@ fn main() -> Result<(), EncodeError> {
 }
 ```
 
-`Level::new` gives `None` for a level that this version does not encode. In a constant, that stops the build.
-Set `checksum` to end each frame with an XXH64 check. Set `window_bits` from 10 to 19, the default, to limit the memory of the encoder and of a decoder that streams.
-At 19 bits, `frame_words` takes 320 KiB, and the encoder itself 12 KB. Both serve frame after frame.
+`Level::new` takes a level of libzstd: 1 to 3, or -1 to -131,072. It gives `None` for each other level. In a constant, that stops the build.
 
-For an input in pieces, lend `session_words`, 1.06 MiB at 19 bits:
+| Level | Time | Output | Largest window | `frame_words` | `session_words` |
+| --- | --- | --- | --- | --- | --- |
+| -5 | 0.6 | 1.38 | 19 bits | 320 KiB | 1.06 MiB |
+| -1 | 0.75 | 1.21 | 19 bits | 320 KiB | 1.06 MiB |
+| 1 | 1 | 1 | 19 bits | 320 KiB | 1.06 MiB |
+| 2 | 1.15 | 0.96 | 20 bits | 512 KiB | 1.75 MiB |
+| 3 | 1.6 | 0.92 | 21 bits | 1 MiB | 3.25 MiB |
+
+Time and output are relative to level 1, on the [benchmark inputs](../../benches/README.md) at 1 MiB.
+The largest window is the default. Fewer `window_bits`, down to 10, limit the memory of the encoder and of a decoder that streams.
+The encoder itself takes 12 KB. It serves frame after frame with its workspace.
+Set `checksum` to end each frame with an XXH64 check.
+
+For an input in pieces, lend `session_words`:
 
 1. Call `reset(Some(len))` when you know the size of the content. The frame then declares it, so a decoder can size its buffers.
 2. Call `encode` with each piece and `Flush::None`, or with `Flush::Sync` when a decoder needs all bytes so far.

@@ -59,11 +59,7 @@ impl Literals {
         {
             return end;
         }
-        let at = plain(RAW, count, out, at);
-        if let Some(out) = out.get_mut(at..at + count) {
-            out.copy_from_slice(literals);
-        }
-        at + count
+        raw(literals, out, at)
     }
 
     /// Writes the literals with a new tree or the last one, whichever takes fewer bytes. Gives `None` when the
@@ -239,6 +235,16 @@ fn store_byte(out: &mut [u8], at: usize, byte: u8) {
     if let Some(out) = out.get_mut(at) {
         *out = byte;
     }
+}
+
+/// Writes the section with the literals as they are. See [`Literals::write`].
+pub(super) fn raw(literals: &[u8], out: &mut [u8], at: usize) -> usize {
+    let at = plain(RAW, literals.len(), out, at);
+    let end = at + literals.len();
+    if let Some(out) = out.get_mut(at..end) {
+        out.copy_from_slice(literals);
+    }
+    end
 }
 
 /// Writes the header of `count` literals that have no codewords, and gives the position after it.

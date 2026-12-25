@@ -8,17 +8,24 @@ use rscodec::{
     zstd::{Decoder, Dictionary, EncodeError, Encoder, Flush, FrameHeader, Level, Limits, Settings},
 };
 
-/// The windows of level 1: the smallest, one below a block, and the largest.
-const WINDOWS: [u32; 3] = [10, 16, 19];
+/// A level of each search, and the bits of its largest window.
+const LEVELS: [(i32, u32); 4] = [(-5, 19), (1, 19), (2, 20), (3, 21)];
 
 /// The most calls of one session. An encoder that makes no progress fails at this limit.
 const CALLS_MAX: usize = 1 << 22;
 
-fn settings(window_bits: u32, checksum: bool) -> Settings {
-    let mut settings = Settings::new(Level::new(1).expect("this version encodes level 1"));
+fn settings(level: i32, window_bits: u32, checksum: bool) -> Settings {
+    let mut settings = Settings::new(Level::new(level).expect("a level of this version"));
     settings.window_bits = window_bits;
     settings.checksum = checksum;
     settings
+}
+
+/// The settings of each level with a frame check and three windows: the smallest, one below a block, and the largest.
+fn each() -> impl Iterator<Item = Settings> {
+    LEVELS
+        .into_iter()
+        .flat_map(|(level, largest)| [10, 16, largest].map(|bits| settings(level, bits, true)))
 }
 
 /// An encoder in a workspace that holds data of an earlier use.
@@ -54,7 +61,7 @@ fn session(encoder: &mut Encoder<Vec<u32>>, input: &[u8], piece: usize, output: 
                 assert_eq!(at, end, "a call that needs input reads all of it");
                 if flush == Flush::Sync {
                     assert!(
-                        decode(&frame, 19, at).0 == input[..at],
+                        decode(&frame, 21, at).0 == input[..at],
                         "a flush gives the input so far"
                     );
                 }
@@ -147,17 +154,20 @@ fn mixed() -> Vec<u8> {
 
 #[test]
 fn a_level_a_window_or_a_workspace_that_the_encoder_does_not_take_is_refused() {
-    for level in [-1, 0, 2, 22] {
+    assert!(Level::new(-131_072).is_some(), "the lowest level of libzstd");
+    for level in [i32::MIN, -131_073, 0, 4, i32::MAX] {
         assert_eq!(Level::new(level), None, "level {level}");
     }
-    for window_bits in [0, 9, 20, 64, u32::MAX] {
-        // The caller asks for the sizes before the encoder sees the window.
-        let settings = settings(window_bits, false);
-        let words = vec![0; settings.session_words().max(settings.bound(1))];
-        let refusal = Encoder::new(settings, words).map(drop);
-        assert_eq!(refusal, Err(EncodeError::Window), "window bits {window_bits}");
+    for (level, largest) in LEVELS {
+        for window_bits in [0, 9, largest + 1, 64, u32::MAX] {
+            // The caller asks for the sizes before the encoder sees the window.
+            let settings = settings(level, window_bits, false);
+            let words = vec![0; settings.session_words().max(settings.bound(1))];
+            let refusal = Encoder::new(settings, words).map(drop);
+            assert_eq!(refusal, Err(EncodeError::Window), "{settings:?}");
+        }
     }
-    let settings = settings(17, false);
+    let settings = settings(3, 17, false);
     let required = settings.frame_words();
     let refusal = Encoder::new(settings, vec![0; required - 1]).map(drop);
     assert_eq!(refusal, Err(EncodeError::Workspace { required }));
@@ -174,36 +184,62 @@ fn a_level_a_window_or_a_workspace_that_the_encoder_does_not_take_is_refused() {
 
 #[test]
 fn the_bound_holds_each_frame_of_bytes_with_no_structure() {
-    for window_bits in WINDOWS {
-        let settings = settings(window_bits, true);
+    for settings in each() {
         for len in [0, 1, 255, 256, 512, 513, 1025, (1 << 17) + 1, (1 << 20) + 1] {
             let input = random(len, 11);
             let frame = once(settings, &input);
-            assert!(decode(&frame, window_bits, len) == (input, Status::Done), "{len} bytes");
+            assert!(
+                decode(&frame, settings.window_bits, len) == (input, Status::Done),
+                "{len} bytes with {settings:?}"
+            );
         }
     }
 }
 
 #[test]
+fn the_history_keeps_its_matches_while_the_window_moves() {
+    for (level, _) in LEVELS {
+        let mut chunks = random(4096, 7);
+        if level == 3 {
+            // With four symbols, each short key occurs again and again. Only a long key finds the chunk.
+            chunks.iter_mut().for_each(|byte| *byte &= 3);
+        }
+        // Each round has the 32 chunks in another order, so only the slots give the distance of a chunk. Half of the
+        // chunks come from an earlier block.
+        let order = (0..512).map(|i| i * (2 * (i / 32) + 1) % 32 * 128);
+        let input: Vec<u8> = order.flat_map(|at| &chunks[at..at + 128]).copied().collect();
+        let len = once(settings(level, 14, true), &input).len();
+        assert!(len < input.len() / 10, "{len} bytes at level {level}");
+    }
+}
+
+#[test]
 fn an_earlier_frame_changes_no_byte_of_the_next_one() {
-    let (input, other) = (mixed(), dense(400_000));
-    for window_bits in WINDOWS {
-        let settings = settings(window_bits, true);
+    // Short repeats of random bytes. The search finds only those of the positions that it visited.
+    let mut sparse = random(100_000, 9);
+    for at in (8192..99_000).step_by(32) {
+        let from = at * 37 % 8000;
+        sparse.copy_within(from..from + 16, at);
+    }
+    let inputs = [mixed(), random(3000, 9), sparse, far(3000, 500)];
+    for settings in each() {
         let mut encoder = encoder(settings);
-        let mut out = vec![0; settings.bound(input.len())];
-        let first = once(settings, &input);
-        for other in [&other[..], &other[..3000], &input] {
-            encoder.frame(other, &mut out).expect("the bound holds the frame");
-            let len = encoder.frame(&input, &mut out).expect("the bound holds the frame");
-            assert!(out[..len] == first, "window bits {window_bits}");
-            // A session that stops in the middle leaves its blocks to no later frame.
+        let bound = settings.bound(inputs[0].len());
+        let mut out = vec![0; bound];
+        for input in &inputs {
+            // A session of short blocks visits more positions than one call. It stops while a block waits for output.
             encoder.reset(None);
-            encoder
-                .encode(other, &mut out[..100], Flush::Sync)
-                .expect("a session workspace");
+            let pieces = input.chunks(1000).take(50).map(|piece| (piece, bound));
+            for (piece, room) in pieces.chain([(&input[..1], 1)]) {
+                let progress = encoder.encode(piece, &mut out[..room], Flush::Sync);
+                progress.expect("a session workspace");
+            }
+            let first = once(settings, input);
+            let len = encoder.frame(input, &mut out).expect("the bound holds the frame");
+            assert!(out[..len] == first, "{settings:?}");
             encoder.reset(Some(input.len() as u64));
-            let frame = session(&mut encoder, &input, 70_000, 5000, Flush::None);
-            assert!(frame == first, "window bits {window_bits} in a session");
+            let frame = session(&mut encoder, input, 70_000, 5000, Flush::None);
+            assert!(frame == first, "{settings:?} in a session");
         }
     }
 }
@@ -211,39 +247,30 @@ fn an_earlier_frame_changes_no_byte_of_the_next_one() {
 #[test]
 fn each_split_of_the_input_and_of_the_output_gives_the_bytes_of_one_call() {
     let input = mixed();
-    for window_bits in WINDOWS {
-        let settings = settings(window_bits, true);
+    for (i, settings) in each().enumerate() {
+        // Every second frame declares its size: at each level, and with each window.
+        let content = (i % 2 == 0).then_some(input.len() as u64);
         let mut encoder = encoder(settings);
-        for content in [Some(input.len() as u64), None] {
-            encoder.reset(content);
-            let one = session(
-                &mut encoder,
-                &input,
-                input.len(),
-                settings.bound(input.len()),
-                Flush::None,
+        encoder.reset(content);
+        let bound = settings.bound(input.len());
+        let one = session(&mut encoder, &input, input.len(), bound, Flush::None);
+        assert!(decode(&one, settings.window_bits, input.len()) == (input.clone(), Status::Done));
+        if content.is_some() {
+            assert!(
+                one == once(settings, &input),
+                "a declared size gives the frame of one call"
             );
-            if content.is_some() {
-                assert!(
-                    one == once(settings, &input),
-                    "a declared size gives the frame of one call"
-                );
-            }
-            assert!(decode(&one, window_bits, input.len()) == (input.clone(), Status::Done));
-            for (piece, output) in [
-                (1, 1 << 20),
-                (777, 1 << 17),
-                (1 << 17, 64),
-                ((1 << 17) + 1, 9999),
-                (1 << 20, 1),
-            ] {
-                encoder.reset(content);
-                let frame = session(&mut encoder, &input, piece, output, Flush::None);
-                assert!(
-                    frame == one,
-                    "window bits {window_bits}, pieces of {piece}, outputs of {output}"
-                );
-            }
+        }
+        for (piece, output) in [
+            (1, 1 << 20),
+            (777, 1 << 17),
+            (1 << 17, 64),
+            ((1 << 17) + 1, 9999),
+            (1 << 20, 1),
+        ] {
+            encoder.reset(content);
+            let frame = session(&mut encoder, &input, piece, output, Flush::None);
+            assert!(frame == one, "{settings:?}, pieces of {piece}, outputs of {output}");
         }
     }
 }
@@ -251,21 +278,23 @@ fn each_split_of_the_input_and_of_the_output_gives_the_bytes_of_one_call() {
 #[test]
 fn each_sync_flush_gives_the_input_so_far() {
     let input = &mixed()[80_000..420_000];
-    for (piece, output) in [(1, 7), (4096, 100), (200_000, 1 << 20)] {
-        // The decoder reads each flushed prefix again, so short pieces take a short input.
-        let input = &input[..input.len().min(200 * piece)];
-        let frame = session(&mut encoder(settings(19, true)), input, piece, output, Flush::Sync);
-        assert!(
-            decode(&frame, 19, input.len()) == (input.to_vec(), Status::Done),
-            "pieces of {piece}"
-        );
+    for settings in each() {
+        for (piece, output) in [(1, 7), (4096, 100), (200_000, 1 << 20)] {
+            // The decoder reads each flushed prefix again, so short pieces take a short input.
+            let input = &input[..input.len().min(200 * piece)];
+            let frame = session(&mut encoder(settings), input, piece, output, Flush::Sync);
+            assert!(
+                decode(&frame, settings.window_bits, input.len()) == (input.to_vec(), Status::Done),
+                "{settings:?}, pieces of {piece}"
+            );
+        }
     }
 }
 
 #[test]
 fn an_input_that_differs_from_the_declared_size_is_refused_and_the_caller_continues() {
     let input = text();
-    let settings = settings(19, false);
+    let settings = settings(1, 19, false);
     let mut encoder = encoder(settings);
     let mut out = vec![0; settings.bound(input.len())];
     encoder.reset(Some(input.len() as u64 - 1));
@@ -289,20 +318,22 @@ fn an_input_that_differs_from_the_declared_size_is_refused_and_the_caller_contin
 #[test]
 fn an_output_shorter_than_the_frame_is_refused_and_the_next_call_gives_the_frame() {
     let text = text();
-    for input in [&[][..], &text[..700], &text[..701], &random(300, 5), &[7; 5]] {
-        let settings = settings(19, input.len() % 2 == 0);
-        let mut encoder = encoder(settings);
-        let frame = once(settings, input);
-        let mut out = vec![0; frame.len()];
-        for len in 0..frame.len() {
-            assert_eq!(
-                encoder.frame(input, &mut out[..len]),
-                Err(EncodeError::Output),
-                "{len} bytes"
-            );
+    for (level, window_bits) in LEVELS {
+        for input in [&[][..], &text[..700], &text[..701], &random(300, 5), &[7; 5]] {
+            let settings = settings(level, window_bits, input.len() % 2 == 0);
+            let mut encoder = encoder(settings);
+            let frame = once(settings, input);
+            let mut out = vec![0; frame.len()];
+            for len in 0..frame.len() {
+                assert_eq!(
+                    encoder.frame(input, &mut out[..len]),
+                    Err(EncodeError::Output),
+                    "{len} bytes with {settings:?}"
+                );
+            }
+            assert_eq!(encoder.frame(input, &mut out), Ok(frame.len()));
+            assert_eq!(out, frame);
         }
-        assert_eq!(encoder.frame(input, &mut out), Ok(frame.len()));
-        assert_eq!(out, frame);
     }
 }
 
@@ -311,29 +342,35 @@ fn an_output_shorter_than_the_frame_is_refused_and_the_next_call_gives_the_frame
 fn libzstd_gives_the_input_of_each_frame() {
     use std::io::Read as _;
 
-    let check = |frame: &[u8], window_bits: u32, input: &[u8]| {
-        // The streaming decoder of libzstd keeps only the declared window, and refuses a larger one.
-        let mut decoder = zstd::stream::read::Decoder::with_buffer(frame).expect("a decoder");
-        decoder.window_log_max(window_bits).expect("a window of the format");
-        let mut out = Vec::new();
-        let read = decoder.read_to_end(&mut out);
-        assert!(
-            read.is_ok() && out == input,
-            "window bits {window_bits}, {} bytes: {read:?}",
-            input.len()
-        );
-        assert!(decode(frame, window_bits, input.len()) == (input.to_vec(), Status::Done));
+    let check = |settings: Settings, input: &[u8]| {
+        let mut encoder = encoder(settings);
+        for frame in [
+            once(settings, input),
+            session(&mut encoder, input, 1 << 20, 1 << 20, Flush::None),
+        ] {
+            // The streaming decoder of libzstd keeps only the declared window, and refuses a larger one.
+            let mut decoder = zstd::stream::read::Decoder::with_buffer(&frame[..]).expect("a decoder");
+            decoder
+                .window_log_max(settings.window_bits)
+                .expect("a window of the format");
+            let mut out = Vec::new();
+            let read = decoder.read_to_end(&mut out);
+            assert!(
+                read.is_ok() && out == input,
+                "{settings:?}, {} bytes: {read:?}",
+                input.len()
+            );
+            assert!(decode(&frame, settings.window_bits, input.len()) == (input.to_vec(), Status::Done));
+        }
     };
-    // Each length up to 1,100 bytes passes the limits of the literal streams and of the tables.
-    let (text, few) = (text(), random(1100, 5).iter().map(|byte| byte & 5).collect::<Vec<_>>());
-    let short = (0..1100).flat_map(|len| [&text[len..2 * len], &few[..len]]);
     let mixed = mixed();
-    let past = [
-        far(30_000, 1_020),
-        far(300_000, (1 << 16) - 10),
-        far(1_300_000, (1 << 19) - 10),
-    ];
-    let long = past.iter().chain([&mixed]).map(Vec::as_slice);
+    for settings in each() {
+        // Two repeats: the farthest that a match reaches, and one past the window.
+        let window = 1 << settings.window_bits;
+        for input in [&mixed, &far(3 * window, window - 10), &far(3 * window, window + 8)] {
+            check(settings, input);
+        }
+    }
     // Raw blocks for which the encoder found a distance, a tree, or tables, each before a block that would repeat them.
     let mut distance = random(512, 7);
     distance.copy_within(..12, 40);
@@ -343,22 +380,21 @@ fn libzstd_gives_the_input_of_each_frame() {
         bytes.iter_mut().for_each(|byte| *byte %= symbols);
     }
     let mut tables = random(128 << 10, 5);
-    for (block, gap) in tables.chunks_mut(32 << 10).zip([508, 158, 508, 308]) {
+    for (block, gap) in tables.chunks_mut(32 << 10).zip([460, 330, 460, 330]) {
         for bytes in block.chunks_exact_mut(gap) {
             bytes[..8].copy_from_slice(b"the mark");
         }
     }
-    let raw = [(&distance, &[10][..]), (&tree, &[12]), (&tables, &[16])];
-    for (input, windows) in short
-        .map(|input| (input, &WINDOWS[2..]))
-        .chain(long.map(|input| (input, &WINDOWS[..])))
-        .chain(raw.map(|(input, windows)| (&input[..], windows)))
-    {
-        for &window_bits in windows {
-            let settings = settings(window_bits, input.len() % 2 == 0);
-            check(&once(settings, input), window_bits, input);
-            let frame = session(&mut encoder(settings), input, 1 << 20, 1 << 20, Flush::None);
-            check(&frame, window_bits, input);
+    let (text, few) = (text(), random(1100, 5).iter().map(|byte| byte & 5).collect::<Vec<_>>());
+    for (level, _) in LEVELS {
+        for (input, window_bits) in [(&distance, 10), (&tree, 12), (&tables, 16)] {
+            check(settings(level, window_bits, true), input);
+        }
+        // Each length up to 1,100 bytes passes the limits of the literal streams and of the tables.
+        for len in 0..1100 {
+            let settings = settings(level, 11, len % 2 == 0);
+            check(settings, &text[len..2 * len]);
+            check(settings, &few[..len]);
         }
     }
 }

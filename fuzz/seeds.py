@@ -17,6 +17,12 @@ def seed(target, name, content):
     path.write_bytes(content)
 
 
+def zstd_encode(name, window, piece, output, flags, body):
+    # The high bits of the flags select the levels 3, 2, 1, and -5.
+    for level in (0, 1, 2, 7):
+        seed("zstd_encode", f"{name}.{level}", bytes([window, piece, output, level << 3 | flags]) + body)
+
+
 tests, json = Path("tests/data"), Path("benches/data/json")
 for pattern in ("fuzz-seeds/*", "fuzz/*", "JSONTestSuite/test_parsing/*"):
     for path in tests.glob(pattern):
@@ -41,7 +47,7 @@ for i, path in enumerate(bodies):
     body = path.read_bytes()
     # Each seed takes other parameters. Every fourth Brotli body adds sync flushes.
     seed("brotli_encode", path.name, bytes([i % 3, i, 3 * i + 2, (7 * i + 13) % 64 | (i % 4 == 3) << 7]) + body)
-    seed("zstd_encode", path.name, bytes([i, 37 * i % 256, 61 * i % 256, i % 8]) + body)
+    zstd_encode(path.name, i, 37 * i % 256, 61 * i % 256, i % 8, body)
     seed("zstd_frames", path.name, bytes([i, 5 * i + 1]) + body)
     for level in (1, 19):
         command = ["zstd", "-q", f"-{level}", "--check", "-c", str(path)]
@@ -53,23 +59,36 @@ ring = b"\x05\x0a" + b"".join(bytes([0xFE, i * 37 & 0xFF]) for i in range(40))
 seed("zstd_frames", "window-1024", ring + b"".join(bytes([2, 0x40 + i, 5, 5, 0x61, 0x7F]) for i in range(60)))
 
 noise = random.Random(1).randbytes(160 << 10)
-# A repeat 8 bytes past each window. The marks are matches, so the search looks at each byte.
+# A repeat 8 bytes past each window, and one that its history just holds. The marks are matches, so the search looks at
+# each byte.
 marked = b"".join(noise[i : i + 56] + b"the mark" for i in range(0, 160 << 10, 56))
 for i in range(8):
-    period = marked[: (1 << 10 + i) + 8]
-    seed("zstd_encode", f"window-{10 + i}", bytes([i, 255, 255, 3 * i % 8]) + (period * 200)[: 160 << 10])
+    for name, period in ("past", (1 << 10 + i) + 8), ("half", (1 << 9 + i) - 10):
+        zstd_encode(f"{name}-{10 + i}", i, 255, 16 * i, 3 * i % 8, (marked[:period] * 400)[: 160 << 10])
 # More sequences than a block can hold: a repeat in which each sixth byte differs.
 dense = bytearray((noise[:30_000] * 6)[: 160 << 10])
 dense[31_000::6] = noise[31_000::6]
-seed("zstd_encode", "dense", b"\x09\x80\xff\2" + dense)
+zstd_encode("dense", 9, 128, 255, 2, dense)
+# Short repeats of random bytes. The search finds only those of the positions that it visited. A session that flushes
+# visits other positions than one call.
+sparse = bytearray(noise[:100_000])
+for at in range(8192, 99_000, 32):
+    sparse[at : at + 16] = sparse[at * 37 % 8000 :][:16]
+zstd_encode("sparse", 9, 0, 255, 4, sparse)
 # A block with a match that does not pay. The next block starts with the distance of that match.
-seed("zstd_encode", "distance", b"\0\xff\xff\2" + noise[:40] + noise[:12] + noise[52:512] + noise[472:512] * 38)
+zstd_encode("distance", 0, 255, 255, 2, noise[:40] + noise[:12] + noise[52:512] + noise[472:512] * 38)
+# Marks too far apart to pay in each second block. The next block has the same codes.
+marks = bytearray(noise[: 128 << 10])
+for i, gap in enumerate((460, 330) * 2):
+    for at in range(i << 15, (i + 1 << 15) - gap, gap):
+        marks[at : at + 8] = b"the mark"
+zstd_encode("tables", 6, 255, 255, 2, marks)
 # Raw blocks whose literals almost pay for a tree: each 4 KiB has one symbol more.
-seed("zstd_encode", "margin", b"\2\xff\xff\2" + bytes(byte % (198 + (i >> 12)) for i, byte in enumerate(noise)))
+zstd_encode("margin", 2, 255, 255, 2, bytes(byte % (198 + (i >> 12)) for i, byte in enumerate(noise)))
 # Counts that grow by the golden ratio, which need codewords longer than the limit.
 counts = b"".join(bytes([i]) * round(1.618**i) for i in range(23))
-seed("zstd_encode", "skewed", b"\x07\x40\x40\3" + bytes(random.Random(2).sample(counts, len(counts))))
-seed("zstd_encode", "run", b"\x09\x40\x40\3" + bytes(160 << 10))
+zstd_encode("skewed", 7, 64, 64, 3, bytes(random.Random(2).sample(counts, len(counts))))
+zstd_encode("run", 9, 64, 64, 3, bytes(160 << 10))
 
 for path in tests.glob("zstd/*.zst"):
     seed("zstd_decode", path.name, path.read_bytes())
