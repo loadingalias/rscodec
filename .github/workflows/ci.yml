@@ -44,13 +44,11 @@ jobs:
         run: |
           set -euo pipefail
           sum() { cat "$@" | sha256sum | cut -c1-16; }
-          toolchain=$(sum rust-toolchain.toml)
           # The steps of this file choose what the target directory holds, so
           # a change of them saves a new entry.
           {
             echo "tooling=tooling-$RUNNER_ARCH-$(sum rust-toolchain.toml .config/nextest.toml)"
-            echo "build=build-$RUNNER_ARCH-$toolchain-$(sum Cargo.lock .github/workflows/ci.yml)"
-            echo "build-prefix=build-$RUNNER_ARCH-$toolchain-"
+            echo "build=build-$RUNNER_ARCH-$(sum rust-toolchain.toml Cargo.lock .github/workflows/ci.yml)"
           } >> "$GITHUB_OUTPUT"
 
       - name: Restore Rust and cargo-nextest
@@ -94,6 +92,7 @@ jobs:
           CARGO_HOME="$RUNNER_TEMP/tool-home" cargo install \
             --locked --root "$HOME/.cargo" "cargo-nextest@$version"
 
+      # No restore key: an entry that starts from an older one keeps the artifacts of both, so each entry grows.
       - name: Restore the Cargo registry and the target directory
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -103,7 +102,6 @@ jobs:
             ~/.cargo/git/db
             target
           key: ${{ steps.keys.outputs.build }}
-          restore-keys: ${{ steps.keys.outputs.build-prefix }}
 
       - name: cargo xtask check
         shell: bash
