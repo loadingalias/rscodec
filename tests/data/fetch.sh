@@ -9,7 +9,7 @@ fetch() {
   list=$(grep -- "${3:-}" "$1")
   sha256sum -c - <<< "$list" > /dev/null 2>&1 && return
   awk -v url="$2" '{ n = split($2, path, "/"); printf "url = \"%s/%s\"\noutput = \"%s\"\n", url, path[n], $2 }' <<< "$list" |
-    curl -fsSLZ --parallel-max 8 --compressed --fail-early --create-dirs -K -
+    curl -fsSLZ --retry 3 --parallel-max 8 --compressed --fail-early --create-dirs -K -
   sha256sum -c - <<< "$list"
 }
 
