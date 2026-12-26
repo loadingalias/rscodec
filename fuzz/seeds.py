@@ -99,7 +99,7 @@ zstd_encode("run", 9, 64, 64, 3, bytes(160 << 10))
 
 for path in tests.glob("zstd/*.zst"):
     seed("zstd_decode", path.name, path.read_bytes())
-for path in tests.glob("xz/*.xz"):
+for path in [*tests.glob("xz/*.xz"), *tests.glob("fetched/xz-utils/*")]:
     seed("xz_decode", path.name, path.read_bytes())
 
 

@@ -1,36 +1,78 @@
-# Decode an XZ Stream
+# Decode XZ Files
 
 ```toml
 [dependencies]
 rscodec = { version = "0.3.0", features = ["xz"] }
 ```
 
-The experimental `xz` feature decodes one XZ stream of LZMA2 blocks, with each [filter](#read-filtered-blocks) of the format. Release 0.3.0 refuses each filter.
-The default profile requires CRC-32, CRC-64/XZ, or SHA-256. The decoder verifies each block check, the index, and the footer.
-The caller supplies the dictionary and output buffers. The decoder allocates no memory. [XZ format](https://tukaani.org/xz/xz-file-format.txt)
-[Platform support](support.md) · [Speed](../../benches/README.md#results)
+The experimental `xz` feature decodes `.xz` files with each [filter](#filters) of the format, and [`.lzma` files](#decode-a-lzma-file).
+The decoder verifies each block check, index, and footer. You lend the dictionary and the buffers, and it allocates nothing.
+Release 0.3.0 stops after the first stream, and refuses filters and `.lzma` files.
+[XZ format](https://tukaani.org/xz/xz-file-format.txt) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
 
-## Admit the Workspace
+## Decode a File
 
-1. Read up to 1,036 prefix bytes. Pass them to `xz::dictionary_bytes`.
-2. Keep the prefix if the function returns `Ok(None)` and supply more input.
-3. Compare the returned byte count with your dictionary limit. Zero means that the stream has no blocks.
-4. Give the admitted dictionary and `xz::Limits` to `xz::Decoder::new`. Replay the prefix as the first input.
+```rust
+use rscodec::xz::{Decoder, Limits, dictionary_bytes};
 
-Each later block must fit the supplied dictionary. `ErrorKind::Dictionary(bytes)` reports the size that the block requires.
-`Limits::input_bytes` includes framing. `Limits::output_bytes` bounds expanded data across all blocks.
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let file = b"\xfd7zXZ\0\0\x01\x69\x22\xde\x36\x02\0\x21\x01\x16\0\0\0\x74\x2f\xe5\xa3\x01\0\x04hello\0\0\0\0\
+        \x86\xa6\x10\x36\0\x01\x19\x05\xbc\xe8\xec\xcb\x90\x42\x99\x0d\x01\0\0\0\0\x01YZ";
+    let limits = Limits { input_bytes: 1 << 20, output_bytes: 1 << 20 };
+    let dictionary = dictionary_bytes(file)?.ok_or("the file ends in its first header")?;
+    let mut decoder = Decoder::new(vec![0; dictionary.min(1 << 20) as usize], limits);
+    let mut output = vec![0; 1 << 20];
+    let progress = decoder.decode(file, &mut output, usize::MAX)?;
+    decoder.finish()?;
+    assert_eq!(output[..progress.written], *b"hello");
+    Ok(())
+}
+```
 
-### Set a Literal Workspace Limit
+`dictionary_bytes` reads at most the first 1,036 bytes. It returns `Ok(None)` if it needs more.
+No block needs a dictionary larger than your output limit, so allocate the smaller of the two sizes.
+If a later block needs a larger one, the decoder returns `ErrorKind::Dictionary(bytes)`.
 
-`Decoder::new` holds all sixteen LZMA2 literal contexts. Each context uses 768 `u16` values, or 1,536 bytes.
-To set a smaller limit, lend a slice to `Decoder::with_workspace(dictionary, &mut literals, limits, checks)`.
-For eight contexts, declare `let mut literals = [0u16; 8 * xz::LITERAL_CONTEXT_WORDS];`.
-The decoder initializes the values it needs. A stream with only stored chunks needs zero values.
+The limits apply to the whole file. `input_bytes` includes its framing and padding.
 
-The required size can change within a block. A short slice returns `ErrorKind::LiteralWorkspace { required_words }` before that chunk writes output.
-Discard the staged output. To admit that stream, restart from its beginning with at least `required_words` values.
+## Decode in Pieces
 
-## Read Filtered Blocks
+Call `decode(input, output, work)` in a loop. Advance the input by `read`, and keep the first `written` bytes of the output. A call can change the output after them.
+`work` bounds one call. It counts structural bytes, expanded bytes, and the probabilities that a model reset initializes.
+
+| Result | Next action |
+| --- | --- |
+| `Status::Input` | Give the next piece. |
+| `Status::Output` | Give more output and the unread input. |
+| `Status::Done` | The file can end here. If it goes on, give the next piece. |
+| `Err(error)` | Discard the output. `kind` and `offset` give the cause. To decode another file, call `reset()`. |
+
+At the end of the input, call `finish()`. The output is provisional until `finish()` succeeds.
+
+The [example](../../examples/xz_stream.rs) decodes standard input through a 4 KiB buffer. This file expands to 15,523 bytes:
+
+```sh
+cargo run --quiet --locked --example xz_stream --features xz < tests/data/xz/crc64.xz | wc -c
+```
+
+## Concatenated Streams
+
+An `.xz` file can hold several streams, with zero bytes between them in multiples of four. The decoder gives the output of each one.
+Other bytes after a stream return `ErrorKind::TrailingData`.
+
+For a stream inside another format, use `Decoder::new(dictionary, limits).one_stream()`. `Status::Done` then leaves the bytes after the footer to you.
+
+## Decode a `.lzma` File
+
+`.lzma` is the format before `.xz`. It has no check, so verify the output in another way.
+
+1. Give the first 13 bytes to `LzmaHeader::read`. It returns the dictionary and the literal workspace that the file needs, and the size of its output if the file declares it.
+2. Give the whole file to `Decoder::new(dictionary, limits).lzma()`.
+
+A file of XZ Utils needs at most the 16 literal contexts of `Decoder::new`. If `literal_words` is above 12,288, lend that many values to [`Decoder::with_workspace`](#literal-workspace).
+`Status::Done` leaves the bytes after the file to you.
+
+## Filters
 
 A block can have up to three filters before LZMA2. The decoder applies them with no call or workspace from you:
 
@@ -39,29 +81,14 @@ A block can have up to three filters before LZMA2. The decoder applies them with
 
 An unknown filter, invalid properties, or a chain without LZMA2 at its end returns `ErrorKind::Filter` at the offset of the block header.
 
-## Read an Archive With No Block Check
+## Files with No Block Check
 
-Some Rust distribution archives omit the XZ block check. Use `BlockChecks::AllowNone` when your caller verifies the archive against its trusted digest.
-Pass the prefix to `checks.dictionary_bytes(prefix)`, where `checks` is that policy. Construct the decoder with `Decoder::with_checks(dictionary, limits, checks)`.
-The policy also accepts checked streams. It verifies every present check and the container framing. `reset()` retains the policy for the next stream.
-Publish output after both the external verification and `Status::Done`.
+Some archives, such as those of Rust releases, have no block check. The decoder refuses them by default.
+If you verify the archive with a trusted digest, use `BlockChecks::AllowNone.dictionary_bytes(prefix)` and `Decoder::with_checks(dictionary, limits, BlockChecks::AllowNone)`.
+The decoder still verifies the framing and each check that is present.
 
-## Decode in Pieces
+## Literal Workspace
 
-Call `decode(input, output, work)`. Advance the input by `read` and stage the first `written` output bytes.
-Bytes of the output after `written` are unspecified. A call can change them.
-The work allowance covers structural bytes, expanded bytes, and probability-table initialization. It applies to one call.
-
-| Result | Caller action |
-| --- | --- |
-| `Status::Input` | Supply the next piece. At end of input, call `finish()` to report truncation. |
-| `Status::Output` | Supply more destination space and the unread input. |
-| `Status::Done` | The input suffix starts immediately after the footer. Publish after the integrity checks your profile requires. |
-| `Err(error)` | Discard staged output. Use `kind` and `offset` for diagnosis. Call `reset()` before decoding another stream. |
-
-The example reads standard input with a 4 KiB destination buffer. It publishes the result after the footer passes.
-Run it from the source checkout. The fixture expands to 15,523 bytes. [Example](../../examples/xz_stream.rs)
-
-```sh
-cargo run --quiet --locked --example xz_stream --features xz < tests/data/xz/crc64.xz | wc -c
-```
+`Decoder::new` holds 16 literal contexts of 1,536 bytes each, which is the most that an `.xz` file can use.
+To use less memory, lend a slice to `Decoder::with_workspace(dictionary, &mut literals, limits, checks)`. Each context takes `xz::LITERAL_CONTEXT_WORDS` values, and stored chunks take none.
+A chunk that needs more returns `ErrorKind::LiteralWorkspace { required_words }` before it writes output. Decode the file again with that many values.

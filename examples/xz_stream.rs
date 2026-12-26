@@ -1,4 +1,4 @@
-//! Reads one XZ stream from standard input. Writes verified output to standard output.
+//! Reads an `.xz` file from standard input. Writes its verified output to standard output.
 
 use std::io::{self, BufRead, Write};
 
@@ -26,10 +26,9 @@ fn main() -> Result<(), Box<dyn core::error::Error>> {
         let progress = decoder.decode(bytes, &mut piece, 1 << 20)?;
         input.consume(progress.read);
         staged.extend_from_slice(&piece[..progress.written]);
-        match progress.status {
-            Status::Done => break,
-            Status::Input if at_end => decoder.finish()?,
-            Status::Input | Status::Output => {}
+        if at_end && progress.status != Status::Output {
+            decoder.finish()?;
+            break;
         }
     }
     io::stdout().lock().write_all(&staged)?;

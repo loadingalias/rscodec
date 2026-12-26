@@ -1,7 +1,7 @@
 //! The XZ rows. A rotating row decodes the streams of one rotation in turn, and a repeated row decodes the stream of
 //! one input again. Before its timing, each row decodes each stream of its cell back to its input. lzma-turbo's encoder
-//! writes each stream at preset 6, with CRC-64/XZ and a dictionary of the cut, at least 4 KiB. A row names its input
-//! with its filter and the preset, as a DEFLATE row names it with the level.
+//! writes each stream at preset 6, with a dictionary of the cut, at least 4 KiB. An `.xz` stream has CRC-64/XZ. A row
+//! names its input with its filter, or with `lzma` for a `.lzma` file, and the preset.
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -14,7 +14,10 @@ use std::{ffi::OsString, io::Read, sync::LazyLock, time::Instant};
 use common::Group;
 use corpus::{Aligned, CHUNKS, CUTS, INPUTS};
 use criterion::{Criterion, Throughput};
-use lzma_turbo::xz::{CheckType, FilterFlags};
+use lzma_turbo::{
+    FinishMode, LzmaAloneHeader, LzmaDecoder,
+    xz::{CheckType, FilterFlags},
+};
 use rscodec::{
     stream::Status,
     xz::{Decoder, Limits},
@@ -37,6 +40,8 @@ const FILTERS: [(&str, &str, u64, &[u8]); 9] = [
     ("ooffice", "riscv", 11, &[]),
     ("x-ray", "delta", 3, &[1]),
 ];
+/// The files that a row also reads as `.lzma` files: text, code, and samples.
+const LZMA: [&str; 3] = ["dickens", "mozilla", "x-ray"];
 /// The input and the output of each session call.
 const PIECE_BYTES: usize = 4096;
 
@@ -56,15 +61,32 @@ fn dictionary(cut: usize) -> usize {
     cut.max(DICTIONARY_MIN)
 }
 
-fn stream(chunk: &[u8], cut: usize, filters: &[FilterFlags]) -> Aligned {
+/// How lzma-turbo encodes a stream.
+enum Format {
+    /// An `.xz` file with these filters before LZMA2.
+    Xz(Vec<FilterFlags>),
+    /// A `.lzma` file with its size in the header.
+    Lzma,
+}
+
+fn stream(chunk: &[u8], cut: usize, format: &Format) -> Aligned {
     let dictionary = u32::try_from(dictionary(cut)).expect("a cut fits a dictionary size");
     let props = lzma_turbo::LzmaEncProps::xz_preset(PRESET, false)
         .expect("preset 6 exists")
         .with_dict_size(dictionary);
-    let stream =
-        lzma_turbo::encode_xz_with_filters(chunk, &props, CheckType::Crc64, lzma_turbo::BLOCK_SIZE_SOLID, filters)
-            .expect("lzma-turbo encodes each chunk");
-    Aligned::new(&stream)
+    let stream = match format {
+        Format::Xz(filters) => {
+            lzma_turbo::encode_xz_with_filters(chunk, &props, CheckType::Crc64, lzma_turbo::BLOCK_SIZE_SOLID, filters)
+        }
+        Format::Lzma => lzma_turbo::encode_lzma_alone(chunk, &props),
+    };
+    Aligned::new(&stream.expect("lzma-turbo encodes each chunk"))
+}
+
+/// The header of a `.lzma` file, and its data. An `.xz` file starts with a byte that no such header has.
+fn lzma(stream: &[u8]) -> Option<(LzmaAloneHeader, &[u8])> {
+    let (header, data) = stream.split_first_chunk()?;
+    Some((LzmaAloneHeader::parse(header).ok()?, data))
 }
 
 /// One cell: the chunks that a row decodes in turn, and the stream of each chunk.
@@ -75,8 +97,8 @@ struct Cell {
     streams: Vec<Aligned>,
 }
 
-/// The cells of the chunks of one file, without a filter and with each filter of the file, for each label that `wanted`
-/// selects.
+/// The cells of the chunks of one file, without a filter, with each filter of the file, and as `.lzma` files, for each
+/// label that `wanted` selects.
 fn cells(label: &str, cut: usize, chunks: &[&'static [u8]], wanted: impl Fn(&str) -> bool) -> Vec<Cell> {
     let file = label.trim_suffix(&format!("-{cut}"));
     let filtered = FILTERS
@@ -84,16 +106,20 @@ fn cells(label: &str, cut: usize, chunks: &[&'static [u8]], wanted: impl Fn(&str
         .filter(|(of, ..)| *of == file)
         .map(|&(_, name, id, properties)| {
             let filter = FilterFlags::new(id, properties).expect("lzma-turbo has each filter");
-            (format!("{file}-{name}-{cut}"), vec![filter])
+            (format!("{file}-{name}-{cut}"), Format::Xz(vec![filter]))
         });
-    iter::once((label.to_owned(), Vec::new()))
+    let lzma = LZMA
+        .contains(&file)
+        .then(|| (format!("{file}-lzma-{cut}"), Format::Lzma));
+    iter::once((label.to_owned(), Format::Xz(Vec::new())))
         .chain(filtered)
+        .chain(lzma)
         .filter(|(label, _)| wanted(label))
-        .map(|(label, filters)| Cell {
+        .map(|(label, format)| Cell {
             label,
             cut,
             chunks: chunks.to_vec(),
-            streams: chunks.iter().map(|chunk| stream(chunk, cut, &filters)).collect(),
+            streams: chunks.iter().map(|chunk| stream(chunk, cut, &format)).collect(),
         })
         .collect()
 }
@@ -116,23 +142,29 @@ static REPEATED: LazyLock<Vec<Cell>> = LazyLock::new(|| {
 
 /// A decoder that a row retains across the streams of its cell.
 trait Decode {
-    fn new(cut: usize) -> Self;
+    fn new(cell: &Cell) -> Self;
     /// Decodes one whole stream into `out` and returns the length of its output.
     fn decode(&mut self, stream: &[u8], out: &mut [u8]) -> usize;
 }
 
-fn limits() -> Limits {
-    Limits {
+fn decoder(cell: &Cell) -> Decoder<Aligned> {
+    let limits = Limits {
         input_bytes: u64::MAX,
         output_bytes: u64::MAX,
+    };
+    let decoder = Decoder::new(Aligned::zeroed(dictionary(cell.cut)), limits);
+    if lzma(&cell.streams[0]).is_some() {
+        decoder.lzma()
+    } else {
+        decoder
     }
 }
 
 struct Rscodec(Decoder<Aligned>);
 
 impl Decode for Rscodec {
-    fn new(cut: usize) -> Self {
-        Self(Decoder::new(Aligned::zeroed(dictionary(cut)), limits()))
+    fn new(cell: &Cell) -> Self {
+        Self(decoder(cell))
     }
 
     fn decode(&mut self, stream: &[u8], out: &mut [u8]) -> usize {
@@ -149,8 +181,8 @@ impl Decode for Rscodec {
 struct Session(Decoder<Aligned>);
 
 impl Decode for Session {
-    fn new(cut: usize) -> Self {
-        Self(Decoder::new(Aligned::zeroed(dictionary(cut)), limits()))
+    fn new(cell: &Cell) -> Self {
+        Self(decoder(cell))
     }
 
     fn decode(&mut self, stream: &[u8], out: &mut [u8]) -> usize {
@@ -183,16 +215,36 @@ fn read_all(mut reader: impl Read, out: &mut [u8]) -> usize {
     }
 }
 
-/// lzma-turbo's reader, which runs 7-Zip's assembly decode loop. A reader decodes one stream.
-struct Turbo;
+/// lzma-turbo, which runs 7-Zip's assembly decode loop. Its reader decodes one `.xz` stream. For `.lzma` files with the
+/// same properties, one decoder serves each file. It takes less time than the reader, which allocates for each.
+struct Turbo(Option<LzmaDecoder>);
 
 impl Decode for Turbo {
-    fn new(_: usize) -> Self {
-        Self
+    fn new(cell: &Cell) -> Self {
+        Self(lzma(&cell.streams[0]).map(|(header, _)| LzmaDecoder::new(header.props).expect("the decoder has memory")))
     }
 
     fn decode(&mut self, stream: &[u8], out: &mut [u8]) -> usize {
-        read_all(lzma_turbo::xz::XzReader::new(stream), out)
+        let Some(decoder) = &mut self.0 else {
+            return read_all(lzma_turbo::xz::XzReader::new(stream), out);
+        };
+        let (header, data) = lzma(stream).expect("each stream of the cell has one format");
+        assert_eq!(
+            header.props,
+            decoder.props(),
+            "each stream of the cell has the same properties"
+        );
+        let size = header.uncompressed_size.and_then(|size| usize::try_from(size).ok());
+        decoder.reset();
+        let progress = decoder
+            .decode(
+                data,
+                &mut out[..size.expect("the header has the size")],
+                FinishMode::End,
+            )
+            .expect("lzma-turbo decodes the stream");
+        assert_eq!(progress.status, lzma_turbo::Status::MaybeFinishedWithoutMark);
+        progress.written
     }
 }
 
@@ -200,20 +252,24 @@ impl Decode for Turbo {
 struct Rust2;
 
 impl Decode for Rust2 {
-    fn new(_: usize) -> Self {
+    fn new(_: &Cell) -> Self {
         Self
     }
 
     fn decode(&mut self, stream: &[u8], out: &mut [u8]) -> usize {
-        read_all(lzma_rust2::XzReader::new(stream, false), out)
+        if lzma(stream).is_none() {
+            return read_all(lzma_rust2::XzReader::new(stream, false), out);
+        }
+        let reader = lzma_rust2::LzmaReader::new_mem_limit(stream, u32::MAX, None);
+        read_all(reader.expect("lzma-rust2 reads the header"), out)
     }
 }
 
-/// liblzma's one call, a reference row.
+/// liblzma's one call, a reference row of the `.xz` cells.
 struct Liblzma;
 
 impl Decode for Liblzma {
-    fn new(_: usize) -> Self {
+    fn new(_: &Cell) -> Self {
         Self
     }
 
@@ -268,7 +324,7 @@ fn check(cell: &Cell, outputs: &[Aligned], codec: &str) {
 }
 
 fn row<D: Decode + 'static>(group: &mut Group<'_>, codec: &'static str, cell: &'static Cell) {
-    let state = (D::new(cell.cut), outputs(cell));
+    let state = (D::new(cell), outputs(cell));
     group.row(
         codec,
         &format!("{}-{PRESET}", cell.label),
@@ -297,7 +353,9 @@ fn rows(criterion: &mut Criterion, name: &str, cells: &'static [Cell]) {
         // A batch times the rival of the gate. lzma-turbo was the fastest rival in each of the 936 cells.
         if BATCH.is_none() {
             row::<Rust2>(&mut group, "lzma-rust2", cell);
-            row::<Liblzma>(&mut group, "liblzma", cell);
+            if lzma(&cell.streams[0]).is_none() {
+                row::<Liblzma>(&mut group, "liblzma", cell);
+            }
         }
     }
 }
@@ -314,7 +372,7 @@ fn repeated(criterion: &mut Criterion) {
 #[expect(clippy::print_stdout, reason = "the benchmark reports one verified measurement")]
 fn once(args: &[OsString]) -> Result<(), Box<dyn Error>> {
     fn measure<D: Decode>(cell: &Cell, rounds: usize, codec: &str) -> core::time::Duration {
-        let mut decoder = D::new(cell.cut);
+        let mut decoder = D::new(cell);
         let mut outputs = outputs(cell);
         rotate(&mut decoder, cell, &mut outputs);
         check(cell, &outputs, codec);

@@ -373,7 +373,7 @@ pub(super) fn symbols(
         window: window.addr(),
         size,
         offset_base: window.addr().wrapping_sub(s.position_base),
-        literal: ((0x200 << (s.lp + 1).trailing_zeros()) << s.lc) - 0x1ff + s.lc,
+        literal: ((0x200 << (s.lp + 1).trailing_zeros()) << s.lc) - 0x1ff + s.lc as usize,
         pb: s.pb,
         ip_end: data.addr() + range.data.len() - LOOKAHEAD,
         op_end: window.addr() + s.end,

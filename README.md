@@ -38,7 +38,7 @@ fn main() -> Result<(), rscodec::base64::Error> {
 | [`gzip`, `zlib`](https://github.com/loadingalias/rscodec/blob/main/docs/content/gzip-and-zlib.md) | Encode and decode DEFLATE with headers and checksums. |
 | [`brotli`](https://github.com/loadingalias/rscodec/blob/main/docs/content/brotli.md) | Decode Brotli. Encode at qualities 4, 5, and 6. |
 | [`zstd`](https://github.com/loadingalias/rscodec/blob/main/docs/content/zstd.md) | Decode Zstandard frames on one or more threads. Encode at levels 1 to 12 and the negative levels. |
-| [`xz`](https://github.com/loadingalias/rscodec/blob/main/docs/content/xz.md) | Decode one XZ stream with each filter of the format. Experimental. |
+| [`xz`](https://github.com/loadingalias/rscodec/blob/main/docs/content/xz.md) | Decode `.xz` files with each filter of the format, and `.lzma` files. Experimental. |
 
 [Platform support](https://github.com/loadingalias/rscodec/blob/main/docs/content/support.md) ·
 [Benchmarks](https://github.com/loadingalias/rscodec/blob/main/benches/README.md) ·

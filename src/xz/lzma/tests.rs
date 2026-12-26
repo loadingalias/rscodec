@@ -80,13 +80,12 @@ struct Case {
 /// symbols before a refusal.
 fn case(seed: u64, size: usize, near: bool) -> Case {
     let mut g = Generator(seed);
-    let (lc, lp) = loop {
-        let (lc, lp) = (g.below(5), g.below(5));
-        if lc + lp <= 4 {
-            break (lc, lp);
-        }
-    };
     let mut lzma = Lzma::new();
+    // One case in eight is LZMA1, whose literal context can have more bits than a kernel takes.
+    lzma.lzma1 = g.below(8) == 0;
+    let bits = if lzma.lzma1 { 8 } else { 4 };
+    let lc = g.below(bits + 1);
+    let lp = g.below((bits - lc).min(4) + 1);
     for probability in probabilities(&mut lzma.model) {
         *probability = g.probability();
     }
@@ -95,7 +94,7 @@ fn case(seed: u64, size: usize, near: bool) -> Case {
             (tree[1], tree[2]) = (2017, 2000);
         }
     }
-    lzma.lc = u32::try_from(lc).expect("a literal context has at most 4 bits");
+    lzma.lc = u32::try_from(lc).expect("a literal context has at most 8 bits");
     (lzma.lp, lzma.pb) = ((1 << lp) - 1, (1 << g.below(5)) - 1);
     (lzma.needs_dictionary, lzma.needs_properties) = (false, false);
     lzma.full = !near || g.below(2) == 1;
@@ -164,7 +163,7 @@ fn a_kernel_gives_the_result_the_window_the_model_and_the_state_of_the_portable_
             );
             assert!(a.literals == b.literals, "ring {size}, case {n}: the literal tables");
             if got.is_ok() {
-                let state = |l: &Lzma| (l.at, l.state, l.reps, l.range, l.code, l.pending);
+                let state = |l: &Lzma| (l.at, l.state, l.reps, l.range, l.code, l.pending, l.marked);
                 assert_eq!(state(&a.lzma), state(&b.lzma), "ring {size}, case {n}: the saved state");
                 accepted += 1;
                 bytes += a.lzma.at - start;

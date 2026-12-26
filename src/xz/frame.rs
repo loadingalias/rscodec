@@ -10,6 +10,8 @@ use super::{
     filter::{Chain, Filter},
 };
 
+/// The first bytes of a stream.
+pub(super) const MAGIC: [u8; 6] = *b"\xfd7zXZ\0";
 /// XZ represents sizes with at most 63 bits.
 pub(super) const SIZE_MAX: u64 = (1 << 63) - 1;
 /// The footer stores the index size in 32 bits, in units of four bytes less one.
@@ -73,7 +75,7 @@ impl BlockCheck {
 }
 
 pub(super) fn stream_header(bytes: &[u8], checks: BlockChecks) -> Result<Method, ErrorKind> {
-    if bytes[..6] != *b"\xfd7zXZ\0" || bytes[8..] != Crc32Ieee::checksum(&bytes[6..8]).to_le_bytes() {
+    if bytes[..6] != MAGIC || bytes[8..] != Crc32Ieee::checksum(&bytes[6..8]).to_le_bytes() {
         return Err(ErrorKind::Header);
     }
     if bytes[6] != 0 {

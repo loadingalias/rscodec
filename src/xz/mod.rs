@@ -1,7 +1,7 @@
-//! Incremental decoding of one [XZ stream](https://tukaani.org/xz/xz-file-format.txt): LZMA2, and each filter of the
-//! format before it.
+//! Incremental decoding of [`.xz` files](https://tukaani.org/xz/xz-file-format.txt) with each filter of the format, and
+//! of [`.lzma` files](https://github.com/tukaani-project/xz/blob/master/doc/lzma-file-format.txt).
 //!
-//! The caller lends the dictionary. Output remains provisional until the index and footer pass.
+//! The caller lends the dictionary. The output of a stream remains provisional until its index and footer pass.
 
 mod filter;
 mod frame;
@@ -11,7 +11,7 @@ use core::fmt;
 
 use filter::Chain;
 use frame::{Block, BlockCheck, HEADER_MAX, Method, SIZE_MAX};
-use lzma::{LOOKAHEAD, Lzma};
+use lzma::{LOOKAHEAD, Lzma, Stop};
 use rscrypto::{
     Sha256,
     checksum::{Checksum, Crc32Ieee},
@@ -19,16 +19,19 @@ use rscrypto::{
 
 use crate::stream::{Progress, Status};
 
-/// The number of 16-bit probability values in one LZMA2 literal context.
+/// The number of 16-bit probability values in one literal context.
 pub const LITERAL_CONTEXT_WORDS: usize = 0x300;
 
-/// The largest number of literal contexts in an LZMA2 chunk.
+/// The largest number of literal contexts in an LZMA2 chunk, and in a `.lzma` file that XZ Utils can read.
 pub const LITERAL_CONTEXTS_MAX: usize = 16;
 
-/// The input and expanded output that one stream may consume.
+/// The smallest dictionary that a `.lzma` file can use. Its header can declare less.
+const DICTIONARY_MIN: u32 = 4096;
+
+/// The input and expanded output that one file, or one stream, may consume.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
-    /// Maximum compressed bytes, including the footer.
+    /// Maximum compressed bytes, including the framing.
     pub input_bytes: u64,
     /// Maximum bytes after decompression.
     pub output_bytes: u64,
@@ -44,23 +47,25 @@ pub enum BlockChecks {
     AllowNone,
 }
 
-/// The reason an XZ stream stopped.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The reason the decoder stopped. A later release can add a kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ErrorKind {
-    /// Invalid stream or block header, padding, or header CRC-32.
+    /// Invalid stream or block header, block padding, header CRC-32, or `.lzma` property.
     Header,
     /// The format has no such filter, properties, or order of filters.
     Filter,
     /// The stream requests a check outside the selected profile.
     UnsupportedCheck,
-    /// The block needs more dictionary storage. The value is its declared dictionary size.
+    /// The block or the `.lzma` file needs a dictionary of this many bytes. A dictionary of [`Limits::output_bytes`] is
+    /// always enough.
     Dictionary(u32),
-    /// The chunk needs more 16-bit probability values than the caller supplied.
+    /// The chunk or the `.lzma` file needs more 16-bit probability values than the caller supplied.
     LiteralWorkspace {
-        /// Minimum length of the literal workspace for this chunk, in `u16` values.
+        /// Minimum length of the literal workspace, in `u16` values.
         required_words: usize,
     },
-    /// Invalid LZMA2 chunk, symbol, distance, or range-coder termination.
+    /// Invalid LZMA2 chunk, symbol, distance, end marker, or range-coder termination.
     Data,
     /// A size disagrees with the decoded block or exceeds the XZ format limit.
     BlockSize,
@@ -70,20 +75,49 @@ pub enum ErrorKind {
     Index,
     /// The footer magic, flags, index size, or CRC-32 failed.
     Footer,
+    /// The bytes after a stream are not another stream, or their zero padding is not a multiple of four bytes. The
+    /// offset is the end of the stream. [`Decoder::one_stream`] leaves such bytes to the caller.
+    TrailingData,
     /// The next field or data byte exceeds the input limit.
     InputLimit,
     /// The next block or chunk would exceed the expanded output limit.
     OutputLimit,
     /// The call exhausted its work allowance.
     Work,
-    /// The caller ended the input before the stream ended.
+    /// The caller ended the input before the stream or the `.lzma` file ended.
     Truncated,
 }
+
+impl fmt::Display for ErrorKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match *self {
+            Self::Header => "invalid header",
+            Self::Filter => "invalid filter chain",
+            Self::UnsupportedCheck => "absent or unsupported block check",
+            Self::Dictionary(bytes) => return write!(f, "dictionary requires {bytes} bytes"),
+            Self::LiteralWorkspace { required_words } => {
+                return write!(f, "literal workspace requires {required_words} values");
+            }
+            Self::Data => "invalid LZMA data",
+            Self::BlockSize => "block size mismatch",
+            Self::BlockCheck => "block check mismatch",
+            Self::Index => "invalid index",
+            Self::Footer => "invalid footer",
+            Self::TrailingData => "bytes after a stream that do not start a stream",
+            Self::InputLimit => "input exceeds the limit",
+            Self::OutputLimit => "output exceeds the limit",
+            Self::Work => "work exceeds the admitted limit",
+            Self::Truncated => "incomplete input",
+        })
+    }
+}
+
+impl core::error::Error for ErrorKind {}
 
 /// A terminal refusal and the progress in the call that returned it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Error {
-    /// Why the stream stopped.
+    /// Why the decoder stopped.
     pub kind: ErrorKind,
     /// Compressed offset of the field or chunk at which the decoder stopped.
     pub offset: u64,
@@ -95,16 +129,17 @@ pub struct Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "XZ decoder stopped at byte {} ({:?})", self.offset, self.kind)
+        write!(f, "{} at XZ byte {}", self.kind, self.offset)
     }
 }
 
 impl core::error::Error for Error {}
 
-/// Reads at most the first 1,036 bytes to find the dictionary size of the first block.
+/// Reads at most the first 1,036 bytes to find the dictionary that the first block declares, in bytes.
 ///
 /// `None` requests more input. A stream with no blocks requires zero bytes.
-/// Each later block declares its own size. The decoder checks it against the supplied dictionary.
+/// The smaller of this size and [`Limits::output_bytes`] is enough for the block. Each later block declares its own
+/// dictionary. If it needs more than the decoder has, the decoder returns [`ErrorKind::Dictionary`].
 ///
 /// # Errors
 ///
@@ -136,8 +171,58 @@ impl BlockChecks {
     }
 }
 
+/// The header of a `.lzma` file: what its decoder needs, and what the file gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LzmaHeader {
+    /// The dictionary that the decoder needs, in bytes. A file with a known size needs no more than that size.
+    pub dictionary_bytes: u32,
+    /// The literal workspace that the decoder needs, in `u16` values. [`Decoder::new`] has room for sixteen contexts.
+    pub literal_words: usize,
+    /// The size of the output, or `None` if an end marker ends it.
+    pub output_bytes: Option<u64>,
+}
+
+impl LzmaHeader {
+    /// Reads the first 13 bytes of a `.lzma` file.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::Header`] for a property byte that the format does not have. An `.xz` file starts with such a
+    /// byte.
+    pub fn read(bytes: &[u8; 13]) -> Result<Self, ErrorKind> {
+        let [property, d0, d1, d2, d3, size @ ..] = *bytes;
+        if property >= 9 * 5 * 5 {
+            return Err(ErrorKind::Header);
+        }
+        let size = u64::from_le_bytes(size);
+        let dictionary = u32::from_le_bytes([d0, d1, d2, d3]).max(DICTIONARY_MIN);
+        Ok(Self {
+            dictionary_bytes: usable(dictionary, size),
+            literal_words: LITERAL_CONTEXT_WORDS << (property % 9 + property / 9 % 5),
+            output_bytes: (size != u64::MAX).then_some(size),
+        })
+    }
+}
+
+/// The bytes of a dictionary that an output of `size` bytes can use.
+fn usable(dictionary: u32, size: u64) -> u32 {
+    u32::try_from(size).map_or(dictionary, |size| dictionary.min(size))
+}
+
+/// What the input of a decoder holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    /// Each stream of an `.xz` file, and the padding between them.
+    File,
+    /// One stream of an `.xz` file.
+    Stream,
+    /// A `.lzma` file.
+    Lzma,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
+    /// The header of a stream, or of a `.lzma` file.
     Stream,
     Block,
     BlockHeader(usize),
@@ -150,6 +235,7 @@ enum Step {
     Trailer,
     Index(IndexPart),
     Footer,
+    /// After a stream, with its padding, or after a `.lzma` file.
     Done,
 }
 
@@ -187,15 +273,18 @@ impl<'i> Call<'i, '_> {
     }
 }
 
-/// A decoder of one or more consecutive blocks in one XZ stream.
+/// A decoder of an `.xz` file: each stream in turn, and the padding between them.
 ///
-/// The caller supplies the dictionary. The decoder holds all sixteen literal contexts by default.
-/// [`Self::with_workspace`] uses the caller's literal workspace instead.
+/// [`Self::one_stream`] decodes one stream inside another format, and [`Self::lzma`] a `.lzma` file.
+///
+/// The caller supplies the dictionary. The decoder holds sixteen literal contexts by default, which are enough for each
+/// `.xz` file. [`Self::with_workspace`] uses the caller's literal workspace instead.
 pub struct Decoder<W, L = [u16; LITERAL_CONTEXTS_MAX * LITERAL_CONTEXT_WORDS]> {
     window: W,
     literals: L,
     limits: Limits,
     checks: BlockChecks,
+    mode: Mode,
     lzma: Lzma,
     filters: Chain,
     step: Step,
@@ -212,8 +301,8 @@ pub struct Decoder<W, L = [u16; LITERAL_CONTEXTS_MAX * LITERAL_CONTEXT_WORDS]> {
     block_start: u64,
     data_start: u64,
     output_start: u64,
-    packed_left: usize,
-    output_left: usize,
+    packed_left: u64,
+    output_left: u64,
     prefix: [u8; LOOKAHEAD],
     prefix_len: usize,
     blocks: u64,
@@ -235,13 +324,13 @@ impl<W, L> fmt::Debug for Decoder<W, L> {
 }
 
 impl<W: AsMut<[u8]>> Decoder<W> {
-    /// Starts a stream that requires a block check, with the supplied dictionary and byte limits.
+    /// Starts a file that requires block checks, with the supplied dictionary and byte limits.
     #[must_use]
     pub fn new(dictionary: W, limits: Limits) -> Self {
         Self::with_checks(dictionary, limits, BlockChecks::Required)
     }
 
-    /// Starts a stream under the selected block check policy. [`Self::reset`] retains the policy.
+    /// Starts a file under the selected block check policy. [`Self::reset`] retains the policy.
     #[must_use]
     pub fn with_checks(dictionary: W, limits: Limits, checks: BlockChecks) -> Self {
         Self::from_parts(
@@ -254,7 +343,7 @@ impl<W: AsMut<[u8]>> Decoder<W> {
 }
 
 impl<'a, W: AsMut<[u8]>> Decoder<W, &'a mut [u16]> {
-    /// Starts a stream with caller-supplied literal probabilities. Their initial values do not matter.
+    /// Starts a file with caller-supplied literal probabilities. Their initial values do not matter.
     ///
     /// Each literal context needs [`LITERAL_CONTEXT_WORDS`] values. Stored chunks need none.
     /// A chunk that needs more returns [`ErrorKind::LiteralWorkspace`] before it writes output.
@@ -271,6 +360,7 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
             literals,
             limits,
             checks,
+            mode: Mode::File,
             lzma: Lzma::new(),
             filters: Chain::new(),
             step: Step::Stream,
@@ -300,18 +390,41 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
         }
     }
 
-    /// Starts another stream with the same workspace, limits, and block check policy.
+    /// Stops at the end of the first stream, for a stream inside another format.
+    ///
+    /// [`Status::Done`] then leaves the bytes after the footer to the caller. [`Self::reset`] retains the choice.
+    #[must_use]
+    pub fn one_stream(mut self) -> Self {
+        self.mode = Mode::Stream;
+        self.reset();
+        self
+    }
+
+    /// Decodes a `.lzma` file instead, the format before `.xz`. [`LzmaHeader`] gives the memory that it needs.
+    ///
+    /// The format has no check, so verify the output in another way. [`Status::Done`] leaves the bytes after the file
+    /// to the caller. [`Self::reset`] retains the choice.
+    #[must_use]
+    pub fn lzma(mut self) -> Self {
+        self.mode = Mode::Lzma;
+        self.reset();
+        self
+    }
+
+    /// Starts another file or stream with the same workspace, limits, and choices.
     pub fn reset(&mut self) {
-        self.step = Step::Stream;
-        self.field_offset = 0;
         self.read = 0;
         self.expanded = 0;
         self.failed = None;
-        self.have = 0;
         self.prefix_len = 0;
+        self.begin_stream(0);
+    }
+
+    fn begin_stream(&mut self, offset: u64) {
         self.blocks = 0;
         self.record_bytes = 0;
         self.records.reset();
+        self.field(Step::Stream, offset);
     }
 
     fn field(&mut self, step: Step, offset: u64) {
@@ -327,9 +440,10 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
         Ok(self.have == need)
     }
 
-    /// Decodes up to the end of the first stream. An input suffix belongs to the caller.
+    /// Decodes the input into the output, up to the end of the file.
     ///
     /// Give more input after [`Status::Input`]. After [`Status::Output`], give more output and the unread input.
+    /// [`Status::Done`] means that an `.xz` file can end here. If it goes on, give the rest: padding or another stream.
     /// The call charges one work unit per structural byte, expanded byte, and probability initialized by a model reset.
     ///
     /// # Errors
@@ -344,10 +458,10 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
                 written: 0,
             });
         }
-        let left = self.limits.input_bytes.min(SIZE_MAX) - self.read;
-        let input = &input[..input.len().min(usize::try_from(left).unwrap_or(usize::MAX))];
+        let limit = self.limits.input_bytes.min(SIZE_MAX);
+        let left = usize::try_from(limit - self.read).unwrap_or(usize::MAX);
         let mut call = Call {
-            input,
+            input: &input[..input.len().min(left)],
             output,
             start: self.read,
             read: 0,
@@ -356,7 +470,12 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
         };
         let mut result = self.run(&mut call);
         self.read = call.offset();
-        if result == Ok(Status::Input) && self.read == self.limits.input_bytes.min(SIZE_MAX) {
+        let goes_on = match result {
+            Ok(Status::Input) => true,
+            Ok(Status::Done) => self.mode == Mode::File && input.len() > left,
+            _ => false,
+        };
+        if goes_on && self.read == limit {
             result = Err(ErrorKind::InputLimit);
         }
         match result {
@@ -381,12 +500,18 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
     ///
     /// # Errors
     ///
-    /// An incomplete stream returns [`ErrorKind::Truncated`]. An earlier refusal retains its cause.
+    /// An incomplete stream returns [`ErrorKind::Truncated`], and incomplete padding [`ErrorKind::TrailingData`]. An
+    /// earlier refusal retains its cause.
     pub fn finish(&mut self) -> Result<(), Error> {
-        if self.step == Step::Done && self.failed.is_none() {
+        let ended = self.step == Step::Done;
+        if ended && self.failed.is_none() && (self.read - self.field_offset).is_multiple_of(4) {
             return Ok(());
         }
-        let (kind, offset) = *self.failed.get_or_insert((ErrorKind::Truncated, self.read));
+        let (kind, offset) = *self.failed.get_or_insert(if ended {
+            (ErrorKind::TrailingData, self.field_offset)
+        } else {
+            (ErrorKind::Truncated, self.read)
+        });
         Err(Error {
             kind,
             offset,
@@ -398,6 +523,12 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
     fn run(&mut self, c: &mut Call<'_, '_>) -> Result<Status, ErrorKind> {
         loop {
             match self.step {
+                Step::Stream if self.mode == Mode::Lzma => {
+                    if !self.fill(c, 13)? {
+                        return Ok(Status::Input);
+                    }
+                    self.begin_lzma(c)?;
+                }
                 Step::Stream => {
                     if !self.fill(c, 12)? {
                         return Ok(Status::Input);
@@ -431,25 +562,8 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
                     if !self.fill(c, size)? {
                         return Ok(Status::Input);
                     }
-                    self.block = frame::block_header(&self.header[..size], &mut self.filters)?;
-                    if self
-                        .block
-                        .packed
-                        .is_some_and(|n| n > self.limits.input_bytes.min(SIZE_MAX) - c.offset())
-                    {
-                        return Err(ErrorKind::InputLimit);
-                    }
-                    let dictionary = self.block.dictionary as usize;
-                    if dictionary > self.window.as_mut().len() {
-                        return Err(ErrorKind::Dictionary(self.block.dictionary));
-                    }
-                    if self
-                        .block
-                        .expanded
-                        .is_some_and(|n| n > self.limits.output_bytes.min(SIZE_MAX) - self.expanded)
-                    {
-                        return Err(ErrorKind::OutputLimit);
-                    }
+                    let block = frame::block_header(&self.header[..size], &mut self.filters)?;
+                    self.admit(block, c.offset())?;
                     self.lzma.begin_block();
                     self.check = BlockCheck::new(self.method);
                     self.block_start = self.field_offset;
@@ -469,7 +583,12 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
                     self.lzma.begin_range(&self.header[..5])?;
                     self.packed_left -= 5;
                     self.have = 0;
-                    self.step = Step::Symbols;
+                    // Only a `.lzma` file can have no output.
+                    self.step = if self.output_left == 0 {
+                        Step::RangeEnd
+                    } else {
+                        Step::Symbols
+                    };
                 }
                 Step::Symbols | Step::Stored => {
                     if let Some(status) = self.body(c)? {
@@ -477,20 +596,26 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
                     }
                 }
                 Step::RangeEnd => {
-                    let n = self.lzma.final_bytes();
-                    if self.packed_left + self.prefix_len != n {
+                    let (is_lzma2, needs_byte) = (self.mode != Mode::Lzma, self.lzma.needs_byte());
+                    if is_lzma2 && self.packed_left != u64::from(needs_byte) {
                         return Err(ErrorKind::Data);
                     }
-                    if self.prefix_len < n {
-                        if c.read == c.input.len() {
+                    if needs_byte {
+                        let Some(&byte) = c.input.get(c.read) else {
                             return Ok(Status::Input);
-                        }
-                        self.prefix[0] = c.input[c.read];
+                        };
                         c.read += 1;
+                        self.lzma.take_byte(byte);
                     }
-                    self.lzma.end_range(&self.prefix[..n])?;
-                    self.prefix_len = 0;
-                    self.field(Step::Chunk, c.offset());
+                    let is_marked = self.lzma.is_marked();
+                    if self.lzma.is_finished() && (is_lzma2 || is_marked || self.block.expanded.is_some()) {
+                        self.field(if is_lzma2 { Step::Chunk } else { Step::Done }, c.offset());
+                    } else if is_lzma2 || is_marked {
+                        return Err(ErrorKind::Data);
+                    } else {
+                        // Only the end marker can follow.
+                        self.step = Step::Symbols;
+                    }
                 }
                 Step::Filters => {
                     let count = self.filters.finish(&mut c.output[c.written..]);
@@ -517,9 +642,59 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
                     frame::footer(&self.header[..12], self.flags, self.field_offset - self.index_start)?;
                     self.field(Step::Done, c.offset());
                 }
-                Step::Done => return Ok(Status::Done),
+                Step::Done if self.mode != Mode::File => return Ok(Status::Done),
+                Step::Done => {
+                    let rest = &c.input[c.read..];
+                    let zeros = rest.iter().position(|&byte| byte != 0).unwrap_or(rest.len());
+                    c.metadata(zeros)?;
+                    let is_whole = (c.offset() - self.field_offset).is_multiple_of(4);
+                    match rest.get(zeros) {
+                        None => return Ok(if is_whole { Status::Done } else { Status::Input }),
+                        Some(&byte) if is_whole && byte == frame::MAGIC[0] => self.begin_stream(c.offset()),
+                        Some(_) => return Err(ErrorKind::TrailingData),
+                    }
+                }
             }
         }
+    }
+
+    /// Admits a block that starts at `offset`, or a `.lzma` file, before its first byte. Gives the most bytes that it can
+    /// put out.
+    fn admit(&mut self, mut block: Block, offset: u64) -> Result<u64, ErrorKind> {
+        if block
+            .packed
+            .is_some_and(|n| n > self.limits.input_bytes.min(SIZE_MAX) - offset)
+        {
+            return Err(ErrorKind::InputLimit);
+        }
+        let left = self.limits.output_bytes.min(SIZE_MAX) - self.expanded;
+        let size = block.expanded.unwrap_or(left);
+        if size > left {
+            return Err(ErrorKind::OutputLimit);
+        }
+        block.dictionary = usable(block.dictionary, size);
+        if block.dictionary as usize > self.window.as_mut().len() {
+            return Err(ErrorKind::Dictionary(block.dictionary));
+        }
+        self.block = block;
+        Ok(size)
+    }
+
+    fn begin_lzma(&mut self, c: &mut Call<'_, '_>) -> Result<(), ErrorKind> {
+        let header = LzmaHeader::read(self.header.first_chunk().expect("the buffer holds a header"))?;
+        let block = Block {
+            dictionary: header.dictionary_bytes,
+            packed: None,
+            expanded: header.output_bytes,
+        };
+        self.output_left = self.admit(block, c.offset())?;
+        self.lzma
+            .begin_lzma1(self.header[0], self.literals.as_mut(), &mut c.work)?;
+        self.filters.clear();
+        self.check = BlockCheck::None;
+        self.packed_left = u64::MAX;
+        self.field(Step::RangeStart, c.offset());
+        Ok(())
     }
 
     fn chunk(&mut self, c: &mut Call<'_, '_>) -> Result<bool, ErrorKind> {
@@ -570,8 +745,8 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
         }
         self.lzma
             .chunk(control, self.header[5], self.literals.as_mut(), &mut c.work)?;
-        self.packed_left = packed;
-        self.output_left = expanded;
+        self.packed_left = packed as u64;
+        self.output_left = expanded as u64;
         self.have = 0;
         self.step = if control < 0x80 { Step::Stored } else { Step::RangeStart };
         Ok(true)
@@ -587,10 +762,17 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
     fn body(&mut self, c: &mut Call<'_, '_>) -> Result<Option<Status>, ErrorKind> {
         let count = self.filters.take(&mut c.output[c.written..]);
         self.give(c, count);
-        if c.written == c.output.len() {
+        let is_full = c.written == c.output.len();
+        // A `.lzma` file can have an end marker after its last byte, which needs no room. Without its size, any byte
+        // can be the last.
+        let is_sized = self.mode != Mode::Lzma || self.block.expanded.is_some();
+        let needs_room = is_sized && self.output_left != 0;
+        if is_full && needs_room {
             return Ok(Some(Status::Output));
         }
-        let fresh_len = self.packed_left.min(c.input.len() - c.read);
+        let fresh_len = usize::try_from(self.packed_left)
+            .unwrap_or(usize::MAX)
+            .min(c.input.len() - c.read);
         if self.step == Step::Stored && fresh_len == 0 {
             return Ok(Some(Status::Input));
         }
@@ -603,64 +785,68 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
         let room = self
             .lzma
             .room(window.len())
-            .min(self.output_left)
+            .min(usize::try_from(self.output_left).unwrap_or(usize::MAX))
             .min(self.filters.room(c.output.len() - c.written))
             .min(c.work);
-        if room == 0 {
+        if room == 0 && needs_room {
             return Err(ErrorKind::Work);
         }
         let at = self.lzma.position();
         let fresh = &c.input[c.read..c.read + fresh_len];
-        if self.step == Step::Stored {
+        let has_rest = fresh_len as u64 == self.packed_left;
+        let (read, stop) = if self.step == Step::Stored {
             let n = fresh_len.min(room);
             self.lzma.store(window, &fresh[..n]);
-            c.read += n;
-            self.packed_left -= n;
-        } else if self.prefix_len != 0 || (fresh_len < LOOKAHEAD && fresh_len < self.packed_left) {
+            (n, Stop::Output)
+        } else if self.prefix_len != 0 || (fresh_len < LOOKAHEAD && !has_rest) {
+            // The prefix holds the start of a symbol that the last input split.
             let saved = self.prefix_len;
             let n = (LOOKAHEAD - saved).min(fresh_len);
             let available = saved + n;
             self.prefix[saved..available].copy_from_slice(&fresh[..n]);
-            let last = n == self.packed_left;
-            let read = self.lzma.run(
+            let (read, stop) = self.lzma.run(
                 &self.prefix[..available],
-                last,
+                has_rest && n == fresh_len,
                 window,
                 at + room,
                 self.literals.as_mut(),
             )?;
-            // Keep a short input tail. Otherwise leave unused lookahead in the caller's slice.
-            let consumed = if available < LOOKAHEAD && !last {
+            // Keep a split symbol. Otherwise leave each unused byte in the caller's slice.
+            let taken = if stop == Stop::Input && available < LOOKAHEAD {
                 n
             } else {
                 read.saturating_sub(saved)
             };
-            let keep = saved + consumed;
-            self.prefix.copy_within(read..keep, 0);
-            self.prefix_len = keep - read;
-            c.read += consumed;
-            self.packed_left -= consumed;
+            self.prefix.copy_within(read..saved + taken, 0);
+            self.prefix_len = saved + taken - read;
+            (taken, stop)
         } else {
-            let read = self.lzma.run(
-                fresh,
-                fresh_len == self.packed_left,
-                window,
-                at + room,
-                self.literals.as_mut(),
-            )?;
-            self.packed_left -= read;
-            c.read += read;
-        }
+            self.lzma
+                .run(fresh, has_rest, window, at + room, self.literals.as_mut())?
+        };
+        c.read += read;
+        self.packed_left -= read as u64;
         let bytes = &window[at..self.lzma.position()];
-        if bytes.is_empty() {
-            return Ok(Some(Status::Input));
+        if bytes.is_empty() && stop != Stop::Marker {
+            return match stop {
+                Stop::Input => Ok(Some(Status::Input)),
+                _ if self.output_left == 0 && is_sized => Err(ErrorKind::Data),
+                _ if self.output_left == 0 => Err(ErrorKind::OutputLimit),
+                _ if is_full => Ok(Some(Status::Output)),
+                _ => Err(ErrorKind::Work),
+            };
         }
         self.expanded += bytes.len() as u64;
-        self.output_left -= bytes.len();
+        self.output_left -= bytes.len() as u64;
         c.work -= bytes.len();
         let count = self.filters.put(bytes, &mut c.output[c.written..]);
         self.give(c, count);
-        if self.output_left == 0 {
+        if stop == Stop::Marker {
+            if is_sized && self.output_left != 0 {
+                return Err(ErrorKind::Data);
+            }
+            self.step = Step::RangeEnd;
+        } else if self.output_left == 0 {
             if self.step == Step::Stored {
                 self.field(Step::Chunk, c.offset());
             } else {

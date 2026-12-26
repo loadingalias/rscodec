@@ -332,7 +332,7 @@ pub(super) fn symbols(
         rep3: s.reps[3],
     };
     // As in the LZMA SDK: the low five bits shift a literal context to bit 9, and the bits from 9 select it.
-    let literal = ((0x200 << (s.lp + 1).trailing_zeros()) << s.lc) - 0x1ff + s.lc;
+    let literal = ((0x200 << (s.lp + 1).trailing_zeros()) << s.lc) - 0x1ff + s.lc as usize;
     let mut ip = data.wrapping_add(range.at);
     let mut op = window.wrapping_add(s.at);
     let [mut rep0, mut rep1, ..] = s.reps;

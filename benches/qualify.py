@@ -25,8 +25,9 @@ INPUT_SECONDS = {
     "deflate": {"decode": ((1, 22.5), (3, 31.5)), "repeat": ((1, 22.5), (3, 31.5)), "encode": ((10, 20), (16, 36))},
     "xz": {"decode": ((0.4, 1.3), (0.7, 1.8)), "repeat": ((0.1, 0.9), (0.1, 1.1))},
 }
-# The files that the XZ bench also reads through a filter.
-XZ_FILTERS = {"ooffice": ("x86", "powerpc", "ia64", "arm", "armthumb", "sparc", "arm64", "riscv"), "x-ray": ("delta",)}
+# The files that the XZ bench also reads through a filter, or as `.lzma` files.
+XZ_FORMS = {"ooffice": ("x86", "powerpc", "ia64", "arm", "armthumb", "sparc", "arm64", "riscv"),
+            "x-ray": ("delta", "lzma"), "dickens": ("lzma",), "mozilla": ("lzma",)}
 # Four batches on the hosts took 93% to 95% of their estimates. This limit leaves a tenth of the stop.
 BATCH_SECONDS = 780
 LEVELS = (1, 6, 9)
@@ -46,8 +47,8 @@ def plan(bench, positions):
         copies = 1 if mode == "repeat" else 2
         batches = [[]]
         for path in files:
-            filters = XZ_FILTERS.get(path.stem, ()) if bench == "xz" else ()
-            for name in (path.stem, *(f"{path.stem}-{item}" for item in filters)):
+            forms = XZ_FORMS.get(path.stem, ()) if bench == "xz" else ()
+            for name in (path.stem, *(f"{path.stem}-{form}" for form in forms)):
                 for cut in (512, 4096, 65536, 1 << 20):
                     if path.stat().st_size < copies * cut:
                         continue

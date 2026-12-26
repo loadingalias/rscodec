@@ -134,7 +134,7 @@ python3 -I benches/qualify.py deflate measure decode --near scores.csv --build n
 | `json` | `f64-print`, `f64-read` | One set of values. | ryu, zmij, `core` |
 | `deflate` | `deflate-*`, `gzip-*`, `zlib-*` | Streams of zlib-rs at levels 1, 6, and 9. Encodes at the same levels. | sirocco, zlib-rs, zenflate, miniz_oxide, zune-inflate, and libdeflate for decode |
 | `brotli` | `brotli-*` | Streams of mbrotli at qualities 0, 2, 5, 8, and 11. Encodes at qualities 4, 5, and 6. | mbrotli, burli |
-| `xz` | `xz-decode*` | Streams of lzma-turbo at preset 6. Also `ooffice` with each branch filter, and `x-ray` with delta. | lzma-turbo, lzma-rust2 |
+| `xz` | `xz-decode*` | Streams of lzma-turbo at preset 6. Also `ooffice` with each branch filter, `x-ray` with delta, and three files as `.lzma`. | lzma-turbo, lzma-rust2 |
 | `zstd` | `zstd-decode*` | Frames of libzstd at levels 1, 3, 9, and 19, with a checksum. `-threads` rows take frames of 1 MiB and 8 MiB. | zefiro, structured-zstd, rust-zstd |
 | `zstd` | `zstd-encode` | Encodes at levels -5, -1, and 1 to 12. | libzstd at levels -5 to 13 |
 | `xml` | `xml-read`, `xml-typed`, `xml-session` | S3 and Azure list pages, and the documents of Silesia `xml`: each token, a typed page, or pieces of 4 KiB. | quick-xml, roxmltree, aws-smithy-xml |

@@ -1,6 +1,6 @@
-//! Decodes each input as an XZ stream in two ways: one call, and a session of 7-byte pieces and 1-byte outputs. Both
-//! ways must give the same bytes and the same end. The decoder keeps up to 21 input bytes between calls, so the symbol
-//! kernel of the target decodes nearly each symbol in both ways: the session moves each call boundary.
+//! Decodes each input as an `.xz` or a `.lzma` file in two ways: one call, and a session of 7-byte pieces and 1-byte
+//! outputs. Both ways must give the same bytes and the same end. The decoder keeps up to 21 input bytes between calls, so
+//! the symbol kernel of the target decodes nearly each symbol in both ways: the session moves each call boundary.
 //! `src/xz/lzma/tests.rs` compares each kernel with the portable loop.
 
 #![no_main]
@@ -8,84 +8,65 @@
 use libfuzzer_sys::fuzz_target;
 use rscodec::{
     stream::Status,
-    xz::{BlockChecks, Decoder, ErrorKind, Limits},
+    xz::{BlockChecks, Decoder, ErrorKind, LITERAL_CONTEXT_WORDS, LITERAL_CONTEXTS_MAX, Limits, LzmaHeader},
 };
 
-/// The longest stream of a run.
+/// The longest file of a run.
 const INPUT_MAX: usize = 64 << 10;
-/// The output limit of each way. A stream of a few bytes can give MiB.
+/// The output limit of each way. A file of a few bytes can give MiB.
 const OUTPUT_MAX: usize = 256 << 10;
-/// The largest dictionary that a stream can use. A larger one ends both ways with the same error.
-const WINDOW: usize = 1 << 20;
-/// The input pieces of the session.
-const PIECE: usize = 7;
-/// More calls than a decode needs: each call with input or room reads or writes a byte, or ends the decode.
-const CALLS_MAX: usize = 1 << 20;
 
-/// How a decode ends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum End {
-    /// The stream ended after this many bytes of input.
-    Done(usize),
-    /// The decoder read the whole input and needs more.
-    Input,
-    /// The stream is malformed or passes a limit. Each way reads up to the error in other calls, so only the kind and
-    /// the offset compare.
-    Error(ErrorKind, u64),
+/// The count of the input bytes that the decoder read, or the cause and the offset of its refusal.
+type End = Result<usize, (ErrorKind, u64)>;
+
+fn run(decoder: &mut Decoder<Vec<u8>, &mut [u16]>, file: &[u8], piece: usize, room: usize) -> (Vec<u8>, End) {
+    let mut buffer = vec![0; room];
+    let (mut out, mut read) = (Vec::new(), 0);
+    loop {
+        let input = &file[read..file.len().min(read + piece)];
+        let progress = match decoder.decode(input, &mut buffer, usize::MAX) {
+            Ok(progress) => progress,
+            // Each way reads up to the error in other calls, so their provisional bytes can differ.
+            Err(error) => return (Vec::new(), Err((error.kind, error.offset))),
+        };
+        read += progress.read;
+        out.extend_from_slice(&buffer[..progress.written]);
+        let is_end = read == file.len() && progress.status != Status::Output;
+        // The decoder leaves the bytes after a `.lzma` file.
+        if is_end || (progress.status == Status::Done && progress.read < input.len()) {
+            let end = decoder.finish().map_err(|error| (error.kind, error.offset));
+            return (out, end.map(|()| read));
+        }
+        assert!(progress.read != 0 || progress.written != 0, "a call without progress");
+    }
 }
 
-fn decoder() -> Decoder<Vec<u8>> {
+fuzz_target!(|file: &[u8]| {
+    if file.len() > INPUT_MAX {
+        return;
+    }
+    // No `.lzma` header starts with the first byte of an `.xz` file.
+    let lzma = file.first_chunk().and_then(|header| LzmaHeader::read(header).ok());
+    let words = lzma.map_or(LITERAL_CONTEXTS_MAX * LITERAL_CONTEXT_WORDS, |header| {
+        header.literal_words
+    });
+    let mut literals = vec![0; words];
     let limits = Limits {
         input_bytes: u64::MAX,
         output_bytes: OUTPUT_MAX as u64,
     };
-    Decoder::with_checks(vec![0; WINDOW], limits, BlockChecks::AllowNone)
-}
-
-fn once(stream: &[u8]) -> (Vec<u8>, End) {
-    let mut out = vec![0; OUTPUT_MAX];
-    match decoder().decode(stream, &mut out, usize::MAX) {
-        Ok(progress) => {
-            out.truncate(progress.written);
-            let end = match progress.status {
-                Status::Done => End::Done(progress.read),
-                Status::Input => End::Input,
-                Status::Output => unreachable!("the output holds the output limit"),
-            };
-            (out, end)
-        }
-        Err(error) => (Vec::new(), End::Error(error.kind, error.offset)),
-    }
-}
-
-fn session(stream: &[u8]) -> (Vec<u8>, End) {
-    let mut decoder = decoder();
-    let (mut out, mut read) = (Vec::new(), 0);
-    for _ in 0..CALLS_MAX {
-        let mut byte = [0];
-        let input = &stream[read..stream.len().min(read + PIECE)];
-        match decoder.decode(input, &mut byte, usize::MAX) {
-            Ok(progress) => {
-                read += progress.read;
-                out.extend_from_slice(&byte[..progress.written]);
-                match progress.status {
-                    Status::Done => return (out, End::Done(read)),
-                    Status::Input if read == stream.len() => return (out, End::Input),
-                    Status::Input | Status::Output => {}
-                }
-            }
-            Err(error) => return (Vec::new(), End::Error(error.kind, error.offset)),
-        }
-    }
-    unreachable!("each call reads or writes a byte, or ends the decode")
-}
-
-fuzz_target!(|stream: &[u8]| {
-    if stream.len() > INPUT_MAX {
-        return;
-    }
-    let (out, end) = once(stream);
-    let (other, other_end) = session(stream);
+    let decoder = Decoder::with_workspace(vec![0; OUTPUT_MAX], &mut literals[..], limits, BlockChecks::AllowNone);
+    let mut decoder = if lzma.is_some() { decoder.lzma() } else { decoder };
+    let (out, end) = run(&mut decoder, file, INPUT_MAX, OUTPUT_MAX);
+    assert!(
+        !matches!(
+            end,
+            Err((ErrorKind::Dictionary(_) | ErrorKind::LiteralWorkspace { .. }, _))
+        ),
+        "the memory of the output limit and of the header is enough"
+    );
+    decoder.reset();
+    let (other, other_end) = run(&mut decoder, file, 7, 1);
     assert_eq!(other_end, end, "a session of 1-byte outputs ends as one call does");
     assert!(other == out, "a session of 1-byte outputs gives the bytes of one call");
 });

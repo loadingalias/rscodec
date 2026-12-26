@@ -4,6 +4,10 @@ b7d60be0dd400c8d8b2a04094d297f4bbf563fd33041cf27ef6e9be74f7df829  fetched/xz-uti
 3adb42fba230b3c09d2277adb7f3ba347f26c1831d4e9514d3068bd3bca9d2a4  fetched/xz-utils/bad-0-header_magic.xz
 058244ddd11115c6ffa43c3e95820f9ecdae95db4c55a7f6400f7e59e78f952c  fetched/xz-utils/bad-0-index-1.xz
 ece3915eacdc4edc296f593b3cb2617cdd888315eada28dcb366a3fda131590a  fetched/xz-utils/bad-0-nonempty_index.xz
+14bbcda4f97f6d3583f36c6a4946d0d0dfb847653175d432ee275d5738d6d9b7  fetched/xz-utils/bad-0cat-alone.xz
+bd3f4dfeae3f4ec3e778809e013859b6b291d18e067c8e9557cc0d4c1009f22e  fetched/xz-utils/bad-0cat-header_magic.xz
+56317222b2ef4743fb18b457c3760094937dacc9fdf18d645c181e5be4b327c6  fetched/xz-utils/bad-0catpad-empty.xz
+a5995e19c63bdb9d327d514c8e8c9d2971b4cfdbc755ffcb11aee30b8a9787b1  fetched/xz-utils/bad-0pad-empty.xz
 c8bc15e7bfb1056d358cbe5f9b6ae86489e277e353f275a79a1c212a09cc56af  fetched/xz-utils/bad-1-block_header-1.xz
 3b0de551b66e8ee65abfaed399e1638de2955aebc882b9585e12d5f93eb21146  fetched/xz-utils/bad-1-block_header-2.xz
 2a05eb3e61e10b862f09ddaf030ee5a04ca4c875b2dac251ef0529a8ddbb61f3  fetched/xz-utils/bad-1-block_header-3.xz
@@ -39,7 +43,15 @@ fa394dea8bedb64ad388a8d44ab324cc0aefe9d5b6d7a78b4dfd610ef78263d0  fetched/xz-uti
 102877780afb8155832afd630e426d2e1456f4da62360e4091bec3524d599cec  fetched/xz-utils/bad-2-index-4.xz
 72ac8e7907c092126bfcc999474e44aa17d29feeeabacc50819a0b5a737afdb3  fetched/xz-utils/bad-2-index-5.xz
 a8024da54ce96e32497457b8725d5b04558fe2bd31fa2c47e545b8a347278b34  fetched/xz-utils/bad-3-index-uncomp-overflow.xz
+0bbaed2fb52ead1401fe6eb93707e4638d39fe19c58f4931e12b3674a3db06de  fetched/xz-utils/bad-too_big_size-with_eopm.lzma
+3f02afe5a8a334738af731dfb07fc096803a2b3822529a007b0b6a1b950294a7  fetched/xz-utils/bad-too_small_size-without_eopm-1.lzma
+ddc890ace63cbeb9dc0c377fa058ef282b1d32845e57906554d5b238da731bc8  fetched/xz-utils/bad-too_small_size-without_eopm-2.lzma
+c73d1c45bac3df79ed5bbe902465d0bb740b0737e57decf99c8975404a190dbd  fetched/xz-utils/bad-too_small_size-without_eopm-3.lzma
+27ea24b6918c64d063d796a6759b9d2eae61146e2050e6bd05b4241ae890c6ed  fetched/xz-utils/bad-unknown_size-without_eopm.lzma
 14c80c40f5b247deead9e9d1d31b8b4f5f0b4f4425e6eb12291fd3e505fc8414  fetched/xz-utils/good-0-empty.xz
+65de7e01eff8cf2f9a287153971467b1c11811213b64a38bdf673bad240436ff  fetched/xz-utils/good-0cat-empty.xz
+019ad3e542d5f5797c6d98148f72725930a057fec6abd9a426ce889302a9fbfe  fetched/xz-utils/good-0catpad-empty.xz
+6b97fc3c4f6f4a9115377b3dce52caf4e726458ed9dfd68b60f94ccdff3c5f8c  fetched/xz-utils/good-0pad-empty.xz
 00058b3c84d5e2718c298dd8689730ae79c46995943d242897537e9da3d1b04f  fetched/xz-utils/good-1-3delta-lzma2.xz
 3eb890ddccd424c05a42f897cb0830c8c766ebd60fb2631dd8f9a12c5b374364  fetched/xz-utils/good-1-arm64-lzma2-1.xz
 a8c7b9fa6e170d1c7a01077bcf197b9b1c69960d99367f10b275f1409e02659c  fetched/xz-utils/good-1-arm64-lzma2-2.xz
@@ -58,6 +70,9 @@ d0e6089fe87776cb754b08012cc05b922e2d04f8a5484baf2d946cceebc24546  fetched/xz-uti
 ee91a262eaac56d93ffe9b3d582bcfdc1d92a8edb3a5555d52adc4c21f5347f1  fetched/xz-utils/good-1-lzma2-4.xz
 a59afee16f97700f89a3cc81740058a0e64fc9e06d176450b44aff3d70716c4f  fetched/xz-utils/good-1-lzma2-5.xz
 c096d08c0effa829b9c1cb92242b80e26be3a206f7a503d73b552da205b64d6d  fetched/xz-utils/good-2-lzma2.xz
+392b7e5739d04e59c42de50129b6f7a36193c73399e8a430a1a9a7b1d9a65c18  fetched/xz-utils/good-known_size-with_eopm.lzma
+fe595cfd83f1d76eb5ded06d66f63e1a91d5e129558eacb1d0fb8ab030bbfeb8  fetched/xz-utils/good-known_size-without_eopm.lzma
+59e8f4f4dcc099085821d8c5736e6757a84f5d1575ce2948eee130eaf964c035  fetched/xz-utils/good-unknown_size-with_eopm.lzma
 acf4e10b6f8e885ca80cf27c36187cafd974af46b42f70a761d969f5c0edbcaf  fetched/xz-utils/unsupported-block_header.xz
 c781077a53fcb200131fc6aaa3eaed6140f71f8cea5bcf9aae6898c5df4371bd  fetched/xz-utils/unsupported-check.xz
 adb9d23d6645ffa0a4dfd377cb8fb6a01a2622edc1c8bf1ed1ddc91b45b6d5f1  fetched/xz-utils/unsupported-filter_flags-1.xz
