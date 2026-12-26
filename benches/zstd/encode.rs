@@ -20,10 +20,6 @@ use super::{
 
 /// The group of these rows.
 pub(super) const GROUP: &str = "zstd-encode";
-/// The levels of rscodec.
-const LEVELS: [i32; 14] = [-5, -1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-/// The levels of libzstd that can be the fastest with as few bytes.
-const RIVAL_LEVELS: [i32; 18] = [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 
 type Rscodec = Encoder<Aligned<u32>>;
 type Libzstd = Compressor<'static>;
@@ -124,11 +120,12 @@ pub(super) fn rows(criterion: &mut Criterion) {
     for chunks in CHUNKS.iter() {
         let bytes = chunks.chunks.len() * chunks.cut;
         group.throughput(Throughput::Bytes(u64::try_from(bytes).unwrap_or(u64::MAX)));
-        for level in LEVELS {
+        for level in [-5, -1].into_iter().chain(1..=22) {
             row(&mut group, "rscodec", level, chunks, rscodec, rscodec_call);
             row(&mut group, "rscodec-session", level, chunks, rscodec, rscodec_session);
         }
-        for level in RIVAL_LEVELS {
+        // Each level can be the fastest one that writes no more bytes.
+        for level in (-5..=-1).chain(1..=22) {
             row(&mut group, "libzstd", level, chunks, libzstd, libzstd_call);
             row(&mut group, "libzstd-session", level, chunks, libzstd, libzstd_session);
         }

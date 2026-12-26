@@ -49,6 +49,8 @@ mod vector;
 #[cfg_attr(docsrs, doc(cfg(any(feature = "base64", feature = "hex"))))]
 pub use cpu::{Dit, DitUnknown, with_dit};
 
+#[cfg(feature = "zstd")]
+mod finder;
 #[cfg(any(feature = "deflate", feature = "zstd"))]
 mod huffman;
 #[cfg(any(feature = "gzip", feature = "zlib"))]

@@ -7,7 +7,7 @@ rscodec = { version = "0.3.0", features = ["zstd"] }
 
 The `zstd` feature decodes and encodes Zstandard frames in caller-owned buffers, and allocates nothing.
 The decoder takes standard and skippable frames, raw and trained dictionaries, and [several threads](#decode-one-frame-on-several-threads).
-The encoder supports levels 1 to 12 and the negative levels, without a dictionary. Release 0.3.0 has only level 1. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
+The encoder supports levels 1 to 22 and the negative levels, without a dictionary. Release 0.3.0 has only level 1. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
 
 ## Decode One Frame
 
@@ -122,7 +122,7 @@ fn main() -> Result<(), EncodeError> {
 }
 ```
 
-`Level::new` takes a level of libzstd: 1 to 12, or -1 to -131,072. It gives `None` for each other level. In a constant, that stops the build.
+`Level::new` takes a level of libzstd: 1 to 22, or -1 to -131,072. It gives `None` for each other level. In a constant, that stops the build.
 
 | Level | Time | Output | Largest window | `frame_words` | `session_words` |
 | --- | --- | --- | --- | --- | --- |
@@ -140,10 +140,22 @@ fn main() -> Result<(), EncodeError> {
 | 10 | 7.6 | 0.83 | 22 bits | 12.25 MiB | 16.5 MiB |
 | 11 | 8.1 | 0.83 | 22 bits | 16.25 MiB | 20.5 MiB |
 | 12 | 10.4 | 0.83 | 22 bits | 24.25 MiB | 28.5 MiB |
+| 13 | 63 | 0.79 | 22 bits | 36.4 MiB | 40.7 MiB |
+| 14 | 65 | 0.78 | 22 bits | 36.4 MiB | 40.7 MiB |
+| 15 | 70 | 0.78 | 22 bits | 36.4 MiB | 40.7 MiB |
+| 16 | 80 | 0.78 | 22 bits | 36.4 MiB | 40.7 MiB |
+| 17 to 19 | 80 | 0.78 | 23 bits | 72.4 MiB | 80.7 MiB |
+| 20 | 80 | 0.78 | 25 bits | 144.4 MiB | 176.7 MiB |
+| 21 | 80 | 0.78 | 26 bits | 272.4 MiB | 336.7 MiB |
+| 22 | 80 | 0.78 | 27 bits | 528.4 MiB | 656.7 MiB |
 
-Time and output are relative to level 1, on the [benchmark inputs](../../benches/README.md) at 1 MiB. For an input of at most 2 MiB, level 9 is level 8.
-On whole files, up to 51 MB, level 9 writes 0.7% less than level 8, level 10 writes 1.2% less than level 9, and level 12 writes 1% less than level 10.
+Time and output are relative to level 1, on the [benchmark inputs](../../benches/README.md) at 1 MiB. The times from level 13 on come from an Apple M1.
+Levels 16 to 22 differ only by their windows. For an input of at most 2 MiB, level 9 is level 8.
+On whole files, up to 51 MB, the output falls from level 8 to 9 by 0.7%, to 10 by 1.2%, to 12 by 1%, to 13 by 6.4%, to 16 by 1.2%, to 17 by 0.7%, and to 20 by 0.5%.
+
 The largest window is the default. Fewer `window_bits`, down to 10, limit the memory of the encoder and of a decoder that streams.
+A window that just holds the input costs no output. For `len` bytes, set `window_bits` to `len.next_power_of_two().ilog2().clamp(10, settings.window_bits)`.
+For HTTP, set at most 23 bits.
 The encoder itself takes 12 KB. It serves frame after frame with its workspace.
 Set `checksum` to end each frame with an XXH64 check.
 

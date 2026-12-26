@@ -32,8 +32,10 @@ mod bits;
 mod fse;
 mod lazy;
 mod literals;
+mod optimal;
 mod parse;
 mod sequences;
+mod split;
 
 use core::{fmt, hash::Hasher as _, ops::Range};
 
@@ -46,6 +48,7 @@ use bits::store;
 use literals::{Literals, raw};
 use parse::{Search, Store};
 use sequences::{Sequence, Sequences};
+use split::first_part;
 
 /// A compression level on the scale of libzstd. A lower level takes less time and gives a longer frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -53,18 +56,22 @@ pub struct Level(i32);
 
 impl Level {
     /// The level with this number in libzstd, or `None` for a level that this version does not encode.
-    /// This version encodes levels 1 to 12, and -1 to -131,072. A negative level skips more input the lower it is, and
+    /// This version encodes levels 1 to 22, and -1 to -131,072. A negative level skips more input the lower it is, and
     /// leaves the literals without a prefix code. libzstd reads 0 as its default, which is level 3.
     #[must_use]
     pub const fn new(level: i32) -> Option<Self> {
         match level {
-            -0x2_0000..=-1 | 1..=12 => Some(Self(level)),
+            -0x2_0000..=-1 | 1..=22 => Some(Self(level)),
             _ => None,
         }
     }
 
     const fn window_bits_max(self) -> u32 {
         match self.0 {
+            22.. => 27,
+            21 => 26,
+            20 => 25,
+            17.. => 23,
             9.. => 22,
             3.. => 21,
             2 => 20,
@@ -79,9 +86,9 @@ impl Level {
 pub struct Settings {
     /// The level of compression.
     pub level: Level,
-    /// The base-two logarithm of the window, from 10 to 19, to 20 at level 2, to 21 at levels 3 to 8, and to 22 at
-    /// levels 9 to 12. A match reaches at most this far back. A smaller window takes less memory in the encoder and
-    /// in a decoder that streams.
+    /// The base-two logarithm of the window: at least 10, and at most 19 below level 2, 20 at level 2, 21 at levels 3
+    /// to 8, 22 at levels 9 to 16, 23 at levels 17 to 19, and 25, 26, and 27 at levels 20, 21, and 22. A match reaches
+    /// at most this far back. A smaller window takes less memory in the encoder and in a decoder that streams.
     pub window_bits: u32,
     /// Each frame ends with the low 32 bits of the XXH64 of its content.
     pub checksum: bool,
@@ -164,8 +171,9 @@ impl Settings {
     /// The output that holds each frame of `len` input bytes. Each [`Flush::Sync`] can add 3 bytes.
     #[must_use]
     pub const fn bound(&self, len: usize) -> usize {
-        // A block that is not the last has at least half of its most bytes.
-        let blocks = len / (self.block_max(false) / 2) + 1;
+        // A full block that is not the last has at least a third of its most bytes, because a match has three bytes or
+        // more. The parts of a split block are not longer than the block.
+        let blocks = len / (self.block_max(false) / 3) + 1;
         len.saturating_add(3 * blocks + OVERHEAD_MAX)
     }
 
@@ -204,6 +212,15 @@ impl Settings {
         };
         (workspace, word_bytes(window))
     }
+}
+
+/// How much work the tables of a block get.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Effort {
+    /// The usual tables.
+    Quick,
+    /// The tables that make the block the shortest.
+    Best,
 }
 
 /// The lent memory that each block uses.
@@ -468,7 +485,8 @@ impl Coder {
         at: usize,
     ) -> (usize, usize) {
         let waiting = &data[from..];
-        let start = at + 3;
+        // The header of the last part of the block is before `start`.
+        let mut start = at + 3;
         // A decoder of libzstd before 1.4.4 refuses a first block of one repeated byte, so that block is never first.
         let run = self.reach > 0 && waiting.len() > 1 && waiting[1..] == waiting[..waiting.len() - 1];
         self.shorten(settings, workspace.slots, waiting.len());
@@ -493,17 +511,31 @@ impl Coder {
                 &mut self.offsets,
                 &mut parsed,
             );
-            let literals = &parsed.literals[..parsed.filled];
-            let next = if settings.level.0 < 0 {
-                raw(literals, out, start)
-            } else {
-                self.literals.write(literals, out, start)
+            let mut literals = &parsed.literals[..parsed.filled];
+            let mut sequences = &parsed.sequences[..parsed.count];
+            let effort = if search.passes > 0 { Effort::Best } else { Effort::Quick };
+            let next = loop {
+                let (count, filled) = match effort {
+                    Effort::Quick => (sequences.len(), literals.len()),
+                    Effort::Best => first_part(sequences, literals),
+                };
+                let next = if settings.level.0 < 0 {
+                    raw(literals, out, start)
+                } else {
+                    self.literals.write(&literals[..filled], effort, out, start)
+                };
+                let next = self.sequences.write(&sequences[..count], effort, out, next);
+                if count == sequences.len() {
+                    break next;
+                }
+                block_header(out, start, 2, next - start, false);
+                (sequences, literals) = (&sequences[count..], &literals[filled..]);
+                start = next + 3;
             };
-            let next = self.sequences.write(&parsed.sequences[..parsed.count], out, next);
-            let size = next - start;
-            if size + (read >> 6) + 2 < read && next <= out.len() {
-                (2, read, size, next)
+            if next - at + (read >> 6) <= read && next <= out.len() {
+                (2, read, next - start, next)
             } else {
+                start = at + 3;
                 // The decoder gets no table and no distance of these sequences.
                 self.literals.forget();
                 self.sequences.forget();
@@ -515,10 +547,7 @@ impl Coder {
             }
         };
         let last = end && read == waiting.len();
-        let header = u64::from(last) | kind << 1 | (size as u64) << 3;
-        if let Some(out) = out.get_mut(at..start) {
-            out.copy_from_slice(&header.to_le_bytes()[..3]);
-        }
+        block_header(out, start, kind, size, last);
         self.reach += read;
         if settings.checksum {
             self.hash.write(&waiting[..read]);
@@ -553,5 +582,13 @@ impl Coder {
         self.shorten(settings, slots, waiting.len().min(settings.block_max(false)));
         window.copy_within(waiting.start - self.reach..waiting.end, 0);
         self.reach..self.reach + waiting.len()
+    }
+}
+
+/// Writes the header of a block in the three bytes before `start`: its kind, its size, and if it is the last one.
+fn block_header(out: &mut [u8], start: usize, kind: u64, size: usize, last: bool) {
+    let header = u64::from(last) | kind << 1 | (size as u64) << 3;
+    if let Some(out) = out.get_mut(start - 3..start) {
+        out.copy_from_slice(&header.to_le_bytes()[..3]);
     }
 }

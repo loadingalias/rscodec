@@ -1,5 +1,6 @@
 //! The literals section of a block (RFC 8878, section 3.1.1.3.1).
 
+use super::Effort;
 use super::bits::{Bits, store};
 use super::fse::{Table, describe, normalize, table_log};
 use crate::huffman::{Scratch, lengths};
@@ -43,7 +44,7 @@ impl Literals {
     }
 
     /// Writes the section at `at`, and gives the position after it. A section that does not fit ends past `out`.
-    pub(super) fn write(&mut self, literals: &[u8], out: &mut [u8], at: usize) -> usize {
+    pub(super) fn write(&mut self, literals: &[u8], effort: Effort, out: &mut [u8], at: usize) -> usize {
         let count = literals.len();
         let counts = histogram(literals);
         let largest = counts.iter().copied().fold(0, u32::max) as usize;
@@ -54,8 +55,8 @@ impl Literals {
         }
         // A tree does not pay for few literals, or for literals of almost equal counts.
         if count >= 32
-            && largest > (count >> 7) + 4
-            && let Some(end) = self.code(literals, &counts, out, at)
+            && (effort == Effort::Best || largest > (count >> 7) + 4)
+            && let Some(end) = self.code(literals, &counts, effort, out, at)
         {
             return end;
         }
@@ -64,7 +65,14 @@ impl Literals {
 
     /// Writes the literals with a new tree or the last one, whichever takes fewer bytes. Gives `None` when the
     /// literals as they are take about as many.
-    fn code(&mut self, literals: &[u8], counts: &[u32; 256], out: &mut [u8], at: usize) -> Option<usize> {
+    fn code(
+        &mut self,
+        literals: &[u8],
+        counts: &[u32; 256],
+        effort: Effort,
+        out: &mut [u8],
+        at: usize,
+    ) -> Option<usize> {
         let count = literals.len();
         // The form of the header, and the bits of each of its two sizes.
         let (form, width) = match count {
@@ -75,9 +83,12 @@ impl Literals {
         };
         let start = at + (4 + 2 * width) / 8;
         let last = counts.iter().rposition(|&count| count > 0)?;
-        let len_max = table_log(u32::try_from(count).ok()?, last, LEN_MAX, 1);
+        let len_max = match effort {
+            Effort::Quick => u32::from(table_log(u32::try_from(count).ok()?, last, LEN_MAX, 1)),
+            Effort::Best => self.best_len_max(counts, last, out, start),
+        };
         let mut lens = [0; 256];
-        let used = lengths(counts, u32::from(len_max), &mut lens, &mut self.used, &mut self.scratch);
+        let used = lengths(counts, len_max, &mut lens, &mut self.used, &mut self.scratch);
         let used = &self.used[..used];
         // The codewords of each length, and the bits that the new tree and the last one take.
         let mut sizes = [0u32; 16];
@@ -97,7 +108,11 @@ impl Literals {
             _ if known => (REPEAT, start, old),
             _ => return None,
         };
-        if end - start + bytes + 8 + (count >> 6) >= count {
+        let gain = match effort {
+            Effort::Quick => 8 + (count >> 6),
+            Effort::Best => 2 + (count >> 8),
+        };
+        if end - start + bytes + gain >= count {
             return None;
         }
         if kind == TREE {
@@ -138,6 +153,32 @@ impl Literals {
             out.copy_from_slice(&header.to_le_bytes()[..start - at]);
         }
         Some(end)
+    }
+
+    /// The limit of the codewords that makes the tree and the literals the shortest. A lower limit makes the tree shorter
+    /// and the literals longer. `out` from `at` on is free.
+    fn best_len_max(&mut self, counts: &[u32; 256], last: usize, out: &mut [u8], at: usize) -> u32 {
+        let (mut best, mut least) = (LEN_MAX, usize::MAX);
+        let symbols = counts.iter().filter(|&&count| count > 0).count();
+        for len_max in (symbols.next_power_of_two().ilog2()..=LEN_MAX).rev() {
+            let mut lens = [0; 256];
+            lengths(counts, len_max, &mut lens, &mut self.used, &mut self.scratch);
+            let mut sizes = [0; 16];
+            let mut bits = 0;
+            for (&len, &count) in lens.iter().zip(counts) {
+                sizes[usize::from(len) & 15] += u32::from(len > 0);
+                bits += count * u32::from(len);
+            }
+            let Some(end) = describe_tree(&lens, &sizes, last, &mut self.weights, out, at) else {
+                continue;
+            };
+            let bytes = end - at + bits as usize / 8;
+            if bytes > least {
+                break;
+            }
+            (best, least) = (len_max, bytes);
+        }
+        best
     }
 }
 

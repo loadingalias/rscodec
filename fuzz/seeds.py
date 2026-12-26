@@ -18,8 +18,9 @@ def seed(target, name, content):
 
 
 def zstd_encode(name, window, piece, output, flags, body):
-    # The high bits of the flags select the level: 12 and down. Levels 8 and 9 have the same search.
-    for high in (0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 16):
+    # The high bits of the flags select the level: 22 and down. These are the levels 16, 13 to 9, 7 to 1, and -5. The
+    # levels between them only have other limits.
+    for high in (6, *range(9, 14), *range(15, 22), 26):
         seed("zstd_encode", f"{name}.{high}", bytes([window, piece, output, high << 3 | flags]) + body)
 
 
@@ -90,6 +91,15 @@ for i, gap in enumerate((460, 330) * 2):
     for at in range(i << 15, (i + 1 << 15) - gap, gap):
         marks[at : at + 8] = b"the mark"
 zstd_encode("tables", 6, 255, 255, 2, marks)
+# Two halves with literals of their own, so levels 13 to 22 split the block. The marks are too far apart to pay.
+halves = bytearray(byte % 250 + 6 * (i >> 16) for i, byte in enumerate(noise[: 128 << 10]))
+for at in range(0, 128 << 10, 1 << 10):
+    halves[at : at + 8] = b"the mark"
+zstd_encode("halves", 7, 255, 255, 2, halves)
+# Positions near each other, and far from each other, that start with the same four bytes. The size is not declared, so
+# levels 13 to 22 have trees for the whole window, and search them in turns.
+runs = b"".join(bytes([byte % 3]) * (1 + (byte >> 5)) for byte in noise)
+zstd_encode("runs", 9, 255, 255, 0, runs[: 160 << 10])
 # Raw blocks whose literals almost pay for a tree: each 4 KiB has one symbol more.
 zstd_encode("margin", 2, 255, 255, 2, bytes(byte % (198 + (i >> 12)) for i, byte in enumerate(noise)))
 # Counts that grow by the golden ratio, which need codewords longer than the limit.

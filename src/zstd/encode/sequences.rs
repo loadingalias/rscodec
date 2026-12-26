@@ -1,6 +1,7 @@
 //! The sequences section of a block (RFC 8878, section 3.1.1.3.2).
 
 use super::super::block::{LL_CODES, LL_COUNTS, ML_CODES, ML_COUNTS, OF_COUNTS};
+use super::Effort;
 use super::bits::{Bits, store};
 use super::fse::{Cell, Table, cost, describe, normalize, table_log};
 
@@ -8,7 +9,7 @@ use super::fse::{Cell, Table, cost, describe, normalize, table_log};
 /// bits, because it is below the block maximum. The match length less 3 is in the high 15 bits.
 pub(super) type Sequence = [u32; 2];
 
-const LITERAL_BITS: u32 = 17;
+pub(super) const LITERAL_BITS: u32 = 17;
 
 /// The longest match of one sequence.
 pub(super) const MATCH_MAX: usize = (1 << (32 - LITERAL_BITS)) - 1 + 3;
@@ -20,10 +21,10 @@ pub(super) const fn sequence(literals: usize, value: u32, length: usize) -> Sequ
 }
 
 /// The bits of the literal length.
-const LITERALS: u32 = (1 << LITERAL_BITS) - 1;
+pub(super) const LITERALS: u32 = (1 << LITERAL_BITS) - 1;
 
-static LL_EXTRA: [u8; 64] = widen(LL_CODES.extras::<36>());
-static ML_EXTRA: [u8; 64] = widen(ML_CODES.extras::<53>());
+pub(super) static LL_EXTRA: [u8; 64] = widen(LL_CODES.extras::<36>());
+pub(super) static ML_EXTRA: [u8; 64] = widen(ML_CODES.extras::<53>());
 /// An offset code is the count of its extra bits.
 static OF_EXTRA: [u8; 64] = [0; 64];
 const LL_CODE: [u8; 64] = LL_CODES.of_values();
@@ -41,7 +42,7 @@ const fn widen<const N: usize>(from: [u8; N]) -> [u8; 64] {
 
 /// The code of a literal length. From 64 on, each code covers a power of two.
 #[inline(always)]
-fn literal_code(length: u32) -> usize {
+pub(super) fn literal_code(length: u32) -> usize {
     let short = LL_CODE[(length & 63) as usize];
     if length < 64 {
         usize::from(short)
@@ -52,7 +53,7 @@ fn literal_code(length: u32) -> usize {
 
 /// The code of a match length less 3. From 128 on, each code covers a power of two.
 #[inline(always)]
-fn match_code(length: u32) -> usize {
+pub(super) fn match_code(length: u32) -> usize {
     let short = ML_CODE[(length & 127) as usize];
     if length < 128 {
         usize::from(short)
@@ -63,7 +64,7 @@ fn match_code(length: u32) -> usize {
 
 /// The code of an offset value: the count of its extra bits.
 #[inline(always)]
-const fn offset_code(value: u32) -> usize {
+pub(super) const fn offset_code(value: u32) -> usize {
     (value.leading_zeros() ^ 31) as usize
 }
 
@@ -91,11 +92,13 @@ impl<const N: usize> Field<N> {
     }
 
     /// Selects the table with the fewest bits for `total` codes with these counts, and writes its description at `at`.
-    /// Gives the mode of RFC 8878, section 3.1.1.3.2.1, and the position after the description.
+    /// At most `few` codes get no table of their own. Gives the mode of RFC 8878, section 3.1.1.3.2.1, and the position
+    /// after the description.
     fn select<const M: usize, const D: usize>(
         &mut self,
         counts: &[u32; M],
         total: u32,
+        few: u32,
         standard: &Table<D>,
         out: &mut [u8],
         at: usize,
@@ -115,7 +118,7 @@ impl<const N: usize> Field<N> {
         }
         let least = basic.min(repeat);
         // A description takes at least 2 bits for each code up to the last.
-        if counts[last] != total && total > 32 {
+        if counts[last] != total && total > few {
             let log = table_log(total, last, N.ilog2(), 2);
             let norm = normalize(counts, total, log);
             let new = cost(counts, &norm, log);
@@ -163,7 +166,7 @@ impl Sequences {
     }
 
     /// Writes the section at `at`, and gives the position after it. A section that does not fit ends past `out`.
-    pub(super) fn write(&mut self, sequences: &[Sequence], out: &mut [u8], mut at: usize) -> usize {
+    pub(super) fn write(&mut self, sequences: &[Sequence], effort: Effort, out: &mut [u8], mut at: usize) -> usize {
         let count = sequences.len();
         // A block has fewer than 0x7f00 sequences, so two bytes hold each count.
         let (header, bytes) = if count < 0x80 {
@@ -189,9 +192,11 @@ impl Sequences {
         }
         let modes = at;
         let total = u32::try_from(count).unwrap_or(u32::MAX);
-        let (ll, end) = self.ll.select(&lls, total, &LL, out, at + 1);
-        let (of, end) = self.of.select(&ofs, total, &OF, out, end);
-        let (ml, end) = self.ml.select(&mls, total, &ML, out, end);
+        // The work of a table pays late: 32 codes save few bytes.
+        let few = if effort == Effort::Quick { 32 } else { 8 };
+        let (ll, end) = self.ll.select(&lls, total, few, &LL, out, at + 1);
+        let (of, end) = self.of.select(&ofs, total, few, &OF, out, end);
+        let (ml, end) = self.ml.select(&mls, total, few, &ML, out, end);
         if let Some(out) = out.get_mut(modes) {
             *out = ll << 6 | of << 4 | ml << 2;
         }

@@ -103,7 +103,7 @@ These campaigns ran with AddressSanitizer on Linux. No input failed, ran out of 
 | `brotli_decode` | `f6c426e` | 87,670 | 121,858 | The prefix table writes |
 | `brotli_encode` | `f6c426e` | 17,722 | 18,514 | The match search and the block types |
 | `zstd_decode` | `5ed06d7` | 2,402,413 | 3,442,209 | None |
-| `zstd_encode` | `1e70cf1` | 77,696 | 163,620 | The negative levels, and levels 2 to 12 |
+| `zstd_encode` | `1e70cf1` | 77,696 | 163,620 | The negative levels, and levels 2 to 22 |
 | `zstd_frames` | `8f2aa0c` | 82,695 | 212,826 | The split of the sequence kernel in two halves |
 | `xz_decode` | `96a5749` | 2,353,497 | 2,488,397 | The symbol loops, the filters, whole files, and `.lzma` files |
 | `xml_read` | `77b0f55` | 1,904,408 | 4,292,508 | None |

@@ -2,7 +2,9 @@
 
 use super::lazy::{TAG_BITS, lazy};
 use super::least;
+use super::optimal::{self, optimal};
 use super::sequences::{MATCH_MAX, Sequence, sequence};
+use crate::finder::Trees;
 use core::hint::cold_path;
 use core::mem::replace;
 
@@ -55,7 +57,16 @@ pub(super) struct Search {
     /// For [`fast`], the distance between the first two pairs of positions after a match. For [`lazy`], the positions
     /// after a match that can give a better one.
     pub(super) step: usize,
+    /// For [`optimal`], the trees, and the passes over the first block. For the others, no trees and 0.
+    pub(super) trees: Trees,
+    pub(super) passes: u32,
 }
+
+const NO_TREES: Trees = Trees {
+    positions: 0,
+    depth: 0,
+    nice: 0,
+};
 
 impl Search {
     /// The search of `level` for a frame in which a match reaches at most `reach` bytes back. A long key finds fewer
@@ -82,7 +93,12 @@ impl Search {
             (8 | 9, _) => Self::rows::<4, 8>(reach, 2),
             (10, _) => Self::rows::<4, 16>(reach, 2),
             (11, _) => Self::rows::<8, 16>(reach, 2),
-            _ => Self::rows::<8, 32>(reach, 2),
+            (12, _) => Self::rows::<8, 32>(reach, 2),
+            (13, _) => Self::trees(reach, 16, 256, 1),
+            (14, _) => Self::trees(reach, 24, 256, 1),
+            (15, _) => Self::trees(reach, 32, 1000, 1),
+            // More steps save nothing, so these levels differ only by their windows.
+            _ => Self::trees(reach, 64, 1000, 2),
         }
     }
 
@@ -96,6 +112,8 @@ impl Search {
             ],
             key: 0,
             step,
+            trees: NO_TREES,
+            passes: 0,
         }
     }
 
@@ -111,16 +129,42 @@ impl Search {
             ],
             key: if reach > 1 << 17 { 5 } else { 4 },
             step,
+            trees: NO_TREES,
+            passes: 0,
+        }
+    }
+
+    /// The search with [`optimal`]. A window of more than 16 MiB has trees for its last half, which bounds the memory.
+    const fn trees(reach: usize, depth: u32, nice: u32, passes: u32) -> Self {
+        Self {
+            parse: optimal,
+            slots: [0; 2],
+            key: 0,
+            step: 0,
+            trees: Trees {
+                positions: if reach > 1 << 24 { reach / 2 } else { reach },
+                depth,
+                nice,
+            },
+            passes,
         }
     }
 
     /// The words of the tables.
     pub(super) const fn words(self) -> usize {
+        if self.passes > 0 {
+            return optimal::WORDS + self.trees.words();
+        }
         self.slots[0] + self.slots[1]
     }
 
     /// Clears the slots for a new frame.
     pub(super) fn clear(self, slots: &mut [u32]) {
+        if self.passes > 0 {
+            let (words, trees) = slots.split_at_mut(optimal::WORDS);
+            words.fill(0);
+            return self.trees.clear(trees);
+        }
         slots[..self.words()].fill(0);
     }
 
@@ -128,6 +172,9 @@ impl Search {
     /// match can reach.
     #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
     pub(super) fn advance(self, slots: &mut [u32], by: usize) {
+        if self.passes > 0 {
+            return self.trees.advance(&mut slots[optimal::WORDS..], by as u32);
+        }
         let by = (by as u32) << if self.key > 0 { TAG_BITS } else { 0 };
         for slot in &mut slots[..self.words()] {
             *slot = slot.saturating_sub(by);
@@ -201,21 +248,21 @@ fn matches<const LONG: bool>(data: &[u8], old: usize, at: usize, word: u64) -> b
     equal & (old < at)
 }
 
-/// The equal bytes at `old` and at `new`, which is after it. The first four are equal.
+/// The equal bytes at `old` and at `new`, which is after it. The first `KNOWN` are equal.
 #[inline(always)]
-pub(super) fn equal(data: &[u8], old: usize, new: usize) -> usize {
-    let new = &data[new.wrapping_add(4)..];
-    let old = &data[old.wrapping_add(4)..][..new.len()];
+pub(super) fn equal<const KNOWN: usize>(data: &[u8], old: usize, new: usize) -> usize {
+    let new = &data[new.wrapping_add(KNOWN)..];
+    let old = &data[old.wrapping_add(KNOWN)..][..new.len()];
     let mut length = 0usize;
     for (a, b) in old.as_chunks::<8>().0.iter().zip(new.as_chunks::<8>().0) {
         let differ = u64::from_le_bytes(*a) ^ u64::from_le_bytes(*b);
         if differ != 0 {
-            return length.wrapping_add((differ.trailing_zeros() / 8) as usize + 4);
+            return length.wrapping_add((differ.trailing_zeros() / 8) as usize + KNOWN);
         }
         length = length.wrapping_add(8);
     }
     let rest = old[length..].iter().zip(&new[length..]);
-    length + 4 + rest.take_while(|(a, b)| a == b).count()
+    length + KNOWN + rest.take_while(|(a, b)| a == b).count()
 }
 
 /// Parses as [`Parse`] states, with a table of one position for each hash of `KEY` bytes. With `LONG`, a second table has
@@ -248,7 +295,7 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32>(
         let old = at.wrapping_sub(far);
         if at == anchor && matches::<false>(data, old, at, first) {
             // Without a literal, the offset value 1 is the second last distance.
-            let length = equal(data, old, at).min(MATCH_MAX);
+            let length = equal::<4>(data, old, at).min(MATCH_MAX);
             (near, far) = (far, near);
             tables.put(first, at);
             store.push(data, at, 0, 1, length);
@@ -294,7 +341,7 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32>(
             tables.put(fourth, ahead.wrapping_add(1));
             break found;
         };
-        let end = new + equal(data, old, new);
+        let end = new + equal::<4>(data, old, new);
         let repeat = new - old == near && new > anchor;
         // The offset value 1 is the last distance only after a literal.
         let literals = data[anchor + usize::from(repeat)..new].iter().rev();

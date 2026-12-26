@@ -9,7 +9,7 @@ use rscodec::{
 };
 
 /// A level of each search, and the bits of its largest window.
-const LEVELS: [(i32, u32); 12] = [
+const LEVELS: [(i32, u32); 14] = [
     (-5, 19),
     (1, 19),
     (2, 20),
@@ -22,6 +22,8 @@ const LEVELS: [(i32, u32); 12] = [
     (10, 22),
     (11, 22),
     (12, 22),
+    (13, 22),
+    (16, 22),
 ];
 
 /// The most calls of one session. An encoder that makes no progress fails at this limit.
@@ -35,10 +37,16 @@ fn settings(level: i32, window_bits: u32, checksum: bool) -> Settings {
 }
 
 /// The settings of each level with a frame check and three windows: the smallest, one below a block, and the largest.
+/// Levels 13 and 16 are slow, so they have two: the smallest, and the first whose trees are larger than the caches.
 fn each() -> impl Iterator<Item = Settings> {
-    LEVELS
-        .into_iter()
-        .flat_map(|(level, largest)| [10, 16, largest].map(|bits| settings(level, bits, true)))
+    LEVELS.into_iter().flat_map(|(level, largest)| {
+        let windows = if level < 13 {
+            vec![10, 16, largest]
+        } else {
+            vec![10, 19]
+        };
+        windows.into_iter().map(move |bits| settings(level, bits, true))
+    })
 }
 
 /// An encoder in a workspace that holds data of an earlier use.
@@ -169,6 +177,10 @@ fn dense(len: usize) -> Vec<u8> {
 /// Data of each kind of block: compressed, raw, and of one repeated byte, with each kind of entropy table.
 fn mixed() -> Vec<u8> {
     let text = text();
+    // Positions near each other, and far from each other, that start with the same four bytes.
+    let runs = random(10_000, 5)
+        .into_iter()
+        .flat_map(|byte| vec![byte % 3; 1 + usize::from(byte >> 5)]);
     [
         &text[..],
         &random(200_000, 3),
@@ -178,6 +190,7 @@ fn mixed() -> Vec<u8> {
         b"ab".repeat(70_000).as_slice(),
         &far(200_000, 65_000),
         &random(90_000, 5).iter().map(|byte| byte & 3).collect::<Vec<_>>(),
+        &runs.collect::<Vec<_>>(),
     ]
     .concat()
 }
@@ -185,10 +198,10 @@ fn mixed() -> Vec<u8> {
 #[test]
 fn a_level_a_window_or_a_workspace_that_the_encoder_does_not_take_is_refused() {
     assert!(Level::new(-131_072).is_some(), "the lowest level of libzstd");
-    for level in [i32::MIN, -131_073, 0, 13, i32::MAX] {
+    for level in [i32::MIN, -131_073, 0, 23, i32::MAX] {
         assert_eq!(Level::new(level), None, "level {level}");
     }
-    for (level, largest) in LEVELS {
+    for (level, largest) in LEVELS.into_iter().chain([(17, 23), (20, 25), (21, 26), (22, 27)]) {
         for window_bits in [0, 9, largest + 1, 64, u32::MAX] {
             // The caller asks for the sizes before the encoder sees the window.
             let settings = settings(level, window_bits, false);
@@ -240,6 +253,45 @@ fn the_history_keeps_its_matches_while_the_window_moves() {
         let input: Vec<u8> = order.flat_map(|at| &chunks[at..at + 128]).copied().collect();
         let len = once(settings(level, 14, true), &input).len();
         assert!(len < input.len() / 10, "{len} bytes at level {level}");
+    }
+}
+
+#[test]
+fn a_later_start_of_the_same_data_changes_no_byte_of_its_blocks() {
+    let text = text();
+    for level in [13, 16] {
+        // After eight windows, the trees count their positions from the start again: in the text of the second frame.
+        let [early, late] = [2, 7].map(|windows| {
+            let input = [&vec![0; windows << 12], &text[..4 << 12]].concat();
+            once(settings(level, 12, false), &input)
+        });
+        // The late frame only has more blocks of one repeated byte, of four bytes each.
+        assert!(late.ends_with(&early[24..]), "level {level}");
+    }
+}
+
+#[test]
+fn a_match_reaches_the_far_half_of_the_window_past_blocks_of_one_byte() {
+    // The trees of level 20 hold the last 16 MiB of its window of 32 MiB.
+    let chunk = random(100_000, 7);
+    let input = [&chunk[..], &vec![0; 17 << 20], &chunk].concat();
+    let settings = settings(20, 25, true);
+    let frame = once(settings, &input);
+    assert!(frame.len() < 102_000, "{} bytes", frame.len());
+    assert!(decode(&frame, 25, input.len()) == (input, Status::Done));
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn a_high_level_writes_at_most_one_percent_more_than_libzstd() {
+    let text = text();
+    for level in 13..=22 {
+        let ours = once(settings(level, 17, false), &text).len();
+        let theirs = zstd::bulk::compress(&text, level).expect("libzstd encodes").len();
+        assert!(
+            100 * ours <= 101 * theirs,
+            "level {level}: {ours} bytes, and {theirs} of libzstd"
+        );
     }
 }
 
@@ -480,9 +532,17 @@ fn libzstd_gives_the_input_of_each_frame() {
             bytes[..8].copy_from_slice(b"the mark");
         }
     }
+    // Two halves with literals of their own, so levels 13 to 22 split the block. The marks are too far apart to pay.
+    let mut halves = random(128 << 10, 9);
+    for (i, bytes) in halves.chunks_mut(1 << 10).enumerate() {
+        bytes
+            .iter_mut()
+            .for_each(|byte| *byte = *byte % 250 + if i < 64 { 0 } else { 6 });
+        bytes[..8].copy_from_slice(b"the mark");
+    }
     let (text, few) = (text(), random(1100, 5).iter().map(|byte| byte & 5).collect::<Vec<_>>());
     for (level, _) in LEVELS {
-        for (input, window_bits) in [(&distance, 10), (&tree, 12), (&tables, 16)] {
+        for (input, window_bits) in [(&distance, 10), (&tree, 12), (&tables, 16), (&halves, 17)] {
             check(settings(level, window_bits, true), input);
         }
         // Each length up to 1,100 bytes passes the limits of the literal streams and of the tables.

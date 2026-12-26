@@ -171,7 +171,7 @@ pub(super) fn lazy<const SHORT: usize, const LONG: usize>(
             if again(repeats[0]) | again(repeats[1]) | again(repeats[2]) {
                 for (i, distance) in repeats.into_iter().enumerate() {
                     if again(distance) {
-                        let length = equal(data, at - distance, at);
+                        let length = equal::<4>(data, at - distance, at);
                         let gain = gain(length, i + 1);
                         if gain > need {
                             (need, better) = (gain, true);
@@ -191,7 +191,7 @@ pub(super) fn lazy<const SHORT: usize, const LONG: usize>(
                 for entry in longs.0 {
                     let old = (entry >> TAG_BITS) as usize;
                     if load(data, old) == Some(word) {
-                        found = found.max((equal(data, old, at) as u64) << 32 | old as u64);
+                        found = found.max((equal::<4>(data, old, at) as u64) << 32 | old as u64);
                     }
                 }
             }
