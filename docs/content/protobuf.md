@@ -5,7 +5,7 @@ The codec allocates nothing. Strings and bytes borrow the input, and the writer 
 
 ```toml
 [dependencies]
-rscodec = { version = "0.3.0", features = ["protobuf"] }
+rscodec = { version = "0.4.0", features = ["protobuf"] }
 ```
 
 [Declarations](#translate-a-declaration) · [Read](#read-a-message) · [Write](#write-a-message) · [Read in pieces](#read-a-message-in-pieces) · [Long last field](#write-a-long-last-field) · [Limits](#set-the-limits) · [Errors](#errors) · [Migrate from prost or buffa](#migrate-from-prost-or-buffa) · [Platform support](support.md) · [Speed](../../benches/README.md#results)

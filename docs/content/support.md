@@ -1,12 +1,21 @@
 # Platform and Feature Support
 
-rscodec 0.3.0 requires Rust 1.101 and uses no unstable feature. The tested toolchain is `nightly-2026-11-02`. The API can change before 1.0.
+rscodec 0.4.0 requires Rust 1.101 and uses no unstable feature. The tested toolchain is `nightly-2026-11-02`. The API can change before 1.0.
 
 `base64`, `brotli`, `deflate`, `hex`, `json`, `protobuf`, `xml`, `xz`, and `zstd` are independent features. `gzip` and `zlib` each turn on `deflate`.
 The default enables only `std`. Without it, the library uses only `core`.
 The one dependency is rscrypto, for the checksums of `gzip`, `zlib`, `xz`, and `zstd`.
 
-Version 0.3.0 changes the XML API. [Migrate from 0.2.2](xml.md#migrate-from-022)
+## Migrate From 0.3.0
+
+1. To read one XZ stream inside another format, add `one_stream()` to the `xz::Decoder`. [Concatenated streams](xz.md#concatenated-streams)
+   The decoder now reads the whole file, so other bytes after the stream give `ErrorKind::TrailingData`.
+2. Add a wildcard arm to each `match` on `xz::ErrorKind` or `zstd::ErrorKind`. Both are `#[non_exhaustive]` now.
+3. Lend at least the bytes that `xz::ErrorKind::Dictionary` gives. It now gives what the block needs, which can be less than its declared dictionary.
+4. If your code keeps the size of an encoder buffer as a number, take it from its function again.
+   The Brotli encoder needs 15 words and 63 bytes more, and the Zstandard encoder at most 16 words more.
+
+From 0.2.2, first [migrate the XML code](xml.md#migrate-from-022).
 
 ## Kernels
 
@@ -38,13 +47,14 @@ These hosts last passed the tests at these commits:
 
 | Host | Commit | Codecs |
 | --- | --- | --- |
-| Linux on Xeon 6975P-C and Graviton4 | `1e70cf1` | All |
-| Linux on Xeon 6975P-C and Graviton4 | `9f28bbd` | XZ with each filter, and `.lzma` |
-| Windows x64 | `bbeea35` | All |
+| Linux on Xeon 6975P-C and Graviton4 | `1327484` | All |
+| Windows x64 on AMD Zen 3 | `35448c5` | All |
+| Windows x64 on Intel Emerald Rapids | `bbeea35` | All |
+| Windows ARM64 on Cobalt 100 | `35448c5` | All |
 | Windows ARM64 on Neoverse V3 | `bbeea35` | All |
 
 On a Windows ARM64 CPU without data independent timing (DIT), the probe of `with_dit` faults, and `with_dit` recovers. No such CPU has run the tests.
 On Cobalt 100, the tests of base64, hex, and secret JSON strings pass with a probe that faults.
-Releases 0.1.0 to 0.2.2 do not recover, and the fault ends the process. Update to 0.3.0.
+Releases 0.1.0 to 0.2.2 do not recover, and the fault ends the process. Update to 0.3.0 or later.
 
 [Speed against the fastest rivals](../../benches/README.md#results) · [Fuzz campaigns](../../fuzz/README.md#last-campaigns) · [Timing evidence for secrets](base64-and-hex.md#timing-evidence)

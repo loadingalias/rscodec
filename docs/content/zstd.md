@@ -2,12 +2,12 @@
 
 ```toml
 [dependencies]
-rscodec = { version = "0.3.0", features = ["zstd"] }
+rscodec = { version = "0.4.0", features = ["zstd"] }
 ```
 
 The `zstd` feature decodes and encodes Zstandard frames in caller-owned buffers, and allocates nothing.
 The decoder takes standard and skippable frames, raw and trained dictionaries, and [several threads](#decode-one-frame-on-several-threads).
-The encoder supports levels 1 to 22, the negative levels, and [dictionaries](#encode-with-a-dictionary). Release 0.3.0 has only level 1. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
+The encoder supports levels 1 to 22, the negative levels, and [dictionaries](#encode-with-a-dictionary). [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
 
 ## Decode One Frame
 

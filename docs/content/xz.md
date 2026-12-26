@@ -2,12 +2,11 @@
 
 ```toml
 [dependencies]
-rscodec = { version = "0.3.0", features = ["xz"] }
+rscodec = { version = "0.4.0", features = ["xz"] }
 ```
 
 The experimental `xz` feature decodes `.xz` files with each [filter](#filters) of the format, and [`.lzma` files](#decode-a-lzma-file).
 The decoder verifies each block check, index, and footer. You lend the dictionary and the buffers, and it allocates nothing.
-Release 0.3.0 stops after the first stream, and refuses filters and `.lzma` files.
 [XZ format](https://tukaani.org/xz/xz-file-format.txt) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
 
 ## Decode a File

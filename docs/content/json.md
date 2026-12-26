@@ -2,7 +2,7 @@
 
 ```toml
 [dependencies]
-rscodec = { version = "0.3.0", features = ["json"] }
+rscodec = { version = "0.4.0", features = ["json"] }
 ```
 
 ## Migrate a JSON Reader
@@ -130,7 +130,6 @@ It owns its slots, so a struct can hold it, and your code keeps its control flow
 
 `Str::borrowed()` borrows strings that contain no escapes. `Str::raw()` gives the text between the quotes, as written.
 `Str::decode(&mut buf)` also handles escapes. Use `Str::len()` for the decoded byte count.
-Release 0.3.0 has no `Tokens` and no `Str::raw`.
 
 ## Read Numbers
 
