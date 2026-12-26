@@ -5,6 +5,7 @@ use core::iter::repeat;
 
 use super::parse::{Search, Store, equal};
 use super::sequences::{LL_EXTRA, MATCH_MAX, ML_EXTRA, literal_code, match_code, offset_code};
+use super::sparse::Sparse;
 use crate::finder::{Finder, MATCHES, Match, Trees};
 
 /// The positions that a path can pass.
@@ -81,7 +82,7 @@ impl Prices<'_> {
 
 /// The last three distances after a match with the offset `value`, which is `bare` without a literal before it.
 #[inline(always)]
-const fn next([a, b, c]: [u32; 3], value: u32, bare: bool) -> [u32; 3] {
+pub(super) const fn next([a, b, c]: [u32; 3], value: u32, bare: bool) -> [u32; 3] {
     match value + bare as u32 {
         _ if value > 3 => [value - 3, a, b],
         1 => [a, b, c],
@@ -128,16 +129,19 @@ impl Path<'_> {
     }
 }
 
-/// Writes the matches at `at`, each longer than the one before it, with their offset values as distances. Gives their
-/// count.
+/// The trees, and the far matches of a frame with long-distance matching.
+type Finders<'s> = (Finder<'s>, Option<Sparse<'s>>);
+
+/// Writes the matches at `at`, each longer than the one before it, with their offset values as distances: the last
+/// distances, the matches of the trees, and a far match. Gives their count.
 #[inline(always)]
 #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
 fn find(
-    finder: &mut Finder<'_>,
+    (finder, sparse): &mut Finders<'_>,
     data: &[u8],
     at: usize,
     [a, b, c, run]: [u32; 4],
-    matches: &mut [Match; MATCHES + 3],
+    matches: &mut [Match; MATCHES + 4],
 ) -> usize {
     let word = |at: usize| data[at..].first_chunk().map_or(0, |bytes| u32::from_le_bytes(*bytes));
     let new = word(at);
@@ -175,6 +179,15 @@ fn find(
     {
         last.length = equal::<3>(data, at + 3 - last.distance as usize, at) as u32;
     }
+    if let Some((length, distance)) = sparse.as_mut().and_then(|sparse| sparse.at(data, at))
+        && length > matches[..count].last().map_or(2, |last| last.length as usize)
+    {
+        matches[count] = Match {
+            length: length as u32,
+            distance: distance as u32 + 3,
+        };
+        count += 1;
+    }
     count
 }
 
@@ -187,7 +200,8 @@ pub(super) fn optimal(
     offsets: &mut [usize; 3],
     store: &mut Store<'_>,
 ) -> usize {
-    let (words, trees) = slots.split_at_mut(WORDS);
+    let (words, rest) = slots.split_at_mut(WORDS);
+    let (trees, sparse) = rest.split_at_mut(search.trees.words());
     // The first counts are a guess. A quick parse of the first block gives better ones.
     if search.passes > 1 && words[0] == 0 {
         let quick = Trees {
@@ -195,11 +209,19 @@ pub(super) fn optimal(
             nice: 32,
             ..search.trees
         };
-        parse(quick, words, trees, data, from, &mut offsets.clone(), store);
+        parse(
+            (quick.finder(trees), None),
+            words,
+            data,
+            from,
+            &mut offsets.clone(),
+            store,
+        );
         (store.count, store.filled) = (0, 0);
         Trees::forget(trees);
     }
-    parse(search.trees, words, trees, data, from, offsets, store)
+    let sparse = (search.sparse > 0).then(|| Sparse::new(&mut sparse[..search.sparse], search.base, from));
+    parse((search.trees.finder(trees), sparse), words, data, from, offsets, store)
 }
 
 /// `N` parts of `words`.
@@ -225,9 +247,8 @@ fn guess([runs, lengths, offsets, literals]: &mut [&mut [u32]; 4], block: &[u8])
 
 #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
 fn parse(
-    walks: Trees,
+    mut finders: Finders<'_>,
     mut words: &mut [u32],
-    trees: &mut [u32],
     data: &[u8],
     from: usize,
     offsets: &mut [usize; 3],
@@ -236,8 +257,7 @@ fn parse(
     let mut counts = split(&mut words, COUNTS);
     let [runs, lengths, costs, literals] = split(&mut words, PRICES);
     let [price, value, length, state] = split(&mut words, NODES);
-    let nice = walks.nice as usize;
-    let mut finder = walks.finder(trees);
+    let nice = finders.0.trees.nice as usize;
     let mut prices = Prices {
         runs,
         lengths: &mut lengths[..nice],
@@ -264,7 +284,7 @@ fn parse(
     prices.renew(&counts);
     let mut renewal = from + RENEWAL / 2;
     let mut last = offsets.map(|distance| distance as u32);
-    let mut matches = [Match::default(); MATCHES + 3];
+    let mut matches = [Match::default(); MATCHES + 4];
     let (mut anchor, mut at) = (from, from);
     // The finder has no match for the last eight positions.
     let stop = data.len().saturating_sub(8);
@@ -275,7 +295,7 @@ fn parse(
         }
         let run = (at - anchor) as u32;
         let state = [last[0], last[1], last[2], run];
-        let mut count = find(&mut finder, data, at, state, &mut matches);
+        let mut count = find(&mut finders, data, at, state, &mut matches);
         if count == 0 {
             at += 1;
             continue;
@@ -317,7 +337,7 @@ fn parse(
             }
             // A match from here saves nothing when the next position is as cheap.
             count = if path.price[here] < path.price[here + 1] && at + here < stop {
-                find(&mut finder, data, at + here, path.state[here], &mut matches)
+                find(&mut finders, data, at + here, path.state[here], &mut matches)
             } else {
                 0
             };
@@ -336,7 +356,7 @@ fn parse(
         let way = (first..=here).map(|i| (path.value[i], path.length[i] as usize, path.price[i] as usize));
         let long = long.map(|long| (long.distance, MATCH_MAX.min(long.length as usize), 0));
         for (value, length, literals) in way.chain(long) {
-            if store.count == store.sequences.len() {
+            if store.full() {
                 break 'paths;
             }
             store.push(data, anchor, run, value, length);
@@ -353,9 +373,5 @@ fn parse(
         at = anchor + run;
     }
     *offsets = last.map(|distance| distance as usize);
-    if store.count == store.sequences.len() {
-        return anchor - from;
-    }
-    store.literals(&data[anchor..]);
-    data.len() - from
+    anchor
 }

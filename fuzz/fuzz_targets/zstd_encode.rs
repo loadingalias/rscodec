@@ -1,5 +1,5 @@
-//! Encodes each body with the window, input piece, output size, checksum, declared size, flushes, and level that its
-//! first four bytes select. libzstd and the decoder of this crate give the body from each frame. A session that
+//! Encodes each body with the window, long-distance matching, input piece, output size, checksum, declared size, flushes,
+//! and level that its first four bytes select. libzstd and the decoder of this crate give the body from each frame. A session that
 //! declares the size gives the bytes of one call, and so does an output with no byte to spare.
 
 #![no_main]
@@ -31,7 +31,8 @@ fuzz_target!(|data: &[u8]| {
     let level = 22 - i32::from(flags >> 3);
     let level = Level::new(if level > 0 { level } else { level - 1 });
     let mut settings = Settings::new(level.expect("a level of this version"));
-    settings.window_bits = settings.window_bits.min(10 + u32::from(window % 13));
+    settings.window_bits = settings.window_bits.min(10 + u32::from(window % 128 % 13));
+    settings.long_distance = window > 127;
     settings.checksum = flags & 1 != 0;
     let (declared, sync) = (flags & 2 != 0, flags & 4 != 0);
     // Up to 254 KiB, so a piece can hold several blocks, and an output has room for each block.

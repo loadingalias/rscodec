@@ -36,17 +36,29 @@ fn settings(level: i32, window_bits: u32, checksum: bool) -> Settings {
     settings
 }
 
+/// `settings` with long-distance matching.
+fn long(settings: Settings) -> Settings {
+    let mut settings = settings;
+    settings.long_distance = true;
+    settings
+}
+
 /// The settings of each level with a frame check and three windows: the smallest, one below a block, and the largest.
 /// Levels 13 and 16 are slow, so they have two: the smallest, and the first whose trees are larger than the caches.
+/// Then a level of each search with long-distance matching.
 fn each() -> impl Iterator<Item = Settings> {
-    LEVELS.into_iter().flat_map(|(level, largest)| {
+    let far = [1, 7, 13]
+        .into_iter()
+        .flat_map(|level| [10, 20].map(|bits| long(settings(level, bits, true))));
+    let near = LEVELS.into_iter().flat_map(|(level, largest)| {
         let windows = if level < 13 {
             vec![10, 16, largest]
         } else {
             vec![10, 20]
         };
         windows.into_iter().map(move |bits| settings(level, bits, true))
-    })
+    });
+    near.chain(far)
 }
 
 /// An encoder in a workspace that holds data of an earlier use.
@@ -209,6 +221,11 @@ fn a_level_a_window_or_a_workspace_that_the_encoder_does_not_take_is_refused() {
             let refusal = Encoder::new(settings, words).map(drop);
             assert_eq!(refusal, Err(EncodeError::Window), "{settings:?}");
         }
+        for window_bits in [9, 28] {
+            let settings = long(settings(level, window_bits, false));
+            let refusal = Encoder::new(settings, vec![0; settings.session_words()]).map(drop);
+            assert_eq!(refusal, Err(EncodeError::Window), "{settings:?}");
+        }
     }
     let settings = settings(3, 17, false);
     let required = settings.frame_words();
@@ -253,6 +270,48 @@ fn the_history_keeps_its_matches_while_the_window_moves() {
         let input: Vec<u8> = order.flat_map(|at| &chunks[at..at + 128]).copied().collect();
         let len = once(settings(level, 14, true), &input).len();
         assert!(len < input.len() / 10, "{len} bytes at level {level}");
+    }
+    // Above 16 MiB, the tables of levels 4 to 12 reach only a part of the window. Between two blocks with the same
+    // chunks, both starts move. The chunks are too short for a long-distance search. Their marks are matches, so the
+    // search enters each position.
+    let mut chunks = random(1 << 17, 7);
+    chunks
+        .as_chunks_mut::<24>()
+        .0
+        .iter_mut()
+        .for_each(|chunk| chunk[18..].copy_from_slice(b"a mark"));
+    let again: Vec<u8> = (0..5461)
+        .flat_map(|i| &chunks[i * 5 % 5461 * 24..][..24])
+        .copied()
+        .collect();
+    let input = [&vec![0; (32 << 20) - (1 << 17)], &chunks[..], &again].concat();
+    for level in [4, 7, 12] {
+        let len = once(long(settings(level, 25, true)), &input).len();
+        assert!(len < 140_000, "{len} bytes at level {level}");
+    }
+}
+
+#[test]
+fn a_long_distance_search_finds_each_repeat_that_the_tables_of_the_level_lost() {
+    // Each round has the 56 chunks in another order, so only the table gives the distance of a chunk: at most 3.5 MiB.
+    // The five rounds take more than two windows.
+    let chunks = random(56 << 15, 7);
+    let order = [1, 3, 5, 9, 11]
+        .into_iter()
+        .flat_map(|step| (0..56).map(move |i| (i * step % 56) << 15));
+    let input: Vec<u8> = order.flat_map(|at| &chunks[at..at + (1 << 15)]).copied().collect();
+    for (level, _) in LEVELS {
+        let settings = long(settings(level, 22, true));
+        let frame = once(settings, &input);
+        assert!(
+            100 * frame.len() < 101 * chunks.len(),
+            "{} bytes at level {level}",
+            frame.len()
+        );
+        assert!(
+            decode(&frame, 22, input.len()) == (input.clone(), Status::Done),
+            "level {level}"
+        );
     }
 }
 
@@ -334,7 +393,20 @@ fn an_earlier_frame_changes_no_byte_of_the_next_one() {
         let from = at * 37 % 8000;
         sparse.copy_within(from..from + 16, at);
     }
-    let inputs = [mixed(), random(3000, 9), sparse, far(3000, 500)];
+    // The end of a block that comes again after a block of one byte, which the search does not visit. The first of the
+    // two frames has another byte in that block.
+    let ends = |seed, last| {
+        let block = random(1 << 17, seed);
+        [
+            &block[..],
+            &[0; (1 << 17) - 1],
+            &[last],
+            &block[(1 << 17) - 40..],
+            &[0; 40],
+        ]
+        .concat()
+    };
+    let inputs = [mixed(), random(3000, 9), sparse, far(3000, 500), ends(3, 1), ends(3, 0)];
     for settings in each() {
         let mut encoder = encoder(settings);
         let bound = settings.bound(inputs[0].len());

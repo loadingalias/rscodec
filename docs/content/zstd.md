@@ -156,6 +156,26 @@ On whole files, up to 51 MB, the output falls from level 8 to 9 by 0.7%, to 10 b
 The largest window is the default. Fewer `window_bits`, down to 10, limit the memory of the encoder and of a decoder that streams.
 A window that just holds the input costs no output. For `len` bytes, set `window_bits` to `len.next_power_of_two().ilog2().clamp(10, settings.window_bits)`.
 For HTTP, set at most 23 bits.
+
+An archive of versions or of build outputs repeats data farther back than the window of its level. For such data, search a larger window for long repeats:
+
+```rust
+use rscodec::zstd::{Level, Settings};
+
+const ARCHIVE: Settings = {
+    let mut settings = Settings::new(Level::new(3).unwrap());
+    settings.long_distance = true;
+    settings.window_bits = 27;
+    settings
+};
+```
+
+With `long_distance`, each level takes a window of up to 27 bits, the largest one that libzstd decodes by default.
+The search finds repeats of 32 bytes or more. It takes a sixteenth of the window, so 8 MiB for 27 bits, and `frame_words` counts it.
+A session and a decoder that streams keep the window itself, up to 128 MiB.
+Two versions of a source archive, 43 MB in all, took half the output of the default window at levels 1 to 9.
+Data without far repeats saves 0.3% to 5%, and takes up to a quarter more time.
+
 The encoder itself takes 12 KB. It serves frame after frame with its workspace.
 Set `checksum` to end each frame with an XXH64 check.
 

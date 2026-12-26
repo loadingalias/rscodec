@@ -1,6 +1,9 @@
 //! The encode rows. A row encodes the chunks of one rotation in turn, in one call or in pieces of 4 KiB, with an
 //! encoder that it retains. libzstd 1.6.0 is the rival, at its fastest level that writes no more bytes than rscodec.
 //! Each row prints the bytes of its frames, and libzstd decodes each frame back to its chunk before the timing.
+//!
+//! A filter that names `versions` measures long-distance matching and no other row. An input is two versions of the
+//! first 10 MiB of a file, so a repeat is past the window of each level up to 19. Both encoders have a window of 128 MiB.
 
 use criterion::{Criterion, Throughput};
 use rscodec::{
@@ -9,17 +12,19 @@ use rscodec::{
 };
 use zstd::{
     bulk::Compressor,
-    zstd_safe::{InBuffer, OutBuffer, zstd_sys::ZSTD_EndDirective},
+    zstd_safe::{CParameter, InBuffer, OutBuffer, zstd_sys::ZSTD_EndDirective},
 };
 
 use super::{
     PIECE_BYTES,
     common::Group,
-    corpus::{Aligned, CHUNKS, Chunks},
+    corpus::{Aligned, CHUNKS, Chunks, FILES},
 };
 
 /// The group of these rows.
 pub(super) const GROUP: &str = "zstd-encode";
+/// The part of the names of the rows with long-distance matching.
+pub(super) const VERSIONS: &str = "versions";
 
 type Rscodec = Encoder<Aligned<u32>>;
 type Libzstd = Compressor<'static>;
@@ -33,6 +38,21 @@ fn rscodec(level: i32) -> Rscodec {
 
 fn libzstd(level: i32) -> Libzstd {
     Compressor::new(level).expect("libzstd accepts each level")
+}
+
+fn rscodec_long(level: i32) -> Rscodec {
+    let mut settings = Settings::new(Level::new(level).expect("rscodec encodes the level"));
+    settings.long_distance = true;
+    settings.window_bits = 27;
+    Encoder::new(settings, Aligned::zeroed(settings.frame_words())).expect("a workspace of the size that it gives")
+}
+
+fn libzstd_long(level: i32) -> Libzstd {
+    let mut encoder = libzstd(level);
+    for parameter in [CParameter::EnableLongDistanceMatching(true), CParameter::WindowLog(27)] {
+        encoder.set_parameter(parameter).expect("libzstd has the parameter");
+    }
+    encoder
 }
 
 fn rscodec_call(encoder: &mut Rscodec, chunk: &[u8], out: &mut [u8]) -> usize {
@@ -113,6 +133,37 @@ fn row<E>(group: &mut Group<'_>, codec: &str, level: i32, chunks: &Chunks, new: 
             println!("size {GROUP}/{codec}/{label} bytes={bytes}");
         },
     );
+}
+
+/// Two versions of the start of a file. In the second one, each piece of 2,000 bytes loses up to 23 bytes, and comes
+/// after up to four new ones.
+fn versions(file: &str) -> Chunks {
+    let (_, bytes) = FILES
+        .iter()
+        .find(|(name, _)| *name == file)
+        .expect("a file of the corpus");
+    let first = &bytes[..10 << 20];
+    let mut both = first.to_vec();
+    for (i, piece) in first.chunks(2000).enumerate() {
+        both.extend_from_slice(&i.to_le_bytes()[..i % 5]);
+        both.extend_from_slice(&piece[i % 24..]);
+    }
+    Chunks {
+        label: format!("{file}-{VERSIONS}"),
+        cut: both.len(),
+        chunks: vec![both.leak()],
+    }
+}
+
+pub(super) fn long_rows(criterion: &mut Criterion) {
+    let mut group = Group::new(criterion, GROUP);
+    for chunks in ["samba", "mozilla"].map(versions) {
+        group.throughput(Throughput::Bytes(u64::try_from(chunks.cut).unwrap_or(u64::MAX)));
+        for level in 1..=22 {
+            row(&mut group, "rscodec", level, &chunks, rscodec_long, rscodec_call);
+            row(&mut group, "libzstd", level, &chunks, libzstd_long, libzstd_call);
+        }
+    }
 }
 
 pub(super) fn rows(criterion: &mut Criterion) {

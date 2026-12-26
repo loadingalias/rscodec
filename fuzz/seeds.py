@@ -22,6 +22,9 @@ def zstd_encode(name, window, piece, output, flags, body):
     # levels between them only have other limits.
     for high in (6, *range(9, 14), *range(15, 22), 26):
         seed("zstd_encode", f"{name}.{high}", bytes([window, piece, output, high << 3 | flags]) + body)
+    # A level of each search with long-distance matching.
+    for high in (6, 15, 21):
+        seed("zstd_encode", f"{name}.{high}.long", bytes([window | 128, piece, output, high << 3 | flags]) + body)
 
 
 tests, json = Path("tests/data"), Path("benches/data/json")
@@ -100,6 +103,13 @@ zstd_encode("halves", 7, 255, 255, 2, halves)
 # levels 13 to 22 have trees for the whole window, and search them in turns.
 runs = b"".join(bytes([byte % 3]) * (1 + (byte >> 5)) for byte in noise)
 zstd_encode("runs", 10, 255, 255, 0, runs[: 160 << 10])
+# The distance of a near match again, after a far match.
+turns = bytearray(noise[:30_000])
+while len(turns) < 160 << 10:
+    for length, distance in (40, 700), (200, 29_000), (40, 700):
+        turns += noise[len(turns) :][:3]
+        turns += turns[-distance:][:length]
+zstd_encode("turns", 10, 255, 255, 2, turns[: 160 << 10])
 # Raw blocks whose literals almost pay for a tree: each 4 KiB has one symbol more.
 zstd_encode("margin", 2, 255, 255, 2, bytes(byte % (198 + (i >> 12)) for i, byte in enumerate(noise)))
 # Counts that grow by the golden ratio, which need codewords longer than the limit.

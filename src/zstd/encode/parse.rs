@@ -1,9 +1,10 @@
 //! The match search: it turns the bytes of a block into sequences and literals.
 
-use super::lazy::{TAG_BITS, lazy};
-use super::least;
-use super::optimal::{self, optimal};
+use super::lazy::{self, lazy};
+use super::optimal::{self, next, optimal};
 use super::sequences::{MATCH_MAX, Sequence, sequence};
+use super::sparse::Sparse;
+use super::{Level, least};
 use crate::finder::Trees;
 use core::hint::cold_path;
 use core::mem::replace;
@@ -17,6 +18,10 @@ pub(super) struct Store<'a> {
 }
 
 impl Store<'_> {
+    pub(super) const fn full(&self) -> bool {
+        self.count == self.sequences.len()
+    }
+
     pub(super) fn literals(&mut self, literals: &[u8]) {
         let end = self.filled + literals.len();
         self.literals[self.filled..end].copy_from_slice(literals);
@@ -41,9 +46,9 @@ impl Store<'_> {
     }
 }
 
-/// Parses `data` from the given position on into the store. The bytes before it are the history that a match can reach,
-/// and each entry of the slots is a position in `data`. The offsets are the last three distances. Gives the count of the
-/// parsed bytes, which stop before the end of `data` only when the store is full.
+/// Parses `data` from the given position on into the store. The bytes before it are the history that a match can reach.
+/// The offsets are the last three distances. Gives the end of the last match. The parse stops there when the store is
+/// full. Without that, the bytes after it are literals.
 pub(super) type Parse = fn(Search, &mut [u32], &[u8], usize, &mut [usize; 3], &mut Store<'_>) -> usize;
 
 /// How a frame is searched.
@@ -60,26 +65,52 @@ pub(super) struct Search {
     /// For [`optimal`], the trees, and the passes over the first block. For the others, no trees and 0.
     pub(super) trees: Trees,
     pub(super) passes: u32,
+    /// The words of the table of [`Sparse`]. Without long-distance matching, 0.
+    pub(super) sparse: usize,
+    /// The position of the data in the frame, modulo the size of the address space.
+    pub(super) base: usize,
+    /// The position in the data that the entries of [`lazy`] count from. In a window of at most 16 MiB, 0.
+    pub(super) origin: usize,
+    /// The start of the last far match of the block, or the largest number.
+    pub(super) gap: usize,
 }
 
-const NO_TREES: Trees = Trees {
-    positions: 0,
-    depth: 0,
-    nice: 0,
-};
+/// The most positions that an entry of [`lazy`] tells apart.
+const WIDE: usize = 1 << (32 - lazy::TAG);
 
 impl Search {
+    /// The search of no frame.
+    pub(super) const NONE: Self = Self {
+        parse: optimal,
+        slots: [0; 2],
+        key: 0,
+        step: 0,
+        trees: Trees {
+            positions: 0,
+            depth: 0,
+            nice: 0,
+        },
+        passes: 0,
+        sparse: 0,
+        base: 0,
+        origin: 0,
+        gap: usize::MAX,
+    };
+
     /// The search of `level` for a frame in which a match reaches at most `reach` bytes back. A long key finds fewer
-    /// matches, but each saves more. A small table takes less time to clear.
-    pub(super) const fn new(level: i32, reach: u64) -> Self {
+    /// matches, but each saves more. A small table takes less time to clear. With `long`, a sparse table covers the reach.
+    pub(super) const fn new(level: Level, reach: u64, long: bool) -> Self {
         let bits = u64::BITS - (reach.saturating_sub(1) | 0x3ff).leading_zeros();
         let reach = 1 << bits;
+        // The trees take the most memory, so they cover at most the own window of the level.
+        let near = least(reach, 1 << level.window_bits_max());
+        let level = level.0;
         let step = if level < 0 {
             1 + level.unsigned_abs() as usize
         } else {
             2
         };
-        match (level, bits) {
+        let search = match (level, bits) {
             (3, ..=14) => Self::with::<4, 13, 13>(reach / 2, step),
             (3, _) => Self::with::<5, 16, 17>(reach / 2, step),
             (..=2, ..=14) => Self::with::<5, 14, 0>(reach, step),
@@ -94,11 +125,15 @@ impl Search {
             (10, _) => Self::rows::<4, 16>(reach, 2),
             (11, _) => Self::rows::<8, 16>(reach, 2),
             (12, _) => Self::rows::<8, 32>(reach, 2),
-            (13, _) => Self::trees(reach, 16, 256, 1),
-            (14, _) => Self::trees(reach, 24, 256, 1),
-            (15, _) => Self::trees(reach, 32, 1000, 1),
+            (13, _) => Self::trees(near, 16, 256, 1),
+            (14, _) => Self::trees(near, 24, 256, 1),
+            (15, _) => Self::trees(near, 32, 1000, 1),
             // More steps save nothing, so these levels differ only by their windows.
-            _ => Self::trees(reach, 64, 1000, 2),
+            _ => Self::trees(near, 64, 1000, 2),
+        };
+        Self {
+            sparse: if long { Sparse::words(bits) } else { 0 },
+            ..search
         }
     }
 
@@ -110,10 +145,8 @@ impl Search {
                 least(slots, 1 << SHORT),
                 if LONG > 0 { least(slots, 1 << LONG) } else { 0 },
             ],
-            key: 0,
             step,
-            trees: NO_TREES,
-            passes: 0,
+            ..Self::NONE
         }
     }
 
@@ -122,36 +155,41 @@ impl Search {
     /// so a long reach has keys of five.
     const fn rows<const SHORT: usize, const LONG: usize>(reach: usize, step: usize) -> Self {
         Self {
-            parse: lazy::<SHORT, LONG>,
+            parse: if reach > WIDE {
+                lazy::<SHORT, LONG, true>
+            } else {
+                lazy::<SHORT, LONG, false>
+            },
             slots: [
                 least(2 * reach, SHORT << if reach > 1 << 21 { 18 } else { 17 }),
                 least(2 * reach, LONG << 17),
             ],
             key: if reach > 1 << 17 { 5 } else { 4 },
             step,
-            trees: NO_TREES,
-            passes: 0,
+            ..Self::NONE
         }
     }
 
     /// The search with [`optimal`]. A window of more than 16 MiB has trees for its last half, which bounds the memory.
     const fn trees(reach: usize, depth: u32, nice: u32, passes: u32) -> Self {
         Self {
-            parse: optimal,
-            slots: [0; 2],
-            key: 0,
-            step: 0,
             trees: Trees {
                 positions: if reach > 1 << 24 { reach / 2 } else { reach },
                 depth,
                 nice,
             },
             passes,
+            ..Self::NONE
         }
     }
 
     /// The words of the tables.
     pub(super) const fn words(self) -> usize {
+        self.level_words() + self.sparse
+    }
+
+    /// The words of the tables of the level, which come first.
+    pub(super) const fn level_words(self) -> usize {
         if self.passes > 0 {
             return optimal::WORDS + self.trees.words();
         }
@@ -160,25 +198,78 @@ impl Search {
 
     /// Clears the slots for a new frame.
     pub(super) fn clear(self, slots: &mut [u32]) {
+        let (slots, sparse) = slots[..self.words()].split_at_mut(self.level_words());
+        sparse.fill(0);
         if self.passes > 0 {
             let (words, trees) = slots.split_at_mut(optimal::WORDS);
             words.fill(0);
             return self.trees.clear(trees);
         }
-        slots[..self.words()].fill(0);
+        slots.fill(0);
     }
 
-    /// Moves the start of the data `by` bytes on. A position before it becomes the start, which is as far back as a
-    /// match can reach.
+    /// Drops the start of the data, which ends at `end`: the bytes before its last `window`, which no match can reach.
+    /// Gives their count. A position before the new start becomes the start, which is as far back as a match can reach.
+    /// This visits all slots of the level, so it takes a multiple of an eighth of their reach.
     #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
-    pub(super) fn advance(self, slots: &mut [u32], by: usize) {
-        if self.passes > 0 {
-            return self.trees.advance(&mut slots[optimal::WORDS..], by as u32);
+    pub(super) fn shorten(&mut self, slots: &mut [u32], window: usize, end: usize) -> usize {
+        let past = |reach: usize, end: usize| end.saturating_sub(reach).next_multiple_of(reach / 8);
+        let reach = if self.key > 0 { least(window, WIDE) } else { window };
+        let (by, past) = (past(reach, end - self.origin), past(window, end));
+        self.base = self.base.wrapping_add(past);
+        self.origin = self.origin + by - past;
+        let slots = &mut slots[..self.level_words()];
+        if by > 0 && self.passes > 0 {
+            self.trees.advance(&mut slots[optimal::WORDS..], by as u32);
+        } else if by > 0 {
+            let by = (by as u32) << if self.key > 0 { lazy::TAG } else { 0 };
+            for slot in slots {
+                *slot = slot.saturating_sub(by);
+            }
         }
-        let by = (by as u32) << if self.key > 0 { TAG_BITS } else { 0 };
-        for slot in &mut slots[..self.words()] {
-            *slot = slot.saturating_sub(by);
+        past
+    }
+
+    /// Parses the bytes of `data` from `from` on into the store, as [`Parse`] states. Gives the count of the parsed bytes,
+    /// which stop before the end of `data` only when the store is full.
+    #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
+    pub(super) fn run(
+        mut self,
+        slots: &mut [u32],
+        data: &[u8],
+        from: usize,
+        offsets: &mut [usize; 3],
+        store: &mut Store<'_>,
+    ) -> usize {
+        let mut end = from;
+        // A far match cuts the block. The level searches the bytes between two of them. Only [`optimal`] compares a far
+        // match with the others.
+        if self.sparse > 0 && self.passes == 0 {
+            let (slots, sparse) = slots.split_at_mut(self.level_words());
+            let mut sparse = Sparse::new(&mut sparse[..self.sparse], self.base, from);
+            while let Some((start, length, distance)) = sparse.next(data, end) {
+                end = (self.parse)(self, slots, &data[..start], end, offsets, store);
+                if store.full() {
+                    return end - from;
+                }
+                let bare = start == end;
+                let value = match offsets.iter().position(|&last| last == distance) {
+                    Some(i) if !bare => i + 1,
+                    Some(i @ 1..) => i,
+                    _ => distance + 3,
+                } as u32;
+                let length = length.min(MATCH_MAX);
+                store.push(data, end, start - end, value, length);
+                *offsets = next(offsets.map(|last| last as u32), value, bare).map(|last| last as usize);
+                (self.gap, end) = (start, start + length);
+            }
         }
+        end = (self.parse)(self, slots, data, end, offsets, store);
+        if store.full() {
+            return end - from;
+        }
+        store.literals(&data[end..]);
+        data.len() - from
     }
 }
 
@@ -276,7 +367,7 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32>(
     offsets: &mut [usize; 3],
     store: &mut Store<'_>,
 ) -> usize {
-    let (short, long) = slots[..search.words()].split_at_mut(search.slots[0]);
+    let (short, long) = slots[..search.level_words()].split_at_mut(search.slots[0]);
     let masks = [short.len() - 1, if LONG > 0 { long.len() - 1 } else { 0 }];
     let mut tables = Tables::<KEY, SHORT, LONG> {
         slots: [short, long],
@@ -288,9 +379,8 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32>(
     // The search looks at two adjacent positions for each turn, and at the last distance once. The step to the next
     // two grows the longer it finds no match.
     'search: while let Some((mut first, mut second)) = pair(data, at) {
-        if store.count == store.sequences.len() {
-            *offsets = [near, far, 0];
-            return anchor - from;
+        if store.full() {
+            break;
         }
         let old = at.wrapping_sub(far);
         if at == anchor && matches::<false>(data, old, at, first) {
@@ -366,7 +456,6 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32>(
             }
         }
     }
-    store.literals(&data[anchor..]);
     *offsets = [near, far, 0];
-    data.len() - from
+    anchor
 }
