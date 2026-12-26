@@ -468,7 +468,12 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
             written: 0,
             work,
         };
+        let count = self.filters.take(call.output);
+        self.give(&mut call, count);
         let mut result = self.run(&mut call);
+        if result == Ok(Status::Input) && self.filters.is_ready() {
+            result = Ok(Status::Output);
+        }
         self.read = call.offset();
         let goes_on = match result {
             Ok(Status::Input) => true,
@@ -760,8 +765,6 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
     }
 
     fn body(&mut self, c: &mut Call<'_, '_>) -> Result<Option<Status>, ErrorKind> {
-        let count = self.filters.take(&mut c.output[c.written..]);
-        self.give(c, count);
         let is_full = c.written == c.output.len();
         // A `.lzma` file can have an end marker after its last byte, which needs no room. Without its size, any byte
         // can be the last.

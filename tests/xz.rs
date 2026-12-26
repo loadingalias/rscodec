@@ -230,6 +230,28 @@ fn each_filter_chain_reproduces_its_code_in_any_pieces() {
 }
 
 #[test]
+fn an_input_request_comes_after_each_byte_that_the_input_gives() {
+    let mut buffer = [0; 4096];
+    for stream in [FILTERS, FILTERS_START] {
+        let [mut wide, mut narrow] = [(); 2].map(|()| Decoder::with_checks([0; 4096], LIMITS, BlockChecks::AllowNone));
+        for (at, byte) in stream.chunks(1).enumerate() {
+            let all = wide.decode(byte, &mut buffer, usize::MAX).expect("filtered stream");
+            let (mut input, mut count) = (byte, 0);
+            loop {
+                let p = narrow
+                    .decode(input, &mut buffer[..1], usize::MAX)
+                    .expect("filtered stream");
+                (input, count) = (&input[p.read..], count + p.written);
+                if p.status != Status::Output {
+                    break;
+                }
+            }
+            assert_eq!(count, all.written, "input byte {at}");
+        }
+    }
+}
+
+#[test]
 fn each_file_of_the_xz_utils_suite_decodes_as_in_liblzma_or_refuses() {
     /// Starts of file names, and the first eight bytes of the SHA-256 of the output of `xz -dc`, or the refusal. The
     /// first match counts.

@@ -115,6 +115,11 @@ impl Chain {
         room.max(HELD_MAX) - self.len
     }
 
+    /// Whether bytes wait only for room.
+    pub(super) const fn is_ready(&self) -> bool {
+        self.ready > 0
+    }
+
     /// Whether the caller has all bytes.
     pub(super) const fn is_drained(&self) -> bool {
         self.len == 0
@@ -122,11 +127,10 @@ impl Chain {
 
     /// Converts the held bytes as the last ones of the block, and moves them to `output`. Gives their count.
     pub(super) fn finish(&mut self, output: &mut [u8]) -> usize {
-        let count = self.take(output);
-        if self.ready > 0 || self.len == 0 {
-            return count;
+        if self.is_ready() || self.is_drained() {
+            return 0;
         }
-        count + self.put(&[], &mut output[count..])
+        self.put(&[], output)
     }
 
     /// Moves the ready bytes to `output`. Gives their count.
