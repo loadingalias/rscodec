@@ -8,7 +8,7 @@ mod session;
 pub use crate::stream::Flush;
 #[cfg(target_has_atomic = "64")]
 pub use block::stage::{Check, Frame, Job, Sequence, Worker};
-pub use encode::{EncodeError, Encoder, Level, Settings};
+pub use encode::{EncodeError, Encoder, EncoderDictionary, Level, Settings};
 pub use session::Session;
 
 use crate::stream::{Progress, Status};
@@ -97,10 +97,10 @@ pub struct Limits {
     pub work_max: u64,
 }
 
-/// The dictionary that the caller admits for this frame.
+/// The dictionary that a frame can reach. Its decoder needs the one of its encoder.
 #[derive(Clone, Copy, Debug, Default)]
 pub enum Dictionary<'a> {
-    /// Decode without a dictionary.
+    /// No dictionary.
     #[default]
     None,
     /// Use these bytes as match history. Raw dictionaries have at least eight bytes and no identifier.
@@ -337,6 +337,16 @@ impl Default for Decoder {
     }
 }
 
+/// The ID of a formatted dictionary, and the bytes after it.
+fn dictionary_id(bytes: &[u8]) -> Result<(u32, &[u8]), ErrorKind> {
+    let (header, tables) = bytes.split_first_chunk::<8>().ok_or(ErrorKind::DictionaryFormat)?;
+    let id = u32::from_le_bytes(padded(&header[4..]));
+    if header[..4] != DICTIONARY_MAGIC.to_le_bytes() || id == 0 {
+        return Err(ErrorKind::DictionaryFormat);
+    }
+    Ok((id, tables))
+}
+
 impl Decoder {
     /// Make empty tables. Each frame starts new entropy and offset histories.
     #[must_use]
@@ -469,11 +479,7 @@ impl Decoder {
             Dictionary::Raw(bytes) if expected == 0 && bytes.len() >= 8 => Ok(bytes),
             Dictionary::Raw(_) if expected == 0 => Err(ErrorKind::DictionaryFormat),
             Dictionary::Formatted(bytes) => {
-                let (header, tables) = bytes.split_first_chunk::<8>().ok_or(ErrorKind::DictionaryFormat)?;
-                let id = u32::from_le_bytes(padded(&header[4..]));
-                if header[..4] != DICTIONARY_MAGIC.to_le_bytes() || id == 0 {
-                    return Err(ErrorKind::DictionaryFormat);
-                }
+                let (id, tables) = dictionary_id(bytes)?;
                 if expected != 0 && expected != id {
                     return Err(ErrorKind::Dictionary { expected });
                 }

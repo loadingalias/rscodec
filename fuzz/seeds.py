@@ -25,6 +25,11 @@ def zstd_encode(name, window, piece, output, flags, body):
     # A level of each search with long-distance matching.
     for high in (6, 15, 21):
         seed("zstd_encode", f"{name}.{high}.long", bytes([window | 128, piece, output, high << 3 | flags]) + body)
+    # A level of each search after a raw dictionary, and after one with tables.
+    for high in (6, 9, 15, 19, 21):
+        for kind in (5, 9):
+            head = bytes([window % 13 + 13 * kind, piece, output, high << 3 | flags])
+            seed("zstd_encode", f"{name}.{high}.after.{kind}", head + body)
 
 
 tests, json = Path("tests/data"), Path("benches/data/json")

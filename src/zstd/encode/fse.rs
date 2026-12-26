@@ -48,7 +48,7 @@ const fn most_bits(log: u32, count: u32) -> u32 {
 }
 
 /// The encoding table of a sequence field or of the Huffman weights, with room for `N` states.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Table<const N: usize> {
     log: u32,
     /// The count of the extra bits of each code.
@@ -140,6 +140,14 @@ impl<const N: usize> Table<N> {
             })
             .sum();
         cost << (9 - self.log)
+    }
+
+    /// The states of each code.
+    pub(super) fn counts(&self) -> impl Iterator<Item = u32> {
+        self.cells.iter().map(|cell| {
+            let bits = cell.low().wrapping_add(1 << 15) >> 16;
+            (bits << 16).wrapping_sub(cell.low()).wrapping_shr(bits)
+        })
     }
 
     #[inline(always)]

@@ -23,7 +23,7 @@ type Far = (usize, usize, usize);
 
 /// The search of one block.
 pub(super) struct Sparse<'s> {
-    table: Table<'s, WAYS, TAG>,
+    table: Table<&'s mut [[u32; WAYS]], WAYS, TAG>,
     /// The position of the first byte of the data in the frame.
     base: usize,
     /// The next position to look at, and the marks from there on: a byte for each position.
@@ -46,7 +46,7 @@ impl<'s> Sparse<'s> {
     /// The search of the block that starts at `from`. The last positions before it had no whole step until now.
     pub(super) fn new(words: &'s mut [u32], base: usize, from: usize) -> Self {
         Self {
-            table: Table::new(words, 8),
+            table: Table::new(words.as_chunks_mut().0, 8),
             base,
             at: from.saturating_sub(STEP + KEY - 2),
             marks: 0,

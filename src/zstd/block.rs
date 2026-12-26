@@ -77,6 +77,18 @@ pub(super) fn sequence_header(input: &mut &[u8], maximum: usize) -> Result<Optio
     Ok(Some((count, mode)))
 }
 
+/// The last three distances that a dictionary has after its tables. The content after them holds each one.
+pub(super) fn dictionary_offsets(input: &mut &[u8]) -> Result<[usize; 3]> {
+    let mut offsets = [0; 3];
+    for (offset, field) in offsets.iter_mut().zip(take(input, 12)?.as_chunks::<4>().0) {
+        *offset = u32::from_le_bytes(*field) as usize;
+        if *offset == 0 || *offset > input.len() {
+            return Err(ErrorKind::Data);
+        }
+    }
+    Ok(offsets)
+}
+
 impl Tables {
     pub(super) const EMPTY: Self = Self {
         huff: Huffman::EMPTY,
@@ -101,13 +113,7 @@ impl Tables {
         self.straight = self.of.short_share() >= SHORT_SHARE;
         self.ml.load(&mut input, &ML_CODES, work)?;
         self.ll.load(&mut input, &LL_CODES, work)?;
-        let offsets = take(&mut input, 12)?;
-        for (repeat, field) in self.repeats.iter_mut().zip(offsets.as_chunks::<4>().0) {
-            *repeat = u32::from_le_bytes(*field) as usize;
-            if *repeat == 0 || *repeat > input.len() {
-                return Err(ErrorKind::Data);
-            }
-        }
+        self.repeats = dictionary_offsets(&mut input)?;
         Ok(input)
     }
 
@@ -700,7 +706,7 @@ pub(super) const ML_CODES: Codes = Codes::new(&lengths::<53>(
     &[1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
 ));
 /// Offset code `c` reads `c` extra bits above 2^c, the offset value of RFC 8878, section 3.1.1.3.2.1.1.
-const OF_CODES: Codes = Codes::new(&{
+pub(super) const OF_CODES: Codes = Codes::new(&{
     let mut codes = [(0, 0); 32];
     let mut c = 0u8;
     while (c as usize) < codes.len() {

@@ -1,5 +1,7 @@
 //! The literals section of a block (RFC 8878, section 3.1.1.3.1).
 
+use super::super::entropy::Huffman;
+use super::super::{ErrorKind, Work};
 use super::Effort;
 use super::bits::{Bits, store};
 use super::fse::{Table, describe, normalize, table_log};
@@ -14,33 +16,94 @@ const RUN: u64 = 1;
 const TREE: u64 = 2;
 const REPEAT: u64 = 3;
 
-/// The Huffman code of the last tree that the frame gave.
-#[derive(Debug)]
-pub(super) struct Literals {
+/// The Huffman code of the last tree that the decoder has.
+#[derive(Clone, Debug)]
+pub(super) struct Tree {
     /// The codeword of each symbol at the top of a word, and its length in the low byte.
     cells: [u64; 256],
     lens: [u8; 256],
+    /// A block of this frame, or the dictionary, gave the tree to the decoder.
+    known: bool,
+}
+
+impl Tree {
+    pub(super) const EMPTY: Self = Self {
+        cells: [0; 256],
+        lens: [0; 256],
+        known: false,
+    };
+
+    /// Reads the tree of a dictionary.
+    pub(super) fn read(&mut self, input: &mut &[u8], work: &mut Work) -> Result<(), ErrorKind> {
+        let mut huffman = Huffman::EMPTY;
+        huffman.load(input, work, true)?;
+        let lens = huffman.lengths();
+        let mut sizes = [0; 16];
+        for &len in lens {
+            sizes[usize::from(len) & 15] += 1;
+        }
+        self.set(lens, &sizes, (0..=255).filter(|&symbol| lens[symbol] > 0));
+        Ok(())
+    }
+
+    /// Takes the code with these lengths of the `used` symbols. `sizes` counts the codewords of each length.
+    fn set(&mut self, lens: &[u8; 256], sizes: &[u32; 16], used: impl Iterator<Item = usize>) {
+        self.lens = *lens;
+        self.known = true;
+        // The longest codewords start at zero (RFC 8878, section 4.2.1.3).
+        let mut next = [0u64; 16];
+        let mut from = 0u64;
+        for len in (1..=LEN_MAX as usize).rev() {
+            next[len] = from;
+            from = from.wrapping_add(u64::from(sizes[len]) << (64 - len));
+        }
+        for symbol in used {
+            let len = lens[symbol] & 15;
+            let next = &mut next[usize::from(len)];
+            self.cells[symbol] = *next | u64::from(len);
+            *next = next.wrapping_add(1 << 63 >> (len - 1));
+        }
+    }
+
+    /// The bytes of literals with these counts. Gives `None` when the decoder has no codeword for one of them.
+    fn bytes(&self, counts: &[u32; 256]) -> Option<usize> {
+        let (mut bits, mut absent) = (0u32, !self.known);
+        for (&count, &len) in counts.iter().zip(&self.lens) {
+            bits = bits.wrapping_add(count.wrapping_mul(u32::from(len)));
+            absent |= (count > 0) & (len == 0);
+        }
+        (!absent).then_some(bits as usize / 8)
+    }
+
+    /// The share of each symbol, out of 2,048.
+    pub(super) fn counts(&self) -> impl Iterator<Item = u32> {
+        self.lens
+            .iter()
+            .map(|&len| if len > 0 { 1 << (LEN_MAX - u32::from(len)) } else { 0 })
+    }
+}
+
+/// The last tree, and the work arrays of the next one.
+#[derive(Debug)]
+pub(super) struct Literals {
+    pub(super) tree: Tree,
     /// The symbols with a codeword, in order.
     used: [u16; 256],
-    /// A block of this frame gave the tree to the decoder.
-    known: bool,
     weights: Table<64>,
     scratch: Scratch,
 }
 
 impl Literals {
     pub(super) const EMPTY: Self = Self {
-        cells: [0; 256],
-        lens: [0; 256],
+        tree: Tree::EMPTY,
         used: [0; 256],
-        known: false,
         weights: Table::new(&[0; 64]),
         scratch: Scratch::NEW,
     };
 
     /// Forgets the tree: a new frame starts, or the decoder did not get it.
     pub(super) const fn forget(&mut self) {
-        self.known = false;
+        self.tree.known = false;
     }
 
     /// Writes the section at `at`, and gives the position after it. A section that does not fit ends past `out`.
@@ -63,8 +126,8 @@ impl Literals {
         raw(literals, out, at)
     }
 
-    /// Writes the literals with a new tree or the last one, whichever takes fewer bytes. Gives `None` when the
-    /// literals as they are take about as many.
+    /// Writes the literals with a new tree or the last one, whichever takes fewer bytes. A few literals reuse a tree at
+    /// once. Gives `None` when the literals as they are take about as many.
     fn code(
         &mut self,
         literals: &[u8],
@@ -82,66 +145,52 @@ impl Literals {
             _ => (3, 18),
         };
         let start = at + (4 + 2 * width) / 8;
-        let last = counts.iter().rposition(|&count| count > 0)?;
-        let len_max = match effort {
-            Effort::Quick => u32::from(table_log(u32::try_from(count).ok()?, last, LEN_MAX, 1)),
-            Effort::Best => self.best_len_max(counts, last, out, start),
-        };
-        let mut lens = [0; 256];
-        let used = lengths(counts, len_max, &mut lens, &mut self.used, &mut self.scratch);
-        let used = &self.used[..used];
-        // The codewords of each length, and the bits that the new tree and the last one take.
-        let mut sizes = [0u32; 16];
-        let (mut new, mut old, mut known) = (0u32, 0u32, self.known);
-        for &symbol in used {
-            let symbol = usize::from(symbol) & 0xff;
-            let (len, old_len, count) = (lens[symbol], self.lens[symbol], counts[symbol]);
-            sizes[usize::from(len) & 15] += 1;
-            new = new.wrapping_add(count.wrapping_mul(u32::from(len)));
-            old = old.wrapping_add(count.wrapping_mul(u32::from(old_len)));
-            known &= old_len > 0;
-        }
-        let (new, old) = (new as usize / 8, old as usize / 8);
-        let tree = describe_tree(&lens, &sizes, last, &mut self.weights, out, start);
-        let (kind, mut end, bytes) = match tree {
-            Some(end) if !known || new + end - start < old => (TREE, end, new),
-            _ if known => (REPEAT, start, old),
-            _ => return None,
-        };
         let gain = match effort {
-            Effort::Quick => 8 + (count >> 6),
             Effort::Best => 2 + (count >> 8),
+            _ => 8 + (count >> 6),
         };
-        if end - start + bytes + gain >= count {
+        let old = self.tree.bytes(counts);
+        let (mut kind, mut end) = (REPEAT, start);
+        if old.is_none() || effort != Effort::Reuse || count > 1024 {
+            let last = counts.iter().rposition(|&count| count > 0)?;
+            let len_max = match effort {
+                Effort::Best => self.best_len_max(counts, last, out, start),
+                _ => u32::from(table_log(u32::try_from(count).ok()?, last, LEN_MAX, 1)),
+            };
+            let mut lens = [0; 256];
+            let used = lengths(counts, len_max, &mut lens, &mut self.used, &mut self.scratch);
+            let used = self.used[..used].iter().map(|&symbol| usize::from(symbol) & 0xff);
+            // The codewords of each length, and the bits that the new tree takes.
+            let mut sizes = [0u32; 16];
+            let mut bits = 0u32;
+            for symbol in used.clone() {
+                let len = lens[symbol];
+                sizes[usize::from(len) & 15] += 1;
+                bits = bits.wrapping_add(counts[symbol].wrapping_mul(u32::from(len)));
+            }
+            let new = bits as usize / 8;
+            if let Some(after) = describe_tree(&lens, &sizes, last, &mut self.weights, out, start)
+                && old.is_none_or(|old| new + after - start < old)
+            {
+                if after - start + new + gain >= count {
+                    return None;
+                }
+                (kind, end) = (TREE, after);
+                self.tree.set(&lens, &sizes, used);
+            }
+        }
+        if kind == REPEAT && old? + gain >= count {
             return None;
         }
-        if kind == TREE {
-            self.lens = lens;
-            self.known = true;
-            // The longest codewords start at zero (RFC 8878, section 4.2.1.3).
-            let mut next = [0u64; 16];
-            let mut from = 0u64;
-            for len in (1..=LEN_MAX as usize).rev() {
-                next[len] = from;
-                from = from.wrapping_add(u64::from(sizes[len]) << (64 - len));
-            }
-            for &symbol in used {
-                let symbol = usize::from(symbol) & 0xff;
-                let len = lens[symbol] & 15;
-                let next = &mut next[usize::from(len)];
-                self.cells[symbol] = *next | u64::from(len);
-                *next = next.wrapping_add(1 << 63 >> (len - 1));
-            }
-        }
         if form == 0 {
-            end = stream(&self.cells, literals, out, end);
+            end = stream(&self.tree.cells, literals, out, end);
         } else {
             let jumps = end;
             let mut sizes = 0;
             end += 6;
             for (k, part) in (0u32..).zip(literals.chunks(count.div_ceil(4))) {
                 let from = end;
-                end = stream(&self.cells, part, out, from);
+                end = stream(&self.tree.cells, part, out, from);
                 sizes |= ((end - from) as u64) << (16 * k);
             }
             if let Some(out) = out.get_mut(jumps..jumps + 6) {

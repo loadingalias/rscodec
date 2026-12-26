@@ -592,9 +592,14 @@ pub(super) fn main() -> Result<(), Box<dyn Error>> {
         common::run(&[threads]);
         return Ok(());
     }
-    if named(encode::VERSIONS) {
-        common::run(&[encode::long_rows]);
-        return Ok(());
+    for (name, rows) in [
+        (encode::VERSIONS, encode::long_rows as fn(&mut Criterion)),
+        (encode::MESSAGES, encode::message_rows),
+    ] {
+        if named(name) {
+            common::run(&[rows]);
+            return Ok(());
+        }
     }
     if !named(encode::GROUP) {
         cross_check();

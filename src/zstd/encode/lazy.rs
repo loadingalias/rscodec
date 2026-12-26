@@ -1,8 +1,9 @@
 //! The lazy parse: before a match goes out, the search looks for a better one at the next positions.
 
-use super::parse::{HASH, Search, Store, equal, pair};
+use super::parse::{HASH, Known, Search, Store, equal, pair};
 use super::sequences::MATCH_MAX;
 use crate::cache::{LINE_WORDS, prefetch};
+use core::ops::Deref;
 
 /// The bits of a hash that an entry has below its position.
 pub(super) const TAG: u32 = 8;
@@ -12,18 +13,17 @@ pub(super) type Entries<const WAYS: usize> = ([u32; WAYS], u32);
 
 /// The last `WAYS` positions of the keys of each row. An entry has the position above its tag, `BITS` more bits of the
 /// hash, so the search reads the data of almost no other key.
-pub(super) struct Table<'s, const WAYS: usize, const BITS: u32 = TAG> {
-    rows: &'s mut [[u32; WAYS]],
+pub(super) struct Table<R, const WAYS: usize, const BITS: u32 = TAG> {
+    rows: R,
     /// The bits of a word above the key.
     above: u32,
     /// The bits of a hash below the row and the tag.
     below: u32,
 }
 
-impl<'s, const WAYS: usize, const BITS: u32> Table<'s, WAYS, BITS> {
+impl<R: Deref<Target = [[u32; WAYS]]>, const WAYS: usize, const BITS: u32> Table<R, WAYS, BITS> {
     /// The table of the keys of `bytes` bytes.
-    pub(super) fn new(slots: &'s mut [u32], bytes: u32) -> Self {
-        let rows = slots.as_chunks_mut().0;
+    pub(super) fn new(rows: R, bytes: u32) -> Self {
         let below = u64::BITS - BITS - rows.len().ilog2();
         Self {
             rows,
@@ -55,7 +55,9 @@ impl<'s, const WAYS: usize, const BITS: u32> Table<'s, WAYS, BITS> {
         let (row, tag) = self.place(word);
         (self.rows[row], tag)
     }
+}
 
+impl<const WAYS: usize, const BITS: u32> Table<&mut [[u32; WAYS]], WAYS, BITS> {
     /// Enters `at`, the position of `word`. Gives the entries before it.
     #[inline(always)]
     #[expect(clippy::cast_possible_truncation, reason = "an entry has the low bits of a position")]
@@ -86,10 +88,24 @@ fn load(data: &[u8], at: usize) -> Option<u64> {
 /// The words of tables that the 2 MiB of an L2 cache of a server cannot hold.
 const FAR_WORDS: usize = 1 << 19;
 
-/// The tables of the short keys and of the keys of eight bytes.
+/// Puts the entries of a dictionary in the empty places of a row. The newest ones go to the end, which fills last.
+#[inline(always)]
+fn fill<const WAYS: usize>((entries, tag): &mut Entries<WAYS>, (known, known_tag): Entries<WAYS>) {
+    for (entry, known) in entries.iter_mut().zip(known.into_iter().rev()) {
+        // An equal tag becomes the tag of the row.
+        let known = known ^ known_tag ^ *tag;
+        *entry = if *entry == 0 { known } else { *entry };
+    }
+}
+
+/// A table of a dictionary, which does not change.
+type Fixed<'s, const WAYS: usize> = Table<&'s [[u32; WAYS]], WAYS>;
+
+/// The tables of the short keys and of the keys of eight bytes, and those of a dictionary.
 struct Tables<'s, const SHORT: usize, const LONG: usize> {
-    short: Table<'s, SHORT>,
-    long: Table<'s, LONG>,
+    short: Table<&'s mut [[u32; SHORT]], SHORT>,
+    long: Table<&'s mut [[u32; LONG]], LONG>,
+    known: Option<(Fixed<'s, SHORT>, Fixed<'s, LONG>)>,
     /// The position in the data that the entries count from.
     origin: usize,
     /// Whether the tables have [`FAR_WORDS`], so the load of a row starts eight positions early. In small tables, the
@@ -110,7 +126,12 @@ impl<const SHORT: usize, const LONG: usize> Tables<'_, SHORT, LONG> {
             self.long.prefetch(ahead);
         }
         let at = at.wrapping_sub(self.origin);
-        Some((word, self.short.enter(word, at), self.long.enter(word, at)))
+        let (mut shorts, mut longs) = (self.short.enter(word, at), self.long.enter(word, at));
+        if let Some((short, long)) = &self.known {
+            fill(&mut shorts, short.peek(word));
+            fill(&mut longs, long.peek(word));
+        }
+        Some((word, shorts, longs))
     }
 }
 
@@ -141,27 +162,35 @@ const LATER: i32 = 3;
 
 /// Parses as [`Parse`](super::parse::Parse) states, with a table of the last `SHORT` positions of each short key, and of
 /// the last `LONG` positions of each key of eight bytes. A match goes out when the `search.step` positions after it give
-/// no better one. With `WIDE`, the window can be larger than an entry can hold, so the entries count from
-/// `search.origin`.
+/// no better one. With `MORE`, there can be a dictionary, and the window can be larger than an entry can hold. So the
+/// entries count from `search.origin`.
 #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
-pub(super) fn lazy<const SHORT: usize, const LONG: usize, const WIDE: bool>(
+pub(super) fn lazy<const SHORT: usize, const LONG: usize, const MORE: bool>(
     search: Search,
     slots: &mut [u32],
+    known: Option<Known<'_>>,
     data: &[u8],
     from: usize,
     offsets: &mut [usize; 3],
     store: &mut Store<'_>,
 ) -> usize {
-    let origin = if WIDE { search.origin } else { 0 };
+    let origin = if MORE { search.origin } else { 0 };
     let (short, long) = slots[..search.level_words()].split_at_mut(search.slots[0]);
     let mut tables = Tables::<SHORT, LONG> {
-        short: Table::new(short, search.key),
-        long: Table::new(long, 8),
+        short: Table::new(short.as_chunks_mut().0, search.key),
+        long: Table::new(long.as_chunks_mut().0, 8),
+        known: known.filter(|_| MORE).map(|Known { search, slots }| {
+            let (short, long) = slots.split_at(search.slots[0]);
+            (
+                Table::new(short.as_chunks().0, search.key),
+                Table::new(long.as_chunks().0, 8),
+            )
+        }),
         origin,
         far: search.level_words() >= FAR_WORDS,
     };
     // The positions of a far match are not in the tables. Some of them find most of the later matches.
-    for at in (search.gap..from).step_by(16) {
+    for at in (search.gap..from).step_by(search.stride) {
         tables.enter(data, at);
     }
     let known = &data[origin..];

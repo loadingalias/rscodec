@@ -3,9 +3,11 @@
 
 #![cfg(feature = "zstd")]
 
+use core::ops::Deref;
+
 use rscodec::{
     stream::{Progress, Status},
-    zstd::{Decoder, Dictionary, EncodeError, Encoder, Flush, FrameHeader, Level, Limits, Settings},
+    zstd::{Decoder, Dictionary, EncodeError, Encoder, EncoderDictionary, Flush, FrameHeader, Level, Limits, Settings},
 };
 
 /// A level of each search, and the bits of its largest window.
@@ -76,8 +78,8 @@ fn once(settings: Settings, input: &[u8]) -> Vec<u8> {
 
 /// The frame of a session that gives the input in pieces of `piece` bytes and has outputs of `output` bytes.
 /// Each piece ends with `flush`. Each call after a full output gives the unread input again.
-fn session<W: AsMut<[u32]>>(
-    encoder: &mut Encoder<W>,
+fn session<W: AsMut<[u32]>, D: Deref<Target = EncoderDictionary<B>>, B: AsRef<[u32]>>(
+    encoder: &mut Encoder<W, D>,
     input: &[u8],
     piece: usize,
     output: usize,
@@ -114,6 +116,11 @@ fn session<W: AsMut<[u32]>>(
 
 /// What the decoder of this crate gives for `frame` with a window limit of `window_bits`, and its last status.
 fn decode(frame: &[u8], window_bits: u32, len: usize) -> (Vec<u8>, Status) {
+    decode_after(Dictionary::None, frame, window_bits, len)
+}
+
+/// The same with a dictionary.
+fn decode_after(dictionary: Dictionary<'_>, frame: &[u8], window_bits: u32, len: usize) -> (Vec<u8>, Status) {
     let limits = Limits {
         window_bytes_max: 1 << window_bits,
         work_max: u64::MAX,
@@ -121,7 +128,7 @@ fn decode(frame: &[u8], window_bits: u32, len: usize) -> (Vec<u8>, Status) {
     let header = FrameHeader::read(frame, limits.window_bytes_max).expect("a window inside the settings");
     let mut workspace = vec![0; header.session_bytes(len as u64).expect("a standard frame")];
     let mut decoder = Decoder::new();
-    let mut session = decoder.session(&mut workspace, Dictionary::None, len as u64, limits);
+    let mut session = decoder.session(&mut workspace, dictionary, len as u64, limits);
     let mut out = vec![0; len + 1];
     let progress = session
         .decode(frame, &mut out, u64::MAX)
@@ -268,8 +275,13 @@ fn the_history_keeps_its_matches_while_the_window_moves() {
         // chunks come from an earlier block.
         let order = (0..512).map(|i| i * (2 * (i / 32) + 1) % 32 * 128);
         let input: Vec<u8> = order.flat_map(|at| &chunks[at..at + 128]).copied().collect();
-        let len = once(settings(level, 14, true), &input).len();
-        assert!(len < input.len() / 10, "{len} bytes at level {level}");
+        let settings = settings(level, 14, true);
+        // A dictionary with no match leaves the window after two blocks, and the matches stay.
+        let ready = ready(settings, Dictionary::Raw(&random(5000, 9)));
+        let after = encoder_after(&ready).frame(&input, &mut vec![0; settings.bound(input.len())]);
+        for len in [once(settings, &input).len(), after.expect("the bound holds the frame")] {
+            assert!(len < input.len() / 10, "{len} bytes at level {level}");
+        }
     }
     // Above 16 MiB, the tables of levels 4 to 12 reach only a part of the window. Between two blocks with the same
     // chunks, both starts move. The chunks are too short for a long-distance search. Their marks are matches, so the
@@ -300,19 +312,21 @@ fn a_long_distance_search_finds_each_repeat_that_the_tables_of_the_level_lost() 
         .into_iter()
         .flat_map(|step| (0..56).map(move |i| (i * step % 56) << 15));
     let input: Vec<u8> = order.flat_map(|at| &chunks[at..at + (1 << 15)]).copied().collect();
+    let check = |frame: &[u8], level| {
+        let len = frame.len();
+        assert!(100 * len < 101 * chunks.len(), "{len} bytes at level {level}");
+        let decoded = decode(frame, 22, input.len());
+        assert!(decoded == (input.clone(), Status::Done), "level {level}");
+    };
     for (level, _) in LEVELS {
-        let settings = long(settings(level, 22, true));
-        let frame = once(settings, &input);
-        assert!(
-            100 * frame.len() < 101 * chunks.len(),
-            "{} bytes at level {level}",
-            frame.len()
-        );
-        assert!(
-            decode(&frame, 22, input.len()) == (input.clone(), Status::Done),
-            "level {level}"
-        );
+        check(&once(long(settings(level, 22, true)), &input), level);
     }
+    // A dictionary with no match leaves the window in the third round.
+    let settings = long(settings(1, 22, true));
+    let ready = ready(settings, Dictionary::Raw(&random(5000, 9)));
+    let mut out = vec![0; settings.bound(input.len())];
+    let len = encoder_after(&ready).frame(&input, &mut out);
+    check(&out[..len.expect("the bound holds the frame")], 1);
 }
 
 #[test]
@@ -624,4 +638,205 @@ fn libzstd_gives_the_input_of_each_frame() {
             check(settings, &few[..len]);
         }
     }
+}
+
+/// A dictionary that is ready for encoders with `settings`, in a workspace that holds data of an earlier use.
+fn ready(settings: Settings, dictionary: Dictionary<'_>) -> EncoderDictionary<Vec<u32>> {
+    let (Dictionary::Raw(bytes) | Dictionary::Formatted(bytes)) = dictionary else {
+        panic!("a dictionary with content");
+    };
+    let words = vec![u32::MAX; settings.dictionary_words(bytes.len())];
+    EncoderDictionary::new(settings, dictionary, words).expect("a dictionary that follows RFC 8878")
+}
+
+/// An encoder after `dictionary`, in a workspace that holds data of an earlier use.
+fn encoder_after(dictionary: &EncoderDictionary<Vec<u32>>) -> Encoder<Vec<u32>, &EncoderDictionary<Vec<u32>>> {
+    let words = vec![u32::MAX; dictionary.encoder_words()];
+    Encoder::with_dictionary(dictionary, words).expect("a workspace of the size that it gives")
+}
+
+/// A dictionary that libzstd trained on requests of HTTP. Its last distances are the default ones of a frame.
+const TRAINED: &[u8] = include_bytes!("data/zstd/records.dict");
+
+/// The header and the tables of [`TRAINED`], which are before its last distances.
+fn tables() -> &'static [u8] {
+    let defaults = [1, 0, 0, 0, 4, 0, 0, 0, 8, 0, 0, 0];
+    let at = TRAINED.windows(12).position(|bytes| bytes == defaults);
+    &TRAINED[..at.expect("the default distances")]
+}
+
+/// The tables of [`TRAINED`] with another ID, other last distances, and another content.
+fn formatted(id: u32, offsets: [u32; 3], content: &[u8]) -> Vec<u8> {
+    let mut bytes = [tables(), offsets.map(u32::to_le_bytes).as_flattened(), content].concat();
+    bytes[4..8].copy_from_slice(&id.to_le_bytes());
+    bytes
+}
+
+/// Requests that share their form with those of [`TRAINED`].
+#[cfg(not(target_family = "wasm"))]
+fn requests(count: usize) -> Vec<Vec<u8>> {
+    let request = |n: usize| {
+        let (object, chunk, part) = (n * 37 % 1000, n * 11 % 100, n * 7 % 50);
+        format!(
+            "GET /objects/{object}/chunk/{chunk} HTTP/1.1\r\nContent-Type: application/octet-stream\r\nETag: \"part-{part}\"\r\n\r\n"
+        )
+    };
+    (0..count).map(|n| request(n).repeat(1 + n % 3).into_bytes()).collect()
+}
+
+/// Checks that the decoder of this crate and libzstd give `input` for a frame after `dictionary`.
+fn check_after(dictionary: Dictionary<'_>, frame: &[u8], settings: Settings, input: &[u8]) {
+    let context = || format!("{} bytes with {settings:?}", input.len());
+    let ours = decode_after(dictionary, frame, settings.window_bits, input.len());
+    assert!(ours == (input.to_vec(), Status::Done), "{}", context());
+    #[cfg(not(target_family = "wasm"))]
+    {
+        use std::io::Read as _;
+        use zstd::zstd_safe::{get_dict_id_from_dict, get_dict_id_from_frame};
+
+        let (Dictionary::Raw(bytes) | Dictionary::Formatted(bytes)) = dictionary else {
+            panic!("a dictionary with content");
+        };
+        let ids = [get_dict_id_from_frame(frame), get_dict_id_from_dict(bytes)];
+        assert_eq!(ids[0], ids[1], "the ID in the header, {}", context());
+        let mut decoder = zstd::stream::read::Decoder::with_dictionary(frame, bytes).expect("a decoder");
+        decoder
+            .window_log_max(settings.window_bits)
+            .expect("a window of the format");
+        let mut out = Vec::new();
+        let read = decoder.read_to_end(&mut out);
+        assert!(read.is_ok() && out == input, "{}: {read:?}", context());
+    }
+}
+
+#[test]
+fn a_frame_after_a_dictionary_gives_its_input_at_each_split_and_after_each_frame() {
+    let text = text();
+    let (content, rest) = text.split_at(50_000);
+    let far = random(9000, 7);
+    // A window of 1 KiB or of 64 KiB ends the reach of the dictionary inside of a frame. The content comes again after it.
+    let inputs = [
+        &rest[..700],
+        &content[45_000..],
+        &[&far[..], &far, content].concat(),
+        &[],
+        &[7; 300],
+        &[rest, rest].concat(),
+    ];
+    // The header takes an ID in one, two, or four bytes.
+    let formatted = [7, 300, 1 << 20].map(|id| formatted(id, [500, 9, 45_000], content));
+    for (settings, formatted) in each().zip(formatted.iter().cycle()) {
+        for dictionary in [Dictionary::Raw(content), Dictionary::Formatted(formatted)] {
+            let ready = ready(settings, dictionary);
+            let mut encoder = encoder_after(&ready);
+            for input in inputs {
+                let mut out = vec![0; settings.bound(input.len())];
+                let len = encoder.frame(input, &mut out).expect("the bound holds the frame");
+                let mut first = vec![0; len];
+                encoder_after(&ready)
+                    .frame(input, &mut first)
+                    .expect("the length of the frame");
+                assert!(
+                    out[..len] == first,
+                    "an earlier frame changes the next one, {settings:?}"
+                );
+                check_after(dictionary, &first, settings, input);
+                for (piece, output) in [(333, 1 << 17), (1 << 17, 100)] {
+                    encoder.reset(Some(input.len() as u64));
+                    let split = session(&mut encoder, input, piece, output, Flush::None);
+                    assert!(split == first, "pieces of {piece} with {settings:?}");
+                }
+                encoder.reset(None);
+                let open = session(&mut encoder, input, 5000, 1 << 17, Flush::None);
+                check_after(dictionary, &open, settings, input);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_frame_does_not_start_with_a_block_of_one_repeated_byte() {
+    // libzstd before 1.4.4 refuses such a block as the first one.
+    let settings = settings(3, 17, false);
+    let ready = ready(settings, Dictionary::Raw(&[7; 8]));
+    let [mut alone, mut after] = [[0; 64]; 2];
+    encoder(settings)
+        .frame(&[7; 300], &mut alone)
+        .expect("room for the frame");
+    encoder_after(&ready)
+        .frame(&[7; 300], &mut after)
+        .expect("room for the frame");
+    for frame in [alone, after] {
+        // The magic number, the descriptor, and two bytes of the size are before the block.
+        assert_ne!(frame[7] >> 1 & 3, 1, "the kind of the first block");
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn a_message_after_a_dictionary_takes_at_most_four_percent_more_than_in_libzstd() {
+    // Matches of eight bytes, each at one of the last three distances of the dictionary.
+    let (content, new) = (random(4000, 7), random(400, 9));
+    let near = new.chunks(4).map(|new| {
+        let mut data = content.clone();
+        for (&byte, distance) in new.iter().zip([1000, 2000, 1000, 3000]) {
+            data.push(byte);
+            data.extend_from_within(data.len() - distance..data.len() - distance + 8);
+        }
+        data.split_off(content.len())
+    });
+    let far = formatted(9, [1000, 2000, 3000], &content);
+    for (dictionary, messages) in [(&far[..], near.collect()), (TRAINED, requests(200))] {
+        for (level, _) in LEVELS {
+            let ready = ready(settings(level, 17, false), Dictionary::Formatted(dictionary));
+            let (mut ours, mut out) = (encoder_after(&ready), vec![0; 1 << 12]);
+            let mut theirs = zstd::bulk::Compressor::with_dictionary(level, dictionary).expect("libzstd takes it");
+            let [mut mine, mut other] = [0; 2];
+            for message in &messages {
+                mine += ours.frame(message, &mut out).expect("room for the frame");
+                other += theirs.compress(message).expect("libzstd encodes").len();
+            }
+            assert!(
+                100 * mine <= 104 * other,
+                "level {level}: {mine} bytes, and {other} of libzstd"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_bad_dictionary_and_a_short_workspace_are_refused() {
+    fn refusal(dictionary: Dictionary<'_>) -> Result<(), EncodeError> {
+        EncoderDictionary::new(settings(3, 17, false), dictionary, vec![0; 1 << 20]).map(drop)
+    }
+
+    let settings = settings(3, 17, false);
+    for len in 0..TRAINED.len() {
+        // The content must hold the last distances, of which the largest is 8.
+        let short = len < tables().len() + 12 + 8;
+        let expected = if short { Err(EncodeError::Dictionary) } else { Ok(()) };
+        assert_eq!(refusal(Dictionary::Formatted(&TRAINED[..len])), expected, "{len} bytes");
+    }
+    for offsets in [[0, 4, 8], [1, 0, 8], [1, 4, 101]] {
+        let dictionary = formatted(9, offsets, &[7; 100]);
+        assert_eq!(
+            refusal(Dictionary::Formatted(&dictionary)),
+            Err(EncodeError::Dictionary),
+            "{offsets:?}"
+        );
+    }
+    assert_eq!(
+        refusal(Dictionary::Formatted(&formatted(9, [1, 4, 100], &[7; 100]))),
+        Ok(())
+    );
+    assert_eq!(refusal(Dictionary::Raw(b"7 bytes")), Err(EncodeError::Dictionary));
+
+    let dictionary = Dictionary::Raw(TRAINED);
+    let required = settings.dictionary_words(TRAINED.len());
+    let refusal = EncoderDictionary::new(settings, dictionary, vec![0; required - 1]).map(drop);
+    assert_eq!(refusal, Err(EncodeError::Workspace { required }));
+    let ready = ready(settings, dictionary);
+    let required = ready.encoder_words();
+    let refusal = Encoder::with_dictionary(&ready, vec![0; required - 1]).map(drop);
+    assert_eq!(refusal, Err(EncodeError::Workspace { required }));
 }

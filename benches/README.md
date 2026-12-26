@@ -137,7 +137,7 @@ python3 -I benches/qualify.py deflate measure decode --near scores.csv --build n
 | `brotli` | `brotli-*` | Streams of mbrotli at qualities 0, 2, 5, 8, and 11. Encodes at qualities 4, 5, and 6. | mbrotli, burli |
 | `xz` | `xz-decode*` | Streams of lzma-turbo at preset 6. Also `ooffice` with each branch filter, `x-ray` with delta, and three files as `.lzma`. | lzma-turbo, lzma-rust2 |
 | `zstd` | `zstd-decode*` | Frames of libzstd at levels 1, 3, 9, and 19, with a checksum. `-threads` rows take frames of 1 MiB and 8 MiB. | zefiro, structured-zstd, rust-zstd |
-| `zstd` | `zstd-encode` | Encodes at levels -5, -1, and 1 to 22. With a filter that names `versions`: long-distance matching over two versions of 10 MiB. | libzstd at levels -5 to 22 |
+| `zstd` | `zstd-encode` | Encodes at levels -5, -1, and 1 to 22. With a filter that names `versions`: long-distance matching over two versions of 10 MiB. With `messages`: inputs of 256 B to 64 KiB with a raw or a trained dictionary of 110 KiB. | libzstd at levels -5 to 22 |
 | `xml` | `xml-read`, `xml-typed`, `xml-session` | S3 and Azure list pages, and the documents of Silesia `xml`: each token, a typed page, or pieces of 4 KiB. | quick-xml, roxmltree, aws-smithy-xml |
 | `xml` | `xml-ns-read`, `xml-ns-typed` | S3 pages and Atom feeds, with each name as a namespace URI and a local part. | quick-xml, roxmltree |
 | `xml` | `xml-write` | S3 and Azure request bodies, Atom feeds, and WebDAV listings. Only rscodec checks names and namespaces. | quick-xml, aws-smithy-xml |

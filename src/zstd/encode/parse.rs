@@ -4,7 +4,7 @@ use super::lazy::{self, lazy};
 use super::optimal::{self, next, optimal};
 use super::sequences::{MATCH_MAX, Sequence, sequence};
 use super::sparse::Sparse;
-use super::{Level, least};
+use super::{Level, OFFSETS, least};
 use crate::finder::Trees;
 use core::hint::cold_path;
 use core::mem::replace;
@@ -46,10 +46,19 @@ impl Store<'_> {
     }
 }
 
+/// The tables of a dictionary, which is the start of the data. They do not change. The own tables of a frame hold the
+/// positions after it.
+#[derive(Clone, Copy)]
+pub(super) struct Known<'d> {
+    pub(super) search: Search,
+    pub(super) slots: &'d [u32],
+}
+
 /// Parses `data` from the given position on into the store. The bytes before it are the history that a match can reach.
 /// The offsets are the last three distances. Gives the end of the last match. The parse stops there when the store is
 /// full. Without that, the bytes after it are literals.
-pub(super) type Parse = fn(Search, &mut [u32], &[u8], usize, &mut [usize; 3], &mut Store<'_>) -> usize;
+pub(super) type Parse =
+    fn(Search, &mut [u32], Option<Known<'_>>, &[u8], usize, &mut [usize; 3], &mut Store<'_>) -> usize;
 
 /// How a frame is searched.
 #[derive(Clone, Copy, Debug)]
@@ -71,8 +80,10 @@ pub(super) struct Search {
     pub(super) base: usize,
     /// The position in the data that the entries of [`lazy`] count from. In a window of at most 16 MiB, 0.
     pub(super) origin: usize,
-    /// The start of the last far match of the block, or the largest number.
+    /// The start of the last far match of the block, or the largest number. The search enters its positions with this
+    /// stride.
     pub(super) gap: usize,
+    pub(super) stride: usize,
 }
 
 /// The most positions that an entry of [`lazy`] tells apart.
@@ -95,11 +106,13 @@ impl Search {
         base: 0,
         origin: 0,
         gap: usize::MAX,
+        stride: 16,
     };
 
     /// The search of `level` for a frame in which a match reaches at most `reach` bytes back. A long key finds fewer
     /// matches, but each saves more. A small table takes less time to clear. With `long`, a sparse table covers the reach.
-    pub(super) const fn new(level: Level, reach: u64, long: bool) -> Self {
+    /// With `known`, the parse also looks in the tables of a dictionary.
+    pub(super) const fn new(level: Level, reach: u64, long: bool, known: bool) -> Self {
         let bits = u64::BITS - (reach.saturating_sub(1) | 0x3ff).leading_zeros();
         let reach = 1 << bits;
         // The trees take the most memory, so they cover at most the own window of the level.
@@ -111,20 +124,20 @@ impl Search {
             2
         };
         let search = match (level, bits) {
-            (3, ..=14) => Self::with::<4, 13, 13>(reach / 2, step),
-            (3, _) => Self::with::<5, 16, 17>(reach / 2, step),
-            (..=2, ..=14) => Self::with::<5, 14, 0>(reach, step),
-            (2, _) => Self::with::<6, 16, 0>(reach, step),
-            (..=1, ..=18) => Self::with::<6, 14, 0>(reach, step),
-            (..=1, _) => Self::with::<7, 14, 0>(reach, step),
-            (4, _) => Self::rows::<1, 1>(reach, 1),
-            (5, _) => Self::rows::<1, 2>(reach, 1),
-            (6, _) => Self::rows::<2, 2>(reach, 2),
-            (7, _) => Self::rows::<2, 4>(reach, 2),
-            (8 | 9, _) => Self::rows::<4, 8>(reach, 2),
-            (10, _) => Self::rows::<4, 16>(reach, 2),
-            (11, _) => Self::rows::<8, 16>(reach, 2),
-            (12, _) => Self::rows::<8, 32>(reach, 2),
+            (3, ..=14) => Self::with::<4, 13, 13>(reach / 2, step, known),
+            (3, _) => Self::with::<5, 16, 17>(reach / 2, step, known),
+            (..=2, ..=14) => Self::with::<5, 14, 0>(reach, step, known),
+            (2, _) => Self::with::<6, 16, 0>(reach, step, known),
+            (..=1, ..=18) => Self::with::<6, 14, 0>(reach, step, known),
+            (..=1, _) => Self::with::<7, 14, 0>(reach, step, known),
+            (4, _) => Self::rows::<1, 1>(reach, 1, known),
+            (5, _) => Self::rows::<1, 2>(reach, 1, known),
+            (6, _) => Self::rows::<2, 2>(reach, 2, known),
+            (7, _) => Self::rows::<2, 4>(reach, 2, known),
+            (8 | 9, _) => Self::rows::<4, 8>(reach, 2, known),
+            (10, _) => Self::rows::<4, 16>(reach, 2, known),
+            (11, _) => Self::rows::<8, 16>(reach, 2, known),
+            (12, _) => Self::rows::<8, 32>(reach, 2, known),
             (13, _) => Self::trees(near, 16, 256, 1),
             (14, _) => Self::trees(near, 24, 256, 1),
             (15, _) => Self::trees(near, 32, 1000, 1),
@@ -138,9 +151,13 @@ impl Search {
     }
 
     /// The search with [`fast`] in at most `slots` slots for each table.
-    const fn with<const KEY: u32, const SHORT: u32, const LONG: u32>(slots: usize, step: usize) -> Self {
+    const fn with<const KEY: u32, const SHORT: u32, const LONG: u32>(slots: usize, step: usize, known: bool) -> Self {
         Self {
-            parse: fast::<KEY, SHORT, LONG>,
+            parse: if known {
+                fast::<KEY, SHORT, LONG, true>
+            } else {
+                fast::<KEY, SHORT, LONG, false>
+            },
             slots: [
                 least(slots, 1 << SHORT),
                 if LONG > 0 { least(slots, 1 << LONG) } else { 0 },
@@ -153,9 +170,9 @@ impl Search {
     /// The search with [`lazy`]: two slots for each position in reach, in at most 2^17 rows for each table. A reach above
     /// 2 MiB has 2^18 rows of short keys, which find most matches of binary data. A far match of four bytes saves little,
     /// so a long reach has keys of five.
-    const fn rows<const SHORT: usize, const LONG: usize>(reach: usize, step: usize) -> Self {
+    const fn rows<const SHORT: usize, const LONG: usize>(reach: usize, step: usize, known: bool) -> Self {
         Self {
-            parse: if reach > WIDE {
+            parse: if reach > WIDE || known {
                 lazy::<SHORT, LONG, true>
             } else {
                 lazy::<SHORT, LONG, false>
@@ -208,14 +225,45 @@ impl Search {
         slots.fill(0);
     }
 
+    /// Enters each position of `data`, a dictionary, in cleared slots.
+    pub(super) fn learn(self, slots: &mut [u32], data: &[u8]) {
+        self.clear(slots);
+        if self.passes > 0 {
+            let mut finder = self.trees.finder(&mut slots[optimal::WORDS..]);
+            for at in 0..data.len() {
+                finder.matches(data, at);
+            }
+            return;
+        }
+        // The parse ends at once in a store with no room.
+        let mut store = Store {
+            sequences: &mut [],
+            literals: &mut [],
+            count: 0,
+            filled: 0,
+        };
+        let search = Self {
+            gap: 0,
+            stride: 1,
+            ..self
+        };
+        (self.parse)(search, slots, None, data, data.len(), &mut { OFFSETS }, &mut store);
+    }
+
     /// Drops the start of the data, which ends at `end`: the bytes before its last `window`, which no match can reach.
-    /// Gives their count. A position before the new start becomes the start, which is as far back as a match can reach.
-    /// This visits all slots of the level, so it takes a multiple of an eighth of their reach.
-    #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
+    /// Gives their count. This visits all slots of the level, so it takes a multiple of an eighth of their reach.
     pub(super) fn shorten(&mut self, slots: &mut [u32], window: usize, end: usize) -> usize {
         let past = |reach: usize, end: usize| end.saturating_sub(reach).next_multiple_of(reach / 8);
         let reach = if self.key > 0 { least(window, WIDE) } else { window };
         let (by, past) = (past(reach, end - self.origin), past(window, end));
+        self.advance(slots, by, past);
+        past
+    }
+
+    /// Drops the first `past` bytes of the data, and moves the entries by `by`. A position before the new start becomes the
+    /// start, which is as far back as a match can reach.
+    #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
+    pub(super) fn advance(&mut self, slots: &mut [u32], by: usize, past: usize) {
         self.base = self.base.wrapping_add(past);
         self.origin = self.origin + by - past;
         let slots = &mut slots[..self.level_words()];
@@ -227,7 +275,6 @@ impl Search {
                 *slot = slot.saturating_sub(by);
             }
         }
-        past
     }
 
     /// Parses the bytes of `data` from `from` on into the store, as [`Parse`] states. Gives the count of the parsed bytes,
@@ -236,6 +283,7 @@ impl Search {
     pub(super) fn run(
         mut self,
         slots: &mut [u32],
+        known: Option<Known<'_>>,
         data: &[u8],
         from: usize,
         offsets: &mut [usize; 3],
@@ -248,7 +296,7 @@ impl Search {
             let (slots, sparse) = slots.split_at_mut(self.level_words());
             let mut sparse = Sparse::new(&mut sparse[..self.sparse], self.base, from);
             while let Some((start, length, distance)) = sparse.next(data, end) {
-                end = (self.parse)(self, slots, &data[..start], end, offsets, store);
+                end = (self.parse)(self, slots, known, &data[..start], end, offsets, store);
                 if store.full() {
                     return end - from;
                 }
@@ -264,7 +312,7 @@ impl Search {
                 (self.gap, end) = (start, start + length);
             }
         }
-        end = (self.parse)(self, slots, data, end, offsets, store);
+        end = (self.parse)(self, slots, known, data, end, offsets, store);
         if store.full() {
             return end - from;
         }
@@ -277,22 +325,23 @@ impl Search {
 pub(super) const HASH: u64 = 0x9e37_79b1_85eb_ca87;
 
 /// The last position of each hash of `KEY` bytes in at most `1 << SHORT` slots, and of each hash of 8 bytes in at most
-/// `1 << LONG`. Without `LONG`, there is no second table.
-struct Tables<'s, const KEY: u32, const SHORT: u32, const LONG: u32> {
+/// `1 << LONG`. Without `LONG`, there is no second table. With `KNOWN`, an empty slot has the position of a dictionary.
+struct Tables<'s, const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool> {
     slots: [&'s mut [u32]; 2],
+    known: [&'s [u32]; 2],
     masks: [usize; 2],
 }
 
-impl<const KEY: u32, const SHORT: u32, const LONG: u32> Tables<'_, KEY, SHORT, LONG> {
+impl<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool> Tables<'_, KEY, SHORT, LONG, KNOWN> {
     /// Puts `at`, the position of `word`, in its slots, and gives the positions that they held.
     #[inline(always)]
     fn put(&mut self, word: u64, at: usize) -> [usize; 2] {
         let ([short, long], [mask, long_mask]) = (&mut self.slots, self.masks);
-        let old = put::<KEY, SHORT>(short, mask, word, at);
+        let old = put::<KEY, SHORT, KNOWN>(short, self.known[0], mask, word, at);
         [
             old,
             if LONG > 0 {
-                put::<8, LONG>(long, long_mask, word, at)
+                put::<8, LONG, KNOWN>(long, self.known[1], long_mask, word, at)
             } else {
                 0
             },
@@ -306,9 +355,19 @@ impl<const KEY: u32, const SHORT: u32, const LONG: u32> Tables<'_, KEY, SHORT, L
     clippy::cast_possible_truncation,
     reason = "a hash and a position have fewer than 32 bits"
 )]
-fn put<const KEY: u32, const BITS: u32>(slots: &mut [u32], mask: usize, word: u64, at: usize) -> usize {
-    let hash = (word << (64 - 8 * KEY)).wrapping_mul(HASH);
-    replace(&mut slots[(hash >> (64 - BITS)) as usize & mask], at as u32) as usize
+fn put<const KEY: u32, const BITS: u32, const KNOWN: bool>(
+    slots: &mut [u32],
+    known: &[u32],
+    mask: usize,
+    word: u64,
+    at: usize,
+) -> usize {
+    let hash = ((word << (64 - 8 * KEY)).wrapping_mul(HASH) >> (64 - BITS)) as usize;
+    let old = replace(&mut slots[hash & mask], at as u32);
+    if KNOWN && old == 0 {
+        return known[hash & (known.len() - 1)] as usize;
+    }
+    old as usize
 }
 
 /// The words at `at` and at the next byte, with one comparison for both.
@@ -357,11 +416,13 @@ pub(super) fn equal<const KNOWN: usize>(data: &[u8], old: usize, new: usize) -> 
 }
 
 /// Parses as [`Parse`] states, with a table of one position for each hash of `KEY` bytes. With `LONG`, a second table has
-/// the hashes of 8 bytes, and its matches go first. The search looks only at the last two distances.
+/// the hashes of 8 bytes, and its matches go first. The search looks only at the last two distances. With `KNOWN`, there
+/// can be a dictionary.
 #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
-fn fast<const KEY: u32, const SHORT: u32, const LONG: u32>(
+fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
     search: Search,
     slots: &mut [u32],
+    known: Option<Known<'_>>,
     data: &[u8],
     from: usize,
     offsets: &mut [usize; 3],
@@ -369,10 +430,20 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32>(
 ) -> usize {
     let (short, long) = slots[..search.level_words()].split_at_mut(search.slots[0]);
     let masks = [short.len() - 1, if LONG > 0 { long.len() - 1 } else { 0 }];
-    let mut tables = Tables::<KEY, SHORT, LONG> {
+    let mut tables = Tables::<KEY, SHORT, LONG, KNOWN> {
         slots: [short, long],
+        known: known.map_or([&[0]; 2], |Known { search, slots }| {
+            slots.split_at(search.slots[0]).into()
+        }),
         masks,
     };
+    if KNOWN {
+        for at in (search.gap..from).step_by(search.stride) {
+            if let Some((word, _)) = pair(data, at) {
+                tables.put(word, at);
+            }
+        }
+    }
     let [mut near, mut far, _] = *offsets;
     // An empty slot holds the position 0, so the search of a frame starts after it.
     let (mut anchor, mut at) = (from, from.max(2));

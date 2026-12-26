@@ -3,7 +3,7 @@
 
 use core::iter::repeat;
 
-use super::parse::{Search, Store, equal};
+use super::parse::{Known, Search, Store, equal};
 use super::sequences::{LL_EXTRA, MATCH_MAX, ML_EXTRA, literal_code, match_code, offset_code};
 use super::sparse::Sparse;
 use crate::finder::{Finder, MATCHES, Match, Trees};
@@ -14,12 +14,14 @@ const PATH: usize = 1 << 12;
 const LENGTHS: usize = 1 << 10;
 /// The counts of the codes of the literal lengths, the match lengths, and the offsets, and of the literals.
 const COUNTS: [usize; 4] = [36, 53, 32, 256];
+/// The words of the counts, which come first. The tables of a formatted dictionary give them.
+pub(super) const COUNT_WORDS: usize = sum(&COUNTS);
 /// The prices of the literal length codes, the match lengths, the offset codes, and the literals.
 const PRICES: [usize; 4] = [36, LENGTHS, 32, 256];
 /// The nodes of a path: the price, the offset value, the length, and the state.
 const NODES: [usize; 4] = [PATH + 1, PATH + 1, PATH + 1, 4 * (PATH + 1)];
 /// The words that the parse keeps before the trees.
-pub(super) const WORDS: usize = sum(&COUNTS) + sum(&PRICES) + sum(&NODES);
+pub(super) const WORDS: usize = COUNT_WORDS + sum(&PRICES) + sum(&NODES);
 /// The bytes between two updates of the prices. The first one comes earlier.
 const RENEWAL: usize = 512;
 /// The unit of a price is a fraction of a bit.
@@ -129,19 +131,25 @@ impl Path<'_> {
     }
 }
 
-/// The trees, and the far matches of a frame with long-distance matching.
-type Finders<'s> = (Finder<'s>, Option<Sparse<'s>>);
+/// Where the parse finds its matches.
+struct Finders<'s> {
+    own: Finder<'s>,
+    /// The trees of a dictionary, and room for their matches.
+    known: Option<(Known<'s>, [Match; MATCHES])>,
+    /// The far matches of a frame with long-distance matching.
+    sparse: Option<Sparse<'s>>,
+}
 
 /// Writes the matches at `at`, each longer than the one before it, with their offset values as distances: the last
-/// distances, the matches of the trees, and a far match. Gives their count.
+/// distances, the matches of the trees and of a dictionary, and a far match. Gives their count.
 #[inline(always)]
 #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
 fn find(
-    (finder, sparse): &mut Finders<'_>,
+    Finders { own, known, sparse }: &mut Finders<'_>,
     data: &[u8],
     at: usize,
     [a, b, c, run]: [u32; 4],
-    matches: &mut [Match; MATCHES + 4],
+    matches: &mut [Match; 2 * MATCHES + 4],
 ) -> usize {
     let word = |at: usize| data[at..].first_chunk().map_or(0, |bytes| u32::from_le_bytes(*bytes));
     let new = word(at);
@@ -163,9 +171,14 @@ fn find(
         }
     }
     let repeats = count;
-    let nice = data.len().wrapping_sub(at + 8).min(finder.trees.nice as usize);
-    for &Match { length, distance } in finder.matches(data, at) {
+    let nice = data.len().wrapping_sub(at + 8).min(own.trees.nice as usize);
+    let known = known.as_mut().map_or(&[][..], |(Known { search, slots }, found)| {
+        let positions = search.trees.positions;
+        Trees { positions, ..own.trees }.look(&slots[WORDS..], data, at, found)
+    });
+    for &Match { length, distance } in own.matches(data, at).iter().chain(known) {
         if length as usize > longest {
+            longest = length as usize;
             matches[count] = Match {
                 length,
                 distance: distance + 3,
@@ -195,6 +208,7 @@ fn find(
 pub(super) fn optimal(
     search: Search,
     slots: &mut [u32],
+    known: Option<Known<'_>>,
     data: &[u8],
     from: usize,
     offsets: &mut [usize; 3],
@@ -202,6 +216,12 @@ pub(super) fn optimal(
 ) -> usize {
     let (words, rest) = slots.split_at_mut(WORDS);
     let (trees, sparse) = rest.split_at_mut(search.trees.words());
+    if words[0] == 0
+        && let Some(known) = known
+    {
+        words[..COUNT_WORDS].copy_from_slice(&known.slots[..COUNT_WORDS]);
+    }
+    let known = known.map(|known| (known, [Match::default(); MATCHES]));
     // The first counts are a guess. A quick parse of the first block gives better ones.
     if search.passes > 1 && words[0] == 0 {
         let quick = Trees {
@@ -209,19 +229,21 @@ pub(super) fn optimal(
             nice: 32,
             ..search.trees
         };
-        parse(
-            (quick.finder(trees), None),
-            words,
-            data,
-            from,
-            &mut offsets.clone(),
-            store,
-        );
+        let finders = Finders {
+            own: quick.finder(trees),
+            known,
+            sparse: None,
+        };
+        parse(finders, words, data, from, &mut offsets.clone(), store);
         (store.count, store.filled) = (0, 0);
         Trees::forget(trees);
     }
-    let sparse = (search.sparse > 0).then(|| Sparse::new(&mut sparse[..search.sparse], search.base, from));
-    parse((search.trees.finder(trees), sparse), words, data, from, offsets, store)
+    let finders = Finders {
+        own: search.trees.finder(trees),
+        known,
+        sparse: (search.sparse > 0).then(|| Sparse::new(&mut sparse[..search.sparse], search.base, from)),
+    };
+    parse(finders, words, data, from, offsets, store)
 }
 
 /// `N` parts of `words`.
@@ -257,7 +279,7 @@ fn parse(
     let mut counts = split(&mut words, COUNTS);
     let [runs, lengths, costs, literals] = split(&mut words, PRICES);
     let [price, value, length, state] = split(&mut words, NODES);
-    let nice = finders.0.trees.nice as usize;
+    let nice = finders.own.trees.nice as usize;
     let mut prices = Prices {
         runs,
         lengths: &mut lengths[..nice],
@@ -284,7 +306,7 @@ fn parse(
     prices.renew(&counts);
     let mut renewal = from + RENEWAL / 2;
     let mut last = offsets.map(|distance| distance as u32);
-    let mut matches = [Match::default(); MATCHES + 4];
+    let mut matches = [Match::default(); 2 * MATCHES + 4];
     let (mut anchor, mut at) = (from, from);
     // The finder has no match for the last eight positions.
     let stop = data.len().saturating_sub(8);

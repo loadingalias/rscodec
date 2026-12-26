@@ -91,6 +91,41 @@ impl Trees {
         words[0] = words[1];
     }
 
+    /// Finds the matches of the data at `at` with the first positions of the data, whose trees are in `words` and do not
+    /// change. Each is longer than the one before it. A match of `nice` bytes or more can be longer than its length tells.
+    #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
+    pub(crate) fn look<'f>(
+        self,
+        words: &[u32],
+        data: &[u8],
+        at: usize,
+        found: &'f mut [Match; MATCHES],
+    ) -> &'f [Match] {
+        let (roots, links) = words[2 + self.short()..self.words()].split_at(self.roots());
+        let (at, mask) = (at as u32, links.len().wrapping_sub(1) as u32);
+        let limit = self.nice.min((data.len() as u32).saturating_sub(at + 8));
+        let mut old = load(data, at).map_or(0, |word| roots[slot::<4>(word, roots)]);
+        let (mut low_len, mut high_len, mut longest, mut count) = (0, 0, 3, 0);
+        for _ in 0..self.depth {
+            // The first position has the number 1.
+            let Some(first) = old.checked_sub(1) else {
+                break;
+            };
+            let (length, lower) = compare(data, [first, at], low_len.min(high_len), limit);
+            if length > longest {
+                let distance = at - first;
+                found[count.min(MATCHES - 1)] = Match { length, distance };
+                (longest, count) = (length, count + 1);
+            }
+            if length >= limit {
+                break;
+            }
+            *(if lower { &mut low_len } else { &mut high_len }) = length;
+            old = links[(old.wrapping_mul(2) & mask | u32::from(lower)) as usize];
+        }
+        &found[..count.min(MATCHES)]
+    }
+
     /// The finder of the next data.
     pub(crate) fn finder(self, words: &mut [u32]) -> Finder<'_> {
         let (place, tables) = words[..self.words()].split_at_mut(2);

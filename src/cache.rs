@@ -27,6 +27,13 @@ impl<T, B: AsMut<[T]>> AsMut<[T]> for Lines<B> {
     }
 }
 
+#[cfg(feature = "zstd")]
+impl<T, B: AsRef<[T]>> AsRef<[T]> for Lines<B> {
+    fn as_ref(&self) -> &[T] {
+        &self.buffer.as_ref()[self.gap..]
+    }
+}
+
 /// Starts the load of the cache line of `target`. The instruction reads no value and accepts each address.
 #[inline(always)]
 pub(crate) fn prefetch<T>(target: &T) {

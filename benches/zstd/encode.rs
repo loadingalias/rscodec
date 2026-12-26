@@ -4,14 +4,20 @@
 //!
 //! A filter that names `versions` measures long-distance matching and no other row. An input is two versions of the
 //! first 10 MiB of a file, so a repeat is past the window of each level up to 19. Both encoders have a window of 128 MiB.
+//!
+//! A filter that names `messages` measures small inputs with a prepared dictionary of 110 KiB and no other row. The
+//! dictionary comes from other parts of the same file. It is raw, or libzstd trains it.
+
+use core::ops::Deref;
 
 use criterion::{Criterion, Throughput};
 use rscodec::{
     stream::Status,
-    zstd::{Encoder, Flush, Level, Settings},
+    zstd::{Dictionary, Encoder, EncoderDictionary, Flush, Level, Settings},
 };
 use zstd::{
-    bulk::Compressor,
+    bulk::{Compressor, Decompressor},
+    dict::{self, from_samples},
     zstd_safe::{CParameter, InBuffer, OutBuffer, zstd_sys::ZSTD_EndDirective},
 };
 
@@ -25,8 +31,12 @@ use super::{
 pub(super) const GROUP: &str = "zstd-encode";
 /// The part of the names of the rows with long-distance matching.
 pub(super) const VERSIONS: &str = "versions";
+/// The part of the names of the rows with a dictionary.
+pub(super) const MESSAGES: &str = "messages";
+/// The bytes of a dictionary, which is the default of the `zstd` command.
+const DICTIONARY_BYTES: usize = 110 << 10;
 
-type Rscodec = Encoder<Aligned<u32>>;
+type Rscodec<D = &'static EncoderDictionary<[u32; 0]>> = Encoder<Aligned<u32>, D>;
 type Libzstd = Compressor<'static>;
 /// Encodes one chunk into a buffer and gives the length of the frame.
 type Encode<E> = fn(&mut E, &[u8], &mut [u8]) -> usize;
@@ -55,7 +65,24 @@ fn libzstd_long(level: i32) -> Libzstd {
     encoder
 }
 
-fn rscodec_call(encoder: &mut Rscodec, chunk: &[u8], out: &mut [u8]) -> usize {
+fn rscodec_after(level: i32, dictionary: Dictionary<'_>) -> Rscodec<Box<EncoderDictionary<Aligned<u32>>>> {
+    let settings = Settings::new(Level::new(level).expect("rscodec encodes the level"));
+    let words = Aligned::zeroed(settings.dictionary_words(DICTIONARY_BYTES));
+    let ready = EncoderDictionary::new(settings, dictionary, words).expect("a dictionary that follows RFC 8878");
+    let words = Aligned::zeroed(ready.encoder_words());
+    Encoder::with_dictionary(Box::new(ready), words).expect("a workspace of the size that it gives")
+}
+
+fn libzstd_after(level: i32, dictionary: &[u8]) -> Libzstd {
+    let ready = Box::leak(Box::new(dict::EncoderDictionary::copy(dictionary, level)));
+    Compressor::with_prepared_dictionary(ready).expect("libzstd accepts the dictionary")
+}
+
+fn rscodec_call<D: Deref<Target = EncoderDictionary<B>>, B: AsRef<[u32]>>(
+    encoder: &mut Rscodec<D>,
+    chunk: &[u8],
+    out: &mut [u8],
+) -> usize {
     encoder.frame(chunk, out).expect("the output holds the frame")
 }
 
@@ -117,17 +144,26 @@ fn rotate<E>(encoder: &mut E, encode: Encode<E>, chunks: &Chunks, out: &mut [u8]
     clippy::print_stdout,
     reason = "the benchmark reports the bytes of each row beside Criterion"
 )]
-fn row<E>(group: &mut Group<'_>, codec: &str, level: i32, chunks: &Chunks, new: fn(i32) -> E, encode: Encode<E>) {
+fn row<E>(
+    group: &mut Group<'_>,
+    codec: &str,
+    level: i32,
+    (chunks, dictionary): (&Chunks, &[u8]),
+    encoder: E,
+    encode: Encode<E>,
+) {
     let label = format!("{}-l{level}", chunks.label);
+    let mut decoder = Decompressor::with_dictionary(dictionary).expect("libzstd accepts the dictionary");
     group.row(
         codec,
         &label,
-        (new(level), output(chunks.cut)),
+        (encoder, output(chunks.cut)),
         |(encoder, out)| rotate(encoder, encode, chunks, out),
         |bytes, (encoder, out)| {
             for chunk in &chunks.chunks {
                 let len = encode(encoder, chunk, out);
-                let decoded = zstd::bulk::decompress(&out[..len], chunks.cut).expect("libzstd decodes the frame");
+                let decoded = decoder.decompress(&out[..len], chunks.cut);
+                let decoded = decoded.expect("libzstd decodes the frame");
                 assert!(decoded == *chunk, "{codec} encodes each chunk of {label}");
             }
             println!("size {GROUP}/{codec}/{label} bytes={bytes}");
@@ -135,14 +171,18 @@ fn row<E>(group: &mut Group<'_>, codec: &str, level: i32, chunks: &Chunks, new: 
     );
 }
 
-/// Two versions of the start of a file. In the second one, each piece of 2,000 bytes loses up to 23 bytes, and comes
-/// after up to four new ones.
-fn versions(file: &str) -> Chunks {
+fn file(file: &str) -> &'static [u8] {
     let (_, bytes) = FILES
         .iter()
         .find(|(name, _)| *name == file)
         .expect("a file of the corpus");
-    let first = &bytes[..10 << 20];
+    bytes
+}
+
+/// Two versions of the start of a file. In the second one, each piece of 2,000 bytes loses up to 23 bytes, and comes
+/// after up to four new ones.
+fn versions(file: &str) -> Chunks {
+    let first = &self::file(file)[..10 << 20];
     let mut both = first.to_vec();
     for (i, piece) in first.chunks(2000).enumerate() {
         both.extend_from_slice(&i.to_le_bytes()[..i % 5]);
@@ -160,8 +200,69 @@ pub(super) fn long_rows(criterion: &mut Criterion) {
     for chunks in ["samba", "mozilla"].map(versions) {
         group.throughput(Throughput::Bytes(u64::try_from(chunks.cut).unwrap_or(u64::MAX)));
         for level in 1..=22 {
-            row(&mut group, "rscodec", level, &chunks, rscodec_long, rscodec_call);
-            row(&mut group, "libzstd", level, &chunks, libzstd_long, libzstd_call);
+            row(
+                &mut group,
+                "rscodec",
+                level,
+                (&chunks, &[]),
+                rscodec_long(level),
+                rscodec_call,
+            );
+            row(
+                &mut group,
+                "libzstd",
+                level,
+                (&chunks, &[]),
+                libzstd_long(level),
+                libzstd_call,
+            );
+        }
+    }
+}
+
+pub(super) fn message_rows(criterion: &mut Criterion) {
+    let mut group = Group::new(criterion, GROUP);
+    for cut in [256, 2 << 10, 16 << 10, 64 << 10] {
+        let pieces: Vec<&'static [u8]> = file("samba").chunks_exact(cut).collect();
+        // Every second piece is for the dictionary. The messages come from the whole file.
+        let samples: Vec<_> = pieces.iter().copied().step_by(2).collect();
+        let count = (1 << 18 >> cut.ilog2()).max(8);
+        let messages = pieces.into_iter().skip(1).step_by(2);
+        let messages: Vec<_> = messages.step_by(samples.len() / count).collect();
+        group.throughput(Throughput::Bytes(
+            u64::try_from(messages.len() * cut).unwrap_or(u64::MAX),
+        ));
+        let joined = samples.concat();
+        let raw = &joined[joined.len() - DICTIONARY_BYTES..];
+        let trained = from_samples(&samples, DICTIONARY_BYTES).expect("libzstd trains the dictionary");
+        for (kind, dictionary, given) in [
+            ("raw", raw, Dictionary::Raw(raw)),
+            ("trained", &trained[..], Dictionary::Formatted(&trained)),
+        ] {
+            let chunks = Chunks {
+                label: format!("{MESSAGES}-{kind}-{cut}"),
+                cut,
+                chunks: messages.clone(),
+            };
+            for level in [-5, -1].into_iter().chain(1..=22) {
+                let input = (&chunks, dictionary);
+                row(
+                    &mut group,
+                    "rscodec",
+                    level,
+                    input,
+                    rscodec_after(level, given),
+                    rscodec_call,
+                );
+                row(
+                    &mut group,
+                    "libzstd",
+                    level,
+                    input,
+                    libzstd_after(level, dictionary),
+                    libzstd_call,
+                );
+            }
         }
     }
 }
@@ -172,13 +273,41 @@ pub(super) fn rows(criterion: &mut Criterion) {
         let bytes = chunks.chunks.len() * chunks.cut;
         group.throughput(Throughput::Bytes(u64::try_from(bytes).unwrap_or(u64::MAX)));
         for level in [-5, -1].into_iter().chain(1..=22) {
-            row(&mut group, "rscodec", level, chunks, rscodec, rscodec_call);
-            row(&mut group, "rscodec-session", level, chunks, rscodec, rscodec_session);
+            row(
+                &mut group,
+                "rscodec",
+                level,
+                (chunks, &[]),
+                rscodec(level),
+                rscodec_call,
+            );
+            row(
+                &mut group,
+                "rscodec-session",
+                level,
+                (chunks, &[]),
+                rscodec(level),
+                rscodec_session,
+            );
         }
         // Each level can be the fastest one that writes no more bytes.
         for level in (-5..=-1).chain(1..=22) {
-            row(&mut group, "libzstd", level, chunks, libzstd, libzstd_call);
-            row(&mut group, "libzstd-session", level, chunks, libzstd, libzstd_session);
+            row(
+                &mut group,
+                "libzstd",
+                level,
+                (chunks, &[]),
+                libzstd(level),
+                libzstd_call,
+            );
+            row(
+                &mut group,
+                "libzstd-session",
+                level,
+                (chunks, &[]),
+                libzstd(level),
+                libzstd_session,
+            );
         }
     }
 }

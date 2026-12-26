@@ -1,6 +1,8 @@
 //! The sequences section of a block (RFC 8878, section 3.1.1.3.2).
 
-use super::super::block::{LL_CODES, LL_COUNTS, ML_CODES, ML_COUNTS, OF_COUNTS};
+use super::super::block::{LL_CODES, LL_COUNTS, ML_CODES, ML_COUNTS, OF_CODES, OF_COUNTS};
+use super::super::entropy::{Codes, SYMBOLS};
+use super::super::{ErrorKind, Work};
 use super::Effort;
 use super::bits::{Bits, store};
 use super::fse::{Cell, Table, cost, describe, normalize, table_log};
@@ -73,12 +75,12 @@ static OF: Table<32> = Table::predefined(5, &OF_COUNTS, &OF_EXTRA);
 static ML: Table<64> = Table::predefined(6, &ML_COUNTS, &ML_EXTRA);
 
 /// The table of one field, and what a block of the frame can repeat.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Field<const N: usize> {
     table: Table<N>,
     /// The table holds the predefined distribution, so a block that selects it copies nothing.
     standard: bool,
-    /// A block of this frame gave the table to the decoder.
+    /// A block of this frame, or the dictionary, gave the table to the decoder.
     known: bool,
 }
 
@@ -91,25 +93,38 @@ impl<const N: usize> Field<N> {
         }
     }
 
+    /// Reads the table of a dictionary.
+    fn read(&mut self, input: &mut &[u8], codes: &Codes, work: &mut Work) -> Result<(), ErrorKind> {
+        let mut counts = [0; SYMBOLS];
+        let (log, counts) = codes.counts(input, N, &mut counts, work)?;
+        self.table.build(log, counts);
+        self.known = true;
+        Ok(())
+    }
+
     /// Selects the table with the fewest bits for `total` codes with these counts, and writes its description at `at`.
-    /// At most `few` codes get no table of their own. Gives the mode of RFC 8878, section 3.1.1.3.2.1, and the position
+    /// Gives the mode of RFC 8878, section 3.1.1.3.2.1, and the position
     /// after the description.
     fn select<const M: usize, const D: usize>(
         &mut self,
         counts: &[u32; M],
         total: u32,
-        few: u32,
+        effort: Effort,
         standard: &Table<D>,
         out: &mut [u8],
         at: usize,
     ) -> (u8, usize) {
         let last = counts.iter().rposition(|&count| count > 0).unwrap_or(0);
-        let basic = standard.cost(counts);
         let repeat = if self.known && !self.standard {
             self.table.cost(counts)
         } else {
             u64::MAX
         };
+        // One code that the table does not hold costs more than 16 bits for each code of a short block.
+        if effort == Effort::Reuse && total < 1000 && repeat < u64::from(total) << 13 {
+            return (3, at);
+        }
+        let basic = standard.cost(counts);
         if counts[last] == total && basic.min(repeat) > 8 * 512 {
             self.table.single(last);
             (self.standard, self.known) = (false, true);
@@ -117,6 +132,8 @@ impl<const N: usize> Field<N> {
             return (1, at + 1);
         }
         let least = basic.min(repeat);
+        // The work of a table pays late: 32 codes save few bytes.
+        let few = if effort == Effort::Best { 8 } else { 32 };
         // A description takes at least 2 bits for each code up to the last.
         if counts[last] != total && total > few {
             let log = table_log(total, last, N.ilog2(), 2);
@@ -144,7 +161,7 @@ impl<const N: usize> Field<N> {
 }
 
 /// The tables that the next block of a frame can repeat.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Sequences {
     ll: Field<512>,
     of: Field<256>,
@@ -163,6 +180,19 @@ impl Sequences {
         self.ll.known = false;
         self.of.known = false;
         self.ml.known = false;
+    }
+
+    /// Reads the tables of a dictionary (RFC 8878, section 5).
+    pub(super) fn read(&mut self, input: &mut &[u8], work: &mut Work) -> Result<(), ErrorKind> {
+        self.of.read(input, &OF_CODES, work)?;
+        self.ml.read(input, &ML_CODES, work)?;
+        self.ll.read(input, &LL_CODES, work)
+    }
+
+    /// The states of each code of the literal lengths, the match lengths, and the offsets.
+    pub(super) fn counts(&self) -> impl Iterator<Item = u32> {
+        let (ll, ml, of) = (self.ll.table.counts(), self.ml.table.counts(), self.of.table.counts());
+        ll.take(36).chain(ml.take(53)).chain(of.take(32))
     }
 
     /// Writes the section at `at`, and gives the position after it. A section that does not fit ends past `out`.
@@ -192,11 +222,9 @@ impl Sequences {
         }
         let modes = at;
         let total = u32::try_from(count).unwrap_or(u32::MAX);
-        // The work of a table pays late: 32 codes save few bytes.
-        let few = if effort == Effort::Quick { 32 } else { 8 };
-        let (ll, end) = self.ll.select(&lls, total, few, &LL, out, at + 1);
-        let (of, end) = self.of.select(&ofs, total, few, &OF, out, end);
-        let (ml, end) = self.ml.select(&mls, total, few, &ML, out, end);
+        let (ll, end) = self.ll.select(&lls, total, effort, &LL, out, at + 1);
+        let (of, end) = self.of.select(&ofs, total, effort, &OF, out, end);
+        let (ml, end) = self.ml.select(&mls, total, effort, &ML, out, end);
         if let Some(out) = out.get_mut(modes) {
             *out = ll << 6 | of << 4 | ml << 2;
         }

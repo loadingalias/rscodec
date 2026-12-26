@@ -96,6 +96,18 @@ impl Codes {
         Cell(self.cells[code].to_le_bytes())
     }
 
+    /// Read the normalized counts of the codes, for a table of at most `cells` states.
+    #[inline(always)]
+    pub(super) fn counts<'c>(
+        &self,
+        input: &mut &[u8],
+        cells: usize,
+        counts: &'c mut [i16; SYMBOLS],
+        work: &mut Work,
+    ) -> Result<(u8, &'c [i16])> {
+        read_counts(input, self.count - 1, cells, counts, work)
+    }
+
     /// The bits after each code in the stream.
     pub(super) const fn extras<const N: usize>(&self) -> [u8; N] {
         let mut extras = [0; N];
@@ -260,7 +272,7 @@ impl<'a> Reverse<'a> {
 }
 
 // Match lengths have the largest sequence alphabet. Huffman weights use at most twelve symbols.
-const SYMBOLS: usize = 53;
+pub(super) const SYMBOLS: usize = 53;
 
 #[expect(
     clippy::cast_possible_truncation,
@@ -300,7 +312,7 @@ impl<const N: usize> Fse<N> {
     #[cfg_attr(target_arch = "x86_64", inline(always))]
     fn build(&mut self, input: &mut &[u8], codes: &Codes, work: &mut Work) -> Result<()> {
         let mut counts = [0; SYMBOLS];
-        let (log, counts) = read_counts(input, codes.count - 1, N, &mut counts, work)?;
+        let (log, counts) = codes.counts(input, N, &mut counts, work)?;
         self.standard = false;
         self.fill(log, &state_symbols::<N>(log, counts), counts, codes);
         Ok(())
@@ -308,7 +320,7 @@ impl<const N: usize> Fse<N> {
 
     /// Read normalized counts and build no table: stage 1 of a frame passes each description this way.
     pub(super) fn skip(input: &mut &[u8], codes: &Codes, work: &mut Work) -> Result<()> {
-        read_counts(input, codes.count - 1, N, &mut [0; SYMBOLS], work).map(|_| ())
+        codes.counts(input, N, &mut [0; SYMBOLS], work).map(|_| ())
     }
 
     /// The cell of a state. Each state is below the table size, so the mask keeps it and removes the bounds check.
@@ -943,6 +955,11 @@ impl Huffman {
 
     pub(super) fn reset(&mut self) {
         self.log = 0;
+    }
+
+    /// The codeword length of each symbol, after a load of the two-symbol table.
+    pub(super) const fn lengths(&self) -> &[u8; 256] {
+        &self.lengths
     }
 
     /// Read a tree description and build the one-symbol table, or the two-symbol table when `double`.

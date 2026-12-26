@@ -7,7 +7,7 @@ rscodec = { version = "0.3.0", features = ["zstd"] }
 
 The `zstd` feature decodes and encodes Zstandard frames in caller-owned buffers, and allocates nothing.
 The decoder takes standard and skippable frames, raw and trained dictionaries, and [several threads](#decode-one-frame-on-several-threads).
-The encoder supports levels 1 to 22 and the negative levels, without a dictionary. Release 0.3.0 has only level 1. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
+The encoder supports levels 1 to 22, the negative levels, and [dictionaries](#encode-with-a-dictionary). Release 0.3.0 has only level 1. [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
 
 ## Decode One Frame
 
@@ -194,3 +194,44 @@ After each call, advance the input by `read` bytes and send the first `written` 
 | `Done` | The frame is complete. |
 
 Input and output splits do not change the bytes of a frame. The settings, the declared size, the flush positions, and a new encoder version can.
+
+## Encode With a Dictionary
+
+A small message repeats little in itself. A dictionary holds what the messages of one kind have in common.
+Prepare it one time, and lend it to each encoder:
+
+```rust
+use rscodec::zstd::{Dictionary, EncodeError, Encoder, EncoderDictionary, Level, Settings};
+
+fn frames(trained: &[u8], messages: &[&[u8]]) -> Result<Vec<Vec<u8>>, EncodeError> {
+    let settings = Settings::new(Level::new(3).unwrap());
+    let words = vec![0; settings.dictionary_words(trained.len())];
+    let dictionary = EncoderDictionary::new(settings, Dictionary::Formatted(trained), words)?;
+    let mut encoder = Encoder::with_dictionary(&dictionary, vec![0; dictionary.encoder_words()])?;
+    let encode = |message: &&[u8]| {
+        let mut output = vec![0; settings.bound(message.len())];
+        let len = encoder.frame(message, &mut output)?;
+        output.truncate(len);
+        Ok(output)
+    };
+    messages.iter().map(encode).collect()
+}
+```
+
+`Dictionary::Formatted` takes a dictionary that `zstd --train` writes. `Dictionary::Raw` takes 8 bytes or more that resemble the messages.
+A decoder needs the same dictionary. Each frame names the ID of a trained one. For a raw one, the enclosing protocol selects it.
+A dictionary with a bad header, table, or repeat offset gives `EncodeError::Dictionary` before any output.
+
+The prepared dictionary has its own copy of the bytes. Threads can share it, and each thread has its own encoder.
+`with_dictionary` takes a reference to it. For an encoder that lives longer than the function, give an `Arc`.
+An encoder with a dictionary always keeps the window. For messages of at most 128 KiB, set `window_bits` to 17. For a dictionary of 110 KiB:
+
+| Level | `dictionary_words` | `encoder_words` | With 17 `window_bits` |
+| --- | --- | --- | --- |
+| 1 | 0.2 MiB | 1.2 MiB | 0.8 MiB |
+| 3 | 0.6 MiB | 3.4 MiB | 1.2 MiB |
+| 9 | 2.1 MiB | 12.6 MiB | 2.7 MiB |
+| 19 | 1.8 MiB | 80.8 MiB | 2.4 MiB |
+
+At level 3, with a trained dictionary of 110 KiB, pieces of 256 B from a source archive took 24% less output. Pieces of 2 KiB took 12% less, and pieces of 64 KiB 4% less.
+A frame reaches the dictionary until its content is longer than its window or than 8 MiB.
