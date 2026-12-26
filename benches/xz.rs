@@ -1,4 +1,4 @@
-//! Measure the XZ decoder against lzma-turbo, with 7-Zip's assembly loop, and lzma-rust2.
+//! Measure the XZ decoder against lzma-turbo, with 7-Zip's assembly loop, and lzma-rust2. liblzma is a reference row.
 
 #[cfg(not(target_family = "wasm"))]
 #[path = "xz/mod.rs"]

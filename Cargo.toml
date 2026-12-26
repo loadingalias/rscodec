@@ -89,6 +89,9 @@ burli = "=0.3.8"
 mbrotli = "=0.5.23"
 # The XZ rivals of `benches/xz.rs`. With `asm`, lzma-turbo runs 7-Zip's assembly decode loop.
 # `enc` gives the tests an independent encoder. `native-crypto` replaces AWS-LC with a Rust SHA-256.
+# liblzma is a reference row. Its C code stays in the benches.
+# `static` builds version 5.8.5 from the crate. Without it, the build links the liblzma of the host.
+liblzma-sys = { version = "=0.4.11", default-features = false, features = ["static"] }
 lzma-rust2 = { version = "=0.26.0", default-features = false, features = ["std", "optimization", "xz"] }
 lzma-turbo = { version = "=0.12.2", default-features = false, features = ["std", "asm", "enc", "native-crypto", "xz"] }
 # The Zstd rivals of `benches/zstd.rs`.

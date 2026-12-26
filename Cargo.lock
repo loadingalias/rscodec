@@ -1035,6 +1035,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "liblzma-sys"
+version = "0.4.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ea5e526acedfc1ec9b7172b6705bc9d6434e1f1b51e9708e6cd6f3370f344342"
+dependencies = [
+ "cc",
+ "libc",
+ "pkg-config",
+]
+
+[[package]]
 name = "lzma-rust2"
 version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1416,6 +1427,7 @@ dependencies = [
  "flexon",
  "jiter",
  "libdeflater",
+ "liblzma-sys",
  "lzma-rust2",
  "lzma-turbo",
  "mbrotli",

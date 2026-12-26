@@ -8,7 +8,7 @@ mod common;
 #[path = "../common/corpus.rs"]
 mod corpus;
 
-use core::{error::Error, iter};
+use core::{error::Error, iter, ptr};
 use std::{ffi::OsString, io::Read, sync::LazyLock, time::Instant};
 
 use common::Group;
@@ -40,8 +40,8 @@ const FILTERS: [(&str, &str, u64, &[u8]); 9] = [
 /// The input and the output of each session call.
 const PIECE_BYTES: usize = 4096;
 
-const USAGE: &str =
-    "use --once <rscodec|session|turbo|rust2> <file> <cut> <rounds>, or give a Criterion filter for qualification";
+const USAGE: &str = "use --once <rscodec|session|turbo|rust2|liblzma> <file> <cut> <rounds>, or give a Criterion \
+                     filter for qualification";
 
 // Criterion filters rows after setup. `benches/qualify.py` selects the inputs of a batch before the streams are built.
 static BATCH: LazyLock<Option<String>> = LazyLock::new(|| std::env::var("RSCODEC_BATCH").ok());
@@ -209,6 +209,36 @@ impl Decode for Rust2 {
     }
 }
 
+/// liblzma's one call, a reference row.
+struct Liblzma;
+
+impl Decode for Liblzma {
+    fn new(_: usize) -> Self {
+        Self
+    }
+
+    #[expect(unsafe_code, reason = "liblzma has a C interface")]
+    fn decode(&mut self, stream: &[u8], out: &mut [u8]) -> usize {
+        let (mut memory_limit, mut read, mut written) = (u64::MAX, 0, 0);
+        // SAFETY: each slice is valid for its length, and a null allocator selects `malloc`.
+        let result = unsafe {
+            liblzma_sys::lzma_stream_buffer_decode(
+                &raw mut memory_limit,
+                0,
+                ptr::null(),
+                stream.as_ptr(),
+                &raw mut read,
+                stream.len(),
+                out.as_mut_ptr(),
+                &raw mut written,
+                out.len(),
+            )
+        };
+        assert_eq!(result, liblzma_sys::LZMA_OK, "liblzma decodes the stream");
+        written
+    }
+}
+
 /// Decodes each stream of a cell in turn and returns the output bytes.
 fn rotate<D: Decode>(decoder: &mut D, cell: &Cell, outputs: &mut [Aligned]) -> usize {
     cell.streams
@@ -267,6 +297,7 @@ fn rows(criterion: &mut Criterion, name: &str, cells: &'static [Cell]) {
         // A batch times the rival of the gate. lzma-turbo was the fastest rival in each of the 936 cells.
         if BATCH.is_none() {
             row::<Rust2>(&mut group, "lzma-rust2", cell);
+            row::<Liblzma>(&mut group, "liblzma", cell);
         }
     }
 }
@@ -313,6 +344,7 @@ fn once(args: &[OsString]) -> Result<(), Box<dyn Error>> {
         "session" => measure::<Session>(cell, rounds, codec),
         "turbo" => measure::<Turbo>(cell, rounds, codec),
         "rust2" => measure::<Rust2>(cell, rounds, codec),
+        "liblzma" => measure::<Liblzma>(cell, rounds, codec),
         _ => return Err(USAGE.into()),
     };
     let bytes = cell.chunks.len() * cut * rounds;

@@ -145,4 +145,4 @@ python3 -I benches/qualify.py deflate measure decode --near scores.csv --build n
 | `protobuf` | `protobuf-session` | The `data` of a `ReadResponse` of 2 MiB in pieces of 16 KiB. | None reads a field in parts. |
 
 In the compression groups, `-rotation` takes the chunks of one file in turn, and `-session` moves 4 KiB in each call.
-`zstd-decode` always rotates, and `zstd-decode-repeated` repeats one frame. Google Brotli, and libzstd in the decode groups, are reference rows from C libraries.
+`zstd-decode` always rotates, and `zstd-decode-repeated` repeats one frame. Google Brotli, liblzma, and libzstd in the decode groups are reference rows from C libraries.
