@@ -388,22 +388,20 @@ pub(super) fn symbols(
     let (length, previous): (usize, usize);
     // SAFETY: each symbol starts with at least `LOOKAHEAD` input bytes, and a symbol reads at most that many, so each
     // input read lies in `range.data`. Each symbol starts with room for a byte before `s.end`, and it writes one byte or a
-    // copy that fits the room, so each write lies in `bytes`. A probability index lies in its array of the
-    // model: the state is below `STATES`, the position is below 16, and each tree index is below the size of its tree.
-    // A literal context is below `(lp + 1) << lc`, the count of `literals`. The index of `REVERSED` is a reverse tree
-    // index of at most five bits, below 64. A copy, and a fill at distance one that reads the byte before `op`, read
-    // from `at - rep0 - 1` only when `rep0 < at`. The byte before a matched literal lies in the ring, because each
-    // repeated distance is below `size`: the asserts check them at entry, and the kernel keeps a new distance only when
-    // it is below `at`.
+    // copy that fits the room. A copy that moves 16 bytes at a time has room for 16 bytes after it. So each write lies in
+    // `bytes`. A probability index lies in its array of the model: the state is below `STATES`, the position is below 16,
+    // and each tree index is below the size of its tree. A literal context is below `(lp + 1) << lc`, the count of
+    // `literals`. The index of `REVERSED` is a reverse tree index of at most five bits, below 64. A copy, and a fill at
+    // distance one that reads the byte before `op`, read from `at - rep0 - 1` only when `rep0 < at`. The byte before a
+    // matched literal lies in the ring, because each repeated distance is below `size`: the asserts check them at entry,
+    // and the kernel keeps a new distance only when it is below `at`.
     unsafe {
         asm!(
             "   .p2align 6",
-            // `{c1}` gets the position state, and `{c0}` its index with the state. A copy computes both before its loop,
-            // whose exit a branch can mispredict, and continues at 8.
+            // `{c1}` gets the position state, and `{c0}` its index with the state.
             "2:",
             position!(),
             // A symbol needs its input and room for a byte.
-            "8:",
             "   cmp {ip}, qword ptr [{ctx} + {ip_end}]",
             "   ja 90f",
             "   cmp {op}, qword ptr [{ctx} + {op_end}]",
@@ -739,33 +737,46 @@ pub(super) fn symbols(
             "   sub rcx, qword ptr [{ctx} + {window}]",
             "   cmp {p}, rcx",
             "   jae 91f",
+            // A copy whose source ends before `{op}` moves 16 bytes at a time. One move holds most copies of text, and
+            // the exit of a byte loop is a wrong prediction for each new length. The last move can pass the end of the
+            // copy, where the ring still holds the dictionary, so the kernel puts those bytes back.
+            "   cmp {p}, {len}",
+            "   jb 71f",
+            "   lea {base}, [{op} + {len}]",
+            "   lea rcx, [{base} + 16]",
+            "   cmp rcx, qword ptr [{ctx} + {op_end}]",
+            "   ja 71f",
+            "   not {p}",
+            "   mov {c0}, qword ptr [{base}]",
+            "   mov {c1}, qword ptr [{base} + 8]",
+            "70:",
+            "   mov {bnd}, qword ptr [{op} + {p}]",
+            "   mov {sym}, qword ptr [{op} + {p} + 8]",
+            "   mov qword ptr [{op}], {bnd}",
+            "   mov qword ptr [{op} + 8], {sym}",
+            "   add {op}, 16",
+            "   cmp {op}, {base}",
+            "   jb 70b",
+            "   mov qword ptr [{base}], {c0}",
+            "   mov qword ptr [{base} + 8], {c1}",
+            "   mov {op}, {base}",
+            "   movzx {sym:e}, byte ptr [{op} - 1]",
+            "   jmp 2b",
+            // A copy that reads its own output, or that ends near the end of the room: one byte at a time.
+            "71:",
             "   mov rcx, qword ptr [{ctx} + {op_end}]",
             "   sub rcx, {op}",
             "   cmp {len}, rcx",
             "   ja 91f",
-            // One byte at a time: a byte load of a recent byte store forwards, and a wider load of narrower stores
-            // waits for them. One index counts up to zero for both the source and the destination, and the loop takes
-            // one branch for two bytes.
-            "   test {p}, {p}",
+            "   neg {p}",
             "   jz 72f",
-            "   mov rcx, {op}",
-            "   sub rcx, {p}",
-            "   lea rcx, [rcx + {len} - 1]",
-            "   add {op}, {len}",
-            "   neg {len}",
-            position!(),
-            "70:",
-            "   movzx {bnd:e}, byte ptr [rcx + {len}]",
-            "   mov byte ptr [{op} + {len}], {bnd:l}",
-            "   inc {len}",
-            "   jz 71f",
-            "   movzx {bnd:e}, byte ptr [rcx + {len}]",
-            "   mov byte ptr [{op} + {len}], {bnd:l}",
-            "   inc {len}",
-            "   jnz 70b",
-            "71:",
-            "   mov {sym:e}, {bnd:e}",
-            "   jmp 8b",
+            "75:",
+            "   movzx {sym:e}, byte ptr [{op} + {p} - 1]",
+            "   mov byte ptr [{op}], {sym:l}",
+            "   inc {op}",
+            "   dec {len}",
+            "   jnz 75b",
+            "   jmp 2b",
             // At distance one, the previous byte repeats: eight copies at a time, and a last store that ends at the
             // end of the match.
             "72:",

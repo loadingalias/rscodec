@@ -340,22 +340,21 @@ pub(super) fn symbols(
     let length: usize;
     // SAFETY: each symbol starts with at least `LOOKAHEAD` input bytes, and a symbol reads at most that many, so each
     // input read lies in `range.data`. Each symbol starts with room for a byte before `s.end`, and it writes one byte or a
-    // copy that fits the room, so each write lies in `bytes`. A probability index lies in its array of the
-    // model: the state is below `STATES`, the position is below 16, and each tree index is below the size of its tree.
-    // A literal context is below `(lp + 1) << lc`, the count of `literals`. A copy reads from `at - rep0 - 1` only
-    // when `rep0 < at`. The byte at the last distance, which each symbol reads, lies in the ring, because each repeated
-    // distance is below `size`: the asserts check them at entry, and the kernel keeps a new distance only when it is
-    // below `at`.
+    // copy that fits the room. A copy that moves 16 bytes at a time has room for 16 bytes after it. So each write lies in
+    // `bytes`. A probability index lies in its array of the model: the state is below `STATES`, the position is below 16,
+    // and each tree index is below the size of its tree. A literal context is below `(lp + 1) << lc`, the count of
+    // `literals`. A copy reads from `at - rep0 - 1` only when `rep0 < at`. The byte at the last distance, which each symbol
+    // reads, lies in the ring, because each repeated distance is below `size`: the asserts check them at entry, and the
+    // kernel keeps a new distance only when it is below `at`.
     unsafe {
         asm!(
             #[cfg(not(windows))]
             "   .p2align 6",
             // `{t0}` gets the offset of the position, `{pos}` the position state, and `{c0}` the address of the bit of a
-            // match. A copy computes them before its loop, whose exit a branch can mispredict, and continues at 8.
+            // match.
             "2:",
             position!(),
             // A symbol needs its input and room for a byte.
-            "8:",
             "   cmp {ip}, {ip_end}",
             "   ccmp {op}, {op_end}, #2, ls",
             "   b.hs 90f",
@@ -624,29 +623,40 @@ pub(super) fn symbols(
             "   sub {t0}, {op}, {t1}",
             "   cmp {rep0}, {t0}",
             "   b.hs 91f",
+            // A copy whose source ends before `{op}` moves 16 bytes at a time. One move holds most copies of text, and
+            // the exit of a byte loop is a wrong prediction for each new length. The last move can pass the end of the
+            // copy, where the ring still holds the dictionary, so the kernel puts those bytes back.
+            "   cmp {rep0}, {len}",
+            "   b.lo 71f",
+            "   add {t2}, {op}, {len}",
+            "   sub {t0}, {op_end}, {t2}",
+            "   cmp {t0}, #16",
+            "   b.lt 71f",
+            "   mvn {t1}, {rep0}",
+            "   add {t1}, {op}, {t1}",
+            "   ldp {c0}, {c1}, [{t2}]",
+            "70:",
+            "   ldp {base}, {sym}, [{t1}], #16",
+            "   stp {base}, {sym}, [{op}], #16",
+            "   cmp {op}, {t2}",
+            "   b.lo 70b",
+            "   stp {c0}, {c1}, [{t2}]",
+            "   mov {op}, {t2}",
+            "   ldurb {previous:w}, [{op}, #-1]",
+            "   b 2b",
+            // A copy that reads its own output, or that ends near the end of the room: one byte at a time.
+            "71:",
             "   sub {t0}, {op_end}, {op}",
             "   cmp {len}, {t0}",
             "   b.hi 91f",
-            // One byte at a time: a byte load of a recent byte store forwards, and a wider load of narrower stores
-            // waits for them. The previous byte stays in its register. One index counts up to zero for the source and
-            // the destination, and the loop takes one branch for two bytes.
             "   cbz {rep0}, 72f",
-            "   sub {t1}, {op}, {rep0}",
-            "   sub {t1}, {t1}, #1",
-            "   add {t1}, {t1}, {len}",
-            "   add {op}, {op}, {len}",
-            "   neg {len}, {len}",
-            position!(),
-            "70:",
-            "   ldrb {previous:w}, [{t1}, {len}]",
-            "   strb {previous:w}, [{op}, {len}]",
-            "   adds {len}, {len}, #1",
-            "   b.eq 8b",
-            "   ldrb {previous:w}, [{t1}, {len}]",
-            "   strb {previous:w}, [{op}, {len}]",
-            "   adds {len}, {len}, #1",
-            "   b.ne 70b",
-            "   b 8b",
+            "   mvn {t1}, {rep0}",
+            "75:",
+            "   ldrb {previous:w}, [{op}, {t1}]",
+            "   strb {previous:w}, [{op}], #1",
+            "   subs {len}, {len}, #1",
+            "   b.ne 75b",
+            "   b 2b",
             // At distance one, the previous byte repeats: eight copies at a time, and a last store that ends at the
             // end of the match.
             "72:",
