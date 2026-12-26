@@ -14,8 +14,10 @@ impl<'a> Str<'a> {
         Self { raw, len }
     }
 
+    /// The text between the quotes, as written: an escape keeps its form.
     #[inline(always)]
-    pub(super) const fn raw(&self) -> &'a str {
+    #[must_use]
+    pub const fn raw(&self) -> &'a str {
         self.raw
     }
 

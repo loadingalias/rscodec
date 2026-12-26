@@ -125,7 +125,10 @@ A nested feature named `cksum` cannot replace the package checksum.
 cargo run --locked --example sparse_index --features json
 ```
 
-`Str::borrowed()` borrows strings that contain no escapes.
+`json::Tokens` gives the same tokens, one for each call, with the byte offset of each token.
+It owns its slots, so a struct can hold it, and your code keeps its control flow. `visit` does less work for each token.
+
+`Str::borrowed()` borrows strings that contain no escapes. `Str::raw()` gives the text between the quotes, as written.
 `Str::decode(&mut buf)` also handles escapes. Use `Str::len()` for the decoded byte count.
 
 ## Read Numbers

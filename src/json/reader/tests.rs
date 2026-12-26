@@ -9,7 +9,8 @@ use std::{
 };
 
 use super::super::{
-    Backend, Error, ErrorKind, Kind, Limit, Limits, Profile, Reader, Slot, Token, read_with, tests::kernels, visit_with,
+    Backend, Error, ErrorKind, Kind, Limit, Limits, Profile, Reader, Slot, Token, Tokens, read_with, tests::kernels,
+    visit_with,
 };
 
 const WIDE: Limits = Limits {
@@ -92,16 +93,50 @@ fn read_each<T: PartialEq + core::fmt::Debug>(
     })
 }
 
+/// The tokens of a visit. [`Tokens`] gives the same ones.
 fn tokens(input: &[u8], limits: &Limits, profile: Profile, slots: usize) -> Result<Vec<Owned>, Error> {
     let mut scratch = vec![Slot::EMPTY; slots];
-    each_kernel(input, profile, |kernel| {
+    let visited = each_kernel(input, profile, |kernel| {
         let mut tokens = Vec::new();
         visit_with(kernel, input, limits, profile, &mut scratch, |token| {
             tokens.push(owned(token));
             Ok(())
         })
         .map(|()| tokens)
-    })
+    });
+    assert_eq!(pulled(input, limits, profile, scratch), visited, "profile {profile:?}");
+    visited
+}
+
+/// The tokens that [`Tokens`] gives. Each one stands at its offset in the input, after the one before it, and the last
+/// result stays.
+fn pulled(input: &[u8], limits: &Limits, profile: Profile, scratch: Vec<Slot>) -> Result<Vec<Owned>, Error> {
+    let mut tokens = Tokens::new(input, limits, profile, scratch)?;
+    let (mut pulled, mut end) = (Vec::new(), 0);
+    let last = loop {
+        let (at, token) = match tokens.next() {
+            Ok(Some(next)) => next,
+            Ok(None) => break Ok(None),
+            Err(error) => break Err(error),
+        };
+        let (mark, text) = match token {
+            Token::ObjectStart => ("{", ""),
+            Token::ObjectEnd => ("}", ""),
+            Token::ArrayStart => ("[", ""),
+            Token::ArrayEnd => ("]", ""),
+            Token::Key(text) | Token::Str(text) => ("\"", text.raw()),
+            Token::Number(number) => ("", number.as_str()),
+            Token::Bool(true) => ("", "true"),
+            Token::Bool(false) => ("", "false"),
+            Token::Null => ("", "null"),
+        };
+        assert!(at >= end, "{token:?} at {at} starts before {end}");
+        end = at + mark.len() + text.len();
+        assert_eq!(input[at..end], *[mark, text].concat().as_bytes(), "at {at}");
+        pulled.push(owned(token));
+    };
+    assert_eq!(tokens.next(), last, "the last result stays");
+    last.map(|_| pulled)
 }
 
 fn check(input: &[u8], limits: &Limits, profile: Profile, slots: usize) -> Result<(), Error> {

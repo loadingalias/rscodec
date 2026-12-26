@@ -1,7 +1,7 @@
 //! Read or write one [JSON](https://www.rfc-editor.org/rfc/rfc8259) document in caller-owned storage.
 //!
-//! [`read`] lends a typed [`Reader`]. [`visit`] emits borrowed [`Token`]s in input order.
-//! Both enforce the selected [`Profile`] and [`Limits`], including on skipped input.
+//! [`read`] lends a typed [`Reader`]. [`visit`] emits borrowed [`Token`]s in input order, and [`Tokens`] gives one for
+//! each call. Each enforces the selected [`Profile`] and [`Limits`], including on skipped input.
 //! Lend one [`Slot`] per open container and per key of each open object.
 //! After a closure succeeds, the reader validates the remaining input.
 //!
@@ -51,7 +51,7 @@ mod x86;
 pub use error::{Error, ErrorKind, Limit};
 pub use escape::string_len;
 pub use number::{Decimal, Number, NumberClass};
-pub use reader::{Elements, Kind, Members, Reader, Token, Value};
+pub use reader::{Elements, Kind, Members, Reader, Token, Tokens, Value};
 pub use scratch::Slot;
 pub use string::Str;
 pub use write::{Array, Object, Place, write};
@@ -154,9 +154,9 @@ fn read_with<'a, T>(
     if input.len() > input_bytes_max {
         return Err(Error::new(ErrorKind::Limit(Limit::InputBytes), input_bytes_max));
     }
-    let mut reader = Reader::new(input, backend, *limits, profile, scratch);
+    let mut reader = Reader(Tokens::start(input, backend, *limits, profile, scratch));
     let value = decode(&mut reader)?;
-    reader.finish()?;
+    reader.0.finish()?;
     Ok(value)
 }
 
@@ -195,7 +195,7 @@ fn visit_with<'a>(
     if reader::numbers_dense(input) {
         return reader::visit_numbers(input, backend, *limits, profile, scratch, each);
     }
-    Reader::new(input, backend, *limits, profile, scratch).visit(each)
+    Tokens::start(input, backend, *limits, profile, scratch).visit(each)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

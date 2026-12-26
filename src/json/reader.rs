@@ -14,7 +14,7 @@ use super::{
 
 pub(super) const LINEAR_KEYS_MAX: u32 = 16;
 
-/// A token of the input, which [`visit`](super::visit) gives. Each borrows the input.
+/// A token of the input, which [`visit`](super::visit) and [`Tokens`] give. Each borrows the input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Token<'a> {
     /// `{`.
@@ -72,14 +72,31 @@ enum Item {
     End,
 }
 
-/// The reader of one document, which [`read`](super::read) lends to its closure.
+/// The tokens of one document, one for each call. It owns its slots, so a struct can hold it between calls.
 ///
-/// [`Reader::value`] gives the next value, to read it with a type. The walk checks each rule of the
-/// profile on each byte that it passes, and each limit. After an error, each call gives that error.
+/// The slots are an array, a vector, or a borrowed slice, and [`Slot`] gives their count. Use the tokens only after the
+/// end of the document, because a late error can invalidate them.
+///
+/// ```
+/// use rscodec::json::{Limits, Profile, Slot, Token, Tokens};
+///
+/// let limits = Limits {
+///     input_bytes_max: 64, depth_max: 2, string_bytes_max: 8,
+///     members_max: 4, elements_max: 4, number_digits_max: 8,
+/// };
+/// let mut tokens = Tokens::new(b"[true, 12]", &limits, Profile::RepeatedKeys, [Slot::EMPTY; 2])?;
+/// assert_eq!(tokens.next()?, Some((0, Token::ArrayStart)));
+/// assert_eq!(tokens.next()?, Some((1, Token::Bool(true))));
+/// let Some((7, Token::Number(number))) = tokens.next()? else { panic!() };
+/// assert_eq!(number.as_str(), "12");
+/// assert_eq!(tokens.next()?, Some((9, Token::ArrayEnd)));
+/// assert_eq!(tokens.next()?, None);
+/// # Ok::<(), rscodec::json::Error>(())
+/// ```
 #[derive(Debug)]
-pub struct Reader<'a, 's> {
+pub struct Tokens<'a, S> {
     cursor: Cursor<'a>,
-    slots: &'s mut [Slot],
+    slots: S,
     top: usize,
     frame: Frame,
     depth: u16,
@@ -89,6 +106,24 @@ pub struct Reader<'a, 's> {
     /// The class of the classifier: only a secret reader reads a secret string.
     #[cfg(feature = "base64")]
     timing: Timing,
+}
+
+/// The tokens of a document over the slots that the caller lends.
+type Lent<'a, 's> = Tokens<'a, &'s mut [Slot]>;
+
+/// The reader of one document, which [`read`](super::read) lends to its closure.
+///
+/// [`Reader::value`] gives the next value, to read it with a type. The walk checks each rule of the
+/// profile on each byte that it passes, and each limit. After an error, each call gives that error.
+#[derive(Debug)]
+pub struct Reader<'a, 's>(pub(super) Lent<'a, 's>);
+
+impl<'a, 's> Reader<'a, 's> {
+    /// The next value, to read once with a type.
+    #[inline(always)]
+    pub fn value(&mut self) -> Value<'_, 'a, 's> {
+        Value(&mut self.0)
+    }
 }
 
 #[inline(always)]
@@ -135,21 +170,44 @@ macro_rules! peek {
     };
 }
 
-impl<'a, 's> Reader<'a, 's> {
+impl<'a, S: AsMut<[Slot]>> Tokens<'a, S> {
+    /// Starts a document.
+    ///
+    /// # Errors
+    ///
+    /// [`Limit::InputBytes`] for an oversized input.
+    #[inline]
+    pub fn new(input: &'a [u8], limits: &Limits, profile: Profile, slots: S) -> Result<Self, Error> {
+        let input_bytes_max = limits.input_bytes_max as usize;
+        if input.len() > input_bytes_max {
+            return Err(Error::new(ErrorKind::Limit(Limit::InputBytes), input_bytes_max));
+        }
+        Ok(Self::start(input, Backend::chosen(), *limits, profile, slots))
+    }
+
+    /// The offset of the next token, and the token. `None` after the end of the document.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of the input. Each later call gives the same error.
+    #[inline]
+    #[expect(
+        clippy::should_implement_trait,
+        reason = "a refusal ends the walk, which an `Iterator` of results cannot express"
+    )]
+    pub fn next(&mut self) -> Result<Option<(usize, Token<'a>)>, Error> {
+        self.token()
+    }
+
+    /// Starts a document whose length the caller checked. Each open container and each key takes a byte of the input,
+    /// so the index of a slot fits a `u32`.
     #[inline(always)]
-    pub(super) fn new(
-        input: &'a [u8],
-        backend: Backend,
-        limits: Limits,
-        profile: Profile,
-        scratch: &'s mut [Slot],
-    ) -> Self {
-        let len = scratch.len().min(u32::MAX as usize);
+    pub(super) fn start(input: &'a [u8], backend: Backend, limits: Limits, profile: Profile, slots: S) -> Self {
         Self {
             cursor: Cursor::new(input, backend),
             #[cfg(feature = "base64")]
             timing: backend.1,
-            slots: &mut scratch[..len],
+            slots,
             top: 0,
             frame: Frame::ROOT,
             depth: 0,
@@ -160,20 +218,14 @@ impl<'a, 's> Reader<'a, 's> {
     }
 
     #[inline(always)]
-    fn token(&mut self) -> Result<Option<Token<'a>>, Error> {
-        let token = match self.item()? {
-            Item::Value(at, kind) => self.take(at, kind),
-            Item::Key(at) => self.key(at).map(Token::Key),
-            Item::Close(_) => self.close(),
+    fn token(&mut self) -> Result<Option<(usize, Token<'a>)>, Error> {
+        let (at, token) = match self.item()? {
+            Item::Value(at, kind) => (at, self.take(at, kind)),
+            Item::Key(at) => (at, self.key(at).map(Token::Key)),
+            Item::Close(at) => (at, self.close()),
             Item::End => return Ok(None),
         };
-        self.check(token).map(Some)
-    }
-
-    /// The next value, to read once with a type.
-    #[inline(always)]
-    pub fn value(&mut self) -> Value<'_, 'a, 's> {
-        Value(self)
+        self.check(token).map(|token| Some((at, token)))
     }
 
     #[inline(always)]
@@ -293,7 +345,7 @@ impl<'a, 's> Reader<'a, 's> {
         if let State::Failed(first) = self.state {
             return first;
         }
-        let error = earlier_duplicate(self.slots, self.frame, self.top, self.cursor.input(), error);
+        let error = earlier_duplicate(self.slots.as_mut(), self.frame, self.top, self.cursor.input(), error);
         self.state = State::Failed(error);
         error
     }
@@ -495,7 +547,7 @@ impl<'a, 's> Reader<'a, 's> {
         if self.depth >= self.limits.depth_max {
             return Err(Error::new(ErrorKind::Limit(Limit::Depth), at));
         }
-        let Some(slot) = self.slots.get_mut(self.top) else {
+        let Some(slot) = self.slots.as_mut().get_mut(self.top) else {
             return Err(Error::new(ErrorKind::Scratch, at));
         };
         *slot = self.frame.save();
@@ -516,14 +568,15 @@ impl<'a, 's> Reader<'a, 's> {
     fn close(&mut self) -> Result<Token<'a>, Error> {
         // Pop before the destructive duplicate check. On error, only ancestors still need a check.
         let frame = self.frame;
+        let slots = self.slots.as_mut();
         let base = frame.base as usize;
         let top = self.top;
         self.top = base - 1;
-        self.frame = Frame::load(self.slots[self.top]);
+        self.frame = Frame::load(slots[self.top]);
         self.depth -= 1;
         let token = if frame.container == Container::Object {
             if frame.count > LINEAR_KEYS_MAX
-                && let Some(duplicate) = scratch::first_duplicate(&mut self.slots[base..top], self.cursor.input())
+                && let Some(duplicate) = scratch::first_duplicate(&mut slots[base..top], self.cursor.input())
             {
                 return Err(Error::new(ErrorKind::Duplicate, duplicate));
             }
@@ -542,7 +595,7 @@ impl<'a, 's> Reader<'a, 's> {
             return Err(Error::new(ErrorKind::Limit(Limit::Members), at));
         }
         let unique = self.profile != Profile::RepeatedKeys;
-        if unique && self.top >= self.slots.len() {
+        if unique && self.top >= self.slots.as_mut().len() {
             return Err(Error::new(ErrorKind::Scratch, at));
         }
         let key = self.string(at)?;
@@ -550,13 +603,13 @@ impl<'a, 's> Reader<'a, 's> {
         let input = self.cursor.input();
         if unique {
             let new = Key::new(index(at), key);
-            self.slots[self.top] = new.save();
+            self.slots.as_mut()[self.top] = new.save();
             if self.frame.count <= LINEAR_KEYS_MAX {
                 let bit = new.bit();
                 let keys = self.frame.keys;
                 self.frame.keys |= bit;
                 let base = self.frame.base as usize;
-                if keys & bit != 0 && new.in_keys(&self.slots[base..self.top], input) {
+                if keys & bit != 0 && new.in_keys(&self.slots.as_mut()[base..self.top], input) {
                     return Err(Error::new(ErrorKind::Duplicate, at));
                 }
             }
@@ -694,7 +747,7 @@ pub(super) fn visit_numbers<'a>(
     scratch: &mut [Slot],
     emit: impl FnMut(Token<'a>) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    Reader::new(input, backend, limits, profile, scratch).run::<true>(emit)
+    Tokens::start(input, backend, limits, profile, scratch).run::<true>(emit)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -892,7 +945,7 @@ macro_rules! scalar {
 /// open a container, to walk it one item at a time. The walk skips what the loop does not read,
 /// with each check of the profile.
 #[derive(Debug)]
-pub struct Value<'r, 'a, 's>(&'r mut Reader<'a, 's>);
+pub struct Value<'r, 'a, 's>(&'r mut Lent<'a, 's>);
 
 impl<'r, 'a, 's> Value<'r, 'a, 's> {
     /// The type of the value. It takes nothing.
@@ -1048,7 +1101,7 @@ impl<'r, 'a, 's> Value<'r, 'a, 's> {
     }
 
     #[inline(always)]
-    fn open(self, kind: Kind) -> Result<&'r mut Reader<'a, 's>, Error> {
+    fn open(self, kind: Kind) -> Result<&'r mut Lent<'a, 's>, Error> {
         let reader = self.0;
         let at = reader.expect(kind)?;
         let token = reader.take(at, kind);
@@ -1059,19 +1112,19 @@ impl<'r, 'a, 's> Value<'r, 'a, 's> {
 
 #[derive(Debug)]
 struct Walk<'r, 'a, 's> {
-    reader: &'r mut Reader<'a, 's>,
+    reader: &'r mut Lent<'a, 's>,
     depth: u16,
 }
 
 impl<'a, 's> Walk<'_, 'a, 's> {
     #[inline(always)]
-    fn new<'r>(reader: &'r mut Reader<'a, 's>) -> Walk<'r, 'a, 's> {
+    fn new<'r>(reader: &'r mut Lent<'a, 's>) -> Walk<'r, 'a, 's> {
         let depth = reader.depth;
         Walk { reader, depth }
     }
 
     #[inline(always)]
-    fn next(&mut self) -> Result<Option<(&mut Reader<'a, 's>, Option<Token<'a>>)>, Error> {
+    fn next(&mut self) -> Result<Option<(&mut Lent<'a, 's>, Option<Token<'a>>)>, Error> {
         let reader = &mut *self.reader;
         loop {
             if reader.depth < self.depth {
@@ -1083,7 +1136,7 @@ impl<'a, 's> Walk<'_, 'a, 's> {
             }
             let token = reader.token()?;
             if item {
-                return Ok(Some((reader, token)));
+                return Ok(Some((reader, token.map(|(_, token)| token))));
             }
         }
     }
