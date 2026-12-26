@@ -39,6 +39,7 @@ These hosts last passed the tests at these commits:
 | Host | Commit | Codecs |
 | --- | --- | --- |
 | Linux on Xeon 6975P-C and Graviton4 | `1e70cf1` | All |
+| Linux on Xeon 6975P-C and Graviton4 | `dfe04c4` | XZ, with each filter |
 | Windows x64 | `bbeea35` | All |
 | Windows ARM64 on Neoverse V3 | `bbeea35` | All |
 

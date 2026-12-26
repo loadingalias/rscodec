@@ -20,6 +20,7 @@ A negative gap means that rscodec took less time. No cell is more than 5% behind
 | [Brotli decode of one repeated stream](results/brotli-decode-7b4f47b.csv) | `7b4f47b` | 1,136 / 21 / 23 | −19% | +4.11%: 512 B `dickens`, quality 0, shipped Xeon |
 | [Brotli encode](results/brotli-encode-1333c86.csv) | `1333c86` | 1,382 / 6 / 4 | −90% | +2.64%: 1 MiB `xml`, quality 5, native Xeon |
 | [XZ decode](results/xz-decode-7c70c7c.csv) ([near cells](results/xz-decode-7c70c7c-near.csv)) | `7c70c7c` | 927 / 9 / 0 | −8% | +0.69%: 64 KiB `reymont`, native Xeon |
+| [XZ decode with a filter](results/xz-filters-dfe04c4.csv) | `dfe04c4` | 576 / 0 / 0 | −5% | −1.02%: 64 KiB `ooffice` with the SPARC filter, shipped Xeon |
 | [Zstandard decode](results/zstd-decode-8f2aa0c-linux.csv) | `8f2aa0c` | 1,785 / 63 / 8 | −7% | +4.01%: 64 KiB `citm_catalog`, level 1, shipped Graviton4 |
 | [Zstandard decode on macOS](results/zstd-decode-8f2aa0c-macos.csv) | `8f2aa0c` | 154 / 774 / 0 | −9% | +4.97%: 512 B `dickens`, level 1, native build |
 | [Zstandard decode on 2 and 4 threads](results/zstd-threads-f877418.csv) | `f877418` | 659 / 4 / 9 | −18% | +4.45%: 1 MiB `reymont`, level 9, 2 threads, shipped Graviton4 |
@@ -30,7 +31,8 @@ A negative gap means that rscodec took less time. No cell is more than 5% behind
 | [Protocol Buffers read](results/protobuf-c927357.csv) | `c927357` | 68 / 0 / 0 | −39% | −4.33%: `analytics-event`, shipped Xeon |
 | [Protocol Buffers write](results/protobuf-c927357.csv) | `c927357` | 59 / 5 / 4 | −34% | +4.04%: `media-frame`, shipped Xeon |
 
-The Zstandard encoder has no row yet. In its development run, 37 of 290 cells on Xeon and 15 on Graviton4 were more than 5% behind libzstd, by up to 34%.
+The Zstandard encoder has no row yet. In its development runs, 152 of 812 cells on Xeon and 64 on Graviton4 were more than 5% behind libzstd.
+The largest gap was 34% at levels up to 3, and 102% at level 12.
 The source is the rscodec commit that ran. macOS ran on virtual Apple M1 runners, where the times of rscodec and its rivals overlapped in most cells.
 Commit `030407b` holds the [raw medians and heap counts](https://github.com/loadingalias/rscodec/tree/030407b/benches/results) and the [earlier comparisons and experiments](https://github.com/loadingalias/rscodec/blob/030407b/benches/README.md).
 

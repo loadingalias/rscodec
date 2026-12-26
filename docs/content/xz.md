@@ -5,7 +5,7 @@
 rscodec = { version = "0.3.0", features = ["xz"] }
 ```
 
-The experimental `xz` feature decodes one XZ stream of LZMA2 blocks, with each [filter](#read-filtered-blocks) of the format.
+The experimental `xz` feature decodes one XZ stream of LZMA2 blocks, with each [filter](#read-filtered-blocks) of the format. Release 0.3.0 refuses each filter.
 The default profile requires CRC-32, CRC-64/XZ, or SHA-256. The decoder verifies each block check, the index, and the footer.
 The caller supplies the dictionary and output buffers. The decoder allocates no memory. [XZ format](https://tukaani.org/xz/xz-file-format.txt)
 [Platform support](support.md) · [Speed](../../benches/README.md#results)

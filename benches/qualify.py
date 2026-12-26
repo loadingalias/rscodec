@@ -19,11 +19,11 @@ DATA = Path("benches/data")
 MANIFESTS = ["silesia.sha256", "corpora.sha256"]
 POSITIONS = range(8)
 LIMIT_SECONDS = 870
-# The check and one position of one input took at most this on a loaded M1 Pro, below 1 MiB and at 1 MiB: DEFLATE at
-# `2f8ea7f`, and XZ with a margin of one half.
+# The check and one position of one input took at most this, below 1 MiB and at 1 MiB: DEFLATE on a loaded M1 Pro at
+# `2f8ea7f`, and XZ on the benchmark hosts at `dfe04c4`.
 INPUT_SECONDS = {
     "deflate": {"decode": ((1, 22.5), (3, 31.5)), "repeat": ((1, 22.5), (3, 31.5)), "encode": ((10, 20), (16, 36))},
-    "xz": {"decode": ((1.2, 0.9), (2, 1.5)), "repeat": ((0.4, 0.3), (1, 0.8))},
+    "xz": {"decode": ((0.4, 1.3), (0.7, 1.8)), "repeat": ((0.1, 0.9), (0.1, 1.1))},
 }
 # The files that the XZ bench also reads through a filter.
 XZ_FILTERS = {"ooffice": ("x86", "powerpc", "ia64", "arm", "armthumb", "sparc", "arm64", "riscv"), "x-ray": ("delta",)}
