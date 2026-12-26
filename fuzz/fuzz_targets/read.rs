@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rscodec::json::{
-    self, Error, ErrorKind, Kind, Limit, Limits, Number, NumberClass, Profile, Slot, Str, Token, Value,
+    self, Error, ErrorKind, Kind, Limit, Limits, Number, NumberClass, Profile, Slot, Str, Token, Tokens, Value,
 };
 
 /// serde_json refuses the 128th container. simdjson does not count an empty container, so it can
@@ -28,17 +28,28 @@ libfuzzer_sys::fuzz_target!(|input: &[u8]| check(input));
 fn check(input: &[u8]) {
     let (rfc, first_number) = read(input, Profile::Rfc8259);
     let (ijson, _) = read(input, Profile::IJson);
+    let (repeated, _) = read(input, Profile::RepeatedKeys);
     check_profiles(input, &rfc, first_number, &ijson);
+    match &rfc {
+        Err(duplicate) if duplicate.kind() == ErrorKind::Duplicate => assert!(
+            repeated
+                .as_ref()
+                .err()
+                .is_none_or(|error| error.offset() > duplicate.offset()),
+            "RepeatedKeys reads the second key: {repeated:?}"
+        ),
+        _ => assert_eq!(repeated, rfc, "RepeatedKeys changes only the result of a repeated key"),
+    }
     check_oracle(input, Parser::SerdeJson, &rfc, Parser::SerdeJson.parse(input));
-    // simdjson skips a byte order mark, which rscodec refuses. RFC 8259 section 8.1 allows both.
+    // simdjson keeps repeated keys. It skips a byte order mark, which rscodec refuses. RFC 8259 section 8.1 allows both.
     let simdjson = Parser::Simdjson.parse(input);
     match input.strip_prefix(b"\xef\xbb\xbf") {
         Some(rest) => {
             let error = rfc.as_ref().err().map(|error| (error.kind(), error.offset()));
             assert_eq!(error, Some((ErrorKind::Syntax, 0)), "rscodec refuses a byte order mark");
-            check_oracle(rest, Parser::Simdjson, &read(rest, Profile::Rfc8259).0, simdjson);
+            check_oracle(rest, Parser::Simdjson, &read(rest, Profile::RepeatedKeys).0, simdjson);
         }
-        None => check_oracle(input, Parser::Simdjson, &rfc, simdjson),
+        None => check_oracle(input, Parser::Simdjson, &repeated, simdjson),
     }
 }
 
@@ -61,7 +72,13 @@ enum Walk {
 fn read(input: &[u8], profile: Profile) -> (Result<Tree<'_>, Error>, Option<usize>) {
     let mut scratch = vec![Slot::EMPTY; input.len() + 1];
     let mut first_number = None;
-    let tokens = token_tree(input, profile, &mut scratch, &mut first_number);
+    let tokens = token_tree(input, profile, &mut first_number, |each| {
+        json::visit(input, &LIMITS, profile, &mut scratch, each)
+    });
+    let pulled = token_tree(input, profile, &mut None, |each| {
+        pull(input, profile, &mut scratch, each)
+    });
+    assert_eq!(pulled, tokens, "{profile:?}: one token for each call and the visit");
     let values = json::read(input, &LIMITS, profile, &mut scratch, |reader| {
         value_tree(reader.value(), input, Walk::Each)
     });
@@ -113,15 +130,54 @@ impl Tree<'_> {
     }
 }
 
-fn token_tree<'a>(
+/// Gives each token of [`Tokens`] to `each`. A token stands at its offset, after the one before it, and the last result
+/// stays.
+fn pull<'a>(
     input: &'a [u8],
     profile: Profile,
     scratch: &mut [Slot],
+    each: &mut dyn FnMut(Token<'a>) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let (mut tokens, mut end) = (Tokens::new(input, &LIMITS, profile, scratch)?, 0);
+    let last = loop {
+        let (at, token) = match tokens.next() {
+            Ok(Some(next)) => next,
+            last => break last,
+        };
+        let (mark, text) = match token {
+            Token::ObjectStart => ("{", ""),
+            Token::ObjectEnd => ("}", ""),
+            Token::ArrayStart => ("[", ""),
+            Token::ArrayEnd => ("]", ""),
+            Token::Key(text) | Token::Str(text) => ("\"", text.raw()),
+            Token::Number(number) => ("", number.as_str()),
+            Token::Bool(true) => ("true", ""),
+            Token::Bool(false) => ("false", ""),
+            Token::Null => ("null", ""),
+        };
+        let start = at + mark.len();
+        assert!(
+            at >= end && input[at..start] == *mark.as_bytes(),
+            "{token:?} at {at}, after {end}"
+        );
+        end = start + text.len();
+        assert_eq!(&input[start..end], text.as_bytes(), "{token:?} at {at}");
+        each(token)?;
+    };
+    assert_eq!(tokens.next(), last, "the last result stays");
+    last.map(drop)
+}
+
+/// Builds the tree of the tokens that `walk` gives to its closure.
+fn token_tree<'a>(
+    input: &'a [u8],
+    profile: Profile,
     first_number: &mut Option<usize>,
+    walk: impl FnOnce(&mut dyn FnMut(Token<'a>) -> Result<(), Error>) -> Result<(), Error>,
 ) -> Result<Tree<'a>, Error> {
     let mut open: Vec<(Option<String>, Tree<'a>)> = Vec::new();
     let (mut key, mut root) = (None, None);
-    json::visit(input, &LIMITS, profile, scratch, |token| {
+    walk(&mut |token| {
         let value = match token {
             Token::ObjectStart => {
                 open.push((key.take(), Tree::Object(Vec::new())));
@@ -517,7 +573,7 @@ fn oracle_exception(input: &[u8], parser: Parser) -> Option<(ErrorKind, usize)> 
             }
             b'"' if tokens.peek().is_some_and(|(_, next)| *next == b":") => {
                 let key = serde_json::from_slice::<String>(raw).ok()?;
-                if !keys.last_mut()?.insert(key) {
+                if parser == Parser::SerdeJson && !keys.last_mut()?.insert(key) {
                     return Some((ErrorKind::Duplicate, at));
                 }
             }
@@ -633,7 +689,6 @@ mod tests {
     #[test]
     fn oracle_acceptance_requires_the_actual_duplicate_key_or_empty_container_at_the_depth_limit() {
         let duplicate = br#"{"a":0,"\u0061":1}"#;
-        let rfc = read(duplicate, Profile::Rfc8259).0;
         let shallow = br#"{"a":0}"#;
         let deep = format!("{} {} {}", "[".repeat(127), "{}", "]".repeat(127));
         let depth = Err(json::visit(
@@ -644,14 +699,17 @@ mod tests {
             |_| Ok(()),
         )
         .unwrap_err());
-        for parser in [Parser::SerdeJson, Parser::Simdjson] {
-            assert_eq!(oracle_exception(duplicate, parser), Some((ErrorKind::Duplicate, 7)));
+        for (parser, profile, exception) in [
+            (Parser::SerdeJson, Profile::Rfc8259, Some((ErrorKind::Duplicate, 7))),
+            (Parser::Simdjson, Profile::RepeatedKeys, None),
+        ] {
+            assert_eq!(oracle_exception(duplicate, parser), exception);
             for kind in [ErrorKind::Duplicate, ErrorKind::Limit(Limit::Depth)] {
                 let false_error = Err(Error::new(kind, 1));
                 assert!(catch_unwind(|| check_oracle(shallow, parser, &false_error, parser.parse(shallow))).is_err());
             }
             assert_eq!(oracle_exception(br#"{"a":0,"nested":{"a":1}}"#, parser), None);
-            check_oracle(duplicate, parser, &rfc, parser.parse(duplicate));
+            check_oracle(duplicate, parser, &read(duplicate, profile).0, parser.parse(duplicate));
         }
         assert_eq!(oracle_exception(deep.as_bytes(), Parser::SerdeJson), None);
         assert_eq!(

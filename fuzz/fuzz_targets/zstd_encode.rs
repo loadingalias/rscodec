@@ -52,9 +52,16 @@ fuzz_target!(|data: &[u8]| {
     };
     let distances = distances.as_chunks().0.iter().map(|bytes| {
         let distance = u32::from_le_bytes(*bytes) as usize % content.len().max(1) + 1;
-        u32::try_from(distance).expect("a distance in the content").to_le_bytes()
+        u32::try_from(distance)
+            .expect("a distance in the content")
+            .to_le_bytes()
     });
-    let formatted = [&TRAINED[..TABLES], distances.collect::<Vec<_>>().as_flattened(), content].concat();
+    let formatted = [
+        &TRAINED[..TABLES],
+        distances.collect::<Vec<_>>().as_flattened(),
+        content,
+    ]
+    .concat();
     let dictionary = match kind {
         ..5 => Dictionary::None,
         // libzstd reads bytes that start as a formatted dictionary does as one.

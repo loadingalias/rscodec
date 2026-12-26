@@ -41,6 +41,8 @@ for path in json.glob("a*/*.json"):
 for path in json.glob("*/*.jsonl"):
     for i, line in enumerate(path.read_bytes().splitlines()):
         seed("read", f"{path.name}-{i}", line)
+# Repeated keys after the 16 that the reader compares one by one.
+seed("read", "repeated", b"{%s}" % b",".join(b'"k%d":%d' % (i % 20, i) for i in range(40)))
 
 data = (bytes(range(256)) + b"The decoder retains its history.\n" * 11) * 75
 for name, level, strategy in [("stored", 0, 0), ("fixed", 6, zlib.Z_FIXED), ("dynamic", 6, 0)]:
