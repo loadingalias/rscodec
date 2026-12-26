@@ -25,8 +25,8 @@ const EDGE: u32 = 8;
 const COVER: u32 = 24;
 /// The walks that take turns when the trees are larger than the caches. A walk waits for memory at each step.
 const LANES: usize = 8;
-/// The most positions of trees that the caches hold.
-const CACHED: usize = 1 << 18;
+/// The most positions of trees in which one walk at a time is the fastest.
+const CACHED: usize = 1 << 19;
 /// The multiplier of a hash. The top bits of the product are the hash.
 const HASH: u64 = 0x9e37_79b1_85eb_ca87;
 
@@ -189,16 +189,24 @@ impl Finder<'_> {
         // The positions of the batch whose walks are not at their end.
         let mut busy = 0u64;
         while busy != 0 || next < end {
+            // Idle walks wait while the next position needs the tree of another walk.
+            let mut wait = false;
             for walk in &mut walks {
                 if walk.number == 0 {
-                    if next >= end {
+                    if wait || next >= end {
                         continue;
                     }
                     let at = next.wrapping_sub(base);
                     let word = load(data, at).unwrap_or_default();
+                    if LANES > 1 {
+                        // The top of a later tree is not in the caches either.
+                        let later = load(data, at.wrapping_add(LANES as u32)).unwrap_or_default();
+                        prefetch(&roots[slot::<4>(later, roots)]);
+                    }
                     let root = &mut roots[slot::<4>(word, roots)];
                     // The top of a tree has no links until its walk ends.
                     if LANES > 1 && *root >= start && busy.wrapping_shr(root.wrapping_sub(start)) & 1 == 1 {
+                        wait = true;
                         continue;
                     }
                     let bit = next.wrapping_sub(start);

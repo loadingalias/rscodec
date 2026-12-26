@@ -140,16 +140,16 @@ fn main() -> Result<(), EncodeError> {
 | 10 | 7.6 | 0.83 | 22 bits | 12.25 MiB | 16.5 MiB |
 | 11 | 8.1 | 0.83 | 22 bits | 16.25 MiB | 20.5 MiB |
 | 12 | 10.4 | 0.83 | 22 bits | 24.25 MiB | 28.5 MiB |
-| 13 | 63 | 0.79 | 22 bits | 36.4 MiB | 40.7 MiB |
-| 14 | 65 | 0.78 | 22 bits | 36.4 MiB | 40.7 MiB |
-| 15 | 70 | 0.78 | 22 bits | 36.4 MiB | 40.7 MiB |
-| 16 | 80 | 0.78 | 22 bits | 36.4 MiB | 40.7 MiB |
-| 17 to 19 | 80 | 0.78 | 23 bits | 72.4 MiB | 80.7 MiB |
-| 20 | 80 | 0.78 | 25 bits | 144.4 MiB | 176.7 MiB |
-| 21 | 80 | 0.78 | 26 bits | 272.4 MiB | 336.7 MiB |
-| 22 | 80 | 0.78 | 27 bits | 528.4 MiB | 656.7 MiB |
+| 13 | 58 | 0.79 | 22 bits | 36.4 MiB | 40.7 MiB |
+| 14 | 61 | 0.78 | 22 bits | 36.4 MiB | 40.7 MiB |
+| 15 | 65 | 0.78 | 22 bits | 36.4 MiB | 40.7 MiB |
+| 16 | 74 | 0.78 | 22 bits | 36.4 MiB | 40.7 MiB |
+| 17 to 19 | 74 | 0.78 | 23 bits | 72.4 MiB | 80.7 MiB |
+| 20 | 74 | 0.78 | 25 bits | 144.4 MiB | 176.7 MiB |
+| 21 | 74 | 0.78 | 26 bits | 272.4 MiB | 336.7 MiB |
+| 22 | 74 | 0.78 | 27 bits | 528.4 MiB | 656.7 MiB |
 
-Time and output are relative to level 1, on the [benchmark inputs](../../benches/README.md) at 1 MiB. The times from level 13 on come from an Apple M1.
+Time and output are relative to level 1, on the [benchmark inputs](../../benches/README.md) at 1 MiB.
 Levels 16 to 22 differ only by their windows. For an input of at most 2 MiB, level 9 is level 8.
 On whole files, up to 51 MB, the output falls from level 8 to 9 by 0.7%, to 10 by 1.2%, to 12 by 1%, to 13 by 6.4%, to 16 by 1.2%, to 17 by 0.7%, and to 20 by 0.5%.
 

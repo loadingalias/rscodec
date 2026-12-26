@@ -43,7 +43,7 @@ fn each() -> impl Iterator<Item = Settings> {
         let windows = if level < 13 {
             vec![10, 16, largest]
         } else {
-            vec![10, 19]
+            vec![10, 20]
         };
         windows.into_iter().map(move |bits| settings(level, bits, true))
     })

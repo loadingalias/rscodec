@@ -99,7 +99,7 @@ zstd_encode("halves", 7, 255, 255, 2, halves)
 # Positions near each other, and far from each other, that start with the same four bytes. The size is not declared, so
 # levels 13 to 22 have trees for the whole window, and search them in turns.
 runs = b"".join(bytes([byte % 3]) * (1 + (byte >> 5)) for byte in noise)
-zstd_encode("runs", 9, 255, 255, 0, runs[: 160 << 10])
+zstd_encode("runs", 10, 255, 255, 0, runs[: 160 << 10])
 # Raw blocks whose literals almost pay for a tree: each 4 KiB has one symbol more.
 zstd_encode("margin", 2, 255, 255, 2, bytes(byte % (198 + (i >> 12)) for i, byte in enumerate(noise)))
 # Counts that grow by the golden ratio, which need codewords longer than the limit.
