@@ -1,11 +1,11 @@
-# Decode a Restricted XZ Stream
+# Decode an XZ Stream
 
 ```toml
 [dependencies]
 rscodec = { version = "0.3.0", features = ["xz"] }
 ```
 
-The experimental `xz` feature decodes one XZ stream with an LZMA2 filter in each block.
+The experimental `xz` feature decodes one XZ stream of LZMA2 blocks, with each [filter](#read-filtered-blocks) of the format.
 The default profile requires CRC-32, CRC-64/XZ, or SHA-256. The decoder verifies each block check, the index, and the footer.
 The caller supplies the dictionary and output buffers. The decoder allocates no memory. [XZ format](https://tukaani.org/xz/xz-file-format.txt)
 [Platform support](support.md) · [Speed](../../benches/README.md#results)
@@ -30,6 +30,15 @@ The decoder initializes the values it needs. A stream with only stored chunks ne
 The required size can change within a block. A short slice returns `ErrorKind::LiteralWorkspace { required_words }` before that chunk writes output.
 Discard the staged output. To admit that stream, restart from its beginning with at least `required_words` values.
 
+## Read Filtered Blocks
+
+A block can have up to three filters before LZMA2. The decoder applies them with no call or workspace from you:
+
+- Delta, with a distance of 1 to 256 bytes.
+- The branch filters (BCJ) for x86, ARM, ARM Thumb, ARM64, PowerPC, IA-64, SPARC, and RISC-V, with any aligned start offset.
+
+An unknown filter, invalid properties, or a chain without LZMA2 at its end returns `ErrorKind::Filter` at the offset of the block header.
+
 ## Read an Archive With No Block Check
 
 Some Rust distribution archives omit the XZ block check. Use `BlockChecks::AllowNone` when your caller verifies the archive against its trusted digest.
@@ -40,6 +49,7 @@ Publish output after both the external verification and `Status::Done`.
 ## Decode in Pieces
 
 Call `decode(input, output, work)`. Advance the input by `read` and stage the first `written` output bytes.
+Bytes of the output after `written` are unspecified. A call can change them.
 The work allowance covers structural bytes, expanded bytes, and probability-table initialization. It applies to one call.
 
 | Result | Caller action |

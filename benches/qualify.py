@@ -25,6 +25,8 @@ INPUT_SECONDS = {
     "deflate": {"decode": ((1, 22.5), (3, 31.5)), "repeat": ((1, 22.5), (3, 31.5)), "encode": ((10, 20), (16, 36))},
     "xz": {"decode": ((1.2, 0.9), (2, 1.5)), "repeat": ((0.4, 0.3), (1, 0.8))},
 }
+# The files that the XZ bench also reads through a filter.
+XZ_FILTERS = {"ooffice": ("x86", "powerpc", "ia64", "arm", "armthumb", "sparc", "arm64", "riscv"), "x-ray": ("delta",)}
 # Four batches on the hosts took 93% to 95% of their estimates. This limit leaves a tenth of the stop.
 BATCH_SECONDS = 780
 LEVELS = (1, 6, 9)
@@ -44,13 +46,15 @@ def plan(bench, positions):
         copies = 1 if mode == "repeat" else 2
         batches = [[]]
         for path in files:
-            for cut in (512, 4096, 65536, 1 << 20):
-                if path.stat().st_size < copies * cut:
-                    continue
-                label = f"{path.stem}-{cut}"
-                if estimate(bench, mode, [*batches[-1], label], positions) > BATCH_SECONDS:
-                    batches.append([])
-                batches[-1].append(label)
+            filters = XZ_FILTERS.get(path.stem, ()) if bench == "xz" else ()
+            for name in (path.stem, *(f"{path.stem}-{item}" for item in filters)):
+                for cut in (512, 4096, 65536, 1 << 20):
+                    if path.stat().st_size < copies * cut:
+                        continue
+                    label = f"{name}-{cut}"
+                    if estimate(bench, mode, [*batches[-1], label], positions) > BATCH_SECONDS:
+                        batches.append([])
+                    batches[-1].append(label)
         for number, batch in enumerate(batches, 1):
             yield f"{mode}-{number:02}", (mode, batch)
 

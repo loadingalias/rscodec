@@ -1,12 +1,15 @@
-//! Incremental decoding of one [XZ stream](https://tukaani.org/xz/xz-file-format.txt) with the LZMA2 filter.
+//! Incremental decoding of one [XZ stream](https://tukaani.org/xz/xz-file-format.txt): LZMA2, and each filter of the
+//! format before it.
 //!
 //! The caller lends the dictionary. Output remains provisional until the index and footer pass.
 
+mod filter;
 mod frame;
 mod lzma;
 
 use core::fmt;
 
+use filter::Chain;
 use frame::{Block, BlockCheck, HEADER_MAX, Method, SIZE_MAX};
 use lzma::{LOOKAHEAD, Lzma};
 use rscrypto::{
@@ -41,12 +44,12 @@ pub enum BlockChecks {
     AllowNone,
 }
 
-/// The reason a restricted XZ stream stopped.
+/// The reason an XZ stream stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErrorKind {
     /// Invalid stream or block header, padding, or header CRC-32.
     Header,
-    /// The decoder requires exactly one LZMA2 filter.
+    /// The format has no such filter, properties, or order of filters.
     Filter,
     /// The stream requests a check outside the selected profile.
     UnsupportedCheck,
@@ -105,7 +108,7 @@ impl core::error::Error for Error {}
 ///
 /// # Errors
 ///
-/// Returns the cause of an invalid header, unsupported check, or unsupported filter.
+/// Returns the cause of an invalid header or filter, or of an unsupported check.
 pub fn dictionary_bytes(prefix: &[u8]) -> Result<Option<u32>, ErrorKind> {
     BlockChecks::Required.dictionary_bytes(prefix)
 }
@@ -115,7 +118,7 @@ impl BlockChecks {
     ///
     /// # Errors
     ///
-    /// Returns the cause of an invalid header, unsupported check, or unsupported filter.
+    /// Returns the cause of an invalid header or filter, or of an unsupported check.
     pub fn dictionary_bytes(self, prefix: &[u8]) -> Result<Option<u32>, ErrorKind> {
         let Some(stream) = prefix.first_chunk::<12>() else {
             return Ok(None);
@@ -129,7 +132,7 @@ impl BlockChecks {
         let Some(header) = prefix[12..].get(..need) else {
             return Ok(None);
         };
-        Ok(Some(frame::block_header(header)?.dictionary))
+        Ok(Some(frame::block_header(header, &mut Chain::new())?.dictionary))
     }
 }
 
@@ -143,6 +146,7 @@ enum Step {
     RangeStart,
     Symbols,
     RangeEnd,
+    Filters,
     Trailer,
     Index(IndexPart),
     Footer,
@@ -193,6 +197,7 @@ pub struct Decoder<W, L = [u16; LITERAL_CONTEXTS_MAX * LITERAL_CONTEXT_WORDS]> {
     limits: Limits,
     checks: BlockChecks,
     lzma: Lzma,
+    filters: Chain,
     step: Step,
     field_offset: u64,
     read: u64,
@@ -267,6 +272,7 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
             limits,
             checks,
             lzma: Lzma::new(),
+            filters: Chain::new(),
             step: Step::Stream,
             field_offset: 0,
             read: 0,
@@ -425,7 +431,7 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
                     if !self.fill(c, size)? {
                         return Ok(Status::Input);
                     }
-                    self.block = frame::block_header(&self.header[..size])?;
+                    self.block = frame::block_header(&self.header[..size], &mut self.filters)?;
                     if self
                         .block
                         .packed
@@ -486,6 +492,14 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
                     self.prefix_len = 0;
                     self.field(Step::Chunk, c.offset());
                 }
+                Step::Filters => {
+                    let count = self.filters.finish(&mut c.output[c.written..]);
+                    self.give(c, count);
+                    if !self.filters.is_drained() {
+                        return Ok(Status::Output);
+                    }
+                    self.step = Step::Trailer;
+                }
                 Step::Trailer => {
                     if !self.trailer(c)? {
                         return Ok(Status::Input);
@@ -521,7 +535,7 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
                 {
                     return Err(ErrorKind::BlockSize);
                 }
-                self.field(Step::Trailer, c.offset());
+                self.field(Step::Filters, c.offset());
                 return Ok(true);
             }
             1 | 2 => 3,
@@ -563,7 +577,16 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
         Ok(true)
     }
 
+    /// Checks the next `count` bytes of the output, which the caller gets.
+    fn give(&mut self, c: &mut Call<'_, '_>, count: usize) {
+        let end = c.written + count;
+        self.check.update(&c.output[c.written..end]);
+        c.written = end;
+    }
+
     fn body(&mut self, c: &mut Call<'_, '_>) -> Result<Option<Status>, ErrorKind> {
+        let count = self.filters.take(&mut c.output[c.written..]);
+        self.give(c, count);
         if c.written == c.output.len() {
             return Ok(Some(Status::Output));
         }
@@ -581,7 +604,7 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
             .lzma
             .room(window.len())
             .min(self.output_left)
-            .min(c.output.len() - c.written)
+            .min(self.filters.room(c.output.len() - c.written))
             .min(c.work);
         if room == 0 {
             return Err(ErrorKind::Work);
@@ -632,12 +655,11 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
         if bytes.is_empty() {
             return Ok(Some(Status::Input));
         }
-        c.output[c.written..c.written + bytes.len()].copy_from_slice(bytes);
-        self.check.update(bytes);
         self.expanded += bytes.len() as u64;
         self.output_left -= bytes.len();
-        c.written += bytes.len();
         c.work -= bytes.len();
+        let count = self.filters.put(bytes, &mut c.output[c.written..]);
+        self.give(c, count);
         if self.output_left == 0 {
             if self.step == Step::Stored {
                 self.field(Step::Chunk, c.offset());

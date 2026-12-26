@@ -1,4 +1,4 @@
-//! Reads one restricted XZ stream from standard input. Writes verified output to standard output.
+//! Reads one XZ stream from standard input. Writes verified output to standard output.
 
 use std::io::{self, BufRead, Write};
 

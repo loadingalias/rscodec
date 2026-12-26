@@ -5,7 +5,10 @@ use rscrypto::{
     checksum::{Checksum, Crc32Ieee, Crc64Xz},
 };
 
-use super::{BlockChecks, ErrorKind};
+use super::{
+    BlockChecks, ErrorKind,
+    filter::{Chain, Filter},
+};
 
 /// XZ represents sizes with at most 63 bits.
 pub(super) const SIZE_MAX: u64 = (1 << 63) - 1;
@@ -110,7 +113,8 @@ pub(super) struct Block {
     pub(super) expanded: Option<u64>,
 }
 
-pub(super) fn block_header(bytes: &[u8]) -> Result<Block, ErrorKind> {
+/// Reads the header of a block, and starts the filters that it has before LZMA2.
+pub(super) fn block_header(bytes: &[u8], filters: &mut Chain) -> Result<Block, ErrorKind> {
     let (body, crc) = bytes.split_at(bytes.len() - 4);
     let flags = body[1];
     if crc != Crc32Ieee::checksum(body).to_le_bytes() || flags & 0x3c != 0 {
@@ -122,7 +126,14 @@ pub(super) fn block_header(bytes: &[u8]) -> Result<Block, ErrorKind> {
     if packed == Some(0) {
         return Err(ErrorKind::BlockSize);
     }
-    if flags & 3 != 0 || integer(&mut fields)? != 0x21 {
+    filters.clear();
+    for _ in 0..flags & 3 {
+        let (id, size) = (integer(&mut fields)?, integer(&mut fields)?);
+        let size = usize::try_from(size).map_err(|_| ErrorKind::Header)?;
+        let properties = fields.split_off(..size).ok_or(ErrorKind::Header)?;
+        filters.add(Filter::new(id, properties).ok_or(ErrorKind::Filter)?);
+    }
+    if integer(&mut fields)? != 0x21 {
         return Err(ErrorKind::Filter);
     }
     if integer(&mut fields)? != 1 {

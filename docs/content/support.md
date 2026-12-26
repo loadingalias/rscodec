@@ -10,7 +10,7 @@ Version 0.3.0 changes the XML API. [Migrate from 0.2.2](xml.md#migrate-from-022)
 
 ## Kernels
 
-Each codec has portable Rust for every target, and Protocol Buffers has only that. These targets have a faster kernel:
+Each codec has portable Rust for every target. Protocol Buffers and the XZ filters have only that. These targets have a faster kernel:
 
 | Codec | x86-64 | Little-endian AArch64 | wasm32 with `simd128` |
 | --- | --- | --- | --- |

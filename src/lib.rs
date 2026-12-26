@@ -5,7 +5,7 @@
 //! or `deflate` for the raw DEFLATE encoder and decoder.
 //! `gzip` and `zlib` add the gzip and zlib wrappers of DEFLATE, with their checksums from rscrypto.
 //! `brotli` decodes and encodes Brotli streams. `zstd` decodes and encodes Zstandard frames with the rscrypto XXH64 checksum.
-//! `xz` decodes XZ streams with one LZMA2 filter and verifies their checks through rscrypto.
+//! `xz` decodes XZ streams with each filter of the format, and verifies their checks through rscrypto.
 //! The default feature, `std`, enables runtime CPU detection. Without it, the crate uses only
 //! `core` and build-time target features.
 //!

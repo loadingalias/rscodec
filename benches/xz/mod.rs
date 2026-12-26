@@ -1,19 +1,20 @@
 //! The XZ rows. A rotating row decodes the streams of one rotation in turn, and a repeated row decodes the stream of
 //! one input again. Before its timing, each row decodes each stream of its cell back to its input. lzma-turbo's encoder
 //! writes each stream at preset 6, with CRC-64/XZ and a dictionary of the cut, at least 4 KiB. A row names its input
-//! with the preset, as a DEFLATE row names it with the level.
+//! with its filter and the preset, as a DEFLATE row names it with the level.
 
 #[path = "../common/mod.rs"]
 mod common;
 #[path = "../common/corpus.rs"]
 mod corpus;
 
-use core::error::Error;
+use core::{error::Error, iter};
 use std::{ffi::OsString, io::Read, sync::LazyLock, time::Instant};
 
 use common::Group;
 use corpus::{Aligned, CHUNKS, CUTS, INPUTS};
 use criterion::{Criterion, Throughput};
+use lzma_turbo::xz::{CheckType, FilterFlags};
 use rscodec::{
     stream::Status,
     xz::{Decoder, Limits},
@@ -23,6 +24,19 @@ use rscodec::{
 const PRESET: u32 = 6;
 /// The smallest dictionary of an XZ stream.
 const DICTIONARY_MIN: usize = 4096;
+/// The filters that a file also gets, each with its name, ID, and properties: a branch filter reads x86 code, and delta
+/// reads samples of 16 bits.
+const FILTERS: [(&str, &str, u64, &[u8]); 9] = [
+    ("ooffice", "x86", 4, &[]),
+    ("ooffice", "powerpc", 5, &[]),
+    ("ooffice", "ia64", 6, &[]),
+    ("ooffice", "arm", 7, &[]),
+    ("ooffice", "armthumb", 8, &[]),
+    ("ooffice", "sparc", 9, &[]),
+    ("ooffice", "arm64", 10, &[]),
+    ("ooffice", "riscv", 11, &[]),
+    ("x-ray", "delta", 3, &[1]),
+];
 /// The input and the output of each session call.
 const PIECE_BYTES: usize = 4096;
 
@@ -42,18 +56,14 @@ fn dictionary(cut: usize) -> usize {
     cut.max(DICTIONARY_MIN)
 }
 
-fn stream(chunk: &[u8], cut: usize) -> Aligned {
+fn stream(chunk: &[u8], cut: usize, filters: &[FilterFlags]) -> Aligned {
     let dictionary = u32::try_from(dictionary(cut)).expect("a cut fits a dictionary size");
     let props = lzma_turbo::LzmaEncProps::xz_preset(PRESET, false)
         .expect("preset 6 exists")
         .with_dict_size(dictionary);
-    let stream = lzma_turbo::encode_xz(
-        chunk,
-        &props,
-        lzma_turbo::xz::CheckType::Crc64,
-        lzma_turbo::BLOCK_SIZE_SOLID,
-    )
-    .expect("lzma-turbo encodes each chunk");
+    let stream =
+        lzma_turbo::encode_xz_with_filters(chunk, &props, CheckType::Crc64, lzma_turbo::BLOCK_SIZE_SOLID, filters)
+            .expect("lzma-turbo encodes each chunk");
     Aligned::new(&stream)
 }
 
@@ -65,24 +75,34 @@ struct Cell {
     streams: Vec<Aligned>,
 }
 
-impl Cell {
-    fn new(label: &str, cut: usize, chunks: Vec<&'static [u8]>) -> Self {
-        let streams = chunks.iter().map(|chunk| stream(chunk, cut)).collect();
-        Self {
-            label: label.to_owned(),
+/// The cells of the chunks of one file, without a filter and with each filter of the file, for each label that `wanted`
+/// selects.
+fn cells(label: &str, cut: usize, chunks: &[&'static [u8]], wanted: impl Fn(&str) -> bool) -> Vec<Cell> {
+    let file = label.trim_suffix(&format!("-{cut}"));
+    let filtered = FILTERS
+        .iter()
+        .filter(|(of, ..)| *of == file)
+        .map(|&(_, name, id, properties)| {
+            let filter = FilterFlags::new(id, properties).expect("lzma-turbo has each filter");
+            (format!("{file}-{name}-{cut}"), vec![filter])
+        });
+    iter::once((label.to_owned(), Vec::new()))
+        .chain(filtered)
+        .filter(|(label, _)| wanted(label))
+        .map(|(label, filters)| Cell {
+            label,
             cut,
-            chunks,
-            streams,
-        }
-    }
+            chunks: chunks.to_vec(),
+            streams: chunks.iter().map(|chunk| stream(chunk, cut, &filters)).collect(),
+        })
+        .collect()
 }
 
 /// The consecutive chunks of one file at one cut.
 static ROTATIONS: LazyLock<Vec<Cell>> = LazyLock::new(|| {
     CHUNKS
         .iter()
-        .filter(|chunks| selected(&chunks.label))
-        .map(|chunks| Cell::new(&chunks.label, chunks.cut, chunks.chunks.clone()))
+        .flat_map(|input| cells(&input.label, input.cut, &input.chunks, selected))
         .collect()
 });
 
@@ -90,8 +110,7 @@ static ROTATIONS: LazyLock<Vec<Cell>> = LazyLock::new(|| {
 static REPEATED: LazyLock<Vec<Cell>> = LazyLock::new(|| {
     INPUTS
         .iter()
-        .filter(|input| selected(&input.label))
-        .map(|input| Cell::new(&input.label, input.bytes.len(), vec![input.bytes]))
+        .flat_map(|input| cells(&input.label, input.bytes.len(), &[input.bytes], selected))
         .collect()
 });
 
@@ -284,11 +303,11 @@ fn once(args: &[OsString]) -> Result<(), Box<dyn Error>> {
         return Err("a rotation uses chunks of 512, 4096, 65536, or 1048576 bytes".into());
     }
     let label = format!("{file}-{cut}");
-    let chunks = CHUNKS
+    let cell = &CHUNKS
         .iter()
-        .find(|chunks| chunks.label == label)
+        .flat_map(|input| cells(&input.label, input.cut, &input.chunks, |name| name == label))
+        .next()
         .ok_or("the corpus holds no rotation of this file and cut")?;
-    let cell = &Cell::new(&chunks.label, cut, chunks.chunks.clone());
     let elapsed = match codec {
         "rscodec" => measure::<Rscodec>(cell, rounds, codec),
         "session" => measure::<Session>(cell, rounds, codec),

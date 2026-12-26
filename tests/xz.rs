@@ -1,4 +1,4 @@
-//! Contracts of the restricted XZ decoder. XZ Utils encoded the fixtures independently.
+//! Contracts of the XZ decoder. XZ Utils encoded the fixtures independently.
 
 use rscodec::{
     stream::Status,
@@ -9,6 +9,8 @@ const CRC32: &[u8] = include_bytes!("data/xz/crc32.xz");
 const CRC64: &[u8] = include_bytes!("data/xz/crc64.xz");
 const SHA256: &[u8] = include_bytes!("data/xz/sha256.xz");
 const STORED: &[u8] = include_bytes!("data/xz/stored.xz");
+const FILTERS: &[u8] = include_bytes!("data/xz/filters.xz");
+const FILTERS_START: &[u8] = include_bytes!("data/xz/filters-start.xz");
 const LIMITS: Limits = Limits {
     input_bytes: u64::MAX,
     output_bytes: 1 << 20,
@@ -130,19 +132,146 @@ fn a_short_destination_resumes_and_a_bad_block_check_terminates_the_stream() {
     );
 }
 
+/// Code for each branch filter in the order of the IDs, from x86: 32 groups of four words. Then 64 groups of all.
+fn code() -> Vec<u8> {
+    /// For each filter, the bits that its instructions fix in a group of little-endian words, and their values.
+    const WORDS: [[(u32, u32); 4]; 8] = [
+        // x86: bytes that are often an opcode or the top byte of an operand replace these words.
+        [(0, 0); 4],
+        // PowerPC: BL.
+        [(0x0300_00fc, 0x0100_0048); 4],
+        // IA-64: a bundle with a branch in each slot that its template allows.
+        [
+            (0x0001_c010, 0x0000_0010),
+            (0x0380_3c00, 0x0000_1400),
+            (0x0078_0000, 0x0028_0000),
+            (0xf000_0007, 0x5000_0000),
+        ],
+        // ARM: BL, with one other instruction.
+        [
+            (0xff00_0000, 0xeb00_0000),
+            (0, 0),
+            (0xff00_0000, 0xeb00_0000),
+            (0xff00_0000, 0xeb00_0000),
+        ],
+        // ARM Thumb: BL at a multiple of four bytes, and between two words.
+        [
+            (0xf800_f800, 0xf800_f000),
+            (0xf800_0000, 0xf000_0000),
+            (0x0000_f800, 0x0000_f800),
+            (0xf800_f800, 0xf800_f000),
+        ],
+        // SPARC: CALL forward and back.
+        [
+            (0x0000_c0ff, 0x0000_0040),
+            (0x0000_c0ff, 0x0000_c07f),
+            (0, 0),
+            (0x0000_c0ff, 0x0000_0040),
+        ],
+        // ARM64: BL, then ADRP forward, back, and to a target that the filter leaves.
+        [
+            (0xfc00_0000, 0x9400_0000),
+            (0x9ff0_0000, 0x9000_0000),
+            (0x9ff0_0000, 0x90f0_0000),
+            (0x9ff0_0000, 0x9070_0000),
+        ],
+        // RISC-V: JAL, AUIPC with the instruction that takes its result, and the form that the filter gives such a pair.
+        [
+            (0x0000_0dff, 0x0000_00ef),
+            (0x0000_0fff, 0x0000_0097),
+            (0x000f_8003, 0x0000_8003),
+            (0x0000_2fff, 0x0000_2117),
+        ],
+    ];
+    let mut next = random();
+    let mut code = Vec::new();
+    for group in 0..320 {
+        let filter = if group < 256 { group / 32 } else { group % 8 };
+        for (mask, value) in WORDS[filter] {
+            let word = (next() & !mask | value).to_le_bytes();
+            code.extend(if filter == 0 {
+                word.map(|byte| [0xe8, 0xe9, 0, 0xff, byte][usize::from(byte % 5)])
+            } else {
+                word
+            });
+        }
+    }
+    code
+}
+
 #[test]
-fn the_decoder_refuses_a_filter_or_dictionary_before_expansion() {
-    assert_eq!(
-        run(include_bytes!("data/xz/filters.xz"), 3, 1, 4096)
-            .expect_err("two filters")
-            .kind,
-        ErrorKind::Filter
-    );
-    let error = run(CRC64, 3, 1, 4095).expect_err("dictionary too large");
-    assert_eq!(
-        (error.kind, error.offset, error.written),
-        (ErrorKind::Dictionary(4096), 12, 0)
-    );
+fn each_filter_chain_reproduces_its_code_in_any_pieces() {
+    let plain = code();
+    let mut decoder = Decoder::with_checks([0; 4096], LIMITS, BlockChecks::AllowNone);
+    for stream in [FILTERS, FILTERS_START] {
+        // An output of 64 bytes or more takes the conversion in place.
+        for size in 1..=100 {
+            for (source, destination) in [(size, plain.len()), (stream.len(), size), (size, size)] {
+                decoder.reset();
+                assert!(
+                    collect(&mut decoder, stream, source, destination).expect("filtered stream") == plain,
+                    "pieces={source},{destination}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn each_file_of_the_xz_utils_suite_decodes_as_in_liblzma_or_refuses() {
+    /// Starts of file names, and the first eight bytes of the SHA-256 of the output of `xz -dc`, or the refusal. The
+    /// first match counts.
+    const FILES: [(&str, Result<u64, ErrorKind>); 14] = [
+        ("good-0 good-1-empty good-1-lzma2-5", Ok(0xe3b0_c442_98fc_1c14)),
+        ("good-1-block good-1-check good-2", Ok(0x8e59_35e7_e133_68cd)),
+        ("good-1-3delta good-1-lzma2", Ok(0xa643_326f_cc13_46e9)),
+        ("good-1-arm64", Ok(0x022b_faef_ea07_d164)),
+        ("good-1-delta", Ok(0xecff_f4f7_718d_c4fc)),
+        ("bad-1-powerpc unsupported-filter", Err(ErrorKind::Filter)),
+        ("unsupported-check", Err(ErrorKind::UnsupportedCheck)),
+        ("bad-1-block_header-4", Err(ErrorKind::InputLimit)),
+        (
+            "bad-1-block_header-5 bad-1-lzma2-9 bad-1-lzma2-10 bad-1-lzma2-11",
+            Err(ErrorKind::BlockSize),
+        ),
+        (
+            "bad-1-block_header-6 bad-0-index bad-0-nonempty bad-1-index bad-2-index bad-3-index",
+            Err(ErrorKind::Index),
+        ),
+        (
+            "bad-1-stream_flags-2 bad-0-header bad-1-block_header bad-1-vli bad-2-compressed unsupported-block",
+            Err(ErrorKind::Header),
+        ),
+        // The enclosing field follows the truncated file.
+        (
+            "bad-0-backward bad-0-empty bad-0-footer bad-1-stream_flags",
+            Err(ErrorKind::Footer),
+        ),
+        ("bad-1-check", Err(ErrorKind::BlockCheck)),
+        ("bad-1-lzma2", Err(ErrorKind::Data)),
+    ];
+    let mut decoder = Decoder::with_checks(vec![0; 8 << 20], LIMITS, BlockChecks::AllowNone);
+    for line in include_str!("data/xz-utils.sha256").lines() {
+        let (_, path) = line.split_once("  ").expect("a checksum and a path");
+        let stream = std::fs::read(format!("tests/data/{path}")).expect("run tests/data/fetch.sh");
+        let name = path.trim_start_matches("fetched/xz-utils/");
+        let (_, expected) = FILES
+            .iter()
+            .find(|(starts, _)| starts.split(' ').any(|start| name.starts_with(start)))
+            .expect("each file has a result");
+        for (source, destination) in [(1 << 20, 1 << 20), (61, 273)] {
+            decoder.reset();
+            let result = collect(&mut decoder, &stream, source, destination)
+                .map(|bytes| u64::from_be_bytes(*rscrypto::Sha256::digest(&bytes).first_chunk().unwrap()))
+                .map_err(|error| {
+                    if error.kind == ErrorKind::Filter {
+                        assert_eq!((error.offset, error.written), (12, 0), "the block header of {name}");
+                    }
+                    error.kind
+                });
+            assert_eq!(result, *expected, "{name}");
+        }
+    }
 }
 
 #[test]
@@ -163,7 +292,10 @@ fn workspace_admission_reads_the_verified_first_header_before_allocation() {
     let refusal = Decoder::new([0; 4096], LIMITS)
         .decode(&header, &mut [], usize::MAX)
         .expect_err("window limit");
-    assert_eq!((refusal.kind, refusal.written), (ErrorKind::Dictionary(u32::MAX), 0));
+    assert_eq!(
+        (refusal.kind, refusal.offset, refusal.written),
+        (ErrorKind::Dictionary(u32::MAX), 12, 0)
+    );
 }
 
 #[test]
@@ -378,15 +510,20 @@ fn valid_crcs_do_not_admit_an_index_or_footer_for_different_blocks() {
     );
 }
 
+/// The words of a linear congruential generator.
+fn random() -> impl FnMut() -> u32 {
+    let mut state = 0x2545_f491_u32;
+    move || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        state
+    }
+}
+
 /// Words, then binary words, a long run, and a copy at more than 64 KiB: each kind of symbol and distance.
 fn mixed() -> Vec<u8> {
     const WORDS: &str =
         "the probability of a literal range coder match distance window stream block check decoder and tree";
-    let mut state = 0x2545_f491_u32;
-    let mut next = || {
-        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        state
-    };
+    let mut next = random();
     let words: Vec<&str> = WORDS.split(' ').collect();
     let mut plain = Vec::new();
     while plain.len() < 60_000 {
