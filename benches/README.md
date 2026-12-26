@@ -19,7 +19,7 @@ A negative gap means that rscodec took less time. No cell is more than 5% behind
 | [Brotli decode](results/brotli-decode-7b4f47b.csv) | `7b4f47b` | 2,316 / 2 / 2 | −20% | +2.42%: 1 MiB `nci`, quality 11, shipped Xeon |
 | [Brotli decode of one repeated stream](results/brotli-decode-7b4f47b.csv) | `7b4f47b` | 1,136 / 21 / 23 | −19% | +4.11%: 512 B `dickens`, quality 0, shipped Xeon |
 | [Brotli encode](results/brotli-encode-1333c86.csv) | `1333c86` | 1,382 / 6 / 4 | −90% | +2.64%: 1 MiB `xml`, quality 5, native Xeon |
-| [XZ decode](results/xz-decode-7c70c7c.csv) ([near cells](results/xz-decode-7c70c7c-near.csv)) | `7c70c7c` | 927 / 9 / 0 | −8% | +0.69%: 64 KiB `reymont`, native Xeon |
+| [XZ and `.lzma` decode](results/xz-decode-9f28bbd.csv) | `9f28bbd` | 1,128 / 0 / 0 | −10% | −0.71%: 1 MiB `x-ray` as `.lzma`, shipped Xeon |
 | [XZ decode with a filter](results/xz-filters-dfe04c4.csv) | `dfe04c4` | 576 / 0 / 0 | −5% | −1.02%: 64 KiB `ooffice` with the SPARC filter, shipped Xeon |
 | [Zstandard decode](results/zstd-decode-8f2aa0c-linux.csv) | `8f2aa0c` | 1,785 / 63 / 8 | −7% | +4.01%: 64 KiB `citm_catalog`, level 1, shipped Graviton4 |
 | [Zstandard decode on macOS](results/zstd-decode-8f2aa0c-macos.csv) | `8f2aa0c` | 154 / 774 / 0 | −9% | +4.97%: 512 B `dickens`, level 1, native build |
@@ -63,7 +63,7 @@ The table leaves out the repeated Brotli streams, and the cells at most 1% behin
 - Eight processes run in turn on one CPU, with address randomization off. Each one times the rows at another stack address, 512 bytes from the last.
 - The gap compares the means of the eight medians. rscodec wins a cell when each of its medians is below each median of every rival.
   It loses the cell when each of its medians is above each median of one rival. Each other cell is a tie.
-- DEFLATE, XZ, threaded Zstandard, and Protocol Buffers cells run at one address first. Only a near cell, more than 1% behind, runs at eight.
+- DEFLATE, XZ, threaded Zstandard, and Protocol Buffers cells run at one address first. Only a near cell, more than 1% behind, runs at eight. Each `.lzma` cell ran at eight.
   The XML cells ran at one address. Their rows at the other addresses compare rscodec only with its earlier commit.
   An XML or Protocol Buffers cell at one address is a win only with separate confidence intervals.
 - Compression inputs are the chunks of 512 B, 4 KiB, 64 KiB, and 1 MiB of the Silesia files and of three JSON files.
