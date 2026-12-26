@@ -88,7 +88,7 @@ pub struct Settings {
 }
 
 /// Why an encoder refuses its settings, its buffers, or its input.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum EncodeError {
     /// The window has fewer than 10 bits, or more than the level allows.

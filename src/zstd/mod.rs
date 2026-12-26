@@ -21,8 +21,9 @@ const MAGIC: u64 = 0xfd2f_b528;
 const DICTIONARY_MAGIC: u32 = 0xec30_a437;
 const BLOCK_MAX: usize = 128 << 10;
 
-/// The cause of a frame refusal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The cause of a frame refusal. A later release can add a kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ErrorKind {
     /// The enclosing input ends before this frame does.
     Truncated,
