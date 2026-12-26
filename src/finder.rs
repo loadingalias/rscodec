@@ -28,7 +28,7 @@ const LANES: usize = 8;
 /// The most positions of trees in which one walk at a time is the fastest.
 const CACHED: usize = 1 << 19;
 /// The multiplier of a hash. The top bits of the product are the hash.
-const HASH: u64 = 0x9e37_79b1_85eb_ca87;
+pub(crate) const HASH: u64 = 0x9e37_79b1_85eb_ca87;
 
 /// The size of the trees of a frame, and the limits of a walk.
 #[derive(Clone, Copy, Debug)]

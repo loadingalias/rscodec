@@ -5,6 +5,7 @@ use super::optimal::{self, next, optimal};
 use super::sequences::{MATCH_MAX, Sequence, sequence};
 use super::sparse::Sparse;
 use super::{Level, OFFSETS, least};
+pub(super) use crate::finder::HASH;
 use crate::finder::Trees;
 use core::hint::cold_path;
 use core::mem::replace;
@@ -320,9 +321,6 @@ impl Search {
         data.len() - from
     }
 }
-
-/// The multiplier of a hash. The top bits of the product are the hash.
-pub(super) const HASH: u64 = 0x9e37_79b1_85eb_ca87;
 
 /// The last position of each hash of `KEY` bytes in at most `1 << SHORT` slots, and of each hash of 8 bytes in at most
 /// `1 << LONG`. Without `LONG`, there is no second table. With `KNOWN`, an empty slot has the position of a dictionary.

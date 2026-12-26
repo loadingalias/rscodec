@@ -103,8 +103,7 @@ impl<const N: usize> Field<N> {
     }
 
     /// Selects the table with the fewest bits for `total` codes with these counts, and writes its description at `at`.
-    /// Gives the mode of RFC 8878, section 3.1.1.3.2.1, and the position
-    /// after the description.
+    /// Gives the mode of RFC 8878, section 3.1.1.3.2.1, and the position after the description.
     fn select<const M: usize, const D: usize>(
         &mut self,
         counts: &[u32; M],

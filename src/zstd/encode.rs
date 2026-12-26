@@ -63,9 +63,9 @@ use split::first_part;
 pub struct Level(i32);
 
 impl Level {
-    /// The level with this number in libzstd, or `None` for a level that this version does not encode.
-    /// This version encodes levels 1 to 22, and -1 to -131,072. A negative level skips more input the lower it is, and
-    /// leaves the literals without a prefix code. libzstd reads 0 as its default, which is level 3.
+    /// The level with this number in libzstd: 1 to 22, or -1 to -131,072. `None` for each other number. libzstd reads 0
+    /// as its default, which is level 3. A negative level skips more input the lower it is, and leaves the literals
+    /// without a prefix code.
     #[must_use]
     pub const fn new(level: i32) -> Option<Self> {
         match level {

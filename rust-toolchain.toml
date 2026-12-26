@@ -4,7 +4,6 @@ profile = "minimal"
 components = ["clippy", "rustfmt", "rust-analyzer", "rust-src", "miri"]
 targets = [
     "wasm32v1-none",
-    "wasm32-unknown-unknown",
     "wasm32-wasip1",
     "x86_64-pc-windows-msvc",
     "aarch64-pc-windows-msvc",

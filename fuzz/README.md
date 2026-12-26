@@ -98,10 +98,10 @@ These campaigns ran with AddressSanitizer on Linux. No input failed, ran out of 
 
 | Target | Commit | Xeon 6975P-C runs | Graviton4 runs | Later changes of the tested code |
 | --- | --- | ---: | ---: | --- |
-| `read` | `c4a07d2` | 2,613,958 | 5,004,698 | None |
+| `read` | `c4a07d2` | 2,613,958 | 5,004,698 | Repeated keys, and the reader of one token for each call |
 | `deflate` | `621b206` | 3,774,085 | 4,962,599 | None |
 | `brotli_decode` | `f6c426e` | 87,670 | 121,858 | The prefix table writes |
-| `brotli_encode` | `f6c426e` | 17,722 | 18,514 | The match search and the block types |
+| `brotli_encode` | `f6c426e` | 17,722 | 18,514 | The match search, the block types, and the start of the tables |
 | `zstd_decode` | `5ed06d7` | 2,402,413 | 3,442,209 | None |
 | `zstd_encode` | `521f447` | 14,112 | 39,212 | Long-distance matching and dictionaries |
 | `zstd_frames` | `8f2aa0c` | 82,695 | 212,826 | The split of the sequence kernel in two halves |
