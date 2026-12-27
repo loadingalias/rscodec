@@ -423,6 +423,30 @@ fn a_long_match_at_a_later_position_replaces_a_short_one() {
 }
 
 #[test]
+fn a_long_repeat_that_the_search_finds_at_its_end_gives_its_input() {
+    // The search looks at fewer positions the longer it finds no match. The repeat has the last bytes of the first block,
+    // where it looked at few positions, and the first five of the second, where it looks at each. So it often finds only
+    // the end of the repeat. The start is then farther back than the 32,770 bytes that one sequence copies.
+    let bytes = random(256 << 10, 7);
+    let from = (128 << 10) - 32_769;
+    for level in [-5, 3, 4] {
+        let settings = settings(level, 18, false);
+        let mut encoder = encoder(settings);
+        let mut out = vec![0; settings.bound(bytes.len())];
+        // For some of these places, the copy of 32,770 bytes ends at a position that the search looked at before.
+        for to in 141_000..141_400 {
+            let mut input = bytes.clone();
+            input.copy_within(from..from + 32_775, to);
+            let len = encoder.frame(&input, &mut out).expect("the bound holds the frame");
+            assert!(
+                decode(&out[..len], 18, input.len()) == (input, Status::Done),
+                "a repeat at {to} at level {level}"
+            );
+        }
+    }
+}
+
+#[test]
 fn an_earlier_frame_changes_no_byte_of_the_next_one() {
     // Short repeats of random bytes. The search finds only those of the positions that it visited.
     let mut sparse = random(100_000, 9);

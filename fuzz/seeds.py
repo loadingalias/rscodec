@@ -117,6 +117,12 @@ while len(turns) < 160 << 10:
         turns += noise[len(turns) :][:3]
         turns += turns[-distance:][:length]
 zstd_encode("turns", 10, 255, 255, 2, turns[: 160 << 10])
+# A repeat longer than one sequence, of which the search finds only the end. The sequence then ends at a position that the
+# search looked at before: at the first place in the fast levels, and at the second in levels 4 to 12.
+for to in 72_461, 72_824:
+    late = bytearray(noise)
+    late[to : to + 32_775] = noise[(64 << 10) - 32_769 :][:32_775]
+    zstd_encode(f"late-{to}", 7, 255, 255, 2, late)
 # Raw blocks whose literals almost pay for a tree: each 4 KiB has one symbol more.
 zstd_encode("margin", 2, 255, 255, 2, bytes(byte % (198 + (i >> 12)) for i, byte in enumerate(noise)))
 # Counts that grow by the golden ratio, which need codewords longer than the limit.

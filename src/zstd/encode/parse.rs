@@ -421,6 +421,18 @@ pub(super) fn equal<const KNOWN: usize>(data: &[u8], old: usize, new: usize) -> 
     length + KNOWN + rest.take_while(|(a, b)| a == b).count()
 }
 
+/// The start and the end of the bytes of a match that one sequence holds. The tables can have each position before `past`. A
+/// search there would find its own position, so the sequence ends at `past` or later.
+#[inline(always)]
+pub(super) fn fit(start: usize, end: usize, past: usize) -> (usize, usize) {
+    if end - start <= MATCH_MAX {
+        return (start, end);
+    }
+    cold_path();
+    let start = start.max(past.saturating_sub(MATCH_MAX));
+    (start, start + MATCH_MAX)
+}
+
 /// Parses as [`Parse`] states, with a table of one position for each hash of `KEY` bytes. With `LONG`, a second table has
 /// the hashes of 8 bytes, and its matches go first. The search looks only at the last two distances. With `KNOWN`, there
 /// can be a dictionary.

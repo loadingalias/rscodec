@@ -1,7 +1,6 @@
 //! The lazy parse: before a match goes out, the search looks for a better one at the next positions.
 
-use super::parse::{HASH, Known, Search, Store, equal, pair};
-use super::sequences::MATCH_MAX;
+use super::parse::{HASH, Known, Search, Store, equal, fit, pair};
 use crate::cache::{LINE_WORDS, prefetch};
 use core::ops::Deref;
 
@@ -283,6 +282,8 @@ pub(super) fn lazy<const SHORT: usize, const LONG: usize, const MORE: bool>(
         if length == 0 {
             break;
         }
+        // Each position in the tables is before the search, so a match has a distance.
+        assert!((1..=start).contains(&distance));
         if value > 3 {
             // The bytes before a new match can be equal too.
             let before = data[anchor..start]
@@ -292,8 +293,8 @@ pub(super) fn lazy<const SHORT: usize, const LONG: usize, const MORE: bool>(
             let back = before.take_while(|(a, b)| a == b).count();
             (start, length) = (start - back, length + back);
         }
-        length = length.min(MATCH_MAX);
-        store.push(data, anchor, start - anchor, value as u32, length);
+        let (start, end) = fit(start, start + length, at);
+        store.push(data, anchor, start - anchor, value as u32, end - start);
         match value + usize::from(start == anchor) {
             1 => {}
             2 => (near, far) = (far, near),
@@ -301,7 +302,7 @@ pub(super) fn lazy<const SHORT: usize, const LONG: usize, const MORE: bool>(
         }
         // Each of the next eight positions goes into the tables, and then each fourth.
         let dense = at + 8;
-        anchor = start + length;
+        anchor = end;
         while at < anchor && tables.enter(data, at).is_some() {
             at += if at < dense { 1 } else { 4 };
         }
