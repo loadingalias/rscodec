@@ -448,6 +448,20 @@ pub(super) fn equal<const KNOWN: usize>(data: &[u8], old: usize, new: usize) -> 
     length + KNOWN + rest.take_while(|(a, b)| a == b).count()
 }
 
+/// As [`equal`] after four equal bytes, for a match that mostly ends in the next word.
+#[inline(always)]
+fn equal_short(data: &[u8], old: usize, new: usize) -> usize {
+    if let (Some([_, _, _, _, a @ ..]), Some([_, _, _, _, b @ ..])) =
+        (data[old..].first_chunk::<12>(), data[new..].first_chunk::<12>())
+    {
+        let differ = u64::from_le_bytes(*a) ^ u64::from_le_bytes(*b);
+        if differ != 0 {
+            return 4 + (differ.trailing_zeros() / 8) as usize;
+        }
+    }
+    equal::<4>(data, old, new)
+}
+
 /// The start and the end of the bytes of a match that one sequence holds. The tables can have each position before `past`. A
 /// search there would find its own position, so the sequence ends at `past` or later.
 #[inline(always)]
@@ -506,7 +520,7 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
             && matches::<false>(data, last, old, words.0)
         {
             // Without a literal, the offset value 1 is the second last distance.
-            let length = equal::<4>(data, old, at).min(MATCH_MAX);
+            let length = equal_short(data, old, at).min(MATCH_MAX);
             (near, far) = (far, near);
             tables.put(words.0, at);
             store.push(data, at, 0, 1, length);
@@ -547,6 +561,8 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
                 ahead = ahead.wrapping_add(step).wrapping_add(ahead >> 7);
                 continue;
             };
+            // This gives the registers to the loop first.
+            cold_path();
             break (new, old, next);
         };
         // Each position in the tables is before the search, so a match has a distance.
@@ -554,7 +570,7 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
         let distance = new - old;
         ahead = ahead.wrapping_add(start);
         let past = ahead.wrapping_add(2);
-        let end = new + equal::<4>(data, old, new);
+        let end = new + equal_short(data, old, new);
         // A match skips its positions, so the next two go into the tables here.
         if past <= end {
             tables.put(third, ahead);

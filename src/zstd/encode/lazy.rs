@@ -293,7 +293,7 @@ fn span<const SHORT: usize, const LONG: usize, const MORE: bool, const BOTH: boo
                 for entry in longs.0 {
                     let old = (entry >> TAG) as usize;
                     if load(known, old) == Some(word) {
-                        found = found.max((equal::<4>(known, old, here) as u64) << 32 | old as u64);
+                        found = found.max((equal::<8>(known, old, here) as u64) << 32 | old as u64);
                     }
                 }
             }
