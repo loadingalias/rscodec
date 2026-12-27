@@ -92,7 +92,8 @@ impl<W: AsRef<[u32]>> EncoderDictionary<W> {
         let mut words = Lines::new(words);
         (parts.len, parts.search) = (content.len(), settings.known(content.len()));
         let (slots, rest) = words.as_mut().split_at_mut(parts.search.words());
-        parts.search.learn(slots, content);
+        parts.search.clear(slots);
+        parts.search.learn(slots, content, 0, 1);
         if parts.search.passes > 0 && parts.id > 0 {
             // The first prices of a frame come from the tables.
             let counts = parts.sequences.counts().chain(parts.tree.counts());

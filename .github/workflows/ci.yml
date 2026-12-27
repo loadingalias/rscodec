@@ -135,6 +135,9 @@ jobs:
           test "$(printf '\0\0\0\0\7\x52\5hello' | cargo run --locked --profile test --example protobuf_stream --features protobuf)" = hello
           test "$(cargo run --locked --profile test --example xz_stream --features xz < tests/data/xz/crc64.xz | wc -c)" -eq 15523
           test "$(cargo run --locked --profile test --example zstd_threads --features zstd -- 4 < tests/data/zstd/records.zst | wc -c)" -eq 201747
+          index=benches/data/json/b1-sparse-index/aws-sdk-s3.jsonl
+          cargo run --locked --profile test --example zstd_parts --features zstd -- 4 < "$index" > "$RUNNER_TEMP/index.zst"
+          cargo run --locked --profile test --example zstd_threads --features zstd -- 4 < "$RUNNER_TEMP/index.zst" | cmp - "$index"
 
       # The runner of wasm32-wasip1 in .cargo/config.toml. The SHA-256 is the
       # digest that GitHub publishes for the archive.

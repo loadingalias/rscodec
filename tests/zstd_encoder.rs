@@ -3,6 +3,10 @@
 
 #![cfg(feature = "zstd")]
 
+#[cfg(not(target_family = "wasm"))]
+#[path = "../examples/zstd_parts/pool.rs"]
+mod pool;
+
 use core::ops::Deref;
 
 use rscodec::{
@@ -77,6 +81,22 @@ fn once(settings: Settings, input: &[u8]) -> Vec<u8> {
     let len = encoder(settings).frame(input, &mut out);
     out.truncate(len.expect("the bound holds the frame"));
     out
+}
+
+/// One part of the frame of `input`, in an output of the bound.
+fn part(encoder: &mut Encoder<Vec<u32>>, settings: Settings, input: &[u8], index: usize) -> Vec<u8> {
+    let mut out = vec![0; settings.part_bound(input.len())];
+    let len = encoder.part(input, index, &mut out);
+    out.truncate(len.expect("the bound holds each part"));
+    out
+}
+
+/// The parts of the frame of `input`, each from an encoder of its own.
+fn parts(settings: Settings, input: &[u8]) -> Vec<Vec<u8>> {
+    let indexes = 0..settings.parts(input.len());
+    indexes
+        .map(|index| part(&mut encoder(settings), settings, input, index))
+        .collect()
 }
 
 /// The frame of a session that gives the input in pieces of `piece` bytes and has outputs of `output` bytes.
@@ -447,6 +467,82 @@ fn an_earlier_frame_changes_no_byte_of_the_next_one() {
 }
 
 #[test]
+fn a_part_depends_on_no_earlier_use_of_its_encoder() {
+    let input = mixed();
+    for settings in each() {
+        let mut encoder = encoder(settings);
+        let expected = parts(settings, &input);
+        assert!(expected.len() > 4, "{} parts", expected.len());
+        for (index, expected) in expected.iter().enumerate().rev() {
+            // A part ends the open frame of a session.
+            let progress = encoder.encode(&input[..3000], &mut [0; 1000], Flush::Sync);
+            progress.expect("a session workspace");
+            assert!(
+                part(&mut encoder, settings, &input, index) == *expected,
+                "part {index} with {settings:?}"
+            );
+        }
+        let after = part(&mut encoder, settings, &input, expected.len());
+        assert!(after.is_empty(), "a part after the last one");
+        let frame = session(&mut encoder, &input, 70_000, 5000, Flush::None);
+        assert!(
+            decode(&frame, settings.window_bits, input.len()) == (input.clone(), Status::Done),
+            "a session after a part, with {settings:?}"
+        );
+    }
+}
+
+#[test]
+fn a_part_finds_the_repeats_of_the_bytes_before_it() {
+    // Repeats that are too short for the sparse table. Each 24th byte is new, so an older copy is a worse one. The period
+    // is even, because the tables have each second position of the last bytes before a part.
+    let mut near = random(800_000, 7);
+    for at in (30_002..near.len()).filter(|at| at % 24 > 0) {
+        near[at] = near[at - 30_002];
+    }
+    // Repeats that start with a block, from the start of a window of 20 bits less that block.
+    let far = far(2_000_000, 7 << 17);
+    let levels = LEVELS
+        .into_iter()
+        .flat_map(|(level, largest)| [16, largest].map(|bits| settings(level, bits, false)));
+    for settings in levels.chain([1, 7, 13].map(|level| long(settings(level, 20, false)))) {
+        for input in &[&near, &far][..1 + usize::from(settings.window_bits > 19)] {
+            let (one, parts) = (once(settings, input).len(), parts(settings, input));
+            assert!(parts.len() >= 4, "{} parts", parts.len());
+            let len = parts.concat().len();
+            assert!(
+                len < one + 100 * parts.len(),
+                "{len} bytes, and {one} of one call, with {settings:?}"
+            );
+        }
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn each_count_of_threads_gives_the_frame_of_one_thread_or_a_refusal() {
+    let input = mixed();
+    for level in [1, 6, 13] {
+        let settings = settings(level, 19, true);
+        let frame = parts(settings, &input).concat();
+        let room = settings.parts(input.len()) * settings.part_bound(input.len());
+        for threads in [1, 2, 4] {
+            let mut encoders: Vec<_> = (0..threads).map(|_| encoder(settings)).collect();
+            for len in [0, room / 2, frame.len()] {
+                let refusal = pool::encode(&mut encoders, settings, &input, &mut vec![0; len]);
+                assert_eq!(refusal, Err(EncodeError::Output), "{len} bytes on {threads} threads");
+            }
+            let mut out = vec![0; room];
+            let len = pool::encode(&mut encoders, settings, &input, &mut out);
+            assert!(
+                out[..len.expect("the bound holds each part")] == frame,
+                "{threads} threads"
+            );
+        }
+    }
+}
+
+#[test]
 fn each_split_of_the_input_and_of_the_output_gives_the_bytes_of_one_call() {
     let input = mixed();
     for (i, settings) in each().enumerate() {
@@ -569,6 +665,15 @@ fn an_output_shorter_than_the_frame_is_refused_and_the_next_call_gives_the_frame
             }
             assert_eq!(encoder.frame(input, &mut out), Ok(frame.len()));
             assert_eq!(out, frame);
+            let parts = parts(settings, input);
+            for (index, part) in parts.iter().enumerate() {
+                for len in 0..part.len() {
+                    let refusal = encoder.part(input, index, &mut out[..len]);
+                    assert_eq!(refusal, Err(EncodeError::Output), "part {index}, {len} bytes");
+                }
+                assert_eq!(encoder.part(input, index, &mut out[..part.len()]), Ok(part.len()));
+                assert_eq!(out[..part.len()], part[..]);
+            }
         }
     }
 }
@@ -583,6 +688,7 @@ fn libzstd_gives_the_input_of_each_frame() {
         for frame in [
             once(settings, input),
             session(&mut encoder, input, 1 << 20, 1 << 20, Flush::None),
+            parts(settings, input).concat(),
         ] {
             // The streaming decoder of libzstd keeps only the declared window, and refuses a larger one.
             let mut decoder = zstd::stream::read::Decoder::with_buffer(&frame[..]).expect("a decoder");

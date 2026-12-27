@@ -39,6 +39,8 @@ pub(crate) struct Trees {
     pub(crate) depth: u32,
     /// The length of a match that ends a walk.
     pub(crate) nice: u32,
+    /// One of so many positions goes in the trees.
+    pub(crate) stride: usize,
 }
 
 impl Trees {
@@ -208,7 +210,9 @@ impl Finder<'_> {
     #[inline(never)]
     #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
     fn fill<const LANES: usize>(&mut self, data: &[u8]) {
-        let Trees { depth, nice, .. } = self.trees;
+        let Trees {
+            depth, nice, stride, ..
+        } = self.trees;
         let (base, start) = (self.place[0], self.start);
         let (short, roots, links) = (&mut *self.short, &mut *self.roots, &mut *self.links);
         let found = &mut self.found;
@@ -268,7 +272,7 @@ impl Finder<'_> {
                         walk.count = 1;
                     }
                     busy |= 1u64.wrapping_shl(bit);
-                    next = next.wrapping_add(1);
+                    next = next.wrapping_add(stride as u32);
                     if LANES > 1 {
                         fetch(links, mask, data, old, old.wrapping_sub(base));
                         continue;

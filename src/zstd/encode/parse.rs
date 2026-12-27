@@ -101,6 +101,7 @@ impl Search {
             positions: 0,
             depth: 0,
             nice: 0,
+            stride: 1,
         },
         passes: 0,
         sparse: 0,
@@ -195,6 +196,7 @@ impl Search {
                 positions: if reach > 1 << 24 { reach / 2 } else { reach },
                 depth,
                 nice,
+                stride: 1,
             },
             passes,
             ..Self::NONE
@@ -226,15 +228,14 @@ impl Search {
         slots.fill(0);
     }
 
-    /// Enters each position of `data`, a dictionary, in cleared slots.
-    pub(super) fn learn(self, slots: &mut [u32], data: &[u8]) {
-        self.clear(slots);
-        if self.passes > 0 {
-            let mut finder = self.trees.finder(&mut slots[optimal::WORDS..]);
-            for at in 0..data.len() {
-                finder.matches(data, at);
-            }
-            return;
+    /// Enters the history `data` in cleared slots: one of `stride` positions from `from` on. Before that, it enters the
+    /// marks of the sparse table, or one of 16 positions without that table.
+    pub(super) fn learn(self, slots: &mut [u32], data: &[u8], from: usize, stride: usize) {
+        let (slots, sparse) = slots.split_at_mut(self.level_words());
+        let mut start = 0;
+        if self.sparse > 0 {
+            Sparse::new(&mut sparse[..self.sparse], self.base, 0).next(data, data.len());
+            start = from;
         }
         // The parse ends at once in a store with no room.
         let mut store = Store {
@@ -243,12 +244,19 @@ impl Search {
             count: 0,
             filled: 0,
         };
-        let search = Self {
-            gap: 0,
-            stride: 1,
-            ..self
-        };
-        (self.parse)(search, slots, None, data, data.len(), &mut { OFFSETS }, &mut store);
+        for (gap, end, stride) in [(start, from, self.stride), (from, data.len(), stride)] {
+            if self.passes > 0 {
+                let mut finder = Trees { stride, ..self.trees }.finder(&mut slots[optimal::WORDS..]);
+                // The trees of a long window drop the positions before this one.
+                let gap = gap.max(data.len().saturating_sub(self.trees.positions));
+                for at in (gap..end).step_by(stride) {
+                    finder.matches(data, at);
+                }
+            } else {
+                let search = Self { gap, stride, ..self };
+                (self.parse)(search, slots, None, &data[..end], end, &mut { OFFSETS }, &mut store);
+            }
+        }
     }
 
     /// Drops the start of the data, which ends at `end`: the bytes before its last `window`, which no match can reach.
@@ -435,11 +443,9 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
         }),
         masks,
     };
-    if KNOWN {
-        for at in (search.gap..from).step_by(search.stride) {
-            if let Some((word, _)) = pair(data, at) {
-                tables.put(word, at);
-            }
+    for at in (search.gap..from).step_by(search.stride) {
+        if let Some((word, _)) = pair(data, at) {
+            tables.put(word, at);
         }
     }
     let [mut near, mut far, _] = *offsets;

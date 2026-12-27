@@ -46,7 +46,7 @@ use core::{
     ops::{Deref, Range},
 };
 
-use rscrypto::Xxh64Hasher;
+use rscrypto::{FastHash as _, Xxh64, Xxh64Hasher};
 
 use super::{BLOCK_MAX, MAGIC};
 use crate::cache::{LINE_WORDS, Lines};
@@ -119,7 +119,7 @@ pub enum EncodeError {
         /// The words that the call requires.
         required: usize,
     },
-    /// The output cannot hold the frame. For a trained dictionary, it has fewer than 512 bytes.
+    /// The output cannot hold the frame or the part. For a trained dictionary, it has fewer than 512 bytes.
     Output,
     /// The input is longer or shorter than the size that the frame declares.
     ContentSize,
@@ -156,11 +156,20 @@ const WINDOW_BITS_MAX: u32 = 27;
 /// The highest level at which the first block after a dictionary takes the tables of the dictionary at once. A message of
 /// 1 KiB has 1.5% more bytes at most, for two thirds of the time.
 const REUSE_MAX: i32 = 3;
+/// The fewest bytes of a part of a frame, other than the last part.
+const PART_MIN: usize = 2 * BLOCK_MAX;
+/// One of so many of the last positions before a part goes in its tables. Twice the bytes at half of the positions take the
+/// same time, and save more.
+const PART_STRIDE: usize = 2;
 /// The last distances at the start of a frame (RFC 8878, section 3.1.1.5).
 const OFFSETS: [usize; 3] = [1, 4, 8];
 
 const fn least(a: usize, b: usize) -> usize {
     if a < b { a } else { b }
+}
+
+const fn most(a: usize, b: usize) -> usize {
+    if a > b { a } else { b }
 }
 
 impl Settings {
@@ -218,6 +227,33 @@ impl Settings {
         // more. The parts of a split block are not longer than the block.
         let blocks = len / (self.block_max(false) / 3) + 1;
         len.saturating_add(3 * blocks + OVERHEAD_MAX)
+    }
+
+    /// The parts of a frame of `len` input bytes, for [`Encoder::part`]. With [`checksum`](Self::checksum), the last one
+    /// is the check of the whole input.
+    #[must_use]
+    pub const fn parts(&self, len: usize) -> usize {
+        most(len.div_ceil(self.cut(len).0), 1) + self.checksum as usize
+    }
+
+    /// The output that holds each part of a frame of `len` input bytes.
+    #[must_use]
+    pub const fn part_bound(&self, len: usize) -> usize {
+        self.bound(least(len, self.cut(len).0))
+    }
+
+    /// The bytes of a part of a frame of `len` bytes, and the last bytes of its history that put more positions in the
+    /// tables.
+    const fn cut(&self, len: usize) -> (usize, usize) {
+        let window = self.window();
+        let reach = least(least(window, 1 << self.level.window_bits_max()), len);
+        let part = most(least(len / 8, window), least(len / 16, 2 * window));
+        let part = most(part, most(reach / 4, PART_MIN)).next_multiple_of(BLOCK_MAX);
+        // More of these bytes save output, but take time. On average, they fill each slot of the short keys at most once.
+        // Trees have a place for each position.
+        let [slots, _] = Search::new(self.level, reach as u64, false, false).slots;
+        let full = if slots > 0 { PART_STRIDE * slots } else { reach };
+        (part, least(least(reach / 2, part), full))
     }
 
     /// The bytes of the window. [`Encoder::new`] refuses the bits that this function replaces.
@@ -280,8 +316,9 @@ struct Workspace<'w> {
 /// A Zstandard encoder for one frame at a time.
 ///
 /// The caller lends the workspace, and encoding allocates nothing. [`frame`](Self::frame) encodes a whole input in one
-/// call and reads it in place. [`encode`](Self::encode) takes the input in pieces. A frame depends only on its
-/// content, the settings, the dictionary, the declared size, and the flushes: each split gives the same bytes.
+/// call and reads it in place. [`encode`](Self::encode) takes the input in pieces, and [`part`](Self::part) lets threads
+/// share one frame. A frame of `frame` or `encode` depends only on its content, the settings, the dictionary, the
+/// declared size, and the flushes: each split gives the same bytes.
 ///
 /// `D` is the pointer to its [`EncoderDictionary`], for example a reference or an `Arc`. [`new`](Self::new) needs none.
 pub struct Encoder<W, D = &'static EncoderDictionary<[u32; 0]>> {
@@ -342,6 +379,34 @@ impl<W: AsMut<[u32]>> Encoder<W> {
         settings.check()?;
         Self::build(settings, None, 0, settings.frame_words(), words)
     }
+
+    /// Encodes one part of the frame of `input`, and gives its length. The frame is its parts in order, from 0 to
+    /// [`Settings::parts`]. A part depends only on `input`, `index`, and the settings. So threads that each have an
+    /// encoder can take the parts in any order. A part after the last one is empty. An open frame of
+    /// [`encode`](Self::encode) ends without its last bytes.
+    ///
+    /// # Errors
+    ///
+    /// `output` is shorter than the part. [`Settings::part_bound`] gives a length that always holds it.
+    pub fn part(&mut self, input: &[u8], index: usize, output: &mut [u8]) -> Result<usize, EncodeError> {
+        let settings = Settings {
+            checksum: false,
+            ..self.settings
+        };
+        if index < settings.parts(input.len()) {
+            self.reset(None);
+            let (part, near) = settings.cut(input.len());
+            let start = index * part;
+            let end = input.len().min(start + part);
+            return self.blocks(&settings, input, start..end, near, output);
+        }
+        if index >= self.settings.parts(input.len()) {
+            return Ok(0);
+        }
+        let check = output.get_mut(..4).ok_or(EncodeError::Output)?;
+        check.copy_from_slice(&Xxh64::hash(input).to_le_bytes()[..4]);
+        Ok(4)
+    }
 }
 
 impl<W: AsMut<[u32]>, D: Deref<Target = EncoderDictionary<B>>, B: AsRef<[u32]>> Encoder<W, D> {
@@ -391,19 +456,40 @@ impl<W: AsMut<[u32]>, D: Deref<Target = EncoderDictionary<B>>, B: AsRef<[u32]>> 
             let done = progress.status == Status::Done;
             return done.then_some(progress.written).ok_or(EncodeError::Output);
         }
-        let (mut workspace, _) = self.settings.split(self.words.as_mut(), None);
-        let mut at = self.coder.start(&self.settings, None, content, workspace.slots, output);
-        let block_max = self.settings.block_max(input.len() <= 1 << self.settings.window_bits);
-        let mut from = 0;
+        self.blocks(&{ self.settings }, input, 0..input.len(), 0, output)
+    }
+
+    /// Encodes `part`, a range of `input`, with the frame header at the start of `input`. Its history is the window before
+    /// it, whose last `near` bytes put more positions in the tables.
+    fn blocks(
+        &mut self,
+        settings: &Settings,
+        input: &[u8],
+        part: Range<usize>,
+        near: usize,
+        output: &mut [u8],
+    ) -> Result<usize, EncodeError> {
+        let (mut workspace, _) = settings.split(self.words.as_mut(), None);
+        let reach = part.start.min(settings.window());
+        let data = &input[part.start - reach..part.end];
+        self.coder.start(settings, None, data.len() as u64, workspace.slots);
+        let mut at = 0;
+        if part.start == 0 {
+            at = frame_header(&self.settings, 0, Some(input.len() as u64), output);
+        } else {
+            self.coder.resume(workspace.slots, &data[..reach], reach.min(near));
+        }
+        let block_max = settings.block_max(input.len() <= settings.window());
+        let mut from = reach;
         loop {
-            let to = input.len().min(from + block_max);
-            let block = (&input[..to], from, to == input.len());
-            let (read, end) = self.coder.block(&self.settings, &mut workspace, block, output, at);
+            let to = data.len().min(from + block_max);
+            let block = (&data[..to], from, part.end == input.len() && to == data.len());
+            let (read, end) = self.coder.block(settings, &mut workspace, block, output, at);
             if end > output.len() {
                 return Err(EncodeError::Output);
             }
             (from, at) = (from + read, end);
-            if from == input.len() {
+            if from == data.len() {
                 return Ok(at);
             }
         }
@@ -493,9 +579,10 @@ impl<W: AsMut<[u32]>, D: Deref<Target = EncoderDictionary<B>>, B: AsRef<[u32]>> 
                 if end {
                     s.content = Some(s.read);
                 }
-                at = self
-                    .coder
-                    .start(&self.settings, dictionary, s.content, workspace.slots, out);
+                let len = s.content.unwrap_or(u64::MAX);
+                self.coder.start(&self.settings, dictionary, len, workspace.slots);
+                let id = dictionary.map_or(0, |lent| lent.parts.id);
+                at = frame_header(&self.settings, id, s.content, out);
             }
             let block = (&data[..to], s.waiting.start, end);
             let (n, at) = self.coder.block(&self.settings, &mut workspace, block, out, at);
@@ -539,59 +626,35 @@ impl Coder {
         }
     }
 
-    /// Starts a frame, writes its header at the start of `out`, and gives the position after it.
-    fn start(
-        &mut self,
-        settings: &Settings,
-        dictionary: Option<Lent<'_>>,
-        content: Option<u64>,
-        slots: &mut [u32],
-        out: &mut [u8],
-    ) -> usize {
-        let window = 1 << settings.window_bits;
+    /// Starts a frame, or a part of one, of `len` bytes.
+    fn start(&mut self, settings: &Settings, dictionary: Option<Lent<'_>>, len: u64, slots: &mut [u32]) {
         self.literals.forget();
         self.sequences.forget();
-        let reach = content.map_or(window, |content| content.min(window));
+        let reach = len.min(settings.window() as u64);
         self.search = Search::new(settings.level, reach, settings.long_distance, false);
         self.search.clear(slots);
         self.offsets = OFFSETS;
         self.behind = 0;
         self.hash = Xxh64Hasher::new();
-        let mut id = 0;
         if let Some(Lent { parts, .. }) = dictionary {
             (self.search.parse, self.search.key) = (parts.search.parse, parts.search.key);
-            (id, self.offsets, self.behind) = (parts.id, parts.offsets, parts.len);
-            if id > 0 {
+            (self.offsets, self.behind) = (parts.offsets, parts.len);
+            if parts.id > 0 {
                 self.literals.tree.clone_from(&parts.tree);
                 self.sequences.clone_from(&parts.sequences);
             }
         }
         self.reach = self.behind;
-        // A frame with all of its content in the window declares no window (RFC 8878, section 3.1.1.1).
-        let single = content.is_some_and(|content| content <= window);
-        let (flag, field, bytes) = match content {
-            Some(content @ 0x100..0x1_0100) => (1, content - 0x100, 2),
-            Some(content @ 0x1_0100..0x1_0000_0000) => (2, content, 4),
-            Some(content @ 0x1_0000_0000..) => (3, content, 8),
-            Some(content) if single => (0, content, 1),
-            _ => (0, 0, 0),
-        };
-        let (id_flag, id_bytes) = match id {
-            0 => (0, 0),
-            1..0x100 => (1, 1),
-            0x100..0x1_0000 => (2, 2),
-            _ => (3, 4),
-        };
-        let descriptor = flag << 6 | u64::from(single) << 5 | u64::from(settings.checksum) << 2 | id_flag;
-        store(
-            out,
-            0,
-            MAGIC | descriptor << 32 | u64::from(settings.window_bits - 10) << 43,
-        );
-        let at = if single { 5 } else { 6 };
-        store(out, at, u64::from(id));
-        store(out, at + id_bytes, field);
-        at + id_bytes + bytes
+    }
+
+    /// Continues a frame after `history`, whose last `near` bytes put more positions in the tables.
+    fn resume(&mut self, slots: &mut [u32], history: &[u8], near: usize) {
+        // The last distances are not known here, and no match has the distance 0.
+        self.offsets = [0; 3];
+        // A second pass would empty the trees.
+        self.search.passes = self.search.passes.min(1);
+        self.reach = history.len();
+        self.search.learn(slots, history, history.len() - near, PART_STRIDE);
     }
 
     /// Encodes one block at `at`: the bytes of `data` from `from` on, which `end` the frame or not. The history is
@@ -706,6 +769,35 @@ impl Coder {
         window.copy_within(waiting.start - self.reach..waiting.end, 0);
         self.reach..self.reach + waiting.len()
     }
+}
+
+/// Writes the header of a frame at the start of `out`, and gives the position after it.
+fn frame_header(settings: &Settings, id: u32, content: Option<u64>, out: &mut [u8]) -> usize {
+    // A frame with all of its content in the window declares no window (RFC 8878, section 3.1.1.1).
+    let single = content.is_some_and(|content| content <= 1 << settings.window_bits);
+    let (flag, field, bytes) = match content {
+        Some(content @ 0x100..0x1_0100) => (1, content - 0x100, 2),
+        Some(content @ 0x1_0100..0x1_0000_0000) => (2, content, 4),
+        Some(content @ 0x1_0000_0000..) => (3, content, 8),
+        Some(content) if single => (0, content, 1),
+        _ => (0, 0, 0),
+    };
+    let (id_flag, id_bytes) = match id {
+        0 => (0, 0),
+        1..0x100 => (1, 1),
+        0x100..0x1_0000 => (2, 2),
+        _ => (3, 4),
+    };
+    let descriptor = flag << 6 | u64::from(single) << 5 | u64::from(settings.checksum) << 2 | id_flag;
+    store(
+        out,
+        0,
+        MAGIC | descriptor << 32 | u64::from(settings.window_bits - 10) << 43,
+    );
+    let at = if single { 5 } else { 6 };
+    store(out, at, u64::from(id));
+    store(out, at + id_bytes, field);
+    at + id_bytes + bytes
 }
 
 /// Writes the header of a block in the three bytes before `start`: its kind, its size, and if it is the last one.

@@ -9,7 +9,7 @@ Thirteen targets compare each codec with an independent library, with another pa
 | `brotli_decode` | Brotli stream | One call, a session, and `decode_at` give the same bytes and the same end. Google's decoder agrees. |
 | `brotli_encode` | Four parameter bytes and a body | A session without a sync flush gives the bytes of one call. This crate and Google's decoder decode each stream to the body. |
 | `zstd_decode` | Zstandard frame | One call, a session, and the [stages](../docs/content/zstd.md#decode-one-frame-on-several-threads), with and without a `Check`, give the same bytes and the same end. libzstd 1.6.0 agrees. |
-| `zstd_encode` | Four parameter bytes, a raw dictionary or the last distances and content of a trained one, and a body | libzstd 1.6.0 and this crate decode each frame to the body, in the window of the encoder. A session that declares the size, and an output with no byte to spare, give the bytes of one call. |
+| `zstd_encode` | Four parameter bytes, a raw dictionary or the last distances and content of a trained one, and a body | libzstd 1.6.0 and this crate decode each frame to the body, in the window of the encoder, and the frame of the parts of a longer input to that input. A session that declares the size, and an output with no byte to spare, give the bytes of one call. |
 | `zstd_frames` | Two parameter bytes and a program that builds a body | One call and a session decode the frame of libzstd to the body. |
 | `zstd_train` | The length and the level of a dictionary in three bytes, and samples, one for each line | The samples give the same dictionary in each workspace. libzstd 1.6.0 decodes a frame that this crate encodes after it. |
 | `xz_decode` | `.xz` or `.lzma` file | One call and a session give the same bytes and the same end. No dictionary larger than the output limit is necessary. |
@@ -105,7 +105,7 @@ These campaigns ran with AddressSanitizer on Linux. No input failed, ran out of 
 | `brotli_decode` | `f6c426e` | 87,670 | 121,858 | The prefix table writes |
 | `brotli_encode` | `f6c426e` | 17,722 | 18,514 | The match search, the block types, and the start of the tables |
 | `zstd_decode` | `5ed06d7` | 2,402,413 | 3,442,209 | None |
-| `zstd_encode` | `1327484` | 9,218 | 23,818 | None |
+| `zstd_encode` | `1327484` | 9,218 | 23,818 | The parts of a frame, and the tables after a far match |
 | `zstd_frames` | `8f2aa0c` | 82,695 | 212,826 | The split of the sequence kernel in two halves |
 | `xz_decode` | `5701a7a` | 773,440 | 1,790,602 | None |
 | `xml_read` | `77b0f55` | 1,904,408 | 4,292,508 | None |

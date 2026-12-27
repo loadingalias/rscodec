@@ -14,7 +14,7 @@ use super::literals::describe_tree;
 use super::optimal::next;
 use super::parse::{Known, Search, Store};
 use super::sequences::{LITERAL_BITS, LITERALS, LL_EXTRA, ML_EXTRA, Sequence, literal_code, match_code, offset_code};
-use super::{EncodeError, Level, OFFSETS, Settings, least};
+use super::{EncodeError, Level, OFFSETS, Settings, least, most};
 use crate::huffman::{Scratch, lengths};
 use crate::stream::word_bytes;
 
@@ -36,10 +36,6 @@ const LITERAL: u8 = 6 * 8;
 const MATCH: u32 = 10 * 8;
 /// What a cut takes that adds a match, in units of 1/64 bits. The low byte is free for [`choose`].
 const CUT: u32 = 24 * 64;
-
-const fn most(a: usize, b: usize) -> usize {
-    if a > b { a } else { b }
-}
 
 impl Settings {
     /// The settings that parse a sample at `level`.
@@ -239,7 +235,8 @@ impl<'a, V: Iterator<Item = &'a [u8]> + Clone> Voters<'_, V> {
     ) {
         let search = settings.known(len);
         let slots = &mut self.slots[..search.words()];
-        search.learn(slots, &self.data[..len]);
+        search.clear(slots);
+        search.learn(slots, &self.data[..len], 0, 1);
         let known = (len > 0).then_some(Known { search, slots });
         let mut start = 0;
         for sample in self.samples.clone() {

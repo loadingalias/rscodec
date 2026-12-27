@@ -33,6 +33,7 @@ A negative gap means that rscodec took less time. No cell is more than 5% behind
 
 The Zstandard encoder has no row yet. In its development runs, 219 of 1,199 cells on Xeon and 104 on Graviton4 were more than 5% behind libzstd.
 The largest gap was 62% at levels up to 3, 103% at levels 4 to 12, and 213% at levels 13 to 22.
+On 2 and 4 threads, 38 of 338 cells on Xeon and 21 of 284 on Graviton4 were, by at most 99%. The median cell took 0.68 and 0.51 of the time of libzstd.
 On whole files, levels 13, 16, 19, and 22 took 0.60 to 0.67 of the time of the fastest libzstd level that wrote no more bytes.
 The source is the rscodec commit that ran. macOS ran on virtual Apple M1 runners, where the times of rscodec and its rivals overlapped in most cells.
 Commit `030407b` holds the [raw medians and heap counts](https://github.com/loadingalias/rscodec/tree/030407b/benches/results) and the [earlier comparisons and experiments](https://github.com/loadingalias/rscodec/blob/030407b/benches/README.md).
@@ -137,7 +138,7 @@ python3 -I benches/qualify.py deflate measure decode --near scores.csv --build n
 | `brotli` | `brotli-*` | Streams of mbrotli at qualities 0, 2, 5, 8, and 11. Encodes at qualities 4, 5, and 6. | mbrotli, burli |
 | `xz` | `xz-decode*` | Streams of lzma-turbo at preset 6. Also `ooffice` with each branch filter, `x-ray` with delta, and three files as `.lzma`. | lzma-turbo, lzma-rust2 |
 | `zstd` | `zstd-decode*` | Frames of libzstd at levels 1, 3, 9, and 19, with a checksum. `-threads` rows take frames of 1 MiB and 8 MiB. | zefiro, structured-zstd, rust-zstd |
-| `zstd` | `zstd-encode` | Encodes at levels -5, -1, and 1 to 22. With a filter that names `versions`: long-distance matching over two versions of 10 MiB. With `messages`: inputs of 256 B to 64 KiB with a raw or a trained dictionary of 110 KiB. With `training`: dictionaries of 4 KiB to 110 KiB from 100 to 100,000 samples. | libzstd at levels -5 to 22 |
+| `zstd` | `zstd-encode` | Encodes at levels -5, -1, and 1 to 22. With a filter that names `versions`: long-distance matching over two versions of 10 MiB. With `messages`: inputs of 256 B to 64 KiB with a raw or a trained dictionary of 110 KiB. With `training`: dictionaries of 4 KiB to 110 KiB from 100 to 100,000 samples. With `threads`: one frame of 1 MiB to 64 MiB on 1, 2, and 4 threads. | libzstd at levels -5 to 22 |
 | `xml` | `xml-read`, `xml-typed`, `xml-session` | S3 and Azure list pages, and the documents of Silesia `xml`: each token, a typed page, or pieces of 4 KiB. | quick-xml, roxmltree, aws-smithy-xml |
 | `xml` | `xml-ns-read`, `xml-ns-typed` | S3 pages and Atom feeds, with each name as a namespace URI and a local part. | quick-xml, roxmltree |
 | `xml` | `xml-write` | S3 and Azure request bodies, Atom feeds, and WebDAV listings. Only rscodec checks names and namespaces. | quick-xml, aws-smithy-xml |

@@ -10,6 +10,10 @@
 //!
 //! A filter that names `training` measures the training of a dictionary and no other row. The samples are records of a
 //! file. Each row prints the bytes of the frames of other records after its dictionary.
+//!
+//! A filter that names `threads` measures one frame on 1, 2, and 4 threads and no other row: rscodec with the pool of the
+//! `zstd_parts` example, and libzstd with as many workers. An input is the start of a file, and the start of a second one
+//! where the first is too short.
 
 use core::ops::Deref;
 
@@ -28,6 +32,7 @@ use super::{
     PIECE_BYTES,
     common::Group,
     corpus::{Aligned, CHUNKS, Chunks, FILES},
+    parts,
 };
 
 /// The group of these rows.
@@ -38,6 +43,8 @@ pub(super) const VERSIONS: &str = "versions";
 pub(super) const MESSAGES: &str = "messages";
 /// The part of the names of the rows that train a dictionary.
 pub(super) const TRAINING: &str = "training";
+/// The part of the names of the rows with threads.
+pub(super) const THREADS: &str = "threads";
 /// The bytes of a dictionary, which is the default of the `zstd` command.
 const DICTIONARY_BYTES: usize = 110 << 10;
 
@@ -70,6 +77,21 @@ fn libzstd_long(level: i32) -> Libzstd {
     encoder
 }
 
+/// An encoder for each thread, and their settings.
+fn rscodec_parts(level: i32, threads: usize) -> (Vec<Encoder<Vec<u32>>>, Settings) {
+    let settings = Settings::new(Level::new(level).expect("rscodec encodes the level"));
+    let encoders = (0..threads).map(|_| Encoder::new(settings, vec![0; settings.frame_words()]));
+    let encoders = encoders.collect::<Result<_, _>>();
+    (encoders.expect("a workspace of the size that it gives"), settings)
+}
+
+fn libzstd_workers(level: i32, threads: usize) -> Libzstd {
+    let mut encoder = libzstd(level);
+    let workers = CParameter::NbWorkers(u32::try_from(threads).expect("a small count"));
+    encoder.set_parameter(workers).expect("libzstd has its workers");
+    encoder
+}
+
 fn rscodec_after(level: i32, dictionary: Dictionary<'_>) -> Rscodec<Box<EncoderDictionary<Aligned<u32>>>> {
     let settings = Settings::new(Level::new(level).expect("rscodec encodes the level"));
     let words = Aligned::zeroed(settings.dictionary_words(DICTIONARY_BYTES));
@@ -89,6 +111,14 @@ fn rscodec_call<D: Deref<Target = EncoderDictionary<B>>, B: AsRef<[u32]>>(
     out: &mut [u8],
 ) -> usize {
     encoder.frame(chunk, out).expect("the output holds the frame")
+}
+
+fn rscodec_threads(
+    (encoders, settings): &mut (Vec<Encoder<Vec<u32>>>, Settings),
+    chunk: &[u8],
+    out: &mut [u8],
+) -> usize {
+    parts::encode(encoders, *settings, chunk, out).expect("the output holds the parts")
 }
 
 fn libzstd_call(encoder: &mut Libzstd, chunk: &[u8], out: &mut [u8]) -> usize {
@@ -221,6 +251,48 @@ pub(super) fn long_rows(criterion: &mut Criterion) {
                 libzstd_long(level),
                 libzstd_call,
             );
+        }
+    }
+}
+
+pub(super) fn thread_rows(criterion: &mut Criterion) {
+    let first = file("mozilla");
+    let both: &'static [u8] = [first, file("webster")].concat().leak();
+    let mut group = Group::new(criterion, GROUP);
+    for (name, start) in [("mozilla", 0), ("webster", first.len())] {
+        for cut in [1 << 20, 4 << 20, 16 << 20, 64 << 20] {
+            let Some(input) = both[start..].get(..cut) else {
+                continue;
+            };
+            let chunks = Chunks {
+                label: format!("{THREADS}-{name}-{cut}"),
+                cut,
+                chunks: vec![input],
+            };
+            group.throughput(Throughput::Bytes(u64::try_from(cut).unwrap_or(u64::MAX)));
+            for threads in [1, 2, 4] {
+                for level in [-5, -1].into_iter().chain(1..=22) {
+                    row(
+                        &mut group,
+                        &format!("rscodec-{threads}"),
+                        level,
+                        (&chunks, &[]),
+                        rscodec_parts(level, threads),
+                        rscodec_threads,
+                    );
+                }
+                // Each level can be the fastest one that writes no more bytes.
+                for level in (-5..=-1).chain(1..=22) {
+                    row(
+                        &mut group,
+                        &format!("libzstd-{threads}"),
+                        level,
+                        (&chunks, &[]),
+                        libzstd_workers(level, threads),
+                        libzstd_call,
+                    );
+                }
+            }
         }
     }
 }

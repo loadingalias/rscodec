@@ -1,6 +1,7 @@
 //! Encodes each body with the window, dictionary, long-distance matching, input piece, output size, checksum, declared
 //! size, flushes, and level that its first four bytes select. libzstd and the decoder of this crate give the body from each
-//! frame. A session that declares the size gives the bytes of one call, and so does an output with no byte to spare.
+//! frame. A session that declares the size gives the bytes of one call, and so does an output with no byte to spare. A body
+//! can also go many times in an input of several parts.
 
 #![no_main]
 
@@ -17,6 +18,8 @@ use session::session;
 
 /// The longest body: past one block of 128 KiB.
 const BODY_MAX: usize = 160 << 10;
+/// The least input that goes in parts. A part has 256 KiB or more.
+const PARTS_MIN: usize = 600 << 10;
 /// The most sync flushes of a session. Each ends a block, so a sync after each byte would only write headers.
 const SYNCS_MAX: usize = 64;
 /// A dictionary of libzstd, and the length of its header and its tables. Its last distances and its content are after them.
@@ -77,17 +80,20 @@ fuzz_target!(|data: &[u8]| {
     let size = "a workspace of the size that it gives";
     let (cuts, flags) = ([piece, output], [declared, sync]);
     if let Dictionary::None = dictionary {
-        let encoder = Encoder::new(settings, words).expect(size);
-        frames(encoder, body, settings.bound(body.len()), cuts, flags, check);
+        let mut encoder = Encoder::new(settings, words).expect(size);
+        frames(&mut encoder, body, settings.bound(body.len()), cuts, flags, check);
+        if kind == 4 {
+            parts(&mut encoder, settings, body);
+        }
     } else {
-        let encoder = Encoder::with_dictionary(&ready, words).expect(size);
-        frames(encoder, body, settings.bound(body.len()), cuts, flags, check);
+        let mut encoder = Encoder::with_dictionary(&ready, words).expect(size);
+        frames(&mut encoder, body, settings.bound(body.len()), cuts, flags, check);
     }
 });
 
 /// Encodes the body in one call, in a session, and in an output with no byte to spare, and gives the frames to `check`.
 fn frames<D: Deref<Target = EncoderDictionary<B>>, B: AsRef<[u32]>>(
-    mut encoder: Encoder<Vec<u32>, D>,
+    encoder: &mut Encoder<Vec<u32>, D>,
     body: &[u8],
     bound: usize,
     [piece, output]: [usize; 2],
@@ -125,6 +131,18 @@ fn frames<D: Deref<Target = EncoderDictionary<B>>, B: AsRef<[u32]>>(
         "an output of the length of the frame"
     );
     assert!(exact == once, "each output gives the same bytes");
+}
+
+/// Encodes the parts of an input that has the body many times, and checks the frame of them.
+fn parts(encoder: &mut Encoder<Vec<u32>>, settings: Settings, body: &[u8]) {
+    let input = body.repeat(PARTS_MIN.div_ceil(body.len().max(1)));
+    let mut out = vec![0; settings.part_bound(input.len())];
+    let mut frame = Vec::new();
+    for index in 0..settings.parts(input.len()) {
+        let len = encoder.part(&input, index, &mut out);
+        frame.extend_from_slice(&out[..len.expect("the bound holds each part")]);
+    }
+    check(&frame, &input, Dictionary::None, settings.window_bits);
 }
 
 /// Checks that libzstd and the decoder of this crate give `body` in the window of the encoder, after `dictionary`. A match

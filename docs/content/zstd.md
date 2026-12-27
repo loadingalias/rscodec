@@ -7,7 +7,7 @@ rscodec = { version = "0.4.0", features = ["zstd"] }
 
 The `zstd` feature decodes and encodes Zstandard frames in caller-owned buffers, and allocates nothing.
 The decoder takes standard and skippable frames, raw and trained dictionaries, and [several threads](#decode-one-frame-on-several-threads).
-The encoder supports levels 1 to 22, the negative levels, and [dictionaries](#encode-with-a-dictionary). It can [train](#train-a-dictionary) a dictionary. Release 0.4.0 has no training.
+The encoder supports levels 1 to 22, the negative levels, [several threads](#encode-one-frame-on-several-threads), and [dictionaries](#encode-with-a-dictionary). It can [train](#train-a-dictionary) a dictionary.
 [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
 
 ## Decode One Frame
@@ -195,6 +195,30 @@ After each call, advance the input by `read` bytes and send the first `written` 
 | `Done` | The frame is complete. |
 
 Input and output splits do not change the bytes of a frame. The settings, the declared size, the flush positions, and a new encoder version can.
+
+## Encode One Frame on Several Threads
+
+The parts of a frame can encode on threads that you start. rscodec starts no thread.
+
+1. Give each thread an `Encoder` with its own `frame_words`, all with the same settings.
+2. For each `index` below `settings.parts(input.len())`, call `encoder.part(input, index, output)` on any thread, in any order.
+   Lend `settings.part_bound(input.len())` bytes of output.
+3. Write the parts in the order of their indexes. Together they are the frame.
+
+A part depends only on the input, its index, and the settings. So each number of threads gives the same frame.
+An input of up to 256 KiB has one part, and one of 1 MiB has four. More threads than parts do not help.
+With `checksum`, the last part is the check. It reads the whole input, so start with it.
+
+Each part searches some positions of the window before it. So the frame usually takes more output than one call: 0.3% to 0.5% at levels up to 12, and 1.1% to 1.6% above.
+For 64 MiB, it took 0.1% and 0.4%. The most was 6%, for 4 MiB of source files at level 3.
+With `long_distance`, each part first reads that whole window. For 64 MiB with 27 `window_bits`, the parts took 1.5 times the CPU time of one call at level 1, and no more at level 12.
+An encoder with a dictionary has no parts.
+
+The [example](../../examples/zstd_parts/main.rs) and its [pool](../../examples/zstd_parts/pool.rs) encode standard input on 4 threads:
+
+```sh
+cargo run --release --example zstd_parts --features zstd -- 4 < file > file.zst
+```
 
 ## Encode With a Dictionary
 
