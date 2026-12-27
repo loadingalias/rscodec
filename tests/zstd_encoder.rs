@@ -288,6 +288,12 @@ fn the_bound_holds_each_frame_of_bytes_with_no_structure() {
 
 #[test]
 fn the_history_keeps_its_matches_while_the_window_moves() {
+    // The bytes without a dictionary, and after one with no match, which leaves the window in the frame.
+    let lens = |settings: Settings, input: &[u8]| {
+        let ready = ready(settings, Dictionary::Raw(&random(5000, 9)));
+        let after = encoder_after(&ready).frame(input, &mut vec![0; settings.bound(input.len())]);
+        [once(settings, input).len(), after.expect("the bound holds the frame")]
+    };
     for (level, _) in LEVELS {
         let mut chunks = random(4096, 7);
         if level >= 3 {
@@ -298,13 +304,11 @@ fn the_history_keeps_its_matches_while_the_window_moves() {
         // chunks come from an earlier block.
         let order = (0..512).map(|i| i * (2 * (i / 32) + 1) % 32 * 128);
         let input: Vec<u8> = order.flat_map(|at| &chunks[at..at + 128]).copied().collect();
-        let settings = settings(level, 14, true);
-        // A dictionary with no match leaves the window after two blocks, and the matches stay.
-        let ready = ready(settings, Dictionary::Raw(&random(5000, 9)));
-        let after = encoder_after(&ready).frame(&input, &mut vec![0; settings.bound(input.len())]);
-        for len in [once(settings, &input).len(), after.expect("the bound holds the frame")] {
-            assert!(len < input.len() / 10, "{len} bytes at level {level}");
-        }
+        let lens = lens(settings(level, 14, true), &input);
+        assert!(
+            lens.iter().all(|&len| len < input.len() / 10),
+            "{lens:?} bytes at level {level}"
+        );
     }
     // Above 16 MiB, the tables of levels 4 to 12 reach only a part of the window. Between two blocks with the same
     // chunks, both starts move. The chunks are too short for a long-distance search. Their marks are matches, so the
@@ -321,8 +325,8 @@ fn the_history_keeps_its_matches_while_the_window_moves() {
         .collect();
     let input = [&vec![0; (32 << 20) - (1 << 17)], &chunks[..], &again].concat();
     for level in [4, 7, 12] {
-        let len = once(long(settings(level, 25, true)), &input).len();
-        assert!(len < 140_000, "{len} bytes at level {level}");
+        let lens = lens(long(settings(level, 25, true)), &input);
+        assert!(lens.iter().all(|&len| len < 140_000), "{lens:?} bytes at level {level}");
     }
 }
 

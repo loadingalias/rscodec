@@ -220,7 +220,7 @@ fn guess(words: &mut [u32], block: &[u8], mut offsets: [usize; 3], store: &mut S
     let search = Search::quick(block.len());
     let slots = &mut words[..search.words()];
     slots.fill(0);
-    (search.parse)(search, slots, None, block, 0, &mut offsets, store);
+    search.parse[0](search, slots, None, block, 0, &mut offsets, store);
     let codes = Counts::of(&store.sequences[..store.count], &[]).codes;
     (store.count, store.filled) = (0, 0);
     let [runs, lengths, distances, literals] = COUNTS.map(|len| counts.split_off_mut(..len).unwrap_or_default());

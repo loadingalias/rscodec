@@ -205,7 +205,7 @@ impl Settings {
     }
 
     const fn block_words(&self) -> usize {
-        self.slots() + 2 * self.sequences() + self.block_max(true) / 4
+        self.ends(0)[2]
     }
 
     /// The words that an encoder needs for [`Encoder::encode`], which also keeps the window.
@@ -216,9 +216,19 @@ impl Settings {
 
     /// The words of a session after a dictionary of `len` bytes.
     const fn words_after(&self, len: usize) -> usize {
+        LINE_WORDS - 1 + self.ends(len)[3]
+    }
+
+    /// The ends of the parts of a workspace, in words: the slots, the sequences, and the literals of a block, and then the
+    /// window of a session after a dictionary of `len` bytes.
+    const fn ends(&self, len: usize) -> [usize; 4] {
+        let block = self.block_max(true);
+        let slots = Search::new(self.level, self.window() as u64, self.long_distance).words();
+        let sequences = slots + 2 * least(block / 4 + 1, SEQUENCES_MAX);
+        let literals = sequences + block / 4;
         // The history, the input of a block and one byte more, and a block that waits for output.
-        let window = len + self.window() + 2 * self.block_max(true) + 1 + OVERHEAD_MAX;
-        self.frame_words() + window.div_ceil(4)
+        let window = len + self.window() + 2 * block + 1 + OVERHEAD_MAX;
+        [slots, sequences, literals, literals + window.div_ceil(4)]
     }
 
     /// The output that holds each frame of `len` input bytes. Each [`Flush::Sync`] can add 3 bytes.
@@ -252,7 +262,7 @@ impl Settings {
         let part = most(part, most(reach / 4, PART_MIN)).next_multiple_of(BLOCK_MAX);
         // More of these bytes save output, but take time. On average, they fill each slot of the short keys at most once.
         // Trees have a place for each position.
-        let [slots, _] = Search::new(self.level, reach as u64, false, false).slots;
+        let [slots, _] = Search::new(self.level, reach as u64, false).slots;
         let full = if slots > 0 { PART_STRIDE * slots } else { reach };
         (part, least(least(reach / 2, part), full))
     }
@@ -270,28 +280,6 @@ impl Settings {
     /// with the history that its matches reach, so it takes at most half.
     const fn block_max(&self, whole: bool) -> usize {
         least(self.window() >> !whole as u32, BLOCK_MAX)
-    }
-
-    const fn slots(&self) -> usize {
-        Search::new(self.level, self.window() as u64, self.long_distance, false).words()
-    }
-
-    const fn sequences(&self) -> usize {
-        least(self.block_max(true) / 4 + 1, SEQUENCES_MAX)
-    }
-
-    /// The workspace of a block, and the window of a session.
-    fn split<'w>(&self, words: &'w mut [u32], known: Option<Known<'w>>) -> (Workspace<'w>, &'w mut [u8]) {
-        let (words, window) = words.split_at_mut(self.block_words());
-        let (slots, rest) = words.split_at_mut(self.slots());
-        let (sequences, literals) = rest.split_at_mut(2 * self.sequences());
-        let workspace = Workspace {
-            slots,
-            known,
-            sequences: sequences.as_chunks_mut().0,
-            literals: word_bytes(literals),
-        };
-        (workspace, word_bytes(window))
     }
 }
 
@@ -316,6 +304,22 @@ struct Workspace<'w> {
     literals: &'w mut [u8],
 }
 
+impl<'w> Workspace<'w> {
+    /// The workspace of a block, and the window of a session. The parts have the ends of [`Settings::ends`].
+    fn new(words: &'w mut [u32], ends: [usize; 4], known: Option<Known<'w>>) -> (Self, &'w mut [u8]) {
+        let (words, window) = words.split_at_mut(ends[2]);
+        let (words, literals) = words.split_at_mut(ends[1]);
+        let (slots, sequences) = words.split_at_mut(ends[0]);
+        let workspace = Self {
+            slots,
+            known,
+            sequences: sequences.as_chunks_mut().0,
+            literals: word_bytes(literals),
+        };
+        (workspace, word_bytes(window))
+    }
+}
+
 /// A Zstandard encoder for one frame at a time.
 ///
 /// The caller lends the workspace, and encoding allocates nothing. [`frame`](Self::frame) encodes a whole input in one
@@ -327,6 +331,8 @@ struct Workspace<'w> {
 pub struct Encoder<W, D = &'static EncoderDictionary<[u32; 0]>> {
     words: Lines<W>,
     settings: Settings,
+    /// The [`ends`](Settings::ends) of the parts of the words.
+    ends: [usize; 4],
     dictionary: Option<D>,
     /// The bytes of the dictionary, which are before the input in the window.
     start: usize,
@@ -438,6 +444,7 @@ impl<W: AsMut<[u32]>, D: Deref<Target = EncoderDictionary<B>>, B: AsRef<[u32]>> 
         Ok(Self {
             words: Lines::new(words),
             settings,
+            ends: settings.ends(start),
             dictionary,
             start,
             coder: Coder::new(),
@@ -472,7 +479,7 @@ impl<W: AsMut<[u32]>, D: Deref<Target = EncoderDictionary<B>>, B: AsRef<[u32]>> 
         near: usize,
         output: &mut [u8],
     ) -> Result<usize, EncodeError> {
-        let (mut workspace, _) = settings.split(self.words.as_mut(), None);
+        let (mut workspace, _) = Workspace::new(self.words.as_mut(), self.ends, None);
         let reach = part.start.min(settings.window());
         let data = &input[part.start - reach..part.end];
         self.coder.start(settings, None, data.len() as u64, workspace.slots);
@@ -515,7 +522,7 @@ impl<W: AsMut<[u32]>, D: Deref<Target = EncoderDictionary<B>>, B: AsRef<[u32]>> 
     /// The workspace is shorter than [`Settings::session_words`], or the input differs from the declared size. The
     /// call reads and writes nothing.
     pub fn encode(&mut self, input: &[u8], output: &mut [u8], flush: Flush) -> Result<Progress, EncodeError> {
-        let required = self.settings.words_after(self.start);
+        let required = LINE_WORDS - 1 + self.ends[3];
         let gap = self.words.gap;
         let words = self.words.as_mut().get_mut(..required - gap);
         let words = words.ok_or(EncodeError::Workspace { required })?;
@@ -527,10 +534,10 @@ impl<W: AsMut<[u32]>, D: Deref<Target = EncoderDictionary<B>>, B: AsRef<[u32]>> 
             && s.waiting.is_empty()
         {
             // This is the first frame, or the one before it moved its window over the content.
-            words[self.settings.block_words()..][..lent.content.len()].copy_from_slice(lent.content);
+            words[self.ends[2]..][..lent.content.len()].copy_from_slice(lent.content);
         }
         let known = dictionary.map(|lent| lent.known);
-        let (mut workspace, window) = self.settings.split(words, known);
+        let (mut workspace, window) = Workspace::new(words, self.ends, known);
         let total = s.read.saturating_add(input.len() as u64);
         let finish = flush == Flush::Finish;
         if !s.ended
@@ -634,13 +641,12 @@ impl Coder {
         self.literals.forget();
         self.sequences.forget();
         let reach = len.min(settings.window() as u64);
-        self.search = Search::new(settings.level, reach, settings.long_distance, false);
-        self.search.clear(slots);
+        let known = dictionary.map(|lent| lent.known);
+        self.search = Search::start(settings.level, reach, settings.long_distance, known, slots);
         self.offsets = OFFSETS;
         self.behind = 0;
         self.hash = Xxh64Hasher::new();
         if let Some(Lent { parts, .. }) = dictionary {
-            (self.search.parse, self.search.key) = (parts.search.parse, parts.search.key);
             (self.offsets, self.behind) = (parts.offsets, parts.len);
             if parts.id > 0 {
                 self.literals.tree.clone_from(&parts.tree);

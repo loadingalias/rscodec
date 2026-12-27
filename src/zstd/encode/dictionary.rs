@@ -153,6 +153,6 @@ impl Settings {
     /// that also serves a large frame.
     pub(super) const fn known(&self, len: usize) -> Search {
         let reach = if len < 1 << 15 { 1 << 15 } else { len };
-        Search::new(self.level, reach as u64, false, true)
+        Search::new(self.level, reach as u64, false)
     }
 }

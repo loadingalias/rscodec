@@ -14,7 +14,7 @@ use super::literals::describe_tree;
 use super::optimal::next;
 use super::parse::{Known, Search, Store};
 use super::sequences::{LITERAL_BITS, LITERALS, LL_EXTRA, ML_EXTRA, Sequence, literal_code, match_code, offset_code};
-use super::{EncodeError, Level, OFFSETS, Settings, least, most};
+use super::{EncodeError, Level, OFFSETS, Settings, Workspace, least, most};
 use crate::huffman::{Scratch, lengths};
 use crate::stream::word_bytes;
 
@@ -238,16 +238,13 @@ impl<'a, V: Iterator<Item = &'a [u8]> + Clone> Voters<'_, V> {
         search.clear(slots);
         search.learn(slots, &self.data[..len], 0, 1);
         let known = (len > 0).then_some(Known { search, slots });
+        let ends = settings.ends(0);
         let mut start = 0;
         for sample in self.samples.clone() {
             let end = len + sample.len();
             self.data[len..end].copy_from_slice(sample);
-            let (workspace, _) = settings.split(self.words, known);
-            let mut search = Search::new(settings.level, sample.len() as u64, false, false);
-            if let Some(Known { search: known, .. }) = known {
-                (search.parse, search.key) = (known.parse, known.key);
-            }
-            search.clear(workspace.slots);
+            let (workspace, _) = Workspace::new(self.words, ends, known);
+            let search = Search::start(settings.level, sample.len() as u64, false, known, workspace.slots);
             let mut store = Store {
                 sequences: workspace.sequences,
                 literals: workspace.literals,
