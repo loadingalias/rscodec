@@ -13,7 +13,7 @@ The one dependency is rscrypto, for the checksums of `gzip`, `zlib`, `xz`, and `
 2. Add a wildcard arm to each `match` on `xz::ErrorKind` or `zstd::ErrorKind`. Both are `#[non_exhaustive]` now.
 3. Lend at least the bytes that `xz::ErrorKind::Dictionary` gives. It now gives what the block needs, which can be less than its declared dictionary.
 4. If your code keeps the size of an encoder buffer as a number, take it from its function again.
-   The Brotli encoder needs 15 words and 63 bytes more, and the Zstandard encoder at most 16 words more.
+   The Brotli encoder needs 15 words and 63 bytes more, and the Zstandard encoder at most 12 words more.
 
 From 0.2.2, first [migrate the XML code](xml.md#migrate-from-022).
 

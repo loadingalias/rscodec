@@ -106,10 +106,17 @@ impl Literals {
         self.tree.known = false;
     }
 
-    /// Writes the section at `at`, and gives the position after it. A section that does not fit ends past `out`.
-    pub(super) fn write(&mut self, literals: &[u8], effort: Effort, out: &mut [u8], at: usize) -> usize {
+    /// Writes the section at `at`, and gives the position after it. `counts` is the [`histogram`] of the literals. A section
+    /// that does not fit ends past `out`.
+    pub(super) fn write(
+        &mut self,
+        literals: &[u8],
+        counts: &[u32; 256],
+        effort: Effort,
+        out: &mut [u8],
+        at: usize,
+    ) -> usize {
         let count = literals.len();
-        let counts = histogram(literals);
         let largest = counts.iter().copied().fold(0, u32::max) as usize;
         if count > 1 && largest == count {
             let at = plain(RUN, count, out, at);
@@ -119,7 +126,7 @@ impl Literals {
         // A tree does not pay for few literals, or for literals of almost equal counts.
         if count >= 32
             && (effort == Effort::Best || largest > (count >> 7) + 4)
-            && let Some(end) = self.code(literals, &counts, effort, out, at)
+            && let Some(end) = self.code(literals, counts, effort, out, at)
         {
             return end;
         }
@@ -153,9 +160,10 @@ impl Literals {
         let (mut kind, mut end) = (REPEAT, start);
         if old.is_none() || effort != Effort::Reuse || count > 1024 {
             let last = counts.iter().rposition(|&count| count > 0)?;
+            let usual = usual_len_max(counts, count);
             let len_max = match effort {
-                Effort::Best => self.best_len_max(counts, last, out, start),
-                _ => u32::from(table_log(u32::try_from(count).ok()?, last, LEN_MAX, 1)),
+                Effort::Best => self.best_len_max(counts, last, usual + 1, out, start),
+                _ => usual,
             };
             let mut lens = [0; 256];
             let used = lengths(counts, len_max, &mut lens, &mut self.used, &mut self.scratch);
@@ -204,12 +212,12 @@ impl Literals {
         Some(end)
     }
 
-    /// The limit of the codewords that makes the tree and the literals the shortest. A lower limit makes the tree shorter
-    /// and the literals longer. `out` from `at` on is free.
-    fn best_len_max(&mut self, counts: &[u32; 256], last: usize, out: &mut [u8], at: usize) -> u32 {
+    /// The limit of the codewords, at most `from`, that makes the tree and the literals the shortest. A lower limit makes the
+    /// tree shorter and the literals longer. `out` from `at` on is free.
+    fn best_len_max(&mut self, counts: &[u32; 256], last: usize, from: u32, out: &mut [u8], at: usize) -> u32 {
         let (mut best, mut least) = (LEN_MAX, usize::MAX);
         let symbols = counts.iter().filter(|&&count| count > 0).count();
-        for len_max in (symbols.next_power_of_two().ilog2()..=LEN_MAX).rev() {
+        for len_max in (symbols.next_power_of_two().ilog2()..=from.min(LEN_MAX)).rev() {
             let mut lens = [0; 256];
             lengths(counts, len_max, &mut lens, &mut self.used, &mut self.scratch);
             let mut sizes = [0; 16];
@@ -229,6 +237,14 @@ impl Literals {
         }
         best
     }
+}
+
+/// The limit of the codewords of `count` literals. A longer one saves less than its symbol takes in the tree. A limit for
+/// an eighth more symbols than occur leaves room for short codewords.
+fn usual_len_max(counts: &[u32; 256], count: usize) -> u32 {
+    let symbols = counts.iter().map(|&count| u32::from(count > 0)).sum::<u32>();
+    let fit = (count - 1).ilog2().saturating_sub(1);
+    fit.max((symbols + symbols / 8 - 1).ilog2() + 1).min(LEN_MAX)
 }
 
 /// Writes the weights of the symbols before `last` (RFC 8878, section 4.2.1), and gives the position after them.
@@ -297,9 +313,9 @@ fn coded_weights(
         return None;
     }
     let log = table_log(total, last, 6, 2);
-    let norm = normalize(counts, total, log);
-    let at = describe(&norm[..=last], log, out, at);
-    table.build(log, &norm[..=last]);
+    let norm = &normalize(&counts[..=last], total, log)[..=last];
+    let at = describe(norm, log, out, at);
+    table.build(log, norm);
     // The first state holds the weights of the even symbols.
     let (pairs, odd) = rest.as_chunks::<2>();
     let [mut first, mut second] = [a, b].map(|weight| table.start(table.cell(usize::from(weight))));
@@ -349,7 +365,7 @@ fn plain(kind: u64, count: usize, out: &mut [u8], at: usize) -> usize {
 }
 
 /// The count of each byte.
-fn histogram(literals: &[u8]) -> [u32; 256] {
+pub(super) fn histogram(literals: &[u8]) -> [u32; 256] {
     let mut counts = [0u32; 256];
     let mut rest = literals;
     // Four tables take turns, so equal bytes in a row do not wait on one another. A short input does not pay for their

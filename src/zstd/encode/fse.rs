@@ -1,6 +1,6 @@
 //! The FSE tables of the encoder: normalized counts, their description, and the transform of each code.
 
-use super::super::entropy::{spread_low, state_symbols};
+use super::super::entropy::{SYMBOLS, spread_low, state_symbols};
 use super::bits::Bits;
 
 /// The codes of a table: at least the 53 match length codes, and a power of two.
@@ -180,10 +180,10 @@ pub(super) fn table_log(total: u32, last: usize, log_max: u32, less: u32) -> u8 
 }
 
 /// Scales counts of `total` codes to a table of `1 << log` states, with a state for each code that occurs. At least
-/// two codes occur, and the table has a state for each of them.
+/// two codes occur, and the table has a state for each of them. There are at most [`SYMBOLS`] counts.
 #[expect(clippy::cast_possible_truncation, reason = "a table has at most 512 states")]
-pub(super) fn normalize<const M: usize>(counts: &[u32; M], total: u32, log: u8) -> [i16; M] {
-    let mut norm = [0; M];
+pub(super) fn normalize(counts: &[u32], total: u32, log: u8) -> [i16; SYMBOLS] {
+    let mut norm = [0; SYMBOLS];
     // The states of one code in a fraction of 53 bits.
     let scale = (1u64 << 62) / u64::from(total);
     let shift = 62 - u32::from(log);
@@ -205,7 +205,7 @@ pub(super) fn normalize<const M: usize>(counts: &[u32; M], total: u32, log: u8) 
     while -left > i32::from(norm[largest]) / 2 {
         norm[largest] -= 1;
         left += 1;
-        for code in 0..M {
+        for code in 0..counts.len() {
             if norm[code] > norm[largest] {
                 largest = code;
             }

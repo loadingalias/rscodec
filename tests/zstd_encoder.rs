@@ -751,7 +751,7 @@ fn libzstd_gives_the_input_of_each_frame() {
             bytes[..8].copy_from_slice(b"the mark");
         }
     }
-    // Two halves with literals of their own, so levels 13 to 22 split the block. The marks are too far apart to pay.
+    // Two halves with literals of their own, so levels 4 to 22 split the block. The marks are too far apart to pay.
     let mut halves = random(128 << 10, 9);
     for (i, bytes) in halves.chunks_mut(1 << 10).enumerate() {
         bytes
@@ -806,7 +806,6 @@ fn formatted(id: u32, offsets: [u32; 3], content: &[u8]) -> Vec<u8> {
 }
 
 /// Requests that share their form with those of [`TRAINED`].
-#[cfg(not(target_family = "wasm"))]
 fn requests(count: usize) -> Vec<Vec<u8>> {
     let request = |n: usize| {
         let (object, chunk, part) = (n * 37 % 1000, n * 11 % 100, n * 7 % 50);
@@ -1091,6 +1090,16 @@ fn a_trained_dictionary_is_valid_when_the_start_of_the_messages_fills_it() {
             let dictionary = trained(settings, &samples.collect::<Vec<_>>(), 512);
             ready(settings, Dictionary::Formatted(&dictionary));
         }
+    }
+}
+
+#[test]
+fn a_trained_dictionary_is_valid_when_the_messages_are_few() {
+    // Each code of the tables is then rare, so the rounded counts have more states than the table.
+    let settings = settings(3, 17, false);
+    for count in 2..20 {
+        let dictionary = trained(settings, &requests(count), 1024);
+        ready(settings, Dictionary::Formatted(&dictionary));
     }
 }
 

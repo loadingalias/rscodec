@@ -366,9 +366,10 @@ impl<'a, V: Iterator<Item = &'a [u8]> + Clone> Voters<'_, V> {
         let end = describe_tree(&lens, &sizes, 255, &mut Table::new(&[0; 64]), &mut header, 8);
         let mut end = end.expect("a tree of 256 codewords takes at most 95 bytes");
         for ((counts, codes), log) in fields.iter().zip(codes).zip([8, 9, 9]) {
-            let norm = normalize(counts, counts.iter().sum(), log);
-            end = describe(&norm[..codes], log, &mut header, end);
-            bits += cost(counts, &norm, log) / 512;
+            let counts = &counts[..codes];
+            let norm = &normalize(counts, counts.iter().sum(), log)[..codes];
+            end = describe(norm, log, &mut header, end);
+            bits += cost(counts, norm, log) / 512;
         }
         for offset in offsets {
             header[end..end + 4].copy_from_slice(&(offset as u32).to_le_bytes());

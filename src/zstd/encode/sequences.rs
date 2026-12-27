@@ -104,9 +104,9 @@ impl<const N: usize> Field<N> {
 
     /// Selects the table with the fewest bits for `total` codes with these counts, and writes its description at `at`.
     /// Gives the mode of RFC 8878, section 3.1.1.3.2.1, and the position after the description.
-    fn select<const M: usize, const D: usize>(
+    fn select<const D: usize>(
         &mut self,
-        counts: &[u32; M],
+        counts: &[u32],
         total: u32,
         effort: Effort,
         standard: &Table<D>,
@@ -114,6 +114,7 @@ impl<const N: usize> Field<N> {
         at: usize,
     ) -> (u8, usize) {
         let last = counts.iter().rposition(|&count| count > 0).unwrap_or(0);
+        let counts = &counts[..=last];
         let repeat = if self.known && !self.standard {
             self.table.cost(counts)
         } else {
@@ -131,17 +132,16 @@ impl<const N: usize> Field<N> {
             return (1, at + 1);
         }
         let least = basic.min(repeat);
-        // The work of a table pays late: 32 codes save few bytes.
-        let few = if effort == Effort::Best { 8 } else { 32 };
-        // A description takes at least 2 bits for each code up to the last.
+        // The work of a table pays late, and its description takes more bits than a few codes save.
+        let few = if effort >= Effort::Good { 8 } else { 32 };
         if counts[last] != total && total > few {
             let log = table_log(total, last, N.ilog2(), 2);
-            let norm = normalize(counts, total, log);
-            let new = cost(counts, &norm, log);
+            let norm = &normalize(counts, total, log)[..=last];
+            let new = cost(counts, norm, log);
             if new < least {
-                let end = describe(&norm[..=last], log, out, at);
+                let end = describe(norm, log, out, at);
                 if new + (end - at) as u64 * 8 * 512 < least {
-                    self.table.build(log, &norm[..=last]);
+                    self.table.build(log, norm);
                     (self.standard, self.known) = (false, true);
                     return (2, end);
                 }
@@ -194,8 +194,16 @@ impl Sequences {
         ll.take(36).chain(ml.take(53)).chain(of.take(32))
     }
 
-    /// Writes the section at `at`, and gives the position after it. A section that does not fit ends past `out`.
-    pub(super) fn write(&mut self, sequences: &[Sequence], effort: Effort, out: &mut [u8], mut at: usize) -> usize {
+    /// Writes the section at `at`, and gives the position after it. The counts are those of the codes, as in
+    /// [`Counts`](super::split::Counts). A section that does not fit ends past `out`.
+    pub(super) fn write(
+        &mut self,
+        sequences: &[Sequence],
+        [lls, mls, ofs]: &[[u32; 64]; 3],
+        effort: Effort,
+        out: &mut [u8],
+        mut at: usize,
+    ) -> usize {
         let count = sequences.len();
         // A block has fewer than 0x7f00 sequences, so two bytes hold each count.
         let (header, bytes) = if count < 0x80 {
@@ -208,22 +216,11 @@ impl Sequences {
         if count == 0 {
             return at;
         }
-        let (mut lls, mut ofs, mut mls) = ([0u32; 64], [0u32; 64], [0u32; 64]);
-        for &[value, lengths] in sequences {
-            for (counts, code) in [
-                (&mut lls, literal_code(lengths & LITERALS)),
-                (&mut ofs, offset_code(value)),
-                (&mut mls, match_code(lengths >> LITERAL_BITS)),
-            ] {
-                let count = &mut counts[code & 63];
-                *count = count.wrapping_add(1);
-            }
-        }
         let modes = at;
         let total = u32::try_from(count).unwrap_or(u32::MAX);
-        let (ll, end) = self.ll.select(&lls, total, effort, &LL, out, at + 1);
-        let (of, end) = self.of.select(&ofs, total, effort, &OF, out, end);
-        let (ml, end) = self.ml.select(&mls, total, effort, &ML, out, end);
+        let (ll, end) = self.ll.select(lls, total, effort, &LL, out, at + 1);
+        let (of, end) = self.of.select(ofs, total, effort, &OF, out, end);
+        let (ml, end) = self.ml.select(mls, total, effort, &ML, out, end);
         if let Some(out) = out.get_mut(modes) {
             *out = ll << 6 | of << 4 | ml << 2;
         }

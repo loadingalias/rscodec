@@ -14,54 +14,47 @@ pub(super) type Entries<const WAYS: usize> = ([u32; WAYS], u32);
 /// hash, so the search reads the data of almost no other key.
 pub(super) struct Table<R, const WAYS: usize, const BITS: u32 = TAG> {
     rows: R,
-    /// The bits of a word above the key.
-    above: u32,
-    /// The bits of a hash below the row and the tag.
+    /// The bits of a product below the row and the tag.
     below: u32,
 }
 
 impl<R: Deref<Target = [[u32; WAYS]]>, const WAYS: usize, const BITS: u32> Table<R, WAYS, BITS> {
     /// The table of the keys of `bytes` bytes.
     pub(super) fn new(rows: R, bytes: u32) -> Self {
-        let below = u64::BITS - BITS - rows.len().ilog2();
-        Self {
-            rows,
-            above: 64 - 8 * bytes,
-            below,
-        }
+        let below = 8 * bytes - BITS - rows.len().ilog2();
+        Self { rows, below }
     }
 
-    /// The row and the tag of the key at the low end of `word`.
+    /// The row and the tag of a key, from the [product](HASH) of its word. The low bits of a product come only from the low
+    /// bits of the word, so one product serves the keys of each length.
     #[inline(always)]
     #[expect(clippy::cast_possible_truncation, reason = "the tag is in the low bits")]
-    fn place(&self, word: u64) -> (usize, u32) {
-        let hash = word
-            .wrapping_shl(self.above)
-            .wrapping_mul(HASH)
-            .wrapping_shr(self.below);
-        ((hash >> BITS) as usize, hash as u32 & ((1 << BITS) - 1))
+    fn place(&self, product: u64) -> (usize, u32) {
+        let hash = product.wrapping_shr(self.below);
+        let row = (hash >> BITS) as usize & self.rows.len().wrapping_sub(1);
+        (row, hash as u32 & ((1 << BITS) - 1))
     }
 
-    /// Starts the load of the row of `word`.
+    /// Starts the load of the row of a product.
     #[inline(always)]
-    pub(super) fn prefetch(&self, word: u64) {
-        let row = &self.rows[self.place(word).0];
+    pub(super) fn prefetch(&self, product: u64) {
+        let row = &self.rows[self.place(product).0];
         row.iter().step_by(LINE_WORDS).for_each(prefetch);
     }
 
-    /// The entries of the key of `word`.
-    pub(super) fn peek(&self, word: u64) -> Entries<WAYS> {
-        let (row, tag) = self.place(word);
+    /// The entries of the key of a product.
+    pub(super) fn peek(&self, product: u64) -> Entries<WAYS> {
+        let (row, tag) = self.place(product);
         (self.rows[row], tag)
     }
 }
 
 impl<const WAYS: usize, const BITS: u32> Table<&mut [[u32; WAYS]], WAYS, BITS> {
-    /// Enters `at`, the position of `word`. Gives the entries before it.
+    /// Enters `at`, the position of the word of a product. Gives the entries before it.
     #[inline(always)]
     #[expect(clippy::cast_possible_truncation, reason = "an entry has the low bits of a position")]
-    pub(super) fn enter(&mut self, word: u64, at: usize) -> Entries<WAYS> {
-        let (row, tag) = self.place(word);
+    pub(super) fn enter(&mut self, product: u64, at: usize) -> Entries<WAYS> {
+        let (row, tag) = self.place(product);
         let row = &mut self.rows[row];
         let old = *row;
         row[1..].copy_from_slice(&old[..WAYS - 1]);
@@ -112,23 +105,53 @@ struct Tables<'s, const SHORT: usize, const LONG: usize> {
     far: bool,
 }
 
-impl<const SHORT: usize, const LONG: usize> Tables<'_, SHORT, LONG> {
-    /// Enters `at`. Gives the word there, and the entries of its keys. The last 8 positions have no word.
+impl<'s, const SHORT: usize, const LONG: usize> Tables<'s, SHORT, LONG> {
     #[inline(always)]
-    fn enter(&mut self, data: &[u8], at: usize) -> Option<(u64, Entries<SHORT>, Entries<LONG>)> {
+    fn new<const MORE: bool>(search: &Search, slots: &'s mut [u32], known: Option<Known<'s>>) -> Self {
+        let (short, long) = slots[..search.level_words()].split_at_mut(search.slots[0]);
+        Self {
+            short: Table::new(short.as_chunks_mut().0, search.key),
+            long: Table::new(long.as_chunks_mut().0, 8),
+            known: known.filter(|_| MORE).map(|Known { search, slots }| {
+                let (short, long) = slots.split_at(search.slots[0]);
+                (
+                    Table::new(short.as_chunks().0, search.key),
+                    Table::new(long.as_chunks().0, 8),
+                )
+            }),
+            origin: if MORE { search.origin } else { 0 },
+            far: search.level_words() >= FAR_WORDS,
+        }
+    }
+
+    /// Enters `at`. Gives the word there, and the entries of its keys. The last 8 positions have no word. Without `BOTH`, the
+    /// long key has no entry.
+    #[inline(always)]
+    fn enter<const BOTH: bool>(&mut self, data: &[u8], at: usize) -> Option<(u64, Entries<SHORT>, Entries<LONG>)> {
         let word = load(data, at)?;
         if LONG > 2
             && self.far
             && let Some(ahead) = load(data, at.wrapping_add(8))
         {
+            let ahead = ahead.wrapping_mul(HASH);
             self.short.prefetch(ahead);
-            self.long.prefetch(ahead);
+            if BOTH {
+                self.long.prefetch(ahead);
+            }
         }
         let at = at.wrapping_sub(self.origin);
-        let (mut shorts, mut longs) = (self.short.enter(word, at), self.long.enter(word, at));
+        let product = word.wrapping_mul(HASH);
+        let mut shorts = self.short.enter(product, at);
+        let mut longs = if BOTH {
+            self.long.enter(product, at)
+        } else {
+            ([0; LONG], 0)
+        };
         if let Some((short, long)) = &self.known {
-            fill(&mut shorts, short.peek(word));
-            fill(&mut longs, long.peek(word));
+            fill(&mut shorts, short.peek(product));
+            if BOTH {
+                fill(&mut longs, long.peek(product));
+            }
         }
         Some((word, shorts, longs))
     }
@@ -156,14 +179,27 @@ fn gain(length: usize, value: usize) -> i32 {
         .wrapping_sub(2 * (value as u32 | 1).ilog2() as i32)
 }
 
-/// What a match must save more for each position that it starts later.
+/// What a match must save more for each position that it starts later. In data with few long matches, the literals before it
+/// take more bits.
 const LATER: i32 = 3;
+const LATER_SHORT: i32 = 7;
+/// The bytes between two choices of the tables.
+const SPAN: usize = 1 << 13;
+
+/// Whether the table of `LONG` ways saves more than it costs, in `bytes` bytes that end at `at`. Of them, `long` are in
+/// matches of eight bytes or more, and `all` in any match.
+const fn pays<const LONG: usize>(at: usize, bytes: usize, long: usize, all: usize) -> bool {
+    // The start of the data has fewer long matches than the rest, and a table of one or two ways costs less.
+    let start = if at < 1 << 17 { 2 } else { 1 };
+    let small = if LONG > 2 { 1 } else { 2 };
+    4 * start * small * long >= bytes || 3 * long >= 2 * all
+}
 
 /// Parses as [`Parse`](super::parse::Parse) states, with a table of the last `SHORT` positions of each short key, and of
 /// the last `LONG` positions of each key of eight bytes. A match goes out when the `search.step` positions after it give
-/// no better one. With `MORE`, there can be a dictionary, and the window can be larger than an entry can hold. So the
-/// entries count from `search.origin`.
-#[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
+/// no better one. After a span where the long keys do not [pay](pays), the next one uses only the short keys. With `MORE`,
+/// there can be a dictionary, and the window can be larger than an entry can hold. So the entries count from
+/// `search.origin`.
 pub(super) fn lazy<const SHORT: usize, const LONG: usize, const MORE: bool>(
     search: Search,
     slots: &mut [u32],
@@ -173,44 +209,65 @@ pub(super) fn lazy<const SHORT: usize, const LONG: usize, const MORE: bool>(
     offsets: &mut [usize; 3],
     store: &mut Store<'_>,
 ) -> usize {
-    let origin = if MORE { search.origin } else { 0 };
-    let (short, long) = slots[..search.level_words()].split_at_mut(search.slots[0]);
-    let mut tables = Tables::<SHORT, LONG> {
-        short: Table::new(short.as_chunks_mut().0, search.key),
-        long: Table::new(long.as_chunks_mut().0, 8),
-        known: known.filter(|_| MORE).map(|Known { search, slots }| {
-            let (short, long) = slots.split_at(search.slots[0]);
-            (
-                Table::new(short.as_chunks().0, search.key),
-                Table::new(long.as_chunks().0, 8),
-            )
-        }),
-        origin,
-        far: search.level_words() >= FAR_WORDS,
-    };
+    let mut tables = Tables::<SHORT, LONG>::new::<MORE>(&search, slots, known);
     // The positions of a far match are not in the tables. Some of them find most of the later matches.
     for at in (search.gap..from).step_by(search.stride) {
-        tables.enter(data, at);
+        tables.enter::<true>(data, at);
     }
+    let (mut at, mut both) = (from, true);
+    loop {
+        let start = at;
+        let covered = if both {
+            span::<SHORT, LONG, MORE, true>(&search, slots, known, data, &mut at, offsets, store)
+        } else {
+            span::<SHORT, LONG, MORE, false>(&search, slots, known, data, &mut at, offsets, store)
+        };
+        let Some((long, all)) = covered else {
+            return at;
+        };
+        both = pays::<LONG>(at, at - start, long, all);
+    }
+}
+
+/// Parses at least [`SPAN`] bytes from `from` on, and moves it to the end of the last match. Without `BOTH`, it uses only the
+/// short keys. Gives the bytes in matches of eight bytes or more and in all matches, or `None` at the end of the data or of
+/// the store. The span makes its own [`Tables`], because fields behind a reference cost a load in each turn.
+#[inline(never)]
+#[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
+fn span<const SHORT: usize, const LONG: usize, const MORE: bool, const BOTH: bool>(
+    search: &Search,
+    slots: &mut [u32],
+    known: Option<Known<'_>>,
+    data: &[u8],
+    from: &mut usize,
+    offsets: &mut [usize; 3],
+    store: &mut Store<'_>,
+) -> Option<(usize, usize)> {
+    let mut tables = Tables::<SHORT, LONG>::new::<MORE>(search, slots, known);
+    let (origin, step) = (tables.origin, search.step);
+    let later = if BOTH { LATER } else { LATER_SHORT };
     let known = &data[origin..];
     let [mut near, mut far, mut third] = *offsets;
     // An empty entry has the position 0, so the search of a frame starts after it.
-    let (mut anchor, mut at) = (from, from.max(1));
-    while !store.full() {
+    let (mut anchor, mut at) = (*from, (*from).max(1));
+    let end = anchor + SPAN;
+    let (mut long, mut all) = (0, 0);
+    while !store.full() && anchor < end {
         // The match to take, what a better one must exceed, and the positions that can still give one. The first match
         // can lose bits by the count of `gain`, because the literals of binary data take more than four for each byte.
         let (mut best, mut need, mut left) = (Match::default(), -8, 0usize);
-        while let Some((word, shorts, longs)) = tables.enter(data, at) {
+        // Without a literal, the offset values 1 and 2 give the second and the third last distance. The third place is then
+        // the second one again, and an equal match does not replace the one before it.
+        let mut repeats = if at == anchor {
+            [far, third, third]
+        } else {
+            [near, far, third]
+        };
+        while let Some((word, shorts, longs)) = tables.enter::<BOTH>(data, at) {
             let mut better = false;
-            // Without a literal, the offset values count from the second last distance.
-            let repeats = if at == anchor {
-                [far, third, 0]
-            } else {
-                [near, far, third]
-            };
             let again = |back: usize| {
                 let old = at.checked_sub(back).and_then(|old| load(data, old));
-                old.is_some_and(|old| old as u32 == word as u32) & (back > 0)
+                old.is_some_and(|old| old as u32 == word as u32)
             };
             if again(repeats[0]) | again(repeats[1]) | again(repeats[2]) {
                 for (i, distance) in repeats.into_iter().enumerate() {
@@ -232,7 +289,7 @@ pub(super) fn lazy<const SHORT: usize, const LONG: usize, const MORE: bool>(
             // The longest match, and the nearest of two: a length above a position.
             let here = at.wrapping_sub(origin);
             let mut found = 0u64;
-            if tagged(&longs) {
+            if BOTH && tagged(&longs) {
                 for entry in longs.0 {
                     let old = (entry >> TAG) as usize;
                     if load(known, old) == Some(word) {
@@ -262,9 +319,10 @@ pub(super) fn lazy<const SHORT: usize, const LONG: usize, const MORE: bool>(
                     };
                 }
             }
-            left = if better { search.step } else { left.wrapping_sub(1) };
+            repeats = [near, far, third];
+            left = if better { step } else { left.wrapping_sub(1) };
             if best.length > 0 {
-                need = need.wrapping_add(LATER);
+                need = need.wrapping_add(later);
                 at = at.wrapping_add(1);
                 if left == 0 {
                     break;
@@ -284,6 +342,10 @@ pub(super) fn lazy<const SHORT: usize, const LONG: usize, const MORE: bool>(
         }
         // Each position in the tables is before the search, so a match has a distance.
         assert!((1..=start).contains(&distance));
+        if !BOTH && length == 8 {
+            // Without the long keys, the search compares only eight bytes.
+            length = equal::<8>(data, start - distance, start);
+        }
         if value > 3 {
             // The bytes before a new match can be equal too.
             let before = data[anchor..start]
@@ -293,21 +355,25 @@ pub(super) fn lazy<const SHORT: usize, const LONG: usize, const MORE: bool>(
             let back = before.take_while(|(a, b)| a == b).count();
             (start, length) = (start - back, length + back);
         }
-        let (start, end) = fit(start, start + length, at);
-        store.push(data, anchor, start - anchor, value as u32, end - start);
+        let (start, to) = fit(start, start + length, at);
+        let length = to - start;
+        store.push(data, anchor, start - anchor, value as u32, length);
+        long += if length >= 8 { length } else { 0 };
+        all += length;
         match value + usize::from(start == anchor) {
             1 => {}
             2 => (near, far) = (far, near),
             _ => (near, far, third) = (distance, near, far),
         }
-        // Each of the next eight positions goes into the tables, and then each fourth.
-        let dense = at + 8;
-        anchor = end;
-        while at < anchor && tables.enter(data, at).is_some() {
+        // Each of the next positions goes into the tables, and then each fourth. A deep search gains more from each position.
+        let dense = at + if LONG > 4 { 16 } else { 8 };
+        anchor = to;
+        while at < anchor && tables.enter::<BOTH>(data, at).is_some() {
             at += if at < dense { 1 } else { 4 };
         }
         at = anchor;
     }
     *offsets = [near, far, third];
-    anchor
+    *from = anchor;
+    (anchor >= end && !store.full()).then_some((long, all))
 }

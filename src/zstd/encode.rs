@@ -57,7 +57,7 @@ use dictionary::{Lent, Parts, REACH_MAX};
 use literals::{Literals, raw};
 use parse::{Known, Search, Store};
 use sequences::{Sequence, Sequences};
-use split::first_part;
+use split::{Counts, first_part};
 pub use train::train;
 
 /// A compression level on the scale of libzstd. A lower level takes less time and gives a longer frame.
@@ -146,15 +146,14 @@ impl core::error::Error for EncodeError {}
 
 /// The most sequences of a block. A block that needs more ends early, which saves memory on all other data.
 const SEQUENCES_MAX: usize = 1 << 14;
-/// The bytes past the literals of a block that their fixed-width copies can change.
-const LITERALS_SPARE: usize = 16;
 /// The bytes of a frame header, a block header, a checksum, and the last store past them.
 const OVERHEAD_MAX: usize = 18 + 3 + 4 + 8;
 /// The fewest window bits of the format, and the most that libzstd decodes by default.
 const WINDOW_BITS_MIN: u32 = 10;
 const WINDOW_BITS_MAX: u32 = 27;
-/// The highest level at which the first block after a dictionary takes the tables of the dictionary at once. A message of
-/// 1 KiB has 1.5% more bytes at most, for two thirds of the time.
+/// The highest level that saves time before bytes. It does not split the only block of a frame, and the first block after a
+/// dictionary takes the tables of the dictionary at once. A message of 1 KiB then has 1.5% more bytes at most, for two
+/// thirds of the time.
 const REUSE_MAX: i32 = 3;
 /// The fewest bytes of a part of a frame, other than the last part.
 const PART_MIN: usize = 2 * BLOCK_MAX;
@@ -163,6 +162,8 @@ const PART_MIN: usize = 2 * BLOCK_MAX;
 const PART_STRIDE: usize = 2;
 /// The last distances at the start of a frame (RFC 8878, section 3.1.1.5).
 const OFFSETS: [usize; 3] = [1, 4, 8];
+/// A last distance that is not known. It is longer than each window, so no match has it.
+const UNKNOWN: usize = u32::MAX as usize;
 
 const fn least(a: usize, b: usize) -> usize {
     if a < b { a } else { b }
@@ -204,7 +205,7 @@ impl Settings {
     }
 
     const fn block_words(&self) -> usize {
-        self.slots() + 2 * self.sequences() + (self.block_max(true) + LITERALS_SPARE) / 4
+        self.slots() + 2 * self.sequences() + self.block_max(true) / 4
     }
 
     /// The words that an encoder needs for [`Encoder::encode`], which also keeps the window.
@@ -295,12 +296,14 @@ impl Settings {
 }
 
 /// How much work the tables of a block get.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Effort {
     /// The tables of the dictionary, when a short block can take them.
     Reuse,
     /// The usual tables.
     Quick,
+    /// The usual tables, also for a few sequences.
+    Good,
     /// The tables that make the block the shortest.
     Best,
 }
@@ -649,10 +652,7 @@ impl Coder {
 
     /// Continues a frame after `history`, whose last `near` bytes put more positions in the tables.
     fn resume(&mut self, slots: &mut [u32], history: &[u8], near: usize) {
-        // The last distances are not known here, and no match has the distance 0.
-        self.offsets = [0; 3];
-        // A second pass would empty the trees.
-        self.search.passes = self.search.passes.min(1);
+        self.offsets = [UNKNOWN; 3];
         self.reach = history.len();
         self.search.learn(slots, history, history.len() - near, PART_STRIDE);
     }
@@ -693,20 +693,28 @@ impl Coder {
             let mut sequences = &parsed.sequences[..parsed.count];
             let effort = match settings.level.0 {
                 13.. => Effort::Best,
+                4.. => Effort::Good,
                 ..=REUSE_MAX if self.reach == self.behind => Effort::Reuse,
                 _ => Effort::Quick,
             };
+            let whole = effort == Effort::Reuse && end && read == waiting.len();
+            // A step of the split is an equal share of the sequences: one share for each 16 KiB of the block.
+            let step = sequences.len().div_ceil(read.div_ceil(1 << 14).max(1)).max(1);
             let next = loop {
-                let (count, filled) = match effort {
-                    Effort::Best => first_part(sequences, literals),
-                    _ => (sequences.len(), literals.len()),
+                let (count, filled, counts) = match settings.level.0 {
+                    // The literals of a negative level have no codes.
+                    ..0 => (sequences.len(), literals.len(), Counts::of(sequences, &[])),
+                    _ if whole => (sequences.len(), literals.len(), Counts::of(sequences, literals)),
+                    _ => first_part(sequences, literals, step),
                 };
                 let next = if settings.level.0 < 0 {
                     raw(literals, out, start)
                 } else {
-                    self.literals.write(&literals[..filled], effort, out, start)
+                    let literals = &literals[..filled];
+                    self.literals.write(literals, &counts.literals, effort, out, start)
                 };
-                let next = self.sequences.write(&sequences[..count], effort, out, next);
+                let part = &sequences[..count];
+                let next = self.sequences.write(part, &counts.codes, effort, out, next);
                 if count == sequences.len() {
                     break next;
                 }

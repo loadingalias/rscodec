@@ -85,6 +85,7 @@ impl<'s> Sparse<'s> {
                 let sum = (key ^ u64::from_le_bytes(*word)).wrapping_mul(HASH);
                 sum ^ sum >> 32
             });
+            let key = key.wrapping_mul(HASH);
             self.table.prefetch(key);
             self.batch[self.count] = (at, key);
             self.count += 1;

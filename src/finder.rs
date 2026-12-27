@@ -3,7 +3,7 @@
 //! down its tree meets the longest match, and the nearest match of each length. Data is low when it sorts first. The
 //! module knows no format.
 
-use core::hint::select_unpredictable;
+use core::hint::{cold_path, select_unpredictable};
 use core::mem::replace;
 
 use crate::cache::prefetch;
@@ -88,13 +88,8 @@ impl Trees {
         }
     }
 
-    /// Forgets each position, as [`clear`](Self::clear) does, but reads and writes only two words.
-    pub(crate) fn forget(words: &mut [u32]) {
-        words[0] = words[1];
-    }
-
     /// Finds the matches of the data at `at` with the first positions of the data, whose trees are in `words` and do not
-    /// change. Each is longer than the one before it. A match of `nice` bytes or more can be longer than its length tells.
+    /// change. They are as [`Finder::matches`] states.
     #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
     pub(crate) fn look<'f>(
         self,
@@ -104,8 +99,8 @@ impl Trees {
         found: &'f mut [Match; MATCHES],
     ) -> &'f [Match] {
         let (roots, links) = words[2 + self.short()..self.words()].split_at(self.roots());
-        let (at, mask) = (at as u32, links.len().wrapping_sub(1) as u32);
-        let limit = self.nice.min((data.len() as u32).saturating_sub(at + 8));
+        let mask = links.len().wrapping_sub(1) as u32;
+        let limit = self.nice.min((data.len() - at) as u32);
         let mut old = load(data, at).map_or(0, |word| roots[slot::<4>(word, roots)]);
         let (mut low_len, mut high_len, mut longest, mut count) = (0, 0, 3, 0);
         for _ in 0..self.depth {
@@ -113,9 +108,9 @@ impl Trees {
             let Some(first) = old.checked_sub(1) else {
                 break;
             };
-            let (length, lower) = compare(data, [first, at], low_len.min(high_len), limit);
+            let (length, lower) = compare(data, [first as usize, at], low_len.min(high_len), limit);
             if length > longest {
-                let distance = at - first;
+                let distance = at as u32 - first;
                 found[count.min(MATCHES - 1)] = Match { length, distance };
                 (longest, count) = (length, count + 1);
             }
@@ -135,13 +130,14 @@ impl Trees {
         let (roots, links) = tables.split_at_mut(self.roots());
         Finder {
             trees: self,
-            start: place[1],
             place,
             short,
             roots,
             links,
             found: [[Match::default(); MATCHES]; BATCH],
             counts: [0; BATCH],
+            start: 0,
+            end: 0,
         }
     }
 }
@@ -149,30 +145,101 @@ impl Trees {
 /// The trees of a frame, in lent words. Each position has a number, which grows by one from position to position, and no
 /// number is 0.
 pub(crate) struct Finder<'s> {
-    pub(crate) trees: Trees,
+    trees: Trees,
     /// The number of the start of the data, and of the first position that is not in the trees.
     place: &'s mut [u32],
     short: &'s mut [u32],
     roots: &'s mut [u32],
     /// For each position in reach, the next position down the tree with lower data, and the next one with higher data.
     links: &'s mut [u32],
-    /// The matches of the last batch, and the number of its first position.
+    /// The matches of the last batch, its first position, and the first position after it.
     found: [[Match; MATCHES]; BATCH],
     counts: [u32; BATCH],
+    start: usize,
+    end: usize,
+}
+
+impl Finder<'_> {
+    /// The matches of the data at `at`, each longer and farther than the one before it. A match of `nice` bytes or more can
+    /// be longer than its length tells. The caller asks for positions in order, and can skip some.
+    #[inline(always)]
+    pub(crate) fn matches(&mut self, data: &[u8], at: usize) -> &[Match] {
+        if at >= self.end {
+            self.fill(data, at);
+        }
+        // A long match can skip positions past the batch.
+        let slot = at.wrapping_sub(self.start);
+        if slot >= BATCH {
+            return &[];
+        }
+        &self.found[slot][..(self.counts[slot] as usize).min(MATCHES)]
+    }
+
+    /// Puts the positions from `at` on in the trees, at most [`BATCH`], and finds their matches.
+    #[inline(never)]
+    #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
+    fn fill(&mut self, data: &[u8], at: usize) {
+        let (base, next) = (self.place[0], self.place[1]);
+        let start = next.max((base + at as u32).saturating_sub(EDGE)).max(base);
+        // A walk starts with a load of eight bytes.
+        let end = (base + data.len().saturating_sub(7) as u32).min(start + BATCH as u32);
+        self.counts = [0; BATCH];
+        assert!(
+            [&*self.short, self.roots, self.links]
+                .iter()
+                .all(|table| table.len().is_power_of_two())
+        );
+        let batch = Batch {
+            trees: self.trees,
+            data,
+            base,
+            start,
+            end,
+            floor: base.max(end.saturating_sub(self.trees.positions as u32 - 1)),
+            short: self.short,
+            roots: self.roots,
+            links: self.links,
+            found: &mut self.found,
+            counts: &mut self.counts,
+        };
+        let next = if self.trees.positions > CACHED {
+            batch.turns()
+        } else {
+            batch.descend()
+        };
+        self.place[1] = next;
+        (self.start, self.end) = ((start - base) as usize, (next - base) as usize);
+    }
+}
+
+/// Positions that go in the trees together.
+struct Batch<'b> {
+    trees: Trees,
+    data: &'b [u8],
+    /// The number of the start of the data, of the first position, and of the first one after the last.
+    base: u32,
     start: u32,
+    end: u32,
+    /// The first position whose links no newer position takes.
+    floor: u32,
+    short: &'b mut [u32],
+    roots: &'b mut [u32],
+    links: &'b mut [u32],
+    found: &'b mut [[Match; MATCHES]; BATCH],
+    counts: &'b mut [u32; BATCH],
 }
 
 /// The walk of a new position down its tree. The position becomes the top, and splits the tree in the positions with lower
 /// data and the positions with higher data.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Walk {
     /// The new position. A walk at its end has the number 0.
     number: u32,
     /// The next position to compare.
     old: u32,
     /// The links that wait for the next position with lower data, and for the next one with higher data.
-    low: u32,
-    high: u32,
+    low: usize,
+    high: usize,
     /// The bytes that the new position shares with the last position of each side, and with all positions below.
     low_len: u32,
     high_len: u32,
@@ -183,192 +250,216 @@ struct Walk {
     left: u32,
 }
 
-impl Finder<'_> {
-    /// The matches of the data at `at`, each longer and farther than the one before it. A match of `nice` bytes or more can
-    /// be longer than its length tells. The caller asks for positions in order, and can skip some.
+#[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
+impl Batch<'_> {
+    /// One walk after the other. Gives the first position after the batch.
     #[inline(always)]
-    #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
-    pub(crate) fn matches(&mut self, data: &[u8], at: usize) -> &[Match] {
-        let number = self.place[0].wrapping_add(at as u32);
-        if number >= self.place[1] {
-            self.start = self.place[1].max(number.saturating_sub(EDGE)).max(self.place[0]);
-            if self.trees.positions > CACHED {
-                self.fill::<LANES>(data);
-            } else {
-                self.fill::<1>(data);
-            }
+    fn descend(mut self) -> u32 {
+        let mut next = self.start;
+        while next < self.end {
+            let mut walk = self.walk(next);
+            next = next.wrapping_add(self.trees.stride as u32);
+            let rest = loop {
+                // A branch lets the CPU start the next step of the only walk before this one ends.
+                if let Some(rest) = self.step::<true>(&mut walk) {
+                    break rest;
+                }
+            };
+            next = next.max(self.finish(&walk, rest));
         }
-        let slot = number.wrapping_sub(self.start) as usize;
-        // A long match can skip positions past the batch.
-        if slot >= BATCH {
-            return &[];
-        }
-        &self.found[slot][..(self.counts[slot] as usize).min(MATCHES)]
+        next
     }
 
-    /// Puts the positions from `start` on in the trees, at most [`BATCH`], and finds their matches.
-    #[inline(never)]
-    #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
-    fn fill<const LANES: usize>(&mut self, data: &[u8]) {
-        let Trees {
-            depth, nice, stride, ..
-        } = self.trees;
-        let (base, start) = (self.place[0], self.start);
-        let (short, roots, links) = (&mut *self.short, &mut *self.roots, &mut *self.links);
-        let found = &mut self.found;
-        self.counts = [0; BATCH];
-        // Each comparison loads eight bytes, so no walk starts in the last eight.
-        let room = data.len().saturating_sub(8) as u32;
-        let end = base.wrapping_add(room).min(start.wrapping_add(BATCH as u32));
-        let mut next = start;
-        let mask = links.len().wrapping_sub(1) as u32;
-        // A newer position has, or gets, the links of each position before it.
-        let floor = base.max(end.saturating_sub(mask / 2));
-        let mut walks = [Walk::END; LANES];
+    /// Walks that take turns, and each loads its next step ahead. Gives the first position after the batch.
+    #[inline(always)]
+    fn turns(mut self) -> u32 {
+        let mut next = self.start;
+        let mut walks = [Walk::default(); LANES];
         // The positions of the batch whose walks are not at their end.
         let mut busy = 0u64;
-        while busy != 0 || next < end {
+        while busy != 0 || next < self.end {
             // Idle walks wait while the next position needs the tree of another walk.
             let mut wait = false;
             for walk in &mut walks {
                 if walk.number == 0 {
-                    if wait || next >= end {
+                    if wait || next >= self.end {
                         continue;
                     }
-                    let at = next.wrapping_sub(base);
-                    let word = load(data, at).unwrap_or_default();
-                    if LANES > 1 {
-                        // The top of a later tree is not in the caches either.
-                        let later = load(data, at.wrapping_add(LANES as u32)).unwrap_or_default();
-                        prefetch(&roots[slot::<4>(later, roots)]);
-                    }
-                    let root = &mut roots[slot::<4>(word, roots)];
+                    // The top of a later tree is not in the caches either.
+                    prefetch(&self.roots[self.root(next.wrapping_add(LANES as u32))]);
                     // The top of a tree has no links until its walk ends.
-                    if LANES > 1 && *root >= start && busy.wrapping_shr(root.wrapping_sub(start)) & 1 == 1 {
+                    let top = self.roots[self.root(next)];
+                    if top >= self.start && busy.wrapping_shr(top.wrapping_sub(self.start)) & 1 == 1 {
                         wait = true;
                         continue;
                     }
-                    let bit = next.wrapping_sub(start);
-                    let old = replace(root, next);
-                    let near = replace(&mut short[slot::<3>(word, short)], next);
-                    let own = next.wrapping_mul(2) & mask;
-                    *walk = Walk {
-                        number: next,
-                        old,
-                        low: own,
-                        high: own | 1,
-                        longest: 3,
-                        limit: nice.min(room.wrapping_sub(at)),
-                        left: depth,
-                        ..Walk::END
-                    };
-                    // The tree has each longer match.
-                    if near >= base
-                        && let Some(old) = load(data, near.wrapping_sub(base))
-                        && (word ^ old).trailing_zeros() / 8 == 3
-                    {
-                        let distance = next.wrapping_sub(near);
-                        found[bit as usize % BATCH][0] = Match { length: 3, distance };
-                        walk.count = 1;
-                    }
-                    busy |= 1u64.wrapping_shl(bit);
-                    next = next.wrapping_add(stride as u32);
-                    if LANES > 1 {
-                        fetch(links, mask, data, old, old.wrapping_sub(base));
-                        continue;
-                    }
+                    *walk = self.walk(next);
+                    busy |= 1u64.wrapping_shl(next.wrapping_sub(self.start));
+                    next = next.wrapping_add(self.trees.stride as u32);
+                } else if let Some(rest) = self.step::<false>(walk) {
+                    busy &= !1u64.wrapping_shl(walk.number.wrapping_sub(self.start));
+                    next = next.max(self.finish(walk, rest));
+                    walk.number = 0;
+                    continue;
                 }
-                let Walk {
-                    number,
-                    old,
-                    low,
-                    high,
-                    low_len,
-                    high_len,
-                    longest,
-                    count,
-                    limit,
-                    left,
-                } = *walk;
-                let slot = number.wrapping_sub(start) as usize % BATCH;
-                let mut rest = [0; 2];
-                if old >= base && left > 0 {
-                    let node = old.wrapping_mul(2) & mask;
-                    let at = [old, number].map(|number| number.wrapping_sub(base));
-                    let (length, lower) = compare(data, at, low_len.min(high_len), limit);
-                    let distance = number.wrapping_sub(old);
-                    let longer = length > longest;
-                    // The longest match takes the last place of a full list.
-                    let last = &mut found[slot][(count as usize).min(MATCHES - 1)];
-                    *last = select_unpredictable(longer, Match { length, distance }, *last);
-                    walk.count = count.wrapping_add(u32::from(longer));
-                    // A match longer than its distance repeats itself, as a run of one byte does. The next positions find
-                    // nothing better, so only the last ones that it covers go in the trees.
-                    let cover = length.saturating_sub(distance);
-                    if cover >= COVER {
-                        next = next.max(number.wrapping_add(cover).wrapping_sub(EDGE));
-                    }
-                    if length < limit && old < floor {
-                        // The old position stays in the tree, with nothing below it.
-                        rest = if lower { [old, 0] } else { [0, old] };
-                    } else if length < limit {
-                        walk.longest = longest.max(length);
-                        walk.left = left.wrapping_sub(1);
-                        if LANES > 1 {
-                            links[select_unpredictable(lower, low, high) as usize] = old;
-                            walk.low = select_unpredictable(lower, node | 1, low);
-                            walk.high = select_unpredictable(lower, high, node);
-                            walk.low_len = select_unpredictable(lower, length, low_len);
-                            walk.high_len = select_unpredictable(lower, high_len, length);
-                            walk.old = links[(node | u32::from(lower)) as usize];
-                            let known = walk.low_len.min(walk.high_len);
-                            fetch(
-                                links,
-                                mask,
-                                data,
-                                walk.old,
-                                walk.old.wrapping_sub(base).wrapping_add(known),
-                            );
-                        } else if lower {
-                            // A branch lets the CPU start the next step of the only walk before this one ends.
-                            links[low as usize] = old;
-                            (walk.low, walk.low_len) = (node | 1, length);
-                            walk.old = links[node as usize | 1];
-                        } else {
-                            links[high as usize] = old;
-                            (walk.high, walk.high_len) = (node, length);
-                            walk.old = links[node as usize];
-                        }
-                        continue;
-                    } else if limit == nice && old >= floor {
-                        // The new position takes the place of an equal one. At the end of the data, the order of the two is
-                        // not known, so the tree loses the positions below.
-                        rest = [links[node as usize], links[node as usize | 1]];
-                    }
-                }
-                [links[low as usize], links[high as usize]] = rest;
-                self.counts[slot] = walk.count;
-                busy &= !1u64.wrapping_shl(number.wrapping_sub(start));
-                walk.number = 0;
+                prefetch(&self.links[self.node(walk.old)]);
+                // The CPU cannot predict the end of a walk, so the last step also loads some byte.
+                let next = self.at(walk.old).wrapping_add(walk.low_len.min(walk.high_len) as usize);
+                prefetch(&self.data[next.min(self.data.len() - 1)]);
             }
         }
-        self.place[1] = next;
+        next
     }
-}
 
-impl Walk {
-    const END: Self = Self {
-        number: 0,
-        old: 0,
-        low: 0,
-        high: 0,
-        low_len: 0,
-        high_len: 0,
-        longest: 0,
-        count: 0,
-        limit: 0,
-        left: 0,
-    };
+    /// The place in the data of a position.
+    #[inline(always)]
+    fn at(&self, number: u32) -> usize {
+        number.wrapping_sub(self.base) as usize
+    }
+
+    /// The first link of a position.
+    #[inline(always)]
+    fn node(&self, number: u32) -> usize {
+        (number as usize).wrapping_mul(2) & self.links.len().wrapping_sub(1)
+    }
+
+    /// The slot of the top of the tree of a position.
+    #[inline(always)]
+    fn root(&self, number: u32) -> usize {
+        slot::<4>(load(self.data, self.at(number)).unwrap_or_default(), self.roots)
+    }
+
+    /// Makes `number` the top of its tree. Its walk goes down from the old top.
+    #[inline(always)]
+    fn walk(&mut self, number: u32) -> Walk {
+        let word = load(self.data, self.at(number)).unwrap_or_default();
+        let root = self.root(number);
+        let near = replace(&mut self.short[slot::<3>(word, self.short)], number);
+        // The tree has each longer match. The check has no branch, because the CPU cannot predict it.
+        let same = load(self.data, self.at(near)).unwrap_or(!word) ^ word;
+        self.found[self.slot(number)][0] = Match {
+            length: 3,
+            distance: number.wrapping_sub(near),
+        };
+        let own = self.node(number);
+        Walk {
+            number,
+            old: replace(&mut self.roots[root], number),
+            low: own,
+            high: own | 1,
+            low_len: 0,
+            high_len: 0,
+            longest: 3,
+            count: u32::from((same.trailing_zeros() / 8 == 3) & (near >= self.base)),
+            limit: self.trees.nice.min((self.data.len() - self.at(number)) as u32),
+            left: self.trees.depth,
+        }
+    }
+
+    /// The place in the batch of a position.
+    #[inline(always)]
+    fn slot(&self, number: u32) -> usize {
+        number.wrapping_sub(self.start) as usize % BATCH
+    }
+
+    /// Goes past the next position of `walk`. At the end of the walk, gives the last links.
+    #[inline(always)]
+    fn step<const BRANCH: bool>(&mut self, walk: &mut Walk) -> Option<[u32; 2]> {
+        let Walk {
+            old,
+            low,
+            high,
+            low_len,
+            high_len,
+            ..
+        } = *walk;
+        if old < self.floor || walk.left == 0 {
+            cold_path();
+            if old < self.base || walk.left == 0 {
+                return Some([0; 2]);
+            }
+            let (length, lower) = self.compare(walk);
+            return Some(match lower {
+                _ if length >= walk.limit => [0; 2],
+                // The old position stays in the tree, with nothing below it.
+                true => [old, 0],
+                false => [0, old],
+            });
+        }
+        let mask = self.links.len().wrapping_sub(1);
+        let node = self.node(old);
+        let (length, lower) = self.compare(walk);
+        if length >= walk.limit {
+            // The new position takes the place of an equal one. At the end of the data, the order of the two is not known, so
+            // the tree loses the positions below.
+            return Some(if length >= self.trees.nice {
+                [self.links[node & mask], self.links[(node | 1) & mask]]
+            } else {
+                [0; 2]
+            });
+        }
+        walk.left = walk.left.wrapping_sub(1);
+        if BRANCH {
+            if lower {
+                self.links[low & mask] = old;
+                (walk.low, walk.low_len) = (node | 1, length);
+                walk.old = self.links[(node | 1) & mask];
+            } else {
+                self.links[high & mask] = old;
+                (walk.high, walk.high_len) = (node, length);
+                walk.old = self.links[node & mask];
+            }
+        } else {
+            self.links[select_unpredictable(lower, low, high) & mask] = old;
+            walk.low = select_unpredictable(lower, node | 1, low);
+            walk.high = select_unpredictable(lower, high, node);
+            walk.low_len = select_unpredictable(lower, length, low_len);
+            walk.high_len = select_unpredictable(lower, high_len, length);
+            walk.old = self.links[(node | usize::from(lower)) & mask];
+        }
+        None
+    }
+
+    /// Compares the next position of `walk`, and takes it when it is the longest match. Gives the equal bytes, and if the next
+    /// position has lower data.
+    #[inline(always)]
+    fn compare(&mut self, walk: &mut Walk) -> (u32, bool) {
+        let at = [walk.old, walk.number].map(|number| self.at(number));
+        let (length, lower) = compare(self.data, at, walk.low_len.min(walk.high_len), walk.limit);
+        let longer = length > walk.longest;
+        let distance = walk.number.wrapping_sub(walk.old);
+        // The place after the list takes each match, and the count takes only a longer one. A branch would cost more, because
+        // the CPU cannot predict it.
+        let list = &mut self.found[self.slot(walk.number)];
+        list[walk.count as usize % MATCHES] = Match { length, distance };
+        walk.count = walk.count.wrapping_add(u32::from(longer));
+        walk.longest = select_unpredictable(longer, length, walk.longest);
+        if walk.count as usize == MATCHES {
+            // The longest match takes the last place of a full list.
+            cold_path();
+            list[MATCHES - 2] = list[MATCHES - 1];
+            walk.count -= 1;
+        }
+        (length, lower)
+    }
+
+    /// Ends `walk` with its last links. Gives the next position that needs a walk.
+    #[inline(always)]
+    fn finish(&mut self, walk: &Walk, rest: [u32; 2]) -> u32 {
+        let mask = self.links.len().wrapping_sub(1);
+        [self.links[walk.low & mask], self.links[walk.high & mask]] = rest;
+        let slot = self.slot(walk.number);
+        self.counts[slot] = walk.count;
+        if walk.longest < COVER {
+            return 0;
+        }
+        // A match longer than its distance repeats itself, as a run of one byte does. The next positions find nothing better,
+        // so only the last ones that it covers go in the trees.
+        let list = &self.found[slot][..(walk.count as usize).min(MATCHES)];
+        let covers = list.iter().map(|one| one.length.saturating_sub(one.distance));
+        let cover = covers.fold(0, u32::max);
+        if cover < COVER { 0 } else { walk.number + cover - EDGE }
+    }
 }
 
 /// The slot in `table` of the first `BYTES` bytes of `word`.
@@ -376,41 +467,46 @@ impl Walk {
 #[expect(clippy::cast_possible_truncation, reason = "the shift leaves the bits of a slot")]
 fn slot<const BYTES: u32>(word: u64, table: &[u32]) -> usize {
     let hash = word.wrapping_shl(64 - 8 * BYTES).wrapping_mul(HASH);
-    hash.wrapping_shr(table.len().leading_zeros().wrapping_add(65 - usize::BITS)) as usize
+    let slot = hash.wrapping_shr(table.len().leading_zeros().wrapping_add(65 - usize::BITS)) as usize;
+    // The hash has no more bits. This only shows it to the compiler.
+    slot & table.len().wrapping_sub(1)
 }
 
 #[inline(always)]
-fn load(data: &[u8], at: u32) -> Option<u64> {
-    let at = at as usize;
-    let bytes = data.get(at..at.wrapping_add(8))?.first_chunk()?;
-    Some(u64::from_le_bytes(*bytes))
-}
-
-/// Starts the loads of the next step of a walk: the links of `old`, and the data at `at`.
-#[inline(always)]
-fn fetch(links: &[u32], mask: u32, data: &[u8], old: u32, at: u32) {
-    prefetch(&links[(old.wrapping_mul(2) & mask) as usize]);
-    if let Some(byte) = data.get(at as usize) {
-        prefetch(byte);
+fn load(data: &[u8], at: usize) -> Option<u64> {
+    // One comparison covers the start and the end of the word.
+    let last = data.len().checked_sub(8)?;
+    if at > last {
+        return None;
     }
+    data[at..].first_chunk().map(|bytes| u64::from_le_bytes(*bytes))
 }
 
 /// The equal bytes of two positions, of which `length` are known, and if the first one has lower data. The count can be
 /// up to seven bytes past `limit`.
 #[inline(always)]
-fn compare(data: &[u8], [old, new]: [u32; 2], mut length: u32, limit: u32) -> (u32, bool) {
+#[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
+fn compare(data: &[u8], [old, new]: [usize; 2], length: u32, limit: u32) -> (u32, bool) {
+    let mut length = length as usize;
     while let (Some(a), Some(b)) = (
         load(data, old.wrapping_add(length)),
         load(data, new.wrapping_add(length)),
     ) {
         if a != b {
             let equal = (a ^ b).trailing_zeros() / 8;
-            return (length.wrapping_add(equal), a.swap_bytes() < b.swap_bytes());
+            return ((length as u32).wrapping_add(equal), a.swap_bytes() < b.swap_bytes());
         }
         length = length.wrapping_add(8);
-        if length >= limit {
-            break;
+        if length >= limit as usize {
+            return (length as u32, false);
         }
     }
-    (length, false)
+    // The last bytes of the data.
+    cold_path();
+    let (old, new) = (&data[old + length..], &data[new + length..]);
+    let equal = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    (
+        (length + equal) as u32,
+        new.get(equal).is_some_and(|new| old[equal] < *new),
+    )
 }
