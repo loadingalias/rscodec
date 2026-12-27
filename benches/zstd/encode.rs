@@ -7,17 +7,20 @@
 //!
 //! A filter that names `messages` measures small inputs with a prepared dictionary of 110 KiB and no other row. The
 //! dictionary comes from other parts of the same file. It is raw, or libzstd trains it.
+//!
+//! A filter that names `training` measures the training of a dictionary and no other row. The samples are records of a
+//! file. Each row prints the bytes of the frames of other records after its dictionary.
 
 use core::ops::Deref;
 
 use criterion::{Criterion, Throughput};
 use rscodec::{
     stream::Status,
-    zstd::{Dictionary, Encoder, EncoderDictionary, Flush, Level, Settings},
+    zstd::{Dictionary, Encoder, EncoderDictionary, Flush, Level, Settings, train},
 };
 use zstd::{
     bulk::{Compressor, Decompressor},
-    dict::{self, from_samples},
+    dict::{self, from_continuous, from_samples},
     zstd_safe::{CParameter, InBuffer, OutBuffer, zstd_sys::ZSTD_EndDirective},
 };
 
@@ -33,6 +36,8 @@ pub(super) const GROUP: &str = "zstd-encode";
 pub(super) const VERSIONS: &str = "versions";
 /// The part of the names of the rows with a dictionary.
 pub(super) const MESSAGES: &str = "messages";
+/// The part of the names of the rows that train a dictionary.
+pub(super) const TRAINING: &str = "training";
 /// The bytes of a dictionary, which is the default of the `zstd` command.
 const DICTIONARY_BYTES: usize = 110 << 10;
 
@@ -261,6 +266,71 @@ pub(super) fn message_rows(criterion: &mut Criterion) {
                     input,
                     libzstd_after(level, dictionary),
                     libzstd_call,
+                );
+            }
+        }
+    }
+}
+
+/// The records of a file. Each one ends with `end`.
+fn records(mut file: &'static [u8], end: &[u8]) -> Vec<&'static [u8]> {
+    let mut records = Vec::new();
+    while let Some(at) = file.windows(end.len()).position(|bytes| bytes == end) {
+        let (record, rest) = file.split_at(at + end.len());
+        records.push(record);
+        file = rest;
+    }
+    records
+}
+
+#[expect(
+    clippy::print_stdout,
+    reason = "the benchmark reports the bytes of each row beside Criterion"
+)]
+pub(super) fn training_rows(criterion: &mut Criterion) {
+    let index = include_bytes!("../data/json/b1-sparse-index/aws-sdk-s3.jsonl");
+    let settings = Settings::new(Level::new(3).expect("rscodec encodes the level"));
+    let mut group = Group::new(criterion, GROUP);
+    for (name, file, end, counts) in [
+        ("index", &index[..], "\n", &[100][..]),
+        ("nci", file("nci"), "$$$$\n", &[100, 1000, 8000]),
+        ("webster", file("webster"), "\r\n\r\n", &[100, 1000, 10_000, 100_000]),
+    ] {
+        // Every 13th record is a message. The samples come evenly from the others.
+        let records = records(file, end.as_bytes()).into_iter().enumerate();
+        let (messages, others): (Vec<_>, Vec<_>) = records.partition(|(i, _)| i % 13 == 0);
+        for &count in counts {
+            let samples = others.iter().step_by(others.len() / count).take(count);
+            let samples: Vec<_> = samples.map(|(_, record)| *record).collect();
+            let (joined, lens) = (
+                samples.concat(),
+                samples.iter().map(|sample| sample.len()).collect::<Vec<_>>(),
+            );
+            group.throughput(Throughput::Bytes(u64::try_from(joined.len()).unwrap_or(u64::MAX)));
+            for size in [4 << 10, 16 << 10, DICTIONARY_BYTES] {
+                let label = format!("{TRAINING}-{name}-{count}-{size}");
+                let check = |codec: &str, dictionary: &[u8]| {
+                    let mut encoder = rscodec_after(3, Dictionary::Formatted(dictionary));
+                    let mut out = output(1 << 17);
+                    let frames = messages
+                        .iter()
+                        .map(|(_, message)| rscodec_call(&mut encoder, message, &mut out));
+                    println!("size {GROUP}/{codec}/{label} bytes={}", frames.sum::<usize>());
+                };
+                let words = Aligned::<u32>::zeroed(settings.train_words(size));
+                group.row(
+                    "rscodec",
+                    &label,
+                    (words, Aligned::zeroed(size)),
+                    |(words, out)| train(settings, &samples, words, out).expect("rscodec trains a dictionary"),
+                    |len, (_, out)| check("rscodec", &out[..len]),
+                );
+                group.row(
+                    "libzstd",
+                    &label,
+                    (),
+                    |()| from_continuous(&joined, &lens, size).expect("libzstd trains a dictionary"),
+                    |dictionary, ()| check("libzstd", &dictionary),
                 );
             }
         }

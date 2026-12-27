@@ -1,4 +1,4 @@
-//! Zstandard encoding into caller-owned buffers. See [`Encoder`] and [`EncoderDictionary`].
+//! Zstandard encoding into caller-owned buffers. See [`Encoder`], [`EncoderDictionary`], and [`train`].
 
 /// Defines `$name`, which calls `$body`, an `#[inline(always)]` function. An x86-64 CPU with BMI2 runs a copy compiled
 /// for it, in which each shift by a variable is one instruction.
@@ -38,6 +38,7 @@ mod parse;
 mod sequences;
 mod sparse;
 mod split;
+mod train;
 
 use core::{
     fmt,
@@ -57,6 +58,7 @@ use literals::{Literals, raw};
 use parse::{Known, Search, Store};
 use sequences::{Sequence, Sequences};
 use split::first_part;
+pub use train::train;
 
 /// A compression level on the scale of libzstd. A lower level takes less time and gives a longer frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -117,12 +119,14 @@ pub enum EncodeError {
         /// The words that the call requires.
         required: usize,
     },
-    /// The output cannot hold the frame.
+    /// The output cannot hold the frame. For a trained dictionary, it has fewer than 512 bytes.
     Output,
     /// The input is longer or shorter than the size that the frame declares.
     ContentSize,
     /// The dictionary has a bad header, table, or repeat offset, or it is raw and has fewer than 8 bytes.
     Dictionary,
+    /// The samples for a dictionary are too few, or it saves nothing for them.
+    Samples,
 }
 
 impl fmt::Display for EncodeError {
@@ -130,9 +134,10 @@ impl fmt::Display for EncodeError {
         match *self {
             Self::Window => f.write_str("window below 10 bits or above the limit of its level"),
             Self::Workspace { required } => write!(f, "workspace requires {required} words"),
-            Self::Output => f.write_str("output is too short for the frame"),
+            Self::Output => f.write_str("output is too short"),
             Self::ContentSize => f.write_str("input differs from the declared content size"),
             Self::Dictionary => f.write_str("dictionary has a bad header, table, or repeat offset"),
+            Self::Samples => f.write_str("samples are too few, or a dictionary saves nothing for them"),
         }
     }
 }

@@ -8,7 +8,7 @@ mod session;
 pub use crate::stream::Flush;
 #[cfg(target_has_atomic = "64")]
 pub use block::stage::{Check, Frame, Job, Sequence, Worker};
-pub use encode::{EncodeError, Encoder, EncoderDictionary, Level, Settings};
+pub use encode::{EncodeError, Encoder, EncoderDictionary, Level, Settings, train};
 pub use session::Session;
 
 use crate::stream::{Progress, Status};

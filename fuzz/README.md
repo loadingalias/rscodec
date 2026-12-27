@@ -1,6 +1,6 @@
 # Fuzz the Codecs
 
-Twelve targets compare each codec with an independent library, with another path of the crate, or with both.
+Thirteen targets compare each codec with an independent library, with another path of the crate, or with both.
 
 | Target | Input | Check |
 | --- | --- | --- |
@@ -11,6 +11,7 @@ Twelve targets compare each codec with an independent library, with another path
 | `zstd_decode` | Zstandard frame | One call, a session, and the [stages](../docs/content/zstd.md#decode-one-frame-on-several-threads), with and without a `Check`, give the same bytes and the same end. libzstd 1.6.0 agrees. |
 | `zstd_encode` | Four parameter bytes, a raw dictionary or the last distances and content of a trained one, and a body | libzstd 1.6.0 and this crate decode each frame to the body, in the window of the encoder. A session that declares the size, and an output with no byte to spare, give the bytes of one call. |
 | `zstd_frames` | Two parameter bytes and a program that builds a body | One call and a session decode the frame of libzstd to the body. |
+| `zstd_train` | The length and the level of a dictionary in three bytes, and samples, one for each line | The samples give the same dictionary in each workspace. libzstd 1.6.0 decodes a frame that this crate encodes after it. |
 | `xz_decode` | `.xz` or `.lzma` file | One call and a session give the same bytes and the same end. No dictionary larger than the output limit is necessary. |
 | `xml_read` | Six parameter bytes, an XML document, and its external entities | The token visit, the typed walk, and a session accept the document, or refuse it at the same offset. The session reads the document in pieces, and gives the tokens of the visit. Each decoded text fits its raw length. |
 | `xml_write` | Four parameter bytes and a list of events | One call and a session with a short buffer take the same events, refuse the others at the same offsets, and give the same bytes. The reader gives the accepted events back. |
@@ -39,8 +40,8 @@ From the repository root, write the seeds, build the targets, and replay each se
 ```sh
 python3 -I fuzz/seeds.py
 cargo build --locked --release --manifest-path fuzz/Cargo.toml
-for target in read deflate brotli_decode brotli_encode zstd_decode zstd_encode zstd_frames xz_decode xml_read \
-  xml_write protobuf_read protobuf_write; do
+for target in read deflate brotli_decode brotli_encode zstd_decode zstd_encode zstd_frames zstd_train xz_decode \
+  xml_read xml_write protobuf_read protobuf_write; do
   ./fuzz/target/release/$target -runs=0 "fuzz/corpus/$target" || break
 done
 ```
@@ -63,7 +64,7 @@ For `read`, leave out `--no-default-features` and add `-dict=fuzz/json.dict`. Se
 | --- | ---: |
 | `read`, `xml_write`, `protobuf_read`, `protobuf_write` | 4,096 |
 | `xml_read` | 16,384 |
-| `deflate`, `brotli_decode`, `zstd_decode`, `xz_decode` | 65,536 |
+| `deflate`, `brotli_decode`, `zstd_decode`, `zstd_train`, `xz_decode` | 65,536 |
 | `zstd_frames` | 163,842 |
 | `brotli_encode`, `zstd_encode` | 163,844 |
 
@@ -95,6 +96,7 @@ When neither reports an error, the shorter output must start the longer one.
 ## Last Campaigns
 
 These campaigns ran with AddressSanitizer on Linux. No input failed, ran out of memory, or timed out.
+`zstd_train` has had no campaign.
 
 | Target | Commit | Xeon 6975P-C runs | Graviton4 runs | Later changes of the tested code |
 | --- | --- | ---: | ---: | --- |

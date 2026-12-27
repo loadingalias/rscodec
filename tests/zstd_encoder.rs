@@ -7,7 +7,10 @@ use core::ops::Deref;
 
 use rscodec::{
     stream::{Progress, Status},
-    zstd::{Decoder, Dictionary, EncodeError, Encoder, EncoderDictionary, Flush, FrameHeader, Level, Limits, Settings},
+    zstd::{
+        Decoder, Dictionary, EncodeError, Encoder, EncoderDictionary, Flush, FrameHeader, Level, Limits, Settings,
+        train,
+    },
 };
 
 /// A level of each search, and the bits of its largest window.
@@ -839,4 +842,204 @@ fn a_bad_dictionary_and_a_short_workspace_are_refused() {
     let required = ready.encoder_words();
     let refusal = Encoder::with_dictionary(&ready, vec![0; required - 1]).map(drop);
     assert_eq!(refusal, Err(EncodeError::Workspace { required }));
+}
+
+/// The dictionary of at most `size` bytes that this crate trains, in a workspace that holds data of an earlier use.
+fn trained<S: AsRef<[u8]>>(settings: Settings, samples: &[S], size: usize) -> Vec<u8> {
+    let (mut words, mut out) = (vec![u32::MAX; settings.train_words(size)], vec![0; size]);
+    let len = train(settings, samples, &mut words, &mut out);
+    out.truncate(len.expect("samples that have a part in common"));
+    out
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn messages_after_a_trained_dictionary_take_at_most_one_percent_more_than_after_one_of_libzstd() {
+    let lines = |file: &str| file.lines().map(|line| line.as_bytes().to_vec()).collect();
+    let sets: [Vec<_>; 3] = [
+        lines(include_str!("../benches/data/json/b1-sparse-index/aws-sdk-s3.jsonl")),
+        lines(include_str!(
+            "../benches/data/json/b2-rustc-diagnostics/clippy-pedantic.jsonl"
+        )),
+        requests(4000),
+    ];
+    for messages in &sets {
+        // Every second message trains. The others are new to the dictionary.
+        let samples: Vec<_> = messages.iter().step_by(2).collect();
+        for size in [4 << 10, 16 << 10, 112 << 10] {
+            let theirs = zstd::dict::from_samples(&samples, size).expect("libzstd trains a dictionary");
+            for level in [-5, 3, 9, 16] {
+                let settings = settings(level, 17, false);
+                let ours = trained(settings, &samples, size);
+                let [ours, theirs] = [&ours, &theirs].map(|dictionary| {
+                    let ready = ready(settings, Dictionary::Formatted(dictionary));
+                    let (mut encoder, mut out) = (encoder_after(&ready), vec![0; 1 << 17]);
+                    let new = messages.iter().skip(1).step_by(2);
+                    let lens = new.map(|message| encoder.frame(message, &mut out).expect("room for the frame"));
+                    lens.sum::<usize>()
+                });
+                assert!(
+                    100 * ours <= 101 * theirs,
+                    "{size} bytes from {} samples at level {level}: {ours} bytes, and {theirs} of libzstd",
+                    samples.len()
+                );
+            }
+        }
+    }
+}
+
+/// Checks that `dictionary` has `part`, and the distance to it from the byte `at` of a message.
+fn check_part(dictionary: &[u8], part: &[u8], at: usize) {
+    let place = dictionary.windows(part.len()).position(|bytes| bytes == part);
+    let place = place.expect("the part in the dictionary");
+    // So the first match of a message needs no new distance.
+    let distance = u32::try_from(at + dictionary.len() - place).expect("a short dictionary");
+    let mut header = dictionary[..place].windows(4);
+    assert!(
+        header.any(|bytes| bytes == distance.to_le_bytes()),
+        "the distance {distance}"
+    );
+}
+
+#[test]
+fn a_trained_dictionary_has_the_part_of_all_messages_when_one_candidate_has_it() {
+    let shared = random(400, 5);
+    for place in 0..12 {
+        // Every second sample votes. Of the others, only one has the part. Each sample has a short part in common with all,
+        // and a long run of one byte, which takes few bytes in a frame without a dictionary.
+        let samples: Vec<_> = (0..24)
+            .map(|i| {
+                let own = random(2000, i + 9);
+                let has = i % 2 == 1 || i == 2 * place;
+                let start = if has { &shared } else { &own[..400] };
+                [start, b"in each sample", &own[400..700], &[0; 1500], &own[700..]].concat()
+            })
+            .collect();
+        let dictionary = trained(settings(3, 17, false), &samples, 1024);
+        assert_eq!(dictionary.len(), 1024, "the samples have enough bytes");
+        check_part(&dictionary, &shared, 0);
+    }
+}
+
+#[test]
+fn a_trained_dictionary_has_the_part_of_the_most_messages() {
+    let [often, rare] = [5, 7].map(|seed| random(700, seed));
+    // Of ten messages, two have another part, and a repeat of their own bytes. The dictionary has room for one part.
+    let samples: Vec<_> = (0..200)
+        .map(|i| {
+            let own = random(200, i + 9);
+            let (part, end) = if i / 2 % 10 < 8 { (&often, 4) } else { (&rare, 44) };
+            [&own[..4], part, &own[4..], &own[4..end]].concat()
+        })
+        .collect();
+    check_part(&trained(settings(3, 17, false), &samples, 1024), &often, 4);
+}
+
+#[test]
+fn a_trained_dictionary_has_the_part_that_only_the_last_of_many_samples_have() {
+    let shared = random(400, 5);
+    // The samples have more bytes than the training reads.
+    let samples: Vec<_> = (0..3000)
+        .map(|i| {
+            let own = random(1000, i + 9);
+            let start = if i < 2300 { &own[..400] } else { &shared };
+            [start, &own[400..]].concat()
+        })
+        .collect();
+    check_part(&trained(settings(3, 17, false), &samples, 1024), &shared, 0);
+}
+
+#[test]
+fn a_trained_dictionary_is_valid_when_the_start_of_the_messages_fills_it() {
+    // Some bytes are more frequent than others, so the tables take another number of bytes for each length.
+    let bytes: Vec<u8> = random(10_000, 5).iter().map(|byte| byte & byte >> 3).collect();
+    for level in [-5, 3, 19] {
+        let settings = settings(level, 17, false);
+        for len in 340..400 {
+            // The first match of a message reaches the first byte of the content.
+            let samples = (1..25).map(|i| [&bytes[..len], &bytes[400 * i..][..300]].concat());
+            let dictionary = trained(settings, &samples.collect::<Vec<_>>(), 512);
+            ready(settings, Dictionary::Formatted(&dictionary));
+        }
+    }
+}
+
+#[test]
+fn each_trained_dictionary_serves_this_crate_and_libzstd_and_does_not_depend_on_the_workspace() {
+    let text = text();
+    let sets = [
+        // Equal samples, and samples with a short part in common before bytes with no structure.
+        vec![text[..3000].to_vec(); 2],
+        (0..200)
+            .map(|i| [&b"a short part"[..], &random(1000, i + 1)].concat())
+            .collect(),
+        // Samples that are empty or short, and samples that are longer than the part that serves.
+        text.split(|&byte| byte == b'\n').map(<[u8]>::to_vec).collect(),
+        text.chunks(40_000).map(<[u8]>::to_vec).collect(),
+    ];
+    for samples in &sets {
+        for (size, level) in [(512, -5), (4096, 3), (4096, 19), (600 << 10, 3)] {
+            let settings = settings(level, 17, false);
+            let dictionary = trained(settings, samples, size);
+            let mut again = vec![0; size];
+            let len = train(settings, samples, &mut vec![0; settings.train_words(size)], &mut again);
+            assert!(
+                again[..len.expect("the same samples")] == dictionary,
+                "{size} bytes at level {level}"
+            );
+            let id = u32::from_le_bytes([dictionary[4], dictionary[5], dictionary[6], dictionary[7]]);
+            assert!((1 << 15..1 << 31).contains(&id), "the ID {id} is not for private use");
+            let given = Dictionary::Formatted(&dictionary);
+            let ready = ready(settings, given);
+            for message in [
+                &samples[0][..],
+                &samples[samples.len() - 1],
+                &text[10_000..15_000],
+                &random(300, 5),
+            ] {
+                let mut out = vec![0; settings.bound(message.len())];
+                let len = encoder_after(&ready)
+                    .frame(message, &mut out)
+                    .expect("the bound holds the frame");
+                check_after(given, &out[..len], settings, message);
+                #[cfg(not(target_family = "wasm"))]
+                {
+                    let encoder = zstd::bulk::Compressor::with_dictionary(level, &dictionary);
+                    let theirs = encoder.expect("an encoder").compress(message);
+                    check_after(given, &theirs.expect("libzstd takes the dictionary"), settings, message);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn samples_that_need_no_dictionary_a_short_output_and_a_short_workspace_are_refused() {
+    let settings = settings(3, 17, false);
+    let (text, mut out) = (text(), [0; 4096]);
+    let required = settings.train_words(out.len());
+    let mut words = vec![0; required];
+    let equal = [&text[..5000]; 2];
+    assert_eq!(
+        train(settings, &equal, &mut words, &mut out[..511]),
+        Err(EncodeError::Output)
+    );
+    let short = train(settings, &equal, &mut words[1..], &mut out);
+    assert_eq!(short, Err(EncodeError::Workspace { required }));
+    let [one, other] = [7, 9].map(|seed| random(5000, seed));
+    let sets: [&[&[u8]]; 7] = [
+        &[],
+        &[&text],
+        &[&text, &[]],
+        &[&[], &text],
+        &[&one, &other],
+        &[b"7 bytes", b"7 bytes"],
+        // A repeat takes few bytes without a dictionary.
+        &[&[7; 5000], &[7; 5000]],
+    ];
+    for samples in sets {
+        let refusal = train(settings, samples, &mut words, &mut out);
+        assert_eq!(refusal, Err(EncodeError::Samples), "{} samples", samples.len());
+    }
+    train(settings, &equal, &mut words, &mut out[..512]).unwrap();
 }

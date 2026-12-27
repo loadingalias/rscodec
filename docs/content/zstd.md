@@ -7,7 +7,8 @@ rscodec = { version = "0.4.0", features = ["zstd"] }
 
 The `zstd` feature decodes and encodes Zstandard frames in caller-owned buffers, and allocates nothing.
 The decoder takes standard and skippable frames, raw and trained dictionaries, and [several threads](#decode-one-frame-on-several-threads).
-The encoder supports levels 1 to 22, the negative levels, and [dictionaries](#encode-with-a-dictionary). [Frame format](https://www.rfc-editor.org/rfc/rfc8878.html) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
+The encoder supports levels 1 to 22, the negative levels, and [dictionaries](#encode-with-a-dictionary). It can [train](#train-a-dictionary) a dictionary. Release 0.4.0 has no training.
+[Frame format](https://www.rfc-editor.org/rfc/rfc8878.html) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
 
 ## Decode One Frame
 
@@ -218,7 +219,7 @@ fn frames(trained: &[u8], messages: &[&[u8]]) -> Result<Vec<Vec<u8>>, EncodeErro
 }
 ```
 
-`Dictionary::Formatted` takes a dictionary that `zstd --train` writes. `Dictionary::Raw` takes 8 bytes or more that resemble the messages.
+`Dictionary::Formatted` takes a dictionary of [`train`](#train-a-dictionary) or of `zstd --train`. `Dictionary::Raw` takes 8 bytes or more that resemble the messages.
 A decoder needs the same dictionary. Each frame names the ID of a trained one. For a raw one, the enclosing protocol selects it.
 A dictionary with a bad header, table, or repeat offset gives `EncodeError::Dictionary` before any output.
 
@@ -235,3 +236,42 @@ An encoder with a dictionary always keeps the window. For messages of at most 12
 
 At level 3, with a trained dictionary of 110 KiB, pieces of 256 B from a source archive took 24% less output. Pieces of 2 KiB took 12% less, and pieces of 64 KiB 4% less.
 A frame reaches the dictionary until its content is longer than its window or than 8 MiB.
+
+## Train a Dictionary
+
+`train` makes a dictionary from real messages, for others like them. It does the work of `zstd::dict::from_samples`.
+
+```rust
+use rscodec::zstd::{EncodeError, Level, Settings, train};
+
+fn trained(messages: &[Vec<u8>]) -> Result<Vec<u8>, EncodeError> {
+    let settings = Settings::new(Level::new(3).unwrap());
+    let mut dictionary = vec![0; 16 << 10];
+    let mut words = vec![0; settings.train_words(dictionary.len())];
+    let len = train(settings, messages, &mut words, &mut dictionary)?;
+    dictionary.truncate(len);
+    Ok(dictionary)
+}
+```
+
+1. Collect at least a hundred messages of the real use. Give each one as its own sample. The dictionary holds parts of them, so leave out secret data.
+2. Select the length, from 512 bytes to 512 KiB. Start with 16 KiB. The dictionary fills it when the samples have enough bytes.
+3. Give the level that encodes the messages. The dictionary has entropy tables for the frames of this level.
+4. Give the dictionary to the encoder and to each decoder. libzstd and `zstd -D` also take it.
+
+This table gives the output as a share of the input, at level 3. The samples and the messages are different records of one file.
+
+| Messages | Samples | No dictionary | 4 KiB | 16 KiB | 110 KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Package index, 4.3 KB each | 184 | 19.0% | 9.2% | 7.8% | 6.6% |
+| Compiler messages, 2.5 KB each | 186 | 32.2% | 9.9% | 9.2% | 10.7% |
+| Word definitions, 190 B each | 200,998 | 77.9% | 51.9% | 49.7% | 46.4% |
+
+At level 3, `train_words` is 1.6 MiB for up to 16 KiB, and 5.7 MiB for 110 KiB. No level needs more than 7.4 MiB for 110 KiB.
+The time has a limit: of many samples, `train` reads some at equal distances. Of each sample, it reads the first 32 KiB.
+On Xeon 6975P-C and Graviton4, `train` took at most 0.13 s for each set of 100 to 100,000 samples of the [benchmark](../../benches/README.md).
+
+`EncodeError::Samples` means that the samples are too few, or that a dictionary saves nothing for them. Then encode without one.
+
+The same samples always give the same bytes. The ID comes from the content, so a new dictionary has a new ID, and each frame names the one it needs.
+When the messages change, train again, and keep the old dictionary for the old frames. `FrameHeader::Data` has the `dictionary_id` of a frame. Bytes 4 to 7 of a dictionary hold its ID, in little-endian order.

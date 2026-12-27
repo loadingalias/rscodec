@@ -150,7 +150,7 @@ impl Settings {
 
     /// The search in a dictionary of `len` bytes. Each frame has the parse of its dictionary, so a small dictionary takes one
     /// that also serves a large frame.
-    const fn known(&self, len: usize) -> Search {
+    pub(super) const fn known(&self, len: usize) -> Search {
         let reach = if len < 1 << 15 { 1 << 15 } else { len };
         Search::new(self.level, reach as u64, false, true)
     }

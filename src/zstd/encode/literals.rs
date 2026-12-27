@@ -238,7 +238,7 @@ impl Literals {
     clippy::cast_possible_truncation,
     reason = "a form holds at most 128 weights or bytes"
 )]
-fn describe_tree(
+pub(super) fn describe_tree(
     lens: &[u8; 256],
     sizes: &[u32; 16],
     last: usize,

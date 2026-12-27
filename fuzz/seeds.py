@@ -124,6 +124,13 @@ counts = b"".join(bytes([i]) * round(1.618**i) for i in range(23))
 zstd_encode("skewed", 7, 64, 64, 3, bytes(random.Random(2).sample(counts, len(counts))))
 zstd_encode("run", 9, 64, 64, 3, bytes(160 << 10))
 
+# Real messages, for dictionaries of 512 bytes, 4 KiB, and 64 KiB, at a level of each search.
+for path in json.glob("*/*.jsonl"):
+    for i, length in enumerate((512, 4 << 10, (64 << 10) - 1)):
+        for high in (6, 10, 15, 19, 21, 27):
+            head = length.to_bytes(2, "little") + bytes([high])
+            seed("zstd_train", f"{path.stem}.{i}.{high}", head + path.read_bytes()[: 64 << 10])
+
 for path in tests.glob("zstd/*.zst"):
     seed("zstd_decode", path.name, path.read_bytes())
 for path in [*tests.glob("xz/*.xz"), *tests.glob("fetched/xz-utils/*")]:

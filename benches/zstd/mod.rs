@@ -3,7 +3,7 @@
 //! frame at levels 1, 3, 9, and 19, with the content size and the checksum. Each destination has the exact content
 //! size, as an archive reader that trusts the declared size allocates it.
 //!
-//! `encode.rs` has the rows of `zstd-encode`, and those of a filter that names `versions`.
+//! `encode.rs` has the rows of `zstd-encode`, and those of a filter that names `versions`, `messages`, or `training`.
 //!
 //! With a filter that names the group `zstd-decode-threads`, the bench measures the threaded rows and no other row. A
 //! threaded row decodes frames of 1 MiB and of 8 MiB on 2 and on 4 threads: rscodec with the pool of the `zstd_threads`
@@ -595,6 +595,7 @@ pub(super) fn main() -> Result<(), Box<dyn Error>> {
     for (name, rows) in [
         (encode::VERSIONS, encode::long_rows as fn(&mut Criterion)),
         (encode::MESSAGES, encode::message_rows),
+        (encode::TRAINING, encode::training_rows),
     ] {
         if named(name) {
             common::run(&[rows]);
