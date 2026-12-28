@@ -120,7 +120,7 @@ struct Tables<'s, const SHORT: usize, const LONG: usize> {
     known: Option<(Rows<'s, SHORT>, Rows<'s, LONG>, Hash)>,
     /// The first position of the data that an entry can give.
     start: usize,
-    /// The last position with a word.
+    /// The last position with a word, or the start of the next far match.
     last: usize,
     /// The end of the positions whose rows are loaded ahead: none in tables below [`FAR_WORDS`], where the second hash takes
     /// more time than it saves.
@@ -145,7 +145,7 @@ impl<'s, const SHORT: usize, const LONG: usize> Tables<'s, SHORT, LONG> {
         };
         // Below the tag, an entry has room for the number of each position.
         assert!(start <= data.len() && data.len() - start <= (u32::MAX >> TAG) as usize - first as usize);
-        let last = data.len().checked_sub(8)?;
+        let last = data.len().checked_sub(8)?.min(search.next[0]);
         Some(Self {
             hash: Hash::new(short.len(), long.len(), search.key, first),
             short,
@@ -552,7 +552,7 @@ fn span<const SHORT: usize, const LONG: usize, const MORE: bool, const BOTH: boo
             distance,
             value,
         } = best;
-        if length == 0 {
+        if length == 0 || start >= search.next[0] && start + length < search.next[1] {
             break;
         }
         // Each position in the tables is before the search, so a match has a distance.

@@ -357,6 +357,29 @@ fn a_long_distance_search_finds_each_repeat_that_the_tables_of_the_level_lost() 
 }
 
 #[test]
+fn a_long_distance_search_cuts_no_longer_match_of_the_level() {
+    // Each record repeats a whole earlier one. All of them have the same middle, so its last copies are in other records.
+    let (middle, ends) = (random(400, 7), random(16 * 120, 9));
+    let records: Vec<_> = ends
+        .chunks(120)
+        .map(|ends| [&ends[..8], &middle, &ends[8..]].concat())
+        .collect();
+    let input: Vec<u8> = random(4000, 5)
+        .iter()
+        .flat_map(|&byte| &records[usize::from(byte % 16)])
+        .copied()
+        .collect();
+    for (level, _) in LEVELS {
+        let near = settings(level, 19, false);
+        let [near, far] = [near, long(near)].map(|settings| once(settings, &input).len());
+        assert!(
+            20 * far <= 21 * near,
+            "level {level}: {far} bytes, and {near} without the search"
+        );
+    }
+}
+
+#[test]
 fn a_later_start_of_the_same_data_changes_no_byte_of_its_blocks() {
     let text = text();
     for level in [13, 16] {

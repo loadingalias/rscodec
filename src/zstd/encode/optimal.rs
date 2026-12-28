@@ -380,8 +380,8 @@ fn parse(
                         }
                     }
                 }
-                let far = sparse.as_mut().and_then(|sparse| sparse.at(data, position));
-                let far = far.map(|(length, distance)| Match {
+                let far = sparse.as_mut().and_then(|sparse| sparse.next(data, position));
+                let far = far.filter(|far| far.0 == position).map(|(_, length, distance)| Match {
                     length: length as u32,
                     distance: distance as u32,
                 });

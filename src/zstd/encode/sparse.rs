@@ -35,7 +35,7 @@ pub(super) struct Sparse<'s> {
     batch: [(usize, u64); BATCH],
     next: usize,
     count: usize,
-    /// The last match that [`Self::at`] looked for.
+    /// The last match that [`Self::next`] looked for.
     found: Option<Far>,
 }
 
@@ -111,13 +111,14 @@ impl<'s> Sparse<'s> {
         }
     }
 
-    /// The length and the distance of the match at `at`, which grows from call to call.
-    pub(super) fn at(&mut self, data: &[u8], at: usize) -> Option<(usize, usize)> {
+    /// The next match with [`KEY`] bytes or more from `from` on, without the bytes before it. `from` grows from call to call.
+    pub(super) fn next(&mut self, data: &[u8], from: usize) -> Option<Far> {
         while let Some((start, length, distance)) = self.found {
-            if start + length > at {
-                return (start <= at).then(|| (start + length - at, distance));
+            let (start, end) = (start.max(from), start + length);
+            if end >= start + KEY {
+                return Some((start, end - start, distance));
             }
-            self.found = self.next(data, at);
+            self.found = self.find(data, from);
         }
         None
     }
@@ -125,7 +126,7 @@ impl<'s> Sparse<'s> {
     /// The next match that starts at `from` or later.
     #[expect(clippy::cast_possible_truncation, reason = "an entry has the low bits of a position")]
     #[expect(unsafe_code, reason = "each position is in the data, and its entries are before it")]
-    pub(super) fn next(&mut self, data: &[u8], from: usize) -> Option<Far> {
+    fn find(&mut self, data: &[u8], from: usize) -> Option<Far> {
         loop {
             if self.next == self.count {
                 self.fill(data);
@@ -163,7 +164,7 @@ impl<'s> Sparse<'s> {
 /// The even and the odd positions are apart, so LLVM makes vector code of whole words. Inlined, it takes the vector apart.
 #[inline(never)]
 fn mark(bytes: &[u8; STEP + KEY - 1], marks: &mut [u8; STEP]) {
-    let mut words = [[0u16; STEP / 2]; 6];
+    let mut words = [[0u16; STEP / 2]; 8];
     for (from, words) in words.iter_mut().enumerate() {
         for (word, pair) in words.iter_mut().zip(bytes[from..from + STEP].as_chunks().0) {
             *word = u16::from_le_bytes(*pair);
@@ -171,10 +172,9 @@ fn mark(bytes: &[u8; STEP + KEY - 1], marks: &mut [u8; STEP]) {
     }
     for (i, marks) in marks.as_chunks_mut().0.iter_mut().enumerate() {
         let few = |from: usize| {
-            let hash = words[from][i]
-                .wrapping_mul(0x9e37)
-                .wrapping_add(words[from + 2][i].wrapping_mul(0x79b1))
-                .wrapping_add(words[from + 4][i].wrapping_mul(0x85eb));
+            // With fewer than eight bytes, long parts of data that has few different strings get no mark.
+            let add = |hash: u16, at: usize| (hash ^ words[at][i]).wrapping_mul(0xe995);
+            let hash = add(add(add(add(0, from), from + 2), from + 4), from + 6);
             u16::from(hash >> (16 - RATE) == 0)
         };
         // A run of one byte has no mark.

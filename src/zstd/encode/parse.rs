@@ -80,7 +80,7 @@ pub(super) struct Known<'d> {
 
 /// Parses `data` from the given position on into the store. The bytes before it are the history that a match can reach.
 /// The offsets are the last three distances. Gives the end of the last match. The parse stops there when the store is
-/// full. Without that, the bytes after it are literals.
+/// full, or at the [next far match](Search::next). Without both, the bytes after it are literals.
 pub(super) type Parse =
     fn(Search, &mut [u32], Option<Known<'_>>, &[u8], usize, &mut [usize; 3], &mut Store<'_>) -> usize;
 
@@ -115,12 +115,17 @@ pub(super) struct Search {
     /// stride.
     pub(super) gap: usize,
     pub(super) stride: usize,
+    /// The start and the end of the next far match, or the largest number and 0. From the start on, a parse takes only a match
+    /// that ends there or later. [`fast`] also takes a repeat without a literal, which costs few bits.
+    pub(super) next: [usize; 2],
 }
 
 /// The numbers that an entry of [`fast`] or [`lazy`] tells apart. It has a tag of its key above them.
 const WIDE: usize = 1 << (32 - lazy::TAG);
 
 impl Search {
+    /// The [`next`](Self::next) of a search without a far match.
+    const NO_FAR: [usize; 2] = [usize::MAX, 0];
     /// The search of no frame.
     pub(super) const NONE: Self = Self {
         parse: [optimal; 2],
@@ -141,6 +146,7 @@ impl Search {
         clean: 0,
         gap: usize::MAX,
         stride: 16,
+        next: Self::NO_FAR,
     };
 
     /// The search of `level` for a frame in which a match reaches at most `reach` bytes back. A long key finds fewer
@@ -397,15 +403,20 @@ impl Search {
         // A position before the data is in the upper half of the address space.
         let parse = self.parse[usize::from(known.is_some() || self.origin < usize::MAX / 2)];
         let mut end = from;
-        // A far match cuts the block. The level searches the bytes between two of them. Only [`optimal`] compares a far
-        // match with the others.
+        // The level parses the bytes before a far match, and takes a match there that is as long. Only [`optimal`] compares a
+        // far match with all others.
         if self.sparse > 0 && self.trees.positions == 0 {
             let (slots, sparse) = slots.split_at_mut(self.level_words());
             let mut sparse = Sparse::new(&mut sparse[..self.sparse], self.base, from);
             while let Some((start, length, distance)) = sparse.next(data, end) {
-                end = parse(self, slots, known, &data[..start], end, offsets, store);
+                self.next = [start, start + length];
+                end = parse(self, slots, known, data, end, offsets, store);
                 if store.full() {
                     return end - from;
+                }
+                self.gap = usize::MAX;
+                if end > start {
+                    continue;
                 }
                 let bare = start == end;
                 let value = match offsets.iter().position(|&last| last == distance) {
@@ -418,6 +429,7 @@ impl Search {
                 *offsets = next(offsets.map(|last| last as u32), value, bare).map(|last| last as usize);
                 (self.gap, end) = (start, start + length);
             }
+            self.next = Self::NO_FAR;
         }
         end = parse(self, slots, known, data, end, offsets, store);
         if store.full() {
@@ -532,10 +544,11 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
     offsets: &mut [usize; 3],
     store: &mut Store<'_>,
 ) -> usize {
-    // The last position that has a word at the next byte.
+    // The last position that has a word at the next byte. A turn looks at two positions, and needs the ones after them.
     let Some(last) = data.len().checked_sub(9) else {
         return from;
     };
+    let last = last.min(search.next[0].saturating_add(2));
     // With constant sizes, one register serves both tables.
     let sizes = if KNOWN {
         search.slots
@@ -650,6 +663,9 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
         assert!(old < new);
         // SAFETY: `old` is before `new`, and `new` is at most `last`.
         let end = unsafe { load::match_end(data, old, new) };
+        if end < search.next[1] && new >= search.next[0] {
+            break;
+        }
         if ahead < end {
             tables.put(word(ahead), ahead);
         }
