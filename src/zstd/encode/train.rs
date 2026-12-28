@@ -6,6 +6,8 @@
 //! the pool fits. So of the candidates that share a part, one keeps it. Several pools compete: after the best one, the
 //! voters take the fewest bits.
 
+use core::mem::replace;
+
 use rscrypto::{FastHash, Xxh64};
 
 use super::super::{BLOCK_MAX, DICTIONARY_MAGIC};
@@ -36,6 +38,8 @@ const LITERAL: u8 = 6 * 8;
 const MATCH: u32 = 10 * 8;
 /// What a cut takes that adds a match, in units of 1/64 bits. The low byte is free for [`choose`].
 const CUT: u32 = 24 * 64;
+/// The mark of the second place of a run of bytes with the same votes. It stands for the last byte, and holds the count.
+const LAST: u32 = 1 << 31;
 
 impl Settings {
     /// The settings that parse a sample at `level`.
@@ -268,13 +272,22 @@ impl<'a, V: Iterator<Item = &'a [u8]> + Clone> Voters<'_, V> {
         self.parse(&VOTE, len, OFFSETS, |start, sequences, _| {
             vote(votes, len, matches(sequences, len, OFFSETS), &costs[start..]);
         });
-        // The votes are the sums of the changes. A match has at least four bytes, so there are at most 2^20 for a byte.
+        // The votes are the sums of the changes. A match has at least four bytes, so there are at most 2^20 for a byte. The
+        // bytes from one change to the next are a run, which takes one place, or two.
         let (mut sum, mut total, mut useful) = ([0u32; 2], 0, 0);
-        for vote in &mut *votes {
-            sum = [sum[0].wrapping_add(vote[0]), sum[1].wrapping_add(vote[1])];
-            *vote = [sum[0], sum[1].min(1 << 30)];
-            total += u64::from(sum[0]);
-            useful += usize::from(sum[0] > 0);
+        let (mut at, mut runs) = (0, 0);
+        while at < votes.len() {
+            let count = 1 + votes[at + 1..].iter().take_while(|&&change| change == [0; 2]).count();
+            sum = [0, 1].map(|i| sum[i].wrapping_add(votes[at][i]));
+            at += count;
+            votes[runs] = [sum[0], sum[1].min(1 << 30)];
+            runs += 1;
+            if count > 1 {
+                votes[runs] = [count as u32, LAST];
+                runs += 1;
+            }
+            total += count as u64 * u64::from(sum[0]);
+            useful += if sum[0] > 0 { count } else { 0 };
         }
         let goal = room.max(useful / 2);
         // The highest price that keeps enough is near a quarter of the mean. A price of 1 keeps the most.
@@ -283,7 +296,7 @@ impl<'a, V: Iterator<Item = &'a [u8]> + Clone> Voters<'_, V> {
         let i = loop {
             let step = if high > 0 { (high - low).div_ceil(4) } else { low };
             let prices = [0, 1, 2, 3].map(|i| (low + i * step).min(1 << 30));
-            let kept = choose(votes, prices);
+            let kept = choose(&mut votes[..runs], prices);
             match kept.iter().rposition(|&kept| kept >= goal) {
                 Some(i) if kept[i] <= goal + goal / 4 || step <= 1 + low / 16 => break i,
                 Some(i) => (low, high) = (prices[i], prices.get(i + 1).copied().unwrap_or(high)),
@@ -291,7 +304,7 @@ impl<'a, V: Iterator<Item = &'a [u8]> + Clone> Voters<'_, V> {
                 None => break 0,
             }
         };
-        keep(votes, i, &mut self.data[..len], goal)
+        keep(votes, runs, i, &mut self.data[..len], goal)
     }
 
     /// The tables of a dictionary of `size` bytes for frames after its content, the first `len` bytes of the data. `seen`
@@ -442,7 +455,8 @@ fn vote(votes: &mut [[u32; 2]], len: usize, matches: impl Iterator<Item = Match>
         }
         let to = len.min(from + length);
         let costs = &costs[at - len..][..to - from];
-        let alone: u32 = costs.iter().map(|&cost| u32::from(cost)).sum();
+        // Without a check for each sum, this is vector code.
+        let alone = costs.iter().fold(0u32, |sum, &cost| sum.wrapping_add(cost.into()));
         let saved = alone.saturating_sub(found.bits());
         if saved == 0 {
             continue;
@@ -457,27 +471,35 @@ fn vote(votes: &mut [[u32; 2]], len: usize, matches: impl Iterator<Item = Match>
 }
 
 /// Finds the ranges that save the most above a price for each byte, for each of four prices. The low bits of a cut tell at
-/// which prices a range starts or ends before the byte. Gives the bytes in the ranges.
-#[expect(
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    reason = "votes and prices are at most 2^30"
-)]
-fn choose(votes: &mut [[u32; 2]], prices: [u32; 4]) -> [usize; 4] {
+/// which prices a range starts or ends before the byte. In a run, the best place for that is the first byte or the last one.
+/// Gives the bytes in the ranges.
+#[expect(clippy::cast_possible_wrap, reason = "votes and prices are at most 2^30")]
+fn choose(runs: &mut [[u32; 2]], prices: [u32; 4]) -> [usize; 4] {
     // Dynamic programming: how much more the ranges save so far when the last one is open, and their bytes when it is open
     // and when it is not.
     let mut lead = [-1; 4];
     let (mut open, mut closed) = ([0u32; 4], [0u32; 4]);
-    for [saved, cut] in votes {
-        let cost = (*cut & !0xff) as i32;
+    let (mut gain, mut cost) = ([0i32; 4], 0);
+    for [saved, cut] in runs {
+        if *cut & LAST > 0 {
+            let more = *saved - 2;
+            for i in 0..4 {
+                open[i] += more;
+                let far = gain[i].saturating_mul(more as i32).saturating_add(lead[i]);
+                lead[i] = far.clamp(gain[i] - cost, gain[i] + cost);
+            }
+        } else {
+            cost = (*cut & !0xff) as i32;
+            gain = prices.map(|price| *saved as i32 - price as i32);
+        }
         let (starts, ends) = (lead.map(|lead| lead < -cost), lead.map(|lead| lead > cost));
         let bits = |marks: [bool; 4]| (0..4).fold(0, |bits, i| bits | u32::from(marks[i]) << i);
-        *cut = cost as u32 | bits(starts) | bits(ends) << 4;
+        *cut = *cut & !0xff | bits(starts) | bits(ends) << 4;
         for i in 0..4 {
             let before = if starts[i] { closed[i] } else { open[i] };
             closed[i] = if ends[i] { open[i] } else { closed[i] };
             open[i] = before + 1;
-            lead[i] = lead[i].max(-cost).min(cost) + *saved as i32 - prices[i] as i32;
+            lead[i] = lead[i].clamp(-cost, cost) + gain[i];
         }
     }
     closed.map(|bytes| bytes as usize)
@@ -486,32 +508,31 @@ fn choose(votes: &mut [[u32; 2]], prices: [u32; 4]) -> [usize; 4] {
 /// Moves the ranges of [`choose`] at price `i` to the start of `data`. The ones that save the most for their length are the
 /// last, because a short distance takes fewer bits. Gives their bytes, which are at most `goal`.
 #[expect(clippy::cast_possible_truncation, reason = "two words hold a range")]
-fn keep(votes: &mut [[u32; 2]], i: usize, data: &mut [u8], goal: usize) -> usize {
-    // The ranges take the place of the votes behind them. Of a range that does not fit, the best part stays.
-    let (mut first, mut end) = (votes.len(), 0);
-    let (mut sum, mut best) = (0, (0, 0));
-    for at in (0..votes.len()).rev() {
-        let [saved, cut] = votes[at];
+fn keep(votes: &mut [[u32; 2]], runs: usize, i: usize, data: &mut [u8], goal: usize) -> usize {
+    // The ranges take the last places. One that does not fit gives several.
+    let (mut first, mut end, mut sum) = (votes.len(), 0, 0);
+    let (mut at, mut bytes) = (votes.len(), 1);
+    for run in (0..runs).rev() {
+        let [mut saved, cut] = votes[run];
+        // The first place of a run stands for all bytes but the last one.
+        let count = replace(&mut bytes, 1);
+        if cut & LAST > 0 {
+            bytes = saved as usize - 1;
+            saved = votes[run - 1][0];
+        }
+        at -= count;
         let cut = cut >> i;
         if end > 0 {
-            sum += u64::from(saved);
-            if end - at > goal {
-                sum -= u64::from(votes[at + goal][0]);
-            }
-            if sum >= best.0 {
-                best = (sum, at);
-            }
-            if cut & 1 > 0 {
-                let (sum, from) = best;
-                let to = end.min(from + goal);
-                let mean = 4 * sum / (to - from) as u64;
-                let range = mean.isqrt() << 48 | (from as u64) << 24 | to as u64;
+            sum += count as u64 * u64::from(saved);
+            if cut & 1 > 0 || end - at >= goal {
+                let mean = 4 * sum / (end - at) as u64;
+                let range = mean.isqrt() << 48 | (at as u64) << 24 | end as u64;
                 first -= 1;
                 votes[first] = [(range >> 32) as u32, range as u32];
-                end = 0;
+                (end, sum) = (if cut & 1 > 0 { 0 } else { at }, 0);
             }
         } else if cut & 16 > 0 {
-            (end, sum, best) = (at, 0, (0, 0));
+            (end, sum) = (at, 0);
         }
     }
     let (free, ranges) = votes.split_at_mut(first);

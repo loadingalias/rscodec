@@ -3,11 +3,12 @@
 
 use core::iter::repeat;
 
-use super::parse::{Known, Search, Store, equal, pair};
+use super::parse::{Known, Search, Store};
 use super::sequences::{LL_EXTRA, MATCH_MAX, ML_EXTRA, literal_code, match_code, offset_code};
 use super::sparse::Sparse;
 use super::split::Counts;
-use crate::finder::{MATCHES, Match, Trees};
+use crate::finder::{Finder, Match};
+use crate::load;
 
 /// The positions that a path can pass.
 const PATH: usize = 1 << 12;
@@ -35,6 +36,9 @@ const RENEWAL: usize = 512;
 pub(super) const BIT: u32 = 256;
 /// The price of a node before a way reaches it.
 const HIGH: u32 = i32::MAX.cast_unsigned();
+/// What the price of a length has more in a step of [`Path::relax`]: before the end of the match nothing, and past it
+/// [`HIGH`].
+const PAST: [[u32; LANES]; 2] = [[0; LANES], [HIGH; LANES]];
 
 /// The base-two logarithm of 1 to 2^24 in units of 1/[`BIT`]. The bits of a float hold it, up to a curve. Unlike a count
 /// of leading zeros, the conversion is one vector instruction on each target, so a loop over counts is vector code.
@@ -117,6 +121,25 @@ pub(super) const fn next([a, b, c]: [u32; 3], value: u32, bare: bool) -> [u32; 3
     }
 }
 
+/// The distances of the values 1 to 3 (RFC 8878, section 3.1.1.5).
+#[inline(always)]
+const fn repeats([a, b, c, run]: [u32; 4]) -> [u32; 3] {
+    if run == 0 { [b, c, a.wrapping_sub(1)] } else { [a, b, c] }
+}
+
+/// Whether the first three bytes of `word`, the data at `at`, are also `distance` bytes before it.
+///
+/// # Safety
+///
+/// `data` has the word.
+#[inline(always)]
+#[expect(unsafe_code, reason = "the caller proves the place")]
+unsafe fn again(data: &[u8], at: usize, word: u64, distance: u32) -> bool {
+    let old = at.wrapping_sub(distance as usize);
+    // SAFETY: the caller proves the word at `at`, and `old` is before it.
+    old < at && (unsafe { load::word(data, old) } ^ word) << 40 == 0
+}
+
 /// The cheapest way to each position after the start of a path.
 struct Path<'s> {
     price: &'s mut [u32; NODES],
@@ -142,86 +165,55 @@ impl Path<'_> {
     #[inline(always)]
     #[expect(clippy::cast_possible_truncation, reason = "a path has fewer than 2^32 nodes")]
     fn relax(&mut self, from: usize, [least, length]: [usize; 2], value: u32, base: u32, prices: &Prices<'_>) {
-        let mut top = length;
+        // The steps of all matches have the same places, so that a load never waits for two stores.
+        let mut to = (from + length) / LANES * LANES;
         loop {
-            // This step has the last lengths up to `top`. For a short match, some are below zero.
-            let first = top.wrapping_sub(LANES - 1);
-            let (own, to) = (MATCHED + 1 + top, from.wrapping_add(first));
-            if own > PRICES - LANES || to > NODES - LANES {
-                return;
-            }
+            // The lengths of the last step are also below `least`, and some are below zero.
+            let first = to.wrapping_sub(from);
             let (Some(prices), Some(price), Some(values), Some(lengths)) = (
-                prices.0[own..].first_chunk::<LANES>(),
-                self.price[to..].first_chunk_mut::<LANES>(),
-                self.value[to..].first_chunk_mut::<LANES>(),
-                self.length[to..].first_chunk_mut::<LANES>(),
+                prices.0[(MATCHED + LANES).wrapping_add(first).min(PRICES)..].first_chunk::<LANES>(),
+                self.price[to.min(NODES)..].first_chunk_mut::<LANES>(),
+                self.value[to.min(NODES)..].first_chunk_mut::<LANES>(),
+                self.length[to.min(NODES)..].first_chunk_mut::<LANES>(),
             ) else {
                 return;
             };
-            // One loop for each array, and signed comparisons, are vector code on each target.
+            // One loop for each array, signed comparisons, and masks are vector code on each target.
             let old = *price;
-            let (mut new, mut takes, mut any) = ([0; LANES], [0; LANES], 0);
+            let (mut new, mut ends, mut takes, mut any) = ([0; LANES], [0; LANES], [0; LANES], 0);
+            let fits = length.wrapping_sub(first).wrapping_add(1).min(LANES);
+            let Some(past) = PAST.as_flattened()[LANES - fits..].first_chunk::<LANES>() else {
+                return;
+            };
             for i in 0..LANES {
-                new[i] = base.wrapping_add(prices[i]);
+                new[i] = base.wrapping_add(prices[i]) | past[i];
             }
             for i in 0..LANES {
                 takes[i] = u32::from(new[i].cast_signed() < old[i].cast_signed()).wrapping_neg();
                 any |= takes[i];
             }
+            for (i, end) in (0..).zip(&mut ends) {
+                *end = (first as u32).wrapping_add(i);
+            }
             for i in 0..LANES {
-                price[i] = new[i].cast_signed().min(old[i].cast_signed()).cast_unsigned();
+                price[i] = new[i] & takes[i] | old[i] & !takes[i];
             }
             for i in 0..LANES {
                 values[i] = value & takes[i] | values[i] & !takes[i];
             }
             for i in 0..LANES {
-                lengths[i] = (first as u32).wrapping_add(i as u32) & takes[i] | lengths[i] & !takes[i];
+                lengths[i] = ends[i] & takes[i] | lengths[i] & !takes[i];
             }
-            if top < least + LANES || any == 0 {
+            // The first step can have few of the lengths, and tells nothing about the next one.
+            if to <= from + least || any == 0 && fits == LANES {
                 return;
             }
-            top = top.wrapping_sub(LANES);
+            to -= LANES;
         }
-    }
-}
-
-/// The other places where a frame finds matches.
-struct More<'s> {
-    /// The trees of a dictionary, and their words.
-    known: Option<(Trees, &'s [u32])>,
-    /// The far matches of a frame with long-distance matching.
-    sparse: Option<Sparse<'s>>,
-    list: [Match; 2 * MATCHES + 1],
-}
-
-impl More<'_> {
-    /// Adds the matches at `at` that are longer than those of the own trees.
-    #[inline(never)]
-    #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
-    fn add(&mut self, own: &[Match], data: &[u8], at: usize) -> &[Match] {
-        let mut found = [Match::default(); MATCHES];
-        let known = self
-            .known
-            .map_or(&[][..], |(trees, words)| trees.look(words, data, at, &mut found));
-        let far = self.sparse.as_mut().and_then(|sparse| sparse.at(data, at));
-        let far = far.map(|(length, distance)| Match {
-            length: length as u32,
-            distance: distance as u32,
-        });
-        let (mut count, mut longest) = (0, 0);
-        for &one in own.iter().chain(known).chain(&far) {
-            if one.length > longest {
-                longest = one.length;
-                self.list[count] = one;
-                count += 1;
-            }
-        }
-        &self.list[..count]
     }
 }
 
 /// Gives the first counts of a frame. The first data soon outweighs them.
-#[expect(clippy::cast_possible_truncation, reason = "a block has fewer than 2^32 bytes")]
 fn guess(words: &mut [u32], block: &[u8], mut offsets: [usize; 3], store: &mut Store<'_>) {
     let (mut counts, words) = words.split_at_mut(COUNT_WORDS);
     // A lazy parse of the block, with its tables in the words of the path, gives the literal lengths and the offsets.
@@ -239,13 +231,15 @@ fn guess(words: &mut [u32], block: &[u8], mut offsets: [usize; 3], store: &mut S
     }
     // The lengths of a lazy parse are not those of this parse.
     lengths.fill(1);
+    literals.fill(0);
     for &byte in block {
         literals[usize::from(byte)] += 1;
     }
-    // Together, the bytes weigh as much as eight literals more than one of each.
-    let share = (block.len() as u32 / 8).max(1);
+    // Together, they weigh as much as 16 to 32 literals, and each one counts at least 1.
+    let shift = (block.len() / 16).max(1).ilog2();
+    let up = (1 << shift) - 1;
     for count in literals {
-        *count = count.div_ceil(share);
+        *count = count.wrapping_add(up) >> shift;
     }
 }
 
@@ -276,9 +270,30 @@ fn array<'w, const N: usize>(words: &mut &'w mut [u32]) -> &'w mut [u32; N] {
     part.expect("the workspace holds the words of the parse")
 }
 
+/// The first position from `at` on that has a match, or the last ones of the data. A position without a match starts no path.
+#[inline(never)]
+#[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
+#[expect(unsafe_code, reason = "one comparison proves four loads")]
+fn skip(data: &[u8], mut at: usize, anchor: usize, [a, b, c]: [u32; 3], finder: &mut Finder<'_>) -> usize {
+    while at < data.len().saturating_sub(8) {
+        // SAFETY: more than eight bytes are left.
+        let word = unsafe { load::word(data, at) };
+        let mut repeats = repeats([a, b, c, (at - anchor) as u32]).into_iter();
+        // SAFETY: as above.
+        if repeats.any(|distance| unsafe { again(data, at, word, distance) })
+            || finder.matches(data, at).iter().any(|found| found.length > 0)
+        {
+            break;
+        }
+        at += 1;
+    }
+    at
+}
+
 /// Parses from the counts in `slots` on. It is not part of [`optimal`], because the loop needs each register.
 #[inline(never)]
 #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
+#[expect(unsafe_code, reason = "one comparison proves the loads at a position")]
 fn parse(
     search: Search,
     slots: &mut [u32],
@@ -312,27 +327,18 @@ fn parse(
             .expect("the last words are the states"),
     };
     let nice = search.trees.nice as usize;
-    let mut finder = search.trees.finder(trees);
-    let mut more = More {
-        known: known.map(|Known { search: known, slots }| {
-            let positions = known.trees.positions;
-            (
-                Trees {
-                    positions,
-                    ..search.trees
-                },
-                &slots[WORDS..],
-            )
-        }),
-        sparse: (search.sparse > 0).then(|| Sparse::new(&mut sparse[..search.sparse], search.base, from)),
-        list: [Match::default(); 2 * MATCHES + 1],
-    };
-    let others = more.known.is_some() || more.sparse.is_some();
+    let known = known.map(|known| (known.search.trees.positions, &known.slots[WORDS..]));
+    let mut finder = search.trees.finder(trees, known);
+    let mut sparse = (search.sparse > 0).then(|| Sparse::new(&mut sparse[..search.sparse], search.base, from));
     let mut last = offsets.map(|distance| distance as u32);
     let (mut anchor, mut at) = (from, from);
     // The finder has no match for the last eight positions.
     let stop = data.len().saturating_sub(8);
     'paths: while at < stop {
+        // Only the path looks for a far match.
+        if sparse.is_none() {
+            at = skip(data, at, anchor, last, &mut finder);
+        }
         if anchor >= renewal {
             prices.renew(&counts);
             renewal = anchor + RENEWAL;
@@ -340,35 +346,27 @@ fn parse(
         let run = at - anchor;
         let mut state = [last[0], last[1], last[2], run as u32];
         let mut price = prices.0[RUNS + literal_code(run as u32)];
-        (path.price[LANES], path.length[LANES], path.state[LANES]) = (price, 0, state);
+        path.state[LANES] = state;
         // A path ends where no match goes past, or with a long match. The nodes below `fresh` have a price.
         let (mut here, mut end, mut fresh) = (LANES, LANES, LANES + 1);
         let long = 'path: loop {
             let position = at + here - LANES;
             // A match from here saves nothing when the next position is as cheap.
-            if (here == LANES || price < path.price[here + 1])
-                && position < stop
-                && let Some((word, _)) = pair(data, position)
-            {
+            if (here == LANES || price < path.price[here + 1]) && position < stop {
                 let base = price.wrapping_add(prices.0[RUNS]);
                 let mut longest = 2;
-                // Without a literal, the values 1 to 3 give the next distances (RFC 8878, section 3.1.1.5).
-                let [a, b, c, run] = state;
-                let repeats = if run == 0 { [b, c, a.wrapping_sub(1)] } else { [a, b, c] };
-                let again = |distance: u32| {
-                    let old = position.wrapping_sub(distance as usize);
-                    let old = data.get(old..old.wrapping_add(4)).filter(|_| old < position);
-                    let old = old
-                        .and_then(|old| old.first_chunk())
-                        .map(|old| u32::from_le_bytes(*old));
-                    old.is_some_and(|old| (old ^ word as u32) << 8 == 0)
-                };
+                let repeats = repeats(state);
+                // SAFETY: more than eight bytes are left at each position before `stop`.
+                let word = unsafe { load::word(data, position) };
+                // SAFETY: as above.
+                let again = |distance| unsafe { again(data, position, word, distance) };
                 if again(repeats[0]) | again(repeats[1]) | again(repeats[2]) {
                     for (value, distance) in (1..).zip(repeats) {
                         if !again(distance) {
                             continue;
                         }
-                        let length = equal::<3>(data, position - distance as usize, position);
+                        // SAFETY: as above, and `again` proves that the old position is before this one.
+                        let length = unsafe { load::equal(data, position - distance as usize, position, 3) };
                         if length > longest {
                             let to = here + length;
                             if length >= nice || to > LANES + PATH {
@@ -382,17 +380,21 @@ fn parse(
                         }
                     }
                 }
-                let mut list = finder.matches(data, position);
-                if others {
-                    list = more.add(list, data, position);
-                }
-                for &Match { length, distance } in list {
+                let far = sparse.as_mut().and_then(|sparse| sparse.at(data, position));
+                let far = far.map(|(length, distance)| Match {
+                    length: length as u32,
+                    distance: distance as u32,
+                });
+                for &Match { length, distance } in finder.matches(data, position).iter().chain(&far) {
                     let (length, value) = (length as usize, distance.wrapping_add(3));
                     if length > longest {
                         let to = here + length;
                         if length >= nice || to > LANES + PATH {
                             // The finder does not compare the rest of a long match.
-                            let length = equal::<3>(data, position - distance as usize, position);
+                            let old = position.wrapping_sub(distance as usize);
+                            assert!(old < position);
+                            // SAFETY: as above.
+                            let length = unsafe { load::equal(data, old, position, 3) };
                             break 'path Some((value, length));
                         }
                         end = end.max(to);
@@ -415,9 +417,6 @@ fn parse(
             price = path.price[here];
             if literal <= price {
                 price = literal;
-                path.price[here] = price;
-                path.value[here] = path.value[here - 1];
-                path.length[here] = path.length[here - 1];
                 state[3] = run.wrapping_add(1);
             } else {
                 let [a, b, c, run] = path.state[here.wrapping_sub(path.length[here] as usize).min(NODES - 1)];
@@ -433,13 +432,15 @@ fn parse(
         // Put the matches of the way at the end of the path, in order, each with the literals after it.
         let (mut first, mut back) = (here + 1, here);
         let mut run = loop {
-            let (value, length, run) = (path.value[back], path.length[back], path.state[back][3]);
-            if length == 0 {
-                break run as usize;
-            }
+            let run = path.state[back][3] as usize;
+            // The literals before the path are also in the first run.
+            let Some(end) = back.checked_sub(run).filter(|&end| end > LANES) else {
+                break run;
+            };
+            let (value, length) = (path.value[end], path.length[end]);
             first -= 1;
-            (path.value[first], path.length[first], path.price[first]) = (value, length, run);
-            back -= (length + run) as usize;
+            (path.value[first], path.length[first], path.price[first]) = (value, length, run as u32);
+            back = end - length as usize;
         };
         let way = (first..=here).map(|i| (path.value[i], path.length[i] as usize, path.price[i] as usize));
         let long = long.map(|(value, length)| (value, MATCH_MAX.min(length), 0));

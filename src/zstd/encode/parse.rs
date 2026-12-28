@@ -153,8 +153,8 @@ impl Search {
             (8 | 9, _) | (10..=12, ..=20) => Self::rows::<4, 8>(reach, 2),
             (10 | 11, _) => Self::rows::<4, 16>(reach, 2),
             (12, _) => Self::rows::<4, 32>(reach, 2),
-            (13, _) => Self::trees(near, 16, 256),
-            (14, _) => Self::trees(near, 24, 256),
+            (13, _) => Self::trees(near, 16, 384),
+            (14, _) => Self::trees(near, 24, 384),
             (15, _) => Self::trees(near, 32, 1000),
             // More steps save nothing, so these levels differ only by their windows.
             _ => Self::trees(near, 64, 1000),
@@ -275,7 +275,8 @@ impl Search {
         sparse.fill(0);
         if self.trees.positions > 0 {
             let (words, trees) = slots.split_at_mut(optimal::WORDS);
-            words.fill(0);
+            // The first count is 0 until the first block.
+            words[0] = 0;
             return self.trees.clear(trees);
         }
         slots.fill(0);
@@ -299,7 +300,7 @@ impl Search {
         };
         for (gap, end, stride) in [(start, from, self.stride), (from, data.len(), stride)] {
             if self.trees.positions > 0 {
-                let mut finder = Trees { stride, ..self.trees }.finder(&mut slots[optimal::WORDS..]);
+                let mut finder = Trees { stride, ..self.trees }.finder(&mut slots[optimal::WORDS..], None);
                 // The trees of a long window drop the positions before this one.
                 let gap = gap.max(data.len().saturating_sub(self.trees.positions));
                 for at in (gap..end).step_by(stride) {
@@ -447,51 +448,6 @@ fn put<const BITS: u32, const KNOWN: bool>(slots: &mut [u32], known: &[u32], has
     }
     // SAFETY: the table has `1 << BITS` slots.
     entry.wrapping_sub(replace(unsafe { slots.get_unchecked_mut(slot) }, entry))
-}
-
-/// The words at `at` and at the next byte, with one comparison for both.
-#[inline(always)]
-pub(super) fn pair(data: &[u8], at: usize) -> Option<(u64, u64)> {
-    let last = data.len().checked_sub(9)?;
-    if at > last {
-        return None;
-    }
-    let bytes = data[at..].first_chunk::<9>()?;
-    let [first @ .., _] = bytes;
-    let [_, second @ ..] = bytes;
-    Some((u64::from_le_bytes(*first), u64::from_le_bytes(*second)))
-}
-
-/// The equal bytes at `old` and at `new`, which is after it. The first `KNOWN` are equal.
-#[inline(always)]
-pub(super) fn equal<const KNOWN: usize>(data: &[u8], old: usize, new: usize) -> usize {
-    let new = &data[new.wrapping_add(KNOWN)..];
-    let old = &data[old.wrapping_add(KNOWN)..][..new.len()];
-    let words = old.as_chunks::<8>().0.iter().zip(new.as_chunks::<8>().0);
-    let mut length = KNOWN;
-    for (a, b) in words.take(8) {
-        let differ = u64::from_le_bytes(*a) ^ u64::from_le_bytes(*b);
-        if differ != 0 {
-            return length.wrapping_add((differ.trailing_zeros() / 8) as usize);
-        }
-        length = length.wrapping_add(8);
-    }
-    length + equal_long(&old[length - KNOWN..], &new[length - KNOWN..])
-}
-
-/// The equal bytes at the start of `old` and of `new`. A match that is longer than a few words is often much longer.
-#[cold]
-fn equal_long(old: &[u8], new: &[u8]) -> usize {
-    let mut length = 0usize;
-    for (a, b) in old.as_chunks::<16>().0.iter().zip(new.as_chunks::<16>().0) {
-        let differ = u128::from_le_bytes(*a) ^ u128::from_le_bytes(*b);
-        if differ != 0 {
-            return length.wrapping_add((differ.trailing_zeros() / 8) as usize);
-        }
-        length = length.wrapping_add(16);
-    }
-    let rest = old[length..].iter().zip(&new[length..]);
-    length + rest.take_while(|(a, b)| a == b).count()
 }
 
 /// The start and the end of the bytes of a match that one sequence holds. The tables can have each position before `past`. A
