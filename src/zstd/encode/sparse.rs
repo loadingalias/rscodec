@@ -1,8 +1,9 @@
 //! Long-distance matching. A sparse table of the whole window finds the long repeats that the tables of a level have lost.
 
-use super::lazy::{Entries, Table};
-use super::parse::{HASH, equal};
+use super::lazy::push;
+use super::parse::HASH;
 use crate::cache::prefetch;
+use crate::load;
 
 /// The bytes of a key, and the fewest bytes of a match.
 const KEY: usize = 32;
@@ -23,7 +24,8 @@ type Far = (usize, usize, usize);
 
 /// The search of one block.
 pub(super) struct Sparse<'s> {
-    table: Table<&'s mut [[u32; WAYS]], WAYS, TAG>,
+    /// The last positions of the keys of each row, the newest first. An entry has the position below the tag of its key.
+    rows: &'s mut [[u32; WAYS]],
     /// The position of the first byte of the data in the frame.
     base: usize,
     /// The next position to look at, and the marks from there on: a byte for each position.
@@ -46,7 +48,7 @@ impl<'s> Sparse<'s> {
     /// The search of the block that starts at `from`. The last positions before it had no whole step until now.
     pub(super) fn new(words: &'s mut [u32], base: usize, from: usize) -> Self {
         Self {
-            table: Table::new(words.as_chunks_mut().0, 8),
+            rows: words.as_chunks_mut().0,
             base,
             at: from.saturating_sub(STEP + KEY - 2),
             marks: 0,
@@ -57,11 +59,19 @@ impl<'s> Sparse<'s> {
         }
     }
 
+    /// The row and the tag of a key.
+    #[expect(clippy::cast_possible_truncation, reason = "the tag is in the low bits of the hash")]
+    fn place(&self, key: u64) -> (usize, u32) {
+        let hash = key >> (u64::BITS - TAG - self.rows.len().ilog2());
+        ((hash >> TAG) as usize, (hash as u32) << (u32::BITS - TAG))
+    }
+
     /// The positions before `at` that have the tag of the key there.
     #[expect(clippy::cast_possible_truncation, reason = "an entry has the low bits of a position")]
-    fn same(&self, at: usize, (entries, tag): Entries<WAYS>) -> impl Iterator<Item = usize> + use<> {
+    fn same(&self, at: usize, key: u64) -> impl Iterator<Item = usize> + use<> {
         let number = self.base.wrapping_add(at) as u32;
-        let same = entries
+        let (row, tag) = self.place(key);
+        let same = self.rows[row]
             .into_iter()
             .filter(move |entry| (entry ^ tag) >> (32 - TAG) == 0);
         let distances = same.map(move |entry| (number.wrapping_sub(entry) << TAG >> TAG) as usize);
@@ -76,7 +86,9 @@ impl<'s> Sparse<'s> {
                 let Some(bytes) = data[self.at..].first_chunk() else {
                     break;
                 };
-                self.marks = marks(bytes);
+                let mut marks = [0; STEP];
+                mark(bytes, &mut marks);
+                self.marks = u128::from_le_bytes(marks);
                 self.at += STEP;
                 continue;
             }
@@ -88,12 +100,12 @@ impl<'s> Sparse<'s> {
                 sum ^ sum >> 32
             });
             let key = key.wrapping_mul(HASH);
-            self.table.prefetch(key);
+            prefetch(&self.rows[self.place(key).0]);
             self.batch[self.count] = (at, key);
             self.count += 1;
         }
         for &(at, key) in &self.batch[..self.count] {
-            for old in self.same(at, self.table.peek(key)) {
+            for old in self.same(at, key) {
                 prefetch(&data[old]);
             }
         }
@@ -112,6 +124,7 @@ impl<'s> Sparse<'s> {
 
     /// The next match that starts at `from` or later.
     #[expect(clippy::cast_possible_truncation, reason = "an entry has the low bits of a position")]
+    #[expect(unsafe_code, reason = "each position is in the data, and its entries are before it")]
     pub(super) fn next(&mut self, data: &[u8], from: usize) -> Option<Far> {
         loop {
             if self.next == self.count {
@@ -120,16 +133,20 @@ impl<'s> Sparse<'s> {
             let &(at, key) = self.batch[..self.count].get(self.next)?;
             self.next += 1;
             let number = self.base.wrapping_add(at) as u32;
-            let entries = self.table.enter(key, number << TAG >> TAG);
+            let same = self.same(at, key);
+            let (row, tag) = self.place(key);
+            push(&mut self.rows[row], tag | number << TAG >> TAG);
             if at < from {
                 continue;
             }
+            assert!(at <= data.len(), "each call gives the same data");
             let mut best = (0, 0, 0);
-            for old in self.same(at, entries) {
-                let length = equal::<0>(data, old, at);
+            for old in same {
+                // SAFETY: `old` is before `at`, which is in the data.
+                let length = unsafe { load::equal(data, old, at, 0) };
                 if length >= KEY {
-                    let before = data[from..at].iter().rev().zip(data[..old].iter().rev());
-                    let back = before.take_while(|(a, b)| a == b).count();
+                    // SAFETY: as above.
+                    let back = unsafe { load::before(data, old, at, at - from) };
                     if back + length > best.1 {
                         best = (at - back, back + length, at - old);
                     }
@@ -142,17 +159,27 @@ impl<'s> Sparse<'s> {
     }
 }
 
-/// The marks of the first positions of `bytes`, whose keys are all in it. LLVM makes vector code of the loop.
-fn marks(bytes: &[u8; STEP + KEY - 1]) -> u128 {
-    let mut marks = [0; STEP];
-    for (i, mark) in marks.iter_mut().enumerate() {
-        let pair = |at: usize| u16::from_le_bytes([bytes[i + at], bytes[i + at + 1]]);
-        let hash = pair(0)
-            .wrapping_mul(0x9e37)
-            .wrapping_add(pair(2).wrapping_mul(0x79b1))
-            .wrapping_add(pair(4).wrapping_mul(0x85eb));
-        // A run of one byte has no mark.
-        *mark = u8::from(hash >> (16 - RATE) == 0) & u8::from(bytes[i] != bytes[i + 1]);
+/// Puts a mark, a byte of one, at each of the first positions of `bytes` that goes in the table. All their keys are in it.
+/// The even and the odd positions are apart, so LLVM makes vector code of whole words. Inlined, it takes the vector apart.
+#[inline(never)]
+fn mark(bytes: &[u8; STEP + KEY - 1], marks: &mut [u8; STEP]) {
+    let mut words = [[0u16; STEP / 2]; 6];
+    for (from, words) in words.iter_mut().enumerate() {
+        for (word, pair) in words.iter_mut().zip(bytes[from..from + STEP].as_chunks().0) {
+            *word = u16::from_le_bytes(*pair);
+        }
     }
-    u128::from_le_bytes(marks)
+    for (i, marks) in marks.as_chunks_mut().0.iter_mut().enumerate() {
+        let few = |from: usize| {
+            let hash = words[from][i]
+                .wrapping_mul(0x9e37)
+                .wrapping_add(words[from + 2][i].wrapping_mul(0x79b1))
+                .wrapping_add(words[from + 4][i].wrapping_mul(0x85eb));
+            u16::from(hash >> (16 - RATE) == 0)
+        };
+        // A run of one byte has no mark.
+        let differ = words[0][i] ^ words[1][i];
+        let (low, high) = (u16::from(differ & 0xff != 0), u16::from(differ >> 8 != 0));
+        *marks = (few(0) & low | (few(1) & high) << 8).to_le_bytes();
+    }
 }

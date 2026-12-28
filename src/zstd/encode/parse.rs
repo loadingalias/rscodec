@@ -143,15 +143,16 @@ impl Search {
             (1, 17..) | (-1, 19..) => Self::with::<7, 15, 0>(step),
             (..=1, ..=18) => Self::with::<6, 14, 0>(step),
             (..=1, _) => Self::with::<7, 14, 0>(step),
-            (4, _) => Self::rows::<1, 1>(reach, 1),
+            // One slot for each position. A second one saves 0.3% of 1 MiB, for up to a tenth of the time.
+            (4, _) => Self::rows::<1, 1>(reach / 2, 1),
             (5, _) => Self::rows::<1, 2>(reach, 1),
-            (6, _) => Self::rows::<2, 2>(reach, 2),
-            (7, _) => Self::rows::<2, 4>(reach, 2),
+            (6, 11..) => Self::rows::<2, 2>(reach, 2),
+            // Up to 1 KiB, these rows take about 5% more time than those of level 6, and save up to 1% of the bytes.
+            (6 | 7, _) => Self::rows::<2, 4>(reach, 2),
             // Up to 1 MiB, longer rows take up to 1.7 times the time, and save less than 1% of the bytes.
             (8 | 9, _) | (10..=12, ..=20) => Self::rows::<4, 8>(reach, 2),
-            (10, _) => Self::rows::<4, 16>(reach, 2),
-            (11, _) => Self::rows::<8, 16>(reach, 2),
-            (12, _) => Self::rows::<8, 32>(reach, 2),
+            (10 | 11, _) => Self::rows::<4, 16>(reach, 2),
+            (12, _) => Self::rows::<4, 32>(reach, 2),
             (13, _) => Self::trees(near, 16, 256),
             (14, _) => Self::trees(near, 24, 256),
             (15, _) => Self::trees(near, 32, 1000),
@@ -175,16 +176,14 @@ impl Search {
         }
     }
 
-    /// The search with [`lazy`]: two slots for each position in reach, in at most 2^17 rows for each table. A long reach
-    /// has 2^18 rows of short keys, which find most matches of binary data. A far match of four bytes saves little, so
-    /// above 128 KiB these keys have five.
+    /// The search with [`lazy`]: two slots for each position in reach, in at most 2^17 rows for each table. Above 512 KiB,
+    /// the short keys have 2^18 rows, because they find most matches of binary data. A far match of four bytes saves
+    /// little, so above 128 KiB these keys have five.
     const fn rows<const SHORT: usize, const LONG: usize>(reach: usize, step: usize) -> Self {
-        // One way loses its positions sooner than several.
-        let near = if SHORT > 1 { 1 << 21 } else { 1 << 19 };
         Self {
             parse: [lazy::<SHORT, LONG, false>, lazy::<SHORT, LONG, true>],
             slots: [
-                least(2 * reach, SHORT << if reach > near { 18 } else { 17 }),
+                least(2 * reach, SHORT << if reach > 1 << 19 { 18 } else { 17 }),
                 least(2 * reach, LONG << 17),
             ],
             key: if reach > 1 << 17 { 5 } else { 4 },
