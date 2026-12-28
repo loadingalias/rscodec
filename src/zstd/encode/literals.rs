@@ -126,9 +126,17 @@ impl Literals {
             store(out, at, u64::from(literals[0]));
             return at + 1;
         }
-        // A tree does not pay for few literals, or for literals of almost equal counts.
-        if count >= if effort >= Effort::Good { 32 } else { 64 }
-            && (effort == Effort::Best || largest > (count >> 7) + 4)
+        // A tree does not pay for few literals, or for literals of almost equal counts. But the last one has no price.
+        let known = self.tree.known && count < 64;
+        let few = if known {
+            8
+        } else if effort >= Effort::Good {
+            32
+        } else {
+            64
+        };
+        if count >= few
+            && (known || effort == Effort::Best || largest > (count >> 7) + 4)
             && let Some(end) = self.code(literals, counts, effort, out, at)
         {
             return end;
@@ -157,11 +165,12 @@ impl Literals {
         let start = at + (4 + 2 * width) / 8;
         let gain = match effort {
             Effort::Best => 2 + (count >> 8),
+            _ if count < 64 => 2,
             _ => 8 + (count >> 6),
         };
         let old = self.tree.bytes(counts);
         let (mut kind, mut end) = (REPEAT, start);
-        if old.is_none() || effort != Effort::Reuse || count > 1024 {
+        if old.is_none() || count > 1024 || effort != Effort::Reuse && count >= 32 {
             let symbols = self.ranking.rank(counts, &mut self.used);
             let last = usize::from(self.used[symbols - 1]);
             // A longer codeword saves less than its symbol takes in the tree. A limit for an eighth more symbols than occur

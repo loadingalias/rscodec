@@ -494,28 +494,48 @@ fn an_earlier_frame_changes_no_byte_of_the_next_one() {
     }
 }
 
+/// Checks that 16 frames of `input` from one encoder, and a session of `many` between them, have the bytes of a `new` one.
+#[track_caller]
+fn check_many<D: Deref<Target = EncoderDictionary<B>>, B: AsRef<[u32]>>(
+    new: impl Fn() -> Encoder<Vec<u32>, D>,
+    [input, many]: [&[u8]; 2],
+) {
+    let frame = |encoder: &mut Encoder<_, D>| {
+        let mut out = vec![0; 2 * input.len()];
+        let len = encoder.frame(input, &mut out).expect("room for the frame");
+        out.truncate(len);
+        out
+    };
+    let open = |encoder: &mut Encoder<_, D>| {
+        encoder.reset(None);
+        session(encoder, many, 1 << 20, 1 << 17, Flush::None)
+    };
+    let (first, first_open) = (frame(&mut new()), open(&mut new()));
+    let mut encoder = new();
+    for count in 1..=16 {
+        assert!(frame(&mut encoder) == first, "frame {count} of {encoder:?}");
+        assert!(
+            count != 7 || open(&mut encoder) == first_open,
+            "a session of {encoder:?}"
+        );
+    }
+}
+
 #[test]
 fn a_frame_after_many_megabytes_has_the_bytes_of_a_new_encoder() {
-    // Levels 4 to 12 clear their tables after 8 MiB of frames, not between two frames. In a session, the entries also move
-    // 16 MiB after that clear. Here, half of the text is before that move, so the matches after it need entries of both sides.
+    // Levels up to 12 clear their tables after 8 MiB of frames, not between two frames. In a session, the entries also move
+    // 16 MiB after that clear. Here, that is between pieces of the text, so the matches after it need entries of both sides.
     let text = text();
-    let half = &text[..text.len() / 2];
     let input = [&text[..], &vec![0; (1 << 20) - text.len()]].concat();
-    let many = [&vec![0; 8 << 20], half, &vec![0; 1 << 20], &text].concat();
-    for level in [4, 7, 12] {
-        let settings = settings(level, 21, false);
-        let open = |encoder: &mut _| session(encoder, &many, 1 << 20, 1 << 17, Flush::None);
-        let (first, first_open) = (once(settings, &input), open(&mut encoder(settings)));
-        let mut encoder = encoder(settings);
-        let mut out = vec![0; settings.bound(input.len())];
-        for count in 1..=16 {
-            let len = encoder.frame(&input, &mut out).expect("the bound holds the frame");
-            assert!(out[..len] == first, "frame {count} at level {level}");
-            if count == 7 {
-                encoder.reset(None);
-                assert!(open(&mut encoder) == first_open, "a session at level {level}");
-            }
-        }
+    let pieces = random(70, 3)
+        .into_iter()
+        .map(|n| &text[300 * usize::from(n)..][..10_000]);
+    let many = [vec![0; 17 << 19], pieces.collect::<Vec<_>>().concat()].concat();
+    for (level, window_bits) in LEVELS.into_iter().filter(|(level, _)| [1, 3, 4, 7, 12].contains(level)) {
+        let settings = settings(level, window_bits, false);
+        let ready = ready(settings, Dictionary::Raw(&text[..text.len() / 2]));
+        check_many(|| encoder(settings), [&input, &many]);
+        check_many(|| encoder_after(&ready), [&input, &many]);
     }
 }
 

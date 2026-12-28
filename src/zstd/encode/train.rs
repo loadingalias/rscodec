@@ -254,15 +254,11 @@ impl<'a, V: Iterator<Item = &'a [u8]> + Clone> Voters<'_, V> {
             );
             end = len + sample.len();
             self.data[len..end].copy_from_slice(sample);
-            let mut store = Store {
-                sequences: workspace.sequences,
-                literals: workspace.literals,
-                count: 0,
-                filled: 0,
-            };
+            let mut store = Store::new(workspace.sequences, workspace.literals);
             let data = &self.data[..end];
             search.run(workspace.slots, known, data, len, &mut { offsets }, &mut store);
-            each(start, &store.sequences[..store.count], &store.literals[..store.filled]);
+            let (sequences, literals) = store.parts(sample);
+            each(start, sequences, literals);
             start += sample.len();
         }
     }

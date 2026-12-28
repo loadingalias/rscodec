@@ -55,7 +55,7 @@ use bits::store;
 pub use dictionary::EncoderDictionary;
 use dictionary::{Lent, Parts, REACH_MAX};
 use literals::{Literals, raw};
-use parse::{Known, Search, Store};
+use parse::{FAR, Known, Search, Store};
 use sequences::{Sequence, Sequences};
 use split::{Counts, first_part};
 pub use train::train;
@@ -685,19 +685,13 @@ impl Coder {
             store(out, start, u64::from(waiting[0]));
             (1, waiting.len(), waiting.len(), start + 1)
         } else {
-            let mut parsed = Store {
-                sequences: workspace.sequences,
-                literals: workspace.literals,
-                count: 0,
-                filled: 0,
-            };
+            let mut parsed = Store::new(workspace.sequences, workspace.literals);
             let offsets = self.offsets;
             let data = &data[from - self.reach..];
             let search = self.search;
             let known = workspace.known.filter(|_| self.behind > 0);
             let read = search.run(workspace.slots, known, data, self.reach, &mut self.offsets, &mut parsed);
-            let mut literals = &parsed.literals[..parsed.filled];
-            let mut sequences = &parsed.sequences[..parsed.count];
+            let (mut sequences, mut literals) = parsed.parts(&waiting[..read]);
             let first = self.reach == self.behind;
             let effort = match settings.level.0 {
                 13.. => Effort::Best,
@@ -712,7 +706,10 @@ impl Coder {
             // own do not pay for fewer than 128 sequences.
             let step = sequences.len().div_ceil(read.div_ceil(1 << 14).max(1)).max(128);
             let mut ahead = None;
+            // A block that saves less than 1/64 goes out as it is, so its other form gets no more room than that.
+            let room = out.len().min(at + read - (read >> 6));
             let next = loop {
+                let out = &mut out[..room];
                 let (count, filled, counts) = match settings.level.0 {
                     // The literals of a negative level have no codes.
                     ..0 => (sequences.len(), literals.len(), Counts::of(sequences, &[])),
@@ -723,7 +720,10 @@ impl Coder {
                     raw(literals, out, start)
                 } else {
                     let literals = &literals[..filled];
-                    self.literals.write(literals, &counts.literals, effort, out, start)
+                    let end = self.literals.write(literals, &counts.literals, effort, out, start);
+                    // A short match from far away does not pay when a literal takes fewer than four bits.
+                    self.search.far = if 2 * (end - start) < filled { 1 << 8 } else { FAR };
+                    end
                 };
                 let part = &sequences[..count];
                 let next = self.sequences.write(part, &counts.codes, effort, out, next);
@@ -734,7 +734,7 @@ impl Coder {
                 (sequences, literals) = (&sequences[count..], &literals[filled..]);
                 start = next + 3;
             };
-            if next - at + (read >> 6) <= read && next <= out.len() {
+            if next <= room {
                 (2, read, next - start, next)
             } else {
                 start = at + 3;
