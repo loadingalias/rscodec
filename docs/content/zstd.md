@@ -117,32 +117,30 @@ fn main() -> Result<(), EncodeError> {
 
 | Level | Time | Output | Largest window | `frame_words` | `session_words` |
 | --- | --- | --- | --- | --- | --- |
-| -5 | 0.6 | 1.40 | 19 bits | 320 KiB | 1.06 MiB |
-| -1 | 0.7 | 1.21 | 19 bits | 320 KiB | 1.06 MiB |
-| 1 | 1 | 1 | 19 bits | 320 KiB | 1.06 MiB |
-| 2 | 1.25 | 0.96 | 20 bits | 512 KiB | 1.75 MiB |
-| 3 | 1.6 | 0.92 | 21 bits | 1 MiB | 3.25 MiB |
-| 4 | 2.6 | 0.88 | 21 bits | 1.75 MiB | 4 MiB |
-| 5 | 2.9 | 0.86 | 21 bits | 2.25 MiB | 4.5 MiB |
-| 6 | 3.4 | 0.85 | 21 bits | 2.25 MiB | 4.5 MiB |
-| 7 | 4 | 0.84 | 21 bits | 3.25 MiB | 5.5 MiB |
-| 8 | 5 | 0.83 | 21 bits | 6.25 MiB | 8.5 MiB |
-| 9 | 5 | 0.83 | 22 bits | 8.25 MiB | 12.5 MiB |
-| 10 | 5 | 0.83 | 22 bits | 12.25 MiB | 16.5 MiB |
-| 11 | 5 | 0.83 | 22 bits | 16.25 MiB | 20.5 MiB |
-| 12 | 5 | 0.83 | 22 bits | 24.25 MiB | 28.5 MiB |
-| 13 | 49 | 0.77 | 22 bits | 36.4 MiB | 40.7 MiB |
-| 14 | 52 | 0.77 | 22 bits | 36.4 MiB | 40.7 MiB |
-| 15 | 55 | 0.77 | 22 bits | 36.4 MiB | 40.7 MiB |
-| 16 | 56 | 0.77 | 22 bits | 36.4 MiB | 40.7 MiB |
-| 17 to 19 | 56 | 0.77 | 23 bits | 72.4 MiB | 80.7 MiB |
-| 20 | 56 | 0.77 | 25 bits | 144.4 MiB | 176.7 MiB |
-| 21 | 56 | 0.77 | 26 bits | 272.4 MiB | 336.7 MiB |
-| 22 | 56 | 0.77 | 27 bits | 528.4 MiB | 656.7 MiB |
+| -5 | 0.5 | 1.27 | 19 bits | 320 KiB | 1.06 MiB |
+| -1 | 0.7 | 1.19 | 19 bits | 384 KiB | 1.13 MiB |
+| 1 | 1 | 1 | 19 bits | 384 KiB | 1.13 MiB |
+| 2 | 1.1 | 0.98 | 20 bits | 768 KiB | 2 MiB |
+| 3 | 1.6 | 0.94 | 21 bits | 1 MiB | 3.25 MiB |
+| 4 | 2.6 | 0.90 | 21 bits | 1.75 MiB | 4 MiB |
+| 5 | 2.9 | 0.87 | 21 bits | 2.25 MiB | 4.5 MiB |
+| 6 | 3.5 | 0.86 | 21 bits | 3.25 MiB | 5.5 MiB |
+| 7 | 4.1 | 0.85 | 21 bits | 4.25 MiB | 6.5 MiB |
+| 8 | 4.9 | 0.84 | 21 bits | 8.25 MiB | 10.5 MiB |
+| 9 | 4.9 | 0.84 | 22 bits | 8.25 MiB | 12.5 MiB |
+| 10 and 11 | 4.9 | 0.84 | 22 bits | 12.25 MiB | 16.5 MiB |
+| 12 | 4.9 | 0.84 | 22 bits | 20.25 MiB | 24.5 MiB |
+| 13 | 42 | 0.79 | 22 bits | 36.4 MiB | 40.6 MiB |
+| 14 to 16 | 47 | 0.78 | 22 bits | 36.4 MiB | 40.6 MiB |
+| 17 to 19 | 47 | 0.78 | 23 bits | 72.4 MiB | 80.6 MiB |
+| 20 | 47 | 0.78 | 25 bits | 144.4 MiB | 176.6 MiB |
+| 21 | 47 | 0.78 | 26 bits | 272.4 MiB | 336.6 MiB |
+| 22 | 47 | 0.78 | 27 bits | 528.4 MiB | 656.6 MiB |
 
 Time and output are relative to level 1, on an Apple M1 Pro. They are the geometric means of the [benchmark inputs](../../benches/README.md) at 1 MiB.
 Levels 16 to 22 differ only by their windows. Levels 8 to 12 are equal up to 1 MiB of input, and levels 8 and 9 up to 2 MiB.
-On whole files, up to 51 MB, level 12 writes 3% less than level 8, in 1.9 times the time. Level 13 writes 6% less than level 12. Levels 16, 17, and 20 each save about 1% more.
+On whole files, up to 51 MB, level 12 writes 2% less than level 8, in 1.6 times the time. Level 13 writes 6% less than level 12, in 6 times the time.
+Levels 16, 17, and 20 each save about 1% more.
 
 The largest window is the default. Fewer `window_bits`, down to 10, limit the memory of the encoder and of a decoder that streams.
 A window that just holds the input costs no output. For `len` bytes, set `window_bits` to `len.next_power_of_two().ilog2().clamp(10, settings.window_bits)`.
@@ -164,8 +162,8 @@ const ARCHIVE: Settings = {
 With `long_distance`, each level takes a window of up to 27 bits, the largest one that libzstd decodes by default.
 The search finds repeats of 32 bytes or more. It takes a sixteenth of the window, so 8 MiB for 27 bits, and `frame_words` counts it.
 A session and a decoder that streams keep the window itself, up to 128 MiB.
-Two versions of a source archive, 43 MB in all, took half the output of the default window at levels 1 to 9.
-Use it only for such data. Other files saved at most 8%, in up to 1.9 times the time. One with many short repeats grew by up to 8%.
+Two versions of a source archive, 43 MB in all, took half the output of the default window, in 0.6 to 1.04 times the time.
+Of 15 other files, none grew by more than 0.5%. At level 1, they saved 4% in the mean and at most 17%, for 1.6 times the time. At level 9, they saved 1% for 1.1 times the time.
 
 The encoder itself takes 12 KB. It serves frame after frame with its workspace.
 Set `checksum` to end each frame with an XXH64 check.
@@ -199,9 +197,9 @@ A part depends only on the input, its index, and the settings. So each number of
 An input of up to 256 KiB has one part, and one of 1 MiB has four. More threads than parts do not help.
 With `checksum`, the last part is the check. It reads the whole input, so start with it.
 
-Each part searches only some positions of the window before it. So the frame is usually 0.1% to 1.6% larger than that of one call. The most was 6%.
-All parts together took up to 1.3 times the CPU time of one call, and up to 1.6 times at level 12.
-With `long_distance`, each part first reads that whole window. With 27 `window_bits`, the parts took up to 2.1 times the CPU time.
+Each part searches only some positions of the window before it. So the frame is usually at most 1.5% larger than that of one call, or 3% from level 13 on. The most was 6%.
+All parts together took 1.1 to 1.5 times the CPU time of one call, and at most 1.9 times.
+With `long_distance`, each part first reads that whole window. With 27 `window_bits`, the parts took at most 2.6 times the CPU time.
 An encoder with a dictionary has no parts.
 
 The [example](../../examples/zstd_parts/main.rs) and its [pool](../../examples/zstd_parts/pool.rs) encode standard input on 4 threads:
@@ -243,12 +241,12 @@ An encoder with a dictionary always keeps the window. For messages of at most 12
 
 | Level | `dictionary_words` | `encoder_words` | With 17 `window_bits` |
 | --- | --- | --- | --- |
-| 1 | 0.2 MiB | 1.2 MiB | 0.8 MiB |
+| 1 | 0.4 MiB | 1.2 MiB | 0.9 MiB |
 | 3 | 0.6 MiB | 3.4 MiB | 1.2 MiB |
 | 9 | 2.1 MiB | 12.6 MiB | 2.7 MiB |
-| 19 | 1.8 MiB | 80.8 MiB | 2.4 MiB |
+| 19 | 1.8 MiB | 80.7 MiB | 2.4 MiB |
 
-At level 3, with a trained dictionary of 110 KiB, pieces of 256 B from a source archive took 23% less output. Pieces of 2 KiB took 12% less, and pieces of 64 KiB 4% less.
+At level 3, with a trained dictionary of 110 KiB, pieces of 256 B from a source archive took 28% less output. Pieces of 2 KiB took 18% less, and pieces of 64 KiB 6% less.
 A frame reaches the dictionary until its content is longer than its window or than 8 MiB.
 
 ## Train a Dictionary
@@ -277,11 +275,11 @@ This table gives the output as a share of the input, at level 3. The samples and
 
 | Messages | Samples | No dictionary | 4 KiB | 16 KiB | 110 KiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Package index, 4.3 KB each | 184 | 19.0% | 9.2% | 7.8% | 6.6% |
-| Compiler messages, 2.5 KB each | 186 | 32.1% | 9.9% | 9.2% | 10.7% |
-| Word definitions, 190 B each | 200,998 | 76.9% | 51.9% | 49.7% | 46.4% |
+| Package index, 4.5 KB each | 184 | 18.9% | 8.7% | 7.4% | 6.4% |
+| Compiler messages, 2.3 KB each | 186 | 32.0% | 9.6% | 8.9% | 10.5% |
+| Word definitions, 190 B each | 200,998 | 76.7% | 50.3% | 47.1% | 44.4% |
 
-At level 3, `train_words` is 1.6 MiB for up to 16 KiB, and 5.7 MiB for 110 KiB. No level needs more than 7.4 MiB for 110 KiB.
+At level 3, `train_words` is 2.2 MiB for up to 16 KiB, and 6.1 MiB for 110 KiB. No level needs more than 7.4 MiB for 110 KiB.
 The time has a limit: of many samples, `train` reads some at equal distances. Of each sample, it reads the first 32 KiB.
 On Xeon 6975P-C and Graviton4, `train` took at most 0.11 s for each set of 100 to 100,000 samples of the [benchmark](../../benches/README.md).
 

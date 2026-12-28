@@ -13,7 +13,7 @@ The one dependency is rscrypto, for the checksums of `bzip2`, `gzip`, `zlib`, `x
 2. Add a wildcard arm to each `match` on `xz::ErrorKind` or `zstd::ErrorKind`. Both are `#[non_exhaustive]` now.
 3. Lend at least the bytes that `xz::ErrorKind::Dictionary` gives. It now gives what the block needs, which can be less than its declared dictionary.
 4. If your code keeps the size of an encoder buffer as a number, take it from its function again.
-   The Brotli encoder needs 15 words and 63 bytes more, and the Zstandard encoder at most 12 words more.
+   The Brotli encoder needs 15 words and 63 bytes more, and the Zstandard encoder at most 16,404 words more.
    `zstd::Settings::bound` gives 4 bytes more for a short input, and up to 1% more with a small window.
 
 From 0.2.2, first [migrate the XML code](xml.md#migrate-from-022).
@@ -28,7 +28,7 @@ Each codec has portable Rust for every target. Protocol Buffers and the XZ filte
 | JSON | SSE2, AVX2, AVX-512 | Neon, with or without PMULL | SIMD128 |
 | XML | SSE2, AVX2, AVX-512 | Neon | SIMD128 |
 | DEFLATE, gzip, zlib | BMI2 and SSSE3 | Assembly decoder | None |
-| Zstandard | BMI2 | Assembly decoder | None |
+| Zstandard | BMI2, AVX2, and assembly in the encoder | Assembly decoder | None |
 | Brotli decoder | BMI2 | None | None |
 | bzip2 | AVX2, AVX-512 | Neon | None |
 | XZ | Assembly for each CPU | Assembly | None |
