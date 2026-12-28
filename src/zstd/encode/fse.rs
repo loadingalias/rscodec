@@ -170,15 +170,6 @@ impl<const N: usize> Table<N> {
     }
 }
 
-/// The logarithm of the table for `total` codes up to `last`. A larger table than `total >> less` states does not pay
-/// for its description, and each code that occurs needs a state.
-#[expect(clippy::cast_possible_truncation, reason = "a table logarithm is at most 11")]
-pub(super) fn table_log(total: u32, last: usize, log_max: u32, less: u32) -> u8 {
-    let least = total.ilog2().min(last.max(1).ilog2() + 1) + 1;
-    let fit = (total - 1).ilog2().saturating_sub(less);
-    fit.max(least).clamp(5, log_max) as u8
-}
-
 /// Scales counts of `total` codes to a table of `1 << log` states, with a state for each code that occurs. At least
 /// two codes occur, and the table has a state for each of them. There are at most [`SYMBOLS`] counts.
 #[expect(clippy::cast_possible_truncation, reason = "a table has at most 512 states")]

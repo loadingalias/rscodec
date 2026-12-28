@@ -1,7 +1,9 @@
 //! The counts of the symbols of a block, and where they change, so that tables of their own pay for the sequences from there
 //! on.
 
-use super::literals::histogram;
+use core::array::from_fn;
+
+use super::literals::{histogram, random};
 use super::optimal::{BIT, log2};
 use super::sequences::{LITERAL_BITS, LITERALS, Sequence, literal_code, match_code, offset_code};
 
@@ -13,22 +15,30 @@ pub(super) struct Counts {
 }
 
 impl Counts {
+    #[expect(clippy::cast_possible_truncation, reason = "a block has fewer than 2^32 bytes")]
     pub(super) fn of(sequences: &[Sequence], literals: &[u8]) -> Self {
-        let [mut runs, mut lengths, mut offsets] = [[0u32; 64]; 3];
+        let count = literals.len();
+        // Literals with few matches between them can be data that does not compress. Equal counts stand for it.
+        let equal = count >= sequences.len().saturating_mul(32) && random(literals);
+        let mut all = Self {
+            literals: if equal {
+                from_fn(|i| ((count + i) / 256) as u32)
+            } else {
+                histogram(literals)
+            },
+            codes: [[0; 64]; 3],
+        };
         for &[value, both] in sequences {
-            for (counts, code) in [
-                (&mut runs, literal_code(both & LITERALS)),
-                (&mut lengths, match_code(both >> LITERAL_BITS)),
-                (&mut offsets, offset_code(value)),
-            ] {
-                let count = &mut counts[code & 63];
-                *count = count.wrapping_add(1);
+            let codes = [
+                literal_code(both & LITERALS),
+                match_code(both >> LITERAL_BITS),
+                offset_code(value),
+            ];
+            for (counts, code) in all.codes.iter_mut().zip(codes) {
+                counts[code & 63] = counts[code & 63].wrapping_add(1);
             }
         }
-        Self {
-            literals: histogram(literals),
-            codes: [runs, lengths, offsets],
-        }
+        all
     }
 
     fn add(&mut self, more: &Self) {
@@ -57,30 +67,35 @@ impl Counts {
     }
 }
 
-/// The first sequences that share their tables, their literals, and the counts of both. The split compares `step` sequences
-/// at a time with the ones before them.
-pub(super) fn first_part(sequences: &[Sequence], literals: &[u8], step: usize) -> (usize, usize, Counts) {
-    let next = |count: usize, filled: usize| {
+/// A part of a block: the counts of its sequences and of its literals, and those of the symbols of both.
+pub(super) type Part = (usize, usize, Counts);
+
+/// The first sequences that share their tables, with their literals. The split compares `step` sequences at a time with the
+/// ones before them. The first step after the part goes to `ahead`, so the next call does not count it again.
+pub(super) fn first_part(sequences: &[Sequence], literals: &[u8], step: usize, ahead: &mut Option<Part>) -> Part {
+    let read = |count: usize, filled: usize| {
         // The last sequence has all literals that are left.
-        if sequences.len() - count <= step {
-            return (sequences.len(), literals.len());
-        }
-        let runs = sequences[count..count + step].iter().map(|[_, both]| both & LITERALS);
-        (count + step, filled + runs.fold(0, u32::wrapping_add) as usize)
+        let (more, bytes) = if sequences.len() - count <= step {
+            (sequences.len() - count, literals.len() - filled)
+        } else {
+            let runs = sequences[count..count + step].iter().map(|[_, both]| both & LITERALS);
+            (step, runs.fold(0, u32::wrapping_add) as usize)
+        };
+        let counts = Counts::of(&sequences[count..count + more], &literals[filled..filled + bytes]);
+        (more, bytes, counts)
     };
-    let (mut count, mut filled) = next(0, 0);
-    let mut part = Counts::of(&sequences[..count], &literals[..filled]);
+    let (mut count, mut filled, mut part) = ahead.take().unwrap_or_else(|| read(0, 0));
     let mut price = if count < sequences.len() { part.price() } else { 0 };
     while count < sequences.len() {
-        let (to, end) = next(count, filled);
-        let more = Counts::of(&sequences[count..to], &literals[filled..end]);
+        let next = read(count, filled);
         let mut both = part.clone();
-        both.add(&more);
+        both.add(&next.2);
         let joint = both.price();
-        if price + more.price() < joint {
+        if price + next.2.price() < joint {
+            *ahead = Some(next);
             break;
         }
-        (count, filled, part, price) = (to, end, both, joint);
+        (count, filled, part, price) = (count + next.0, filled + next.1, both, joint);
     }
     (count, filled, part)
 }

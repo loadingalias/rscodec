@@ -74,6 +74,8 @@ pub(super) struct Search {
     /// For [`fast`], the distance between the first two pairs of positions after a match. For [`lazy`], the positions
     /// after a match that can give a better one.
     pub(super) step: usize,
+    /// For [`fast`], the bytes without a match after which the step grows by one.
+    pub(super) grow: usize,
     /// For [`optimal`], the trees. For the others, none.
     pub(super) trees: Trees,
     /// The words of the table of [`Sparse`]. Without long-distance matching, 0.
@@ -101,6 +103,7 @@ impl Search {
         slots: [0; 2],
         key: 0,
         step: 0,
+        grow: 0,
         trees: Trees {
             positions: 0,
             depth: 0,
@@ -123,20 +126,21 @@ impl Search {
         // The trees take the most memory, so they cover at most the own window of the level.
         let near = least(reach, 1 << level.window_bits_max());
         let level = level.0;
-        let step = if level < 0 {
-            1 + level.unsigned_abs() as usize
-        } else {
-            2
-        };
+        // Each negative level visits fewer positions than the one above it.
+        let n = if level < 0 { level.unsigned_abs() as usize } else { 1 };
+        let (step, grow) = (2 + n.saturating_sub(4) / 2, 1 + 127 / n.saturating_mul(n));
         let search = match (level, bits) {
-            (3, ..=12) => Self::with::<4, 11, 11>(step),
-            (3, ..=14) => Self::with::<4, 13, 13>(step),
-            (3, ..=16) => Self::with::<5, 15, 15>(step),
+            (3, ..=14) => Self::with::<5, 13, 13>(step),
+            (3, ..=16) => Self::with::<5, 16, 16>(step),
             (3, _) => Self::with::<5, 16, 17>(step),
+            (..=-5, ..=12) => Self::with::<6, 12, 0>(step),
+            (..=-5, ..=14) => Self::with::<6, 14, 0>(step),
             (..=2, ..=12) => Self::with::<5, 12, 0>(step),
             (..=2, ..=14) => Self::with::<5, 14, 0>(step),
-            (2, ..=16) => Self::with::<6, 15, 0>(step),
-            (2, _) => Self::with::<6, 16, 0>(step),
+            (2, ..=16) | (-1, 17..=18) => Self::with::<6, 15, 0>(step),
+            (2, ..=17) => Self::with::<6, 16, 0>(step),
+            (2, _) => Self::with::<7, 17, 0>(step),
+            (1, 17..) | (-1, 19..) => Self::with::<7, 15, 0>(step),
             (..=1, ..=18) => Self::with::<6, 14, 0>(step),
             (..=1, _) => Self::with::<7, 14, 0>(step),
             (4, _) => Self::rows::<1, 1>(reach, 1),
@@ -155,6 +159,7 @@ impl Search {
             _ => Self::trees(near, 64, 1000),
         };
         Self {
+            grow,
             sparse: if long { Sparse::words(bits) } else { 0 },
             ..search
         }
@@ -515,6 +520,9 @@ unsafe fn copy_long(from: *const u8, to: *mut u8, count: usize) {
     unsafe { to.copy_from_nonoverlapping(from, count) };
 }
 
+/// The distance up to which [`fast`] takes a match of four bytes.
+const FAR: usize = 1 << 16;
+
 /// Parses as [`Parse`] states, with a table of one position for each hash of `KEY` bytes. With `LONG`, a second table has
 /// the hashes of 8 bytes, and its matches go first. The search looks only at the last two distances. With `KNOWN`, there
 /// can be a dictionary.
@@ -581,9 +589,9 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
             continue;
         }
         // The search looks at two adjacent positions for each turn, and at the last distance once. The step to the next
-        // two grows the longer it finds no match. Only a negative level has another first step, and it has no long key.
-        let mut step = if LONG > 0 { 2 } else { search.step };
-        let mut stop = last.min(at.wrapping_add(128));
+        // two grows the longer it finds no match. Only a negative level has other steps, and it has no long key.
+        let (mut step, grow) = if LONG > 0 { (2, 128) } else { (search.step, search.grow) };
+        let mut stop = last.min(at.wrapping_add(grow));
         let mut here = number(at);
         // A last distance that is not known, or that reaches before the data, gives the distance to the start of the data.
         let reach = near.min(at);
@@ -592,11 +600,12 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
             let mut ahead = at.wrapping_add(step);
             if ahead > stop {
                 cold_path();
-                (ahead, step) = (ahead.wrapping_add(1), step.wrapping_add(1));
+                let more = 1 + step / 64;
+                (ahead, step) = (ahead.wrapping_add(more), step.wrapping_add(more));
                 if ahead > last {
                     break 'search;
                 }
-                stop = last.min(stop.wrapping_add(128));
+                stop = last.min(stop.wrapping_add(grow));
             }
             let (next, after) = (word(ahead), at.wrapping_add(1));
             let second = if LONG > 0 { word(after) } else { first >> 8 };
@@ -620,7 +629,9 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
                 }
                 if short <= at {
                     cold_path();
-                    if old(short) as u32 == key as u32 {
+                    let differ = old(short) ^ key;
+                    // A far match of fewer than seven bytes takes more bits than its literals.
+                    if differ as u32 == 0 && (short <= FAR || differ << 8 == 0) {
                         // A longer match can start at the next byte.
                         if LONG > 0 && new == at {
                             let [_, long] = tables.put(second, number.wrapping_add(1));

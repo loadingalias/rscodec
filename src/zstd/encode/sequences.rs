@@ -5,7 +5,7 @@ use super::super::entropy::{Codes, SYMBOLS};
 use super::super::{ErrorKind, Work};
 use super::Effort;
 use super::bits::{Bits, store};
-use super::fse::{Cell, Table, cost, describe, normalize, table_log};
+use super::fse::{Cell, Table, cost, describe, normalize};
 
 #[cfg(target_arch = "x86_64")]
 mod x86_64;
@@ -127,18 +127,33 @@ impl<const N: usize> Field<N> {
         if effort == Effort::Reuse && total < 1000 && repeat < u64::from(total) << 13 {
             return (3, at);
         }
-        let basic = standard.cost(counts);
-        if counts[last] == total && basic.min(repeat) > 8 * 512 {
+        let one = counts[last] == total;
+        // The work of a table pays late, and its description takes more bits than a few codes save.
+        let few = match effort {
+            Effort::Good | Effort::Best => 8,
+            Effort::Fast if N > 256 => 128,
+            _ => 32,
+        };
+        // Nothing competes with the predefined table for a few codes of a first block.
+        let basic = if one || total > few || repeat < u64::MAX {
+            standard.cost(counts)
+        } else {
+            0
+        };
+        let least = basic.min(repeat);
+        if one && least > 8 * 512 {
             self.table.single(last);
             (self.standard, self.known) = (false, true);
             store(out, at, last as u64);
             return (1, at + 1);
         }
-        let least = basic.min(repeat);
-        // The work of a table pays late, and its description takes more bits than a few codes save.
-        let few = if effort >= Effort::Good { 8 } else { 32 };
-        if counts[last] != total && total > few {
-            let log = table_log(total, last, N.ilog2(), 2);
+        if !one && total > few {
+            // A table with more states than half the codes, or a quarter of the offsets, does not pay for its description. Each
+            // code that occurs needs a state.
+            let used = counts.iter().map(|&count| u32::from(count > 0)).sum::<u32>();
+            let fit = (total - 1).ilog2().saturating_sub(if N == 256 { 2 } else { 1 });
+            #[expect(clippy::cast_possible_truncation, reason = "a table logarithm is at most 9")]
+            let log = fit.max((used - 1).ilog2() + 1).clamp(5, N.ilog2()) as u8;
             let norm = &normalize(counts, total, log)[..=last];
             let new = cost(counts, norm, log);
             if new < least {

@@ -151,10 +151,6 @@ const OVERHEAD_MAX: usize = 18 + 3 + 4 + 8;
 /// The fewest window bits of the format, and the most that libzstd decodes by default.
 const WINDOW_BITS_MIN: u32 = 10;
 const WINDOW_BITS_MAX: u32 = 27;
-/// The highest level that saves time before bytes. It does not split the only block of a frame, and the first block after a
-/// dictionary takes the tables of the dictionary at once. A message of 1 KiB then has 1.5% more bytes at most, for two
-/// thirds of the time.
-const REUSE_MAX: i32 = 3;
 /// The fewest bytes of a part of a frame, other than the last part.
 const PART_MIN: usize = 2 * BLOCK_MAX;
 /// One of so many of the last positions before a part goes in its tables. Twice the bytes at half of the positions take the
@@ -287,8 +283,11 @@ impl Settings {
 /// How much work the tables of a block get.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Effort {
-    /// The tables of the dictionary, when a short block can take them.
+    /// The tables of the dictionary, when a short block can take them. A message of 1 KiB then has 1.5% more bytes at most,
+    /// for two thirds of the time.
     Reuse,
+    /// The usual tables, for many sequences.
+    Fast,
     /// The usual tables.
     Quick,
     /// The usual tables, also for a few sequences.
@@ -699,22 +698,26 @@ impl Coder {
             let read = search.run(workspace.slots, known, data, self.reach, &mut self.offsets, &mut parsed);
             let mut literals = &parsed.literals[..parsed.filled];
             let mut sequences = &parsed.sequences[..parsed.count];
+            let first = self.reach == self.behind;
             let effort = match settings.level.0 {
                 13.. => Effort::Best,
                 4.. => Effort::Good,
-                ..=REUSE_MAX if self.reach == self.behind => Effort::Reuse,
-                _ => Effort::Quick,
+                _ if first && self.behind > 0 => Effort::Reuse,
+                0.. => Effort::Quick,
+                _ => Effort::Fast,
             };
-            let whole = effort == Effort::Reuse && end && read == waiting.len();
+            // The low levels do not split the only block of a frame.
+            let whole = first && end && effort < Effort::Good && read == waiting.len();
             // A step of the split is an equal share of the sequences: one share for each 16 KiB of the block. Tables of their
             // own do not pay for fewer than 128 sequences.
             let step = sequences.len().div_ceil(read.div_ceil(1 << 14).max(1)).max(128);
+            let mut ahead = None;
             let next = loop {
                 let (count, filled, counts) = match settings.level.0 {
                     // The literals of a negative level have no codes.
                     ..0 => (sequences.len(), literals.len(), Counts::of(sequences, &[])),
                     _ if whole => (sequences.len(), literals.len(), Counts::of(sequences, literals)),
-                    _ => first_part(sequences, literals, step),
+                    _ => first_part(sequences, literals, step, &mut ahead),
                 };
                 let next = if settings.level.0 < 0 {
                     raw(literals, out, start)

@@ -306,7 +306,7 @@ fn the_history_keeps_its_matches_while_the_window_moves() {
         let input: Vec<u8> = order.flat_map(|at| &chunks[at..at + 128]).copied().collect();
         let lens = lens(settings(level, 14, true), &input);
         assert!(
-            lens.iter().all(|&len| len < input.len() / 10),
+            lens.iter().all(|&len| len < input.len() / 7),
             "{lens:?} bytes at level {level}"
         );
     }

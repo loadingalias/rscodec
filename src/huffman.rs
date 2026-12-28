@@ -13,9 +13,10 @@ const SYMBOL_BITS: u32 = 9;
 /// sort orders.
 const BUCKETS: usize = 64;
 
-/// The work arrays of [`lengths`], which the encoder keeps, so no call clears them.
+/// The symbols of an alphabet in the order of their frequencies, and the tree of their prefix code. The encoder keeps it,
+/// so no call clears the arrays.
 #[derive(Debug)]
-pub(crate) struct Scratch {
+pub(crate) struct Ranking {
     /// The sort keys, and after the sort the internal nodes of the tree.
     keys: [u32; SYMBOLS_MAX],
     sorted: [u32; SYMBOLS_MAX],
@@ -23,97 +24,102 @@ pub(crate) struct Scratch {
     weights: [u32; SYMBOLS_MAX + 2],
     /// The first node that no node before each node took.
     firsts: [u16; SYMBOLS_MAX],
+    /// The symbols with a codeword.
+    count: usize,
+    /// The internal nodes at each depth of the tree.
+    depths: [u32; 16],
 }
 
-impl Scratch {
+impl Ranking {
     pub(crate) const NEW: Self = Self {
         keys: [0; SYMBOLS_MAX],
         sorted: [0; SYMBOLS_MAX],
         weights: [0; SYMBOLS_MAX + 2],
         firsts: [0; SYMBOLS_MAX],
+        count: 0,
+        depths: [0; 16],
     };
-}
 
-/// The lengths of a complete prefix code for `freqs`, with no codeword longer than `len_max`, into `lens`.
-/// A symbol of frequency 0 gets no codeword. If fewer than two symbols occur, two symbols get a codeword of
-/// one bit, so the code is complete for each decoder. Gives the symbols with a codeword, in order, at the
-/// start of `used`, and their count.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "a symbol is below 288, and a codeword length at most 15"
-)]
-pub(crate) fn lengths(freqs: &[u32], len_max: u32, lens: &mut [u8], used: &mut [u16], scratch: &mut Scratch) -> usize {
-    assert!(
-        freqs.len() <= SYMBOLS_MAX
-            && lens.len() == freqs.len()
-            && used.len() == freqs.len()
-            && (1..=15).contains(&len_max),
-        "an alphabet of at most 288 symbols, and a limit of at most 15 bits"
-    );
-    lens.fill(0);
-    // Each key holds a frequency above its symbol, so a sort orders by frequency, then by symbol. A small
-    // block uses few symbols, so groups of 8 unused symbols take one test.
-    let keys = &mut scratch.keys;
-    let mut n = 0;
-    let (groups, rest) = freqs.as_chunks::<8>();
-    let groups = groups.iter().map(|group| &group[..]).chain([rest]);
-    for (first, group) in (0..).step_by(8).zip(groups) {
-        let any = group.iter().fold(0, |any, &freq| any | freq);
-        if any == 0 {
-            continue;
+    /// Ranks the symbols of `freqs`. A symbol of frequency 0 gets no codeword. If fewer than two symbols occur, two symbols
+    /// get one, so the code is complete for each decoder. Gives the symbols with a codeword, in order, at the start of
+    /// `used`, and their count.
+    #[expect(clippy::cast_possible_truncation, reason = "a symbol is below 288")]
+    pub(crate) fn rank(&mut self, freqs: &[u32], used: &mut [u16]) -> usize {
+        assert!(
+            freqs.len() <= SYMBOLS_MAX && used.len() == freqs.len(),
+            "an alphabet of at most 288 symbols"
+        );
+        // Each key holds a frequency above its symbol, so a sort orders by frequency, then by symbol. A small
+        // block uses few symbols, so groups of 8 unused symbols take one test.
+        let keys = &mut self.keys;
+        let mut n = 0;
+        let (groups, rest) = freqs.as_chunks::<8>();
+        let groups = groups.iter().map(|group| &group[..]).chain([rest]);
+        for (first, group) in (0..).step_by(8).zip(groups) {
+            let any = group.iter().fold(0, |any, &freq| any | freq);
+            if any == 0 {
+                continue;
+            }
+            assert!(any < 1 << (32 - SYMBOL_BITS), "a frequency fits its key");
+            for (symbol, &freq) in (first..).zip(group) {
+                keys[n] = freq << SYMBOL_BITS | symbol;
+                used[n] = symbol as u16;
+                n += usize::from(freq > 0);
+            }
         }
-        assert!(any < 1 << (32 - SYMBOL_BITS), "a frequency fits its key");
-        for (symbol, &freq) in (first..).zip(group) {
-            keys[n] = freq << SYMBOL_BITS | symbol;
-            used[n] = symbol as u16;
-            n += usize::from(freq > 0);
+        while n < 2 {
+            let symbol = u16::from(n == 1 && used[0] == 0);
+            (keys[n], used[n]) = (u32::from(symbol), symbol);
+            n += 1;
+            used[..n].sort_unstable();
         }
-    }
-    if n < 2 {
-        let symbol = if n == 1 { used[0] } else { 0 };
-        let other = u16::from(symbol == 0);
-        lens[usize::from(symbol)] = 1;
-        lens[usize::from(other)] = 1;
-        (used[0], used[1]) = (symbol.min(other), symbol.max(other));
-        return 2;
-    }
-    let sorted = sort(&keys[..n], &mut scratch.sorted[..n]);
-    let weights = &mut scratch.weights[..n + 2];
-    weights[n..].fill(u32::MAX);
-    for (weight, key) in weights.iter_mut().zip(sorted) {
-        *weight = key >> SYMBOL_BITS;
-    }
-    let nodes = node_depths(weights, &mut keys[..n], &mut scratch.firsts[..n]);
-    // The count of each length: the children of the nodes above it that are not nodes. The codewords past the limit
-    // are at the limit.
-    let mut counts = [0u32; 16];
-    counts[len_max as usize] = n as u32;
-    for len in 1..len_max as usize {
-        counts[len] = 2 * nodes[len - 1] - nodes[len];
-        counts[len_max as usize] -= counts[len];
-    }
-    // Each codeword at the limit that passed it raised the Kraft sum. Each step moves a shorter leaf one
-    // level down, with a leaf from the limit as its sibling, and lowers the sum by one unit of the limit.
-    let full = 1u32 << len_max;
-    let mut kraft: u32 = (1..=len_max).map(|len| counts[len as usize] << (len_max - len)).sum();
-    while kraft > full {
-        let mut len = len_max as usize - 1;
-        while counts[len] == 0 {
-            len -= 1;
+        let sorted = sort(&keys[..n], &mut self.sorted[..n]);
+        let weights = &mut self.weights[..n + 2];
+        weights[n..].fill(u32::MAX);
+        for (weight, key) in weights.iter_mut().zip(sorted) {
+            *weight = key >> SYMBOL_BITS;
         }
-        counts[len] -= 1;
-        counts[len + 1] += 2;
-        counts[len_max as usize] -= 1;
-        kraft -= 1;
+        self.count = n;
+        self.depths = node_depths(weights, &mut keys[..n], &mut self.firsts[..n]);
+        n
     }
-    // The least frequent symbols get the longest codewords.
-    let mut keys = sorted.iter();
-    for len in (1..=len_max).rev() {
-        for key in keys.by_ref().take(counts[len as usize] as usize) {
-            lens[*key as usize & 0x1ff] = len as u8;
+
+    /// Puts the lengths of a complete prefix code for the ranked symbols into `lens`, with no codeword longer than
+    /// `len_max`. Gives the count of the codewords of each length.
+    #[expect(clippy::cast_possible_truncation, reason = "a codeword length is at most 15")]
+    pub(crate) fn lengths(&self, len_max: u32, lens: &mut [u8]) -> [u32; 16] {
+        assert!((1..=15).contains(&len_max), "a limit of at most 15 bits");
+        lens.fill(0);
+        // The children of the nodes above each length that are not nodes. The codewords past the limit are at the limit.
+        let mut counts = [0u32; 16];
+        counts[len_max as usize] = self.count as u32;
+        for len in 1..len_max as usize {
+            counts[len] = 2 * self.depths[len - 1] - self.depths[len];
+            counts[len_max as usize] -= counts[len];
         }
+        // Each codeword at the limit that passed it raised the Kraft sum. Each step moves a shorter leaf one
+        // level down, with a leaf from the limit as its sibling, and lowers the sum by one unit of the limit.
+        let full = 1u32 << len_max;
+        let mut kraft: u32 = (1..=len_max).map(|len| counts[len as usize] << (len_max - len)).sum();
+        while kraft > full {
+            let mut len = len_max as usize - 1;
+            while counts[len] == 0 {
+                len -= 1;
+            }
+            counts[len] -= 1;
+            counts[len + 1] += 2;
+            counts[len_max as usize] -= 1;
+            kraft -= 1;
+        }
+        // The least frequent symbols get the longest codewords.
+        let mut keys = self.sorted[..self.count].iter();
+        for len in (1..=len_max).rev() {
+            for key in keys.by_ref().take(counts[len as usize] as usize) {
+                lens[*key as usize & 0x1ff] = len as u8;
+            }
+        }
+        counts
     }
-    n
 }
 
 /// Sorts `keys`, which are in order of their symbols, into `sorted`. A counting sort by frequency keeps the

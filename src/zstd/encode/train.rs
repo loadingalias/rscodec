@@ -15,7 +15,7 @@ use super::optimal::next;
 use super::parse::{Known, Search, Store};
 use super::sequences::{LITERAL_BITS, LITERALS, LL_EXTRA, ML_EXTRA, Sequence, literal_code, match_code, offset_code};
 use super::{EncodeError, Level, OFFSETS, Settings, Workspace, least, most};
-use crate::huffman::{Scratch, lengths};
+use crate::huffman::Ranking;
 use crate::stream::word_bytes;
 
 /// The bytes of a dictionary.
@@ -345,13 +345,9 @@ impl<'a, V: Iterator<Item = &'a [u8]> + Clone> Voters<'_, V> {
         // share of 11 bits, few pass it.
         let floor = 5 * literals.iter().sum::<u32>() / (4 << 11);
         let mut lens = [0; 256];
-        lengths(
-            &literals.map(|count| count.max(floor)),
-            11,
-            &mut lens,
-            &mut [0; 256],
-            &mut { Scratch::NEW },
-        );
+        let mut ranking = Ranking::NEW;
+        ranking.rank(&literals.map(|count| count.max(floor)), &mut [0; 256]);
+        ranking.lengths(11, &mut lens);
         if lens == [8; 256] {
             // The format has no tree of equal codewords.
             [lens[0], lens[1], lens[2]] = [7, 9, 9];

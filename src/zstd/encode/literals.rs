@@ -4,8 +4,8 @@ use super::super::entropy::Huffman;
 use super::super::{ErrorKind, Work};
 use super::Effort;
 use super::bits::{Bits, store};
-use super::fse::{Table, describe, normalize, table_log};
-use crate::huffman::{Scratch, lengths};
+use super::fse::{Table, describe, normalize};
+use crate::huffman::Ranking;
 
 /// The longest codeword.
 const LEN_MAX: u32 = 11;
@@ -67,7 +67,10 @@ impl Tree {
 
     /// The bytes of literals with these counts. Gives `None` when the decoder has no codeword for one of them.
     fn bytes(&self, counts: &[u32; 256]) -> Option<usize> {
-        let (mut bits, mut absent) = (0u32, !self.known);
+        if !self.known {
+            return None;
+        }
+        let (mut bits, mut absent) = (0u32, false);
         for (&count, &len) in counts.iter().zip(&self.lens) {
             bits = bits.wrapping_add(count.wrapping_mul(u32::from(len)));
             absent |= (count > 0) & (len == 0);
@@ -89,8 +92,8 @@ pub(super) struct Literals {
     pub(super) tree: Tree,
     /// The symbols with a codeword, in order.
     used: [u16; 256],
-    weights: Table<64>,
-    scratch: Scratch,
+    weights: Table<32>,
+    ranking: Ranking,
 }
 
 impl Literals {
@@ -98,7 +101,7 @@ impl Literals {
         tree: Tree::EMPTY,
         used: [0; 256],
         weights: Table::new(&[0; 64]),
-        scratch: Scratch::NEW,
+        ranking: Ranking::NEW,
     };
 
     /// Forgets the tree: a new frame starts, or the decoder did not get it.
@@ -124,7 +127,7 @@ impl Literals {
             return at + 1;
         }
         // A tree does not pay for few literals, or for literals of almost equal counts.
-        if count >= 32
+        if count >= if effort >= Effort::Good { 32 } else { 64 }
             && (effort == Effort::Best || largest > (count >> 7) + 4)
             && let Some(end) = self.code(literals, counts, effort, out, at)
         {
@@ -159,23 +162,22 @@ impl Literals {
         let old = self.tree.bytes(counts);
         let (mut kind, mut end) = (REPEAT, start);
         if old.is_none() || effort != Effort::Reuse || count > 1024 {
-            let last = counts.iter().rposition(|&count| count > 0)?;
-            let usual = usual_len_max(counts, count);
+            let symbols = self.ranking.rank(counts, &mut self.used);
+            let last = usize::from(self.used[symbols - 1]);
+            // A longer codeword saves less than its symbol takes in the tree. A limit for an eighth more symbols than occur
+            // leaves room for short codewords.
+            let fit = (count - 1).ilog2().saturating_sub(1);
+            let usual = fit.max((symbols + symbols / 8 - 1).ilog2() + 1).min(LEN_MAX);
             let len_max = match effort {
-                Effort::Best => self.best_len_max(counts, last, usual + 1, out, start),
+                Effort::Best => self.best_len_max(counts, symbols, usual + 1, out, start),
                 _ => usual,
             };
             let mut lens = [0; 256];
-            let used = lengths(counts, len_max, &mut lens, &mut self.used, &mut self.scratch);
-            let used = self.used[..used].iter().map(|&symbol| usize::from(symbol) & 0xff);
-            // The codewords of each length, and the bits that the new tree takes.
-            let mut sizes = [0u32; 16];
-            let mut bits = 0u32;
-            for symbol in used.clone() {
-                let len = lens[symbol];
-                sizes[usize::from(len) & 15] += 1;
-                bits = bits.wrapping_add(counts[symbol].wrapping_mul(u32::from(len)));
-            }
+            let sizes = self.ranking.lengths(len_max, &mut lens);
+            let used = self.used[..symbols].iter().map(|&symbol| usize::from(symbol) & 0xff);
+            let bits = used.clone().fold(0u32, |bits, symbol| {
+                bits.wrapping_add(counts[symbol].wrapping_mul(u32::from(lens[symbol])))
+            });
             let new = bits as usize / 8;
             if let Some(after) = describe_tree(&lens, &sizes, last, &mut self.weights, out, start)
                 && old.is_none_or(|old| new + after - start < old)
@@ -214,18 +216,17 @@ impl Literals {
 
     /// The limit of the codewords, at most `from`, that makes the tree and the literals the shortest. A lower limit makes the
     /// tree shorter and the literals longer. `out` from `at` on is free.
-    fn best_len_max(&mut self, counts: &[u32; 256], last: usize, from: u32, out: &mut [u8], at: usize) -> u32 {
+    fn best_len_max(&mut self, counts: &[u32; 256], symbols: usize, from: u32, out: &mut [u8], at: usize) -> u32 {
         let (mut best, mut least) = (LEN_MAX, usize::MAX);
-        let symbols = counts.iter().filter(|&&count| count > 0).count();
+        let last = usize::from(self.used[symbols - 1]);
         for len_max in (symbols.next_power_of_two().ilog2()..=from.min(LEN_MAX)).rev() {
             let mut lens = [0; 256];
-            lengths(counts, len_max, &mut lens, &mut self.used, &mut self.scratch);
-            let mut sizes = [0; 16];
-            let mut bits = 0;
-            for (&len, &count) in lens.iter().zip(counts) {
-                sizes[usize::from(len) & 15] += u32::from(len > 0);
-                bits += count * u32::from(len);
-            }
+            let sizes = self.ranking.lengths(len_max, &mut lens);
+            let bits = lens
+                .iter()
+                .zip(counts)
+                .map(|(&len, &count)| count * u32::from(len))
+                .sum::<u32>();
             let Some(end) = describe_tree(&lens, &sizes, last, &mut self.weights, out, at) else {
                 continue;
             };
@@ -239,14 +240,6 @@ impl Literals {
     }
 }
 
-/// The limit of the codewords of `count` literals. A longer one saves less than its symbol takes in the tree. A limit for
-/// an eighth more symbols than occur leaves room for short codewords.
-fn usual_len_max(counts: &[u32; 256], count: usize) -> u32 {
-    let symbols = counts.iter().map(|&count| u32::from(count > 0)).sum::<u32>();
-    let fit = (count - 1).ilog2().saturating_sub(1);
-    fit.max((symbols + symbols / 8 - 1).ilog2() + 1).min(LEN_MAX)
-}
-
 /// Writes the weights of the symbols before `last` (RFC 8878, section 4.2.1), and gives the position after them.
 /// `sizes` counts the codewords of each length. The decoder computes the last weight. Gives `None` when no form holds
 /// the weights.
@@ -258,7 +251,7 @@ pub(super) fn describe_tree(
     lens: &[u8; 256],
     sizes: &[u32; 16],
     last: usize,
-    table: &mut Table<64>,
+    table: &mut Table<32>,
     out: &mut [u8],
     at: usize,
 ) -> Option<usize> {
@@ -302,7 +295,7 @@ pub(super) fn describe_tree(
 fn coded_weights(
     weights: &[u8],
     counts: &[u32; 12],
-    table: &mut Table<64>,
+    table: &mut Table<32>,
     out: &mut [u8],
     at: usize,
 ) -> Option<usize> {
@@ -312,10 +305,10 @@ fn coded_weights(
     if counts[last] == total {
         return None;
     }
-    let log = table_log(total, last, 6, 2);
-    let norm = &normalize(&counts[..=last], total, log)[..=last];
-    let at = describe(norm, log, out, at);
-    table.build(log, norm);
+    // More states do not pay for so few weights.
+    let norm = &normalize(&counts[..=last], total, 5)[..=last];
+    let at = describe(norm, 5, out, at);
+    table.build(5, norm);
     // The first state holds the weights of the even symbols.
     let (pairs, odd) = rest.as_chunks::<2>();
     let [mut first, mut second] = [a, b].map(|weight| table.start(table.cell(usize::from(weight))));
@@ -397,6 +390,24 @@ pub(super) fn histogram(literals: &[u8]) -> [u32; 256] {
     counts
 }
 
+/// Whether a short and a long sample of the literals look random, so that no code makes them shorter.
+pub(super) fn random(literals: &[u8]) -> bool {
+    let words = literals.as_chunks::<8>().0;
+    words.len() >= 256
+        && [32, 128].into_iter().all(|count| {
+            let mut counts = [0; 256];
+            for word in words.iter().step_by(words.len() / count).take(count) {
+                for &byte in word {
+                    counts[usize::from(byte)] += 1;
+                }
+            }
+            // For n random bytes, the sum is near n²/256 + n, with a standard deviation of n/11. In the long sample, a code
+            // that saves 1% gives this limit.
+            let n = 8 * count;
+            counts.iter().map(|count| count * count).sum::<usize>() < n * n / 256 + n + n / 2
+        })
+}
+
 bmi2_copy!(fn stream = write_stream(cells: &[u64; 256], literals: &[u8], out: &mut [u8], at: usize) -> usize);
 
 /// Writes one stream, from the last literal to the first, and gives the position after it.
@@ -408,16 +419,17 @@ bmi2_copy!(fn stream = write_stream(cells: &[u64; 256], literals: &[u8], out: &m
     reason = "a shift and a count read the low bits of a cell"
 )]
 fn write_stream(cells: &[u64; 256], literals: &[u8], out: &mut [u8], mut at: usize) -> usize {
-    let (rest, groups) = literals.as_rchunks::<4>();
+    let (rest, groups) = literals.as_rchunks::<5>();
     let (mut word, mut count) = (0u64, 0u32);
     for group in groups.iter().rev() {
-        let [a, b, c, d] = group.map(|literal| cells[usize::from(literal)]);
-        // The four codewords join in pairs, so only one shift waits on the word.
-        let (dc, ba) = (d.wrapping_shr(c as u32) | c, b.wrapping_shr(a as u32) | a);
-        let low = a.wrapping_add(b);
-        let sum = c.wrapping_add(d).wrapping_add(low);
-        word = word.wrapping_shr(sum as u32) | dc.wrapping_shr(low as u32) | ba;
-        count = count.wrapping_add(sum as u32) & 0xff;
+        let [a, b, c, d, e] = group.map(|literal| cells[usize::from(literal)]);
+        // The codewords join before the word moves, so only one shift waits on it.
+        let (ed, cb) = (e.wrapping_shr(d as u32) | d, c.wrapping_shr(b as u32) | b);
+        let low = a.wrapping_add(b).wrapping_add(c);
+        let sum = low.wrapping_add(d).wrapping_add(e);
+        // Five codewords and the bits of the last byte leave no room for the length in the last cell.
+        word = word.wrapping_shr(sum as u32) | ed.wrapping_shr(low as u32) | (cb.wrapping_shr(a as u32) | a & !0xff);
+        count = count.wrapping_add(sum as u32);
         store(out, at, word.wrapping_shr(count.wrapping_neg()));
         at = at.wrapping_add((count >> 3) as usize);
         count &= 7;
@@ -425,7 +437,7 @@ fn write_stream(cells: &[u64; 256], literals: &[u8], out: &mut [u8], mut at: usi
     for &literal in rest.iter().rev() {
         let cell = cells[usize::from(literal)];
         word = word.wrapping_shr(cell as u32) | cell;
-        count = count.wrapping_add(cell as u32) & 0xff;
+        count = count.wrapping_add(cell as u32);
     }
     // A 1 bit ends the stream.
     word = word >> 1 | 1 << 63;

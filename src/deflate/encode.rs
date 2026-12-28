@@ -5,7 +5,7 @@ use core::fmt;
 use super::parse::{AHEAD, BLOCK_MAX, BLOCK_MIN, Chain, LEN_SLOT, Matcher, Seq, dist_slot};
 use super::table::{DIST_BASE, DIST_EXTRA, LENGTH_BASE, LENGTH_EXTRA};
 use super::{Flush, ORDER, Progress, Status, WINDOW};
-use crate::huffman::{Scratch, lengths};
+use crate::huffman::Ranking;
 
 /// The window of a session: 32 KiB of history or the open block, and the input that the parser has not
 /// reached. A slide keeps at most the longest block and [`AHEAD`], so it frees at least 32 KiB.
@@ -130,7 +130,7 @@ impl Header {
 
     /// Plans the header of the code `litlen_lens` and `dist_lens`.
     #[expect(clippy::cast_possible_truncation, reason = "a repeat is at most 138")]
-    fn plan(&mut self, litlen_lens: &[u8; 288], dist_lens: &[u8; 32], scratch: &mut Scratch) {
+    fn plan(&mut self, litlen_lens: &[u8; 288], dist_lens: &[u8; 32], ranking: &mut Ranking) {
         let used = |lens: &[u8]| lens.iter().rposition(|&len| len > 0).map_or(0, |last| last + 1);
         let counts_lit = used(&litlen_lens[..286]).max(257);
         let counts_dist = used(&dist_lens[..30]).max(1);
@@ -187,7 +187,8 @@ impl Header {
         }
         self.counts = (counts_lit, counts_dist, 0);
         self.len = len_items;
-        self.used_len = lengths(&freqs, CODES_LEN_MAX, &mut self.lens, &mut self.used, scratch);
+        self.used_len = ranking.rank(&freqs, &mut self.used);
+        ranking.lengths(CODES_LEN_MAX, &mut self.lens);
         let counts_codes = ORDER
             .iter()
             .rposition(|&symbol| self.lens[symbol] > 0)
@@ -298,7 +299,7 @@ struct Work {
     used_litlen: [u16; 288],
     used_dist: [u16; 32],
     header: Header,
-    scratch: Scratch,
+    ranking: Ranking,
 }
 
 impl Work {
@@ -312,7 +313,7 @@ impl Work {
         used_litlen: [0; 288],
         used_dist: [0; 32],
         header: Header::NEW,
-        scratch: Scratch::NEW,
+        ranking: Ranking::NEW,
     };
 }
 
@@ -688,22 +689,12 @@ impl Encoder {
         let block = &mut m.block;
         let bytes = &data[block.start..m.pos];
         block.litlen[256] += 1;
-        let (code, scratch) = (&mut w.code, &mut w.scratch);
-        let used_litlen = lengths(
-            &block.litlen,
-            LITLEN_LEN_MAX,
-            &mut code.litlen_lens,
-            &mut w.used_litlen,
-            scratch,
-        );
-        let used_dist = lengths(
-            &block.dist,
-            DIST_LEN_MAX,
-            &mut code.dist_lens,
-            &mut w.used_dist,
-            scratch,
-        );
-        w.header.plan(&code.litlen_lens, &code.dist_lens, scratch);
+        let (code, ranking) = (&mut w.code, &mut w.ranking);
+        let used_litlen = ranking.rank(&block.litlen, &mut w.used_litlen);
+        ranking.lengths(LITLEN_LEN_MAX, &mut code.litlen_lens);
+        let used_dist = ranking.rank(&block.dist, &mut w.used_dist);
+        ranking.lengths(DIST_LEN_MAX, &mut code.dist_lens);
+        w.header.plan(&code.litlen_lens, &code.dist_lens, ranking);
         let (code, header) = (&w.code, &w.header);
         let used_litlen = &w.used_litlen[..used_litlen];
         let used_dist = &w.used_dist[..used_dist];
