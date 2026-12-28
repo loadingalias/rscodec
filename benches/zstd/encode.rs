@@ -1,9 +1,12 @@
 //! The encode rows. A row encodes the chunks of one rotation in turn, in one call or in pieces of 4 KiB, with an
-//! encoder that it retains. libzstd 1.6.0 is the rival, at its fastest level that writes no more bytes than rscodec.
-//! Each row prints the bytes of its frames, and libzstd decodes each frame back to its chunk before the timing.
+//! encoder that it retains. The rivals are libzstd 1.6.0, zstd-native, and mzstd, which write the same bytes: the fastest
+//! one, at its fastest level that writes no more bytes than rscodec. Each row prints the bytes of its frames, and libzstd
+//! decodes each frame back to its chunk before the timing.
 //!
 //! A filter that names `versions` measures long-distance matching and no other row. An input is two versions of the
 //! first 10 MiB of a file, so a repeat is past the window of each level up to 19. Both encoders have a window of 128 MiB.
+//!
+//! The rows below have no row of mzstd. zstd-native trains no dictionary.
 //!
 //! A filter that names `messages` measures small inputs with a prepared dictionary of 110 KiB and no other row. The
 //! dictionary comes from other parts of the same file. It is raw, or libzstd trains it.
@@ -18,6 +21,7 @@
 use core::ops::Deref;
 
 use criterion::{Criterion, Throughput};
+use mzstd::{EncoderConfig, Operation, StreamConfig};
 use rscodec::{
     stream::Status,
     zstd::{Dictionary, Encoder, EncoderDictionary, Flush, Level, Settings, train},
@@ -27,6 +31,7 @@ use zstd::{
     dict::{self, from_continuous, from_samples},
     zstd_safe::{CParameter, InBuffer, OutBuffer, zstd_sys::ZSTD_EndDirective},
 };
+use zstd_native::EndOp;
 
 use super::{
     PIECE_BYTES,
@@ -127,42 +132,104 @@ fn libzstd_call(encoder: &mut Libzstd, chunk: &[u8], out: &mut [u8]) -> usize {
         .expect("the output holds the frame")
 }
 
-fn rscodec_session(encoder: &mut Rscodec, chunk: &[u8], out: &mut [u8]) -> usize {
-    encoder.reset(None);
+/// Encodes a chunk in pieces of [`PIECE_BYTES`]. A step takes a piece, which is the last one or not, and gives the bytes that
+/// it read and wrote, and whether the frame is complete.
+fn pieces(chunk: &[u8], out: &mut [u8], mut step: impl FnMut(&[u8], &mut [u8], bool) -> (usize, usize, bool)) -> usize {
     let (mut read, mut written) = (0, 0);
     loop {
         let piece = &chunk[read..chunk.len().min(read + PIECE_BYTES)];
         let last = read + piece.len() == chunk.len();
-        let flush = if last { Flush::Finish } else { Flush::None };
-        let progress = encoder.encode(piece, &mut out[written..written + PIECE_BYTES], flush);
-        let progress = progress.expect("the workspace holds a session");
-        read += progress.read;
-        written += progress.written;
-        if progress.status == Status::Done {
+        let (taken, given, done) = step(piece, &mut out[written..written + PIECE_BYTES], last);
+        read += taken;
+        written += given;
+        if done {
             return written;
         }
     }
 }
 
+fn rscodec_session(encoder: &mut Rscodec, chunk: &[u8], out: &mut [u8]) -> usize {
+    encoder.reset(None);
+    pieces(chunk, out, |piece, out, last| {
+        let flush = if last { Flush::Finish } else { Flush::None };
+        let progress = encoder
+            .encode(piece, out, flush)
+            .expect("the workspace holds a session");
+        (progress.read, progress.written, progress.status == Status::Done)
+    })
+}
+
 fn libzstd_session(encoder: &mut Libzstd, chunk: &[u8], out: &mut [u8]) -> usize {
-    let (mut read, mut written) = (0, 0);
-    loop {
-        let piece = &chunk[read..chunk.len().min(read + PIECE_BYTES)];
-        let last = read + piece.len() == chunk.len();
-        let end = if last {
-            ZSTD_EndDirective::ZSTD_e_end
-        } else {
-            ZSTD_EndDirective::ZSTD_e_continue
-        };
-        let mut input = InBuffer::around(piece);
-        let mut output = OutBuffer::around(&mut out[written..written + PIECE_BYTES]);
+    use ZSTD_EndDirective::{ZSTD_e_continue, ZSTD_e_end};
+    pieces(chunk, out, |piece, out, last| {
+        let end = if last { ZSTD_e_end } else { ZSTD_e_continue };
+        let (mut input, mut output) = (InBuffer::around(piece), OutBuffer::around(out));
         let left = encoder.context_mut().compress_stream2(&mut output, &mut input, end);
-        read += input.pos();
-        written += output.pos();
-        if left.expect("libzstd encodes each chunk") == 0 && last {
-            return written;
-        }
-    }
+        let left = left.expect("libzstd encodes each chunk");
+        (input.pos(), output.pos(), left == 0 && last)
+    })
+}
+
+fn native_call(encoder: &mut zstd_native::Compressor, chunk: &[u8], out: &mut [u8]) -> usize {
+    encoder
+        .compress_to_slice(chunk, out)
+        .expect("the output holds the frame")
+}
+
+fn native_session(encoder: &mut zstd_native::StreamEncoder, chunk: &[u8], out: &mut [u8]) -> usize {
+    pieces(chunk, out, |piece, out, last| {
+        let end = if last { EndOp::End } else { EndOp::Continue };
+        let progress = encoder
+            .compress(piece, out, end)
+            .expect("zstd-native encodes each chunk");
+        (progress.read, progress.written, progress.remaining == 0 && last)
+    })
+}
+
+fn native_long(level: i32) -> zstd_native::StreamEncoder {
+    let mut encoder = zstd_native::StreamEncoder::new(level);
+    encoder.set_long_distance_matching(true);
+    encoder.set_window_log(27).expect("zstd-native has the window");
+    encoder
+}
+
+fn native_long_call(encoder: &mut zstd_native::StreamEncoder, chunk: &[u8], out: &mut [u8]) -> usize {
+    let progress = encoder
+        .compress(chunk, out, EndOp::End)
+        .expect("zstd-native encodes each chunk");
+    assert_eq!(progress.remaining, 0, "one call encodes the whole chunk");
+    progress.written
+}
+
+fn native_workers(level: i32, threads: usize) -> zstd_native::Compressor {
+    let mut encoder = zstd_native::Compressor::new(level);
+    encoder.set_workers(u32::try_from(threads).expect("a small count"));
+    encoder
+}
+
+fn native_after(level: i32, dictionary: &[u8]) -> zstd_native::Compressor {
+    let ready = zstd_native::EncoderDictionary::new(dictionary, level).expect("zstd-native accepts the dictionary");
+    zstd_native::Compressor::with_prepared_dictionary(&ready)
+}
+
+fn mzstd(level: i32) -> mzstd::Compressor {
+    let level = mzstd::Level::try_from(level).expect("mzstd accepts each level");
+    mzstd::Compressor::new(EncoderConfig::default().with_level(level)).expect("mzstd accepts the settings")
+}
+
+fn mzstd_call(encoder: &mut mzstd::Compressor, chunk: &[u8], out: &mut [u8]) -> usize {
+    encoder
+        .compress_to_slice(chunk, out)
+        .expect("the output holds the frame")
+}
+
+fn mzstd_session(encoder: &mut mzstd::Compressor, chunk: &[u8], out: &mut [u8]) -> usize {
+    let mut session = encoder.start(StreamConfig::default());
+    pieces(chunk, out, |piece, out, last| {
+        let end = if last { Operation::End } else { Operation::Continue };
+        let progress = session.process(piece, out, end).expect("mzstd encodes each chunk");
+        (progress.consumed, progress.produced, session.is_finished())
+    })
 }
 
 /// The room of each frame and of the last piece of a session.
@@ -251,6 +318,14 @@ pub(super) fn long_rows(criterion: &mut Criterion) {
                 libzstd_long(level),
                 libzstd_call,
             );
+            row(
+                &mut group,
+                "zstd-native",
+                level,
+                (&chunks, &[]),
+                native_long(level),
+                native_long_call,
+            );
         }
     }
 }
@@ -290,6 +365,14 @@ pub(super) fn thread_rows(criterion: &mut Criterion) {
                         (&chunks, &[]),
                         libzstd_workers(level, threads),
                         libzstd_call,
+                    );
+                    row(
+                        &mut group,
+                        &format!("zstd-native-{threads}"),
+                        level,
+                        (&chunks, &[]),
+                        native_workers(level, threads),
+                        native_call,
                     );
                 }
             }
@@ -338,6 +421,14 @@ pub(super) fn message_rows(criterion: &mut Criterion) {
                     input,
                     libzstd_after(level, dictionary),
                     libzstd_call,
+                );
+                row(
+                    &mut group,
+                    "zstd-native",
+                    level,
+                    input,
+                    native_after(level, dictionary),
+                    native_call,
                 );
             }
         }
@@ -411,45 +502,24 @@ pub(super) fn training_rows(criterion: &mut Criterion) {
 
 pub(super) fn rows(criterion: &mut Criterion) {
     let mut group = Group::new(criterion, GROUP);
+    let group = &mut group;
     for chunks in CHUNKS.iter() {
-        let bytes = chunks.chunks.len() * chunks.cut;
+        let (input, bytes) = ((chunks, &[][..]), chunks.chunks.len() * chunks.cut);
         group.throughput(Throughput::Bytes(u64::try_from(bytes).unwrap_or(u64::MAX)));
         for level in [-5, -1].into_iter().chain(1..=22) {
-            row(
-                &mut group,
-                "rscodec",
-                level,
-                (chunks, &[]),
-                rscodec(level),
-                rscodec_call,
-            );
-            row(
-                &mut group,
-                "rscodec-session",
-                level,
-                (chunks, &[]),
-                rscodec(level),
-                rscodec_session,
-            );
+            row(group, "rscodec", level, input, rscodec(level), rscodec_call);
+            row(group, "rscodec-session", level, input, rscodec(level), rscodec_session);
         }
         // Each level can be the fastest one that writes no more bytes.
         for level in (-5..=-1).chain(1..=22) {
-            row(
-                &mut group,
-                "libzstd",
-                level,
-                (chunks, &[]),
-                libzstd(level),
-                libzstd_call,
-            );
-            row(
-                &mut group,
-                "libzstd-session",
-                level,
-                (chunks, &[]),
-                libzstd(level),
-                libzstd_session,
-            );
+            row(group, "libzstd", level, input, libzstd(level), libzstd_call);
+            row(group, "libzstd-session", level, input, libzstd(level), libzstd_session);
+            let native = zstd_native::Compressor::new(level);
+            row(group, "zstd-native", level, input, native, native_call);
+            let native = zstd_native::StreamEncoder::new(level);
+            row(group, "zstd-native-session", level, input, native, native_session);
+            row(group, "mzstd", level, input, mzstd(level), mzstd_call);
+            row(group, "mzstd-session", level, input, mzstd(level), mzstd_session);
         }
     }
 }

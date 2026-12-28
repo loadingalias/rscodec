@@ -46,8 +46,8 @@ const LIMITS: Limits = Limits {
     work_max: u64::MAX,
 };
 
-const USAGE: &str = "use --once <rscodec|session|zefiro|structured|rust-zstd|libzstd>[-session] <file> <cut> <level> \
-                     <rounds>, \
+const USAGE: &str = "use --once <rscodec|session|zstd-native|mzstd|<zefiro|structured|rust-zstd|libzstd>[-session]> \
+                     <file> <cut> <level> <rounds>, \
                      or give a Criterion filter for qualification";
 
 fn frame(chunk: &[u8], level: i32) -> Aligned {
@@ -271,6 +271,34 @@ impl Decode for RustZstd {
     }
 }
 
+/// zstd-native's decompressor.
+struct ZstdNative(zstd_native::Decompressor);
+
+impl Decode for ZstdNative {
+    fn new(_: &Cell) -> Self {
+        Self(zstd_native::Decompressor::new())
+    }
+
+    fn decode(&mut self, frame: &[u8], out: &mut [u8]) -> usize {
+        self.0
+            .decompress_to_slice(frame, out)
+            .expect("zstd-native decodes the frame")
+    }
+}
+
+/// mzstd's decompressor.
+struct Mzstd(mzstd::Decompressor);
+
+impl Decode for Mzstd {
+    fn new(_: &Cell) -> Self {
+        Self(mzstd::Decompressor::default())
+    }
+
+    fn decode(&mut self, frame: &[u8], out: &mut [u8]) -> usize {
+        self.0.decompress_to_slice(frame, out).expect("mzstd decodes the frame")
+    }
+}
+
 /// libzstd 1.6.0, the reference row.
 struct Libzstd(zstd::bulk::Decompressor<'static>);
 
@@ -445,6 +473,8 @@ fn rows(criterion: &mut Criterion, name: &str, cells: &'static [Cell]) {
         row::<Zefiro>(&mut group, "zefiro", cell);
         row::<Structured>(&mut group, "structured-zstd", cell);
         row::<RustZstd>(&mut group, "rust-zstd", cell);
+        row::<ZstdNative>(&mut group, "zstd-native", cell);
+        row::<Mzstd>(&mut group, "mzstd", cell);
         row::<Libzstd>(&mut group, "libzstd", cell);
         row::<ZefiroSession>(&mut group, "zefiro-session", cell);
         row::<StructuredSession>(&mut group, "structured-zstd-session", cell);
@@ -516,6 +546,8 @@ fn cross_check() {
     each::<Zefiro>("zefiro");
     each::<Structured>("structured-zstd");
     each::<RustZstd>("rust-zstd");
+    each::<ZstdNative>("zstd-native");
+    each::<Mzstd>("mzstd");
     each::<Libzstd>("libzstd");
     each::<ZefiroSession>("zefiro-session");
     each::<StructuredSession>("structured-zstd-session");
@@ -559,6 +591,8 @@ fn once(args: &[OsString]) -> Result<(), Box<dyn Error>> {
         "zefiro" => measure::<Zefiro>(cell, rounds, codec),
         "structured" => measure::<Structured>(cell, rounds, codec),
         "rust-zstd" => measure::<RustZstd>(cell, rounds, codec),
+        "zstd-native" => measure::<ZstdNative>(cell, rounds, codec),
+        "mzstd" => measure::<Mzstd>(cell, rounds, codec),
         "libzstd" => measure::<Libzstd>(cell, rounds, codec),
         "zefiro-session" => measure::<ZefiroSession>(cell, rounds, codec),
         "structured-session" => measure::<StructuredSession>(cell, rounds, codec),
