@@ -1,4 +1,4 @@
-//! Shared progress for DEFLATE, gzip, zlib, Brotli, XZ, and Zstandard streams.
+//! Shared progress for DEFLATE, gzip, zlib, Brotli, bzip2, XZ, and Zstandard streams.
 
 /// What the decoder or the encoder needs next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -37,11 +37,8 @@ pub struct Progress {
 }
 
 /// Gives each byte of `words`. `align_to_mut` does not promise all bytes in its middle slice, so it does not serve.
-#[cfg(any(feature = "brotli", feature = "zstd"))]
-#[expect(
-    unsafe_code,
-    reason = "all bytes of a caller-owned word can store data of an encoder"
-)]
+#[cfg(any(feature = "brotli", feature = "bzip2", feature = "zstd"))]
+#[expect(unsafe_code, reason = "all bytes of a caller-owned word can store data of a codec")]
 pub(crate) fn word_bytes(words: &mut [u32]) -> &mut [u8] {
     // SAFETY: the span is the initialized memory of `words`, and `u8` has alignment one. Each byte value keeps each
     // word valid. The result borrows `words` exclusively for its lifetime.

@@ -80,7 +80,7 @@ The table leaves out the repeated Brotli streams, and the cells at most 1% behin
 - Eight processes run in turn on one CPU, with address randomization off. Each one times the rows at another stack address, 512 bytes from the last.
 - The gap compares the means of the eight medians. rscodec wins a cell when each of its medians is below each median of every rival.
   It loses the cell when each of its medians is above each median of one rival. Each other cell is a tie.
-- DEFLATE, XZ, threaded Zstandard, and Protocol Buffers cells run at one address first. Only a near cell, more than 1% behind, runs at eight. Each `.lzma` cell ran at eight.
+- DEFLATE, XZ, bzip2, threaded Zstandard, and Protocol Buffers cells run at one address first. Only a near cell, more than 1% behind, runs at eight. Each `.lzma` cell ran at eight.
   The XML cells ran at one address. Their rows at the other addresses compare rscodec only with its earlier commit.
   An XML or Protocol Buffers cell at one address is a win only with separate confidence intervals.
 - Compression inputs are the chunks of 512 B, 4 KiB, 64 KiB, and 1 MiB of the Silesia files and of three JSON files.
@@ -108,6 +108,7 @@ cargo bench --locked --bench json -- 'json-typed/.*/a2-jose-header$'
 cargo bench --locked --bench deflate -- 'deflate-decode-rotation/.*/dickens-65536-6$'
 cargo bench --locked --bench brotli -- 'brotli-decode-rotation/.*/dickens-65536-q5-w22$'
 cargo bench --locked --bench xz -- 'xz-decode-rotation/.*/dickens-65536-6$'
+cargo bench --locked --bench bzip2 -- 'bzip2-decode-rotation/.*/dickens-65536-9$'
 cargo bench --locked --bench zstd -- 'zstd-decode/.*/dickens-65536-l3$'
 cargo bench --locked --bench xml -- 'xml-read/.*/s3-1000$'
 cargo bench --locked --bench protobuf -- 'protobuf-read/.*/find-missing-100$'
@@ -121,12 +122,13 @@ To profile one codec, use `--once`. It builds the streams of one file, runs the 
 cargo bench --locked --bench deflate -- --once decode rscodec 6 benches/data/fetched/silesia/mr 1048576 400
 cargo bench --locked --bench brotli -- --once encode rscodec 4 benches/data/fetched/silesia/ooffice 4096 rotation --vs burli 5
 cargo bench --locked --bench xz -- --once rscodec dickens 65536 4
+cargo bench --locked --bench bzip2 -- --once rscodec dickens 65536 4
 cargo bench --locked --bench zstd -- --once rscodec dickens 65536 3 20
 ```
 
 A wrong argument prints the choices. The Brotli encoder runs one round, and each `--vs` adds a configuration.
 
-### Compare DEFLATE or XZ
+### Compare DEFLATE, XZ, or Bzip2
 
 `qualify.py` runs the comparison in batches on a Linux host with at least four CPUs.
 
@@ -155,6 +157,7 @@ python3 -I benches/qualify.py deflate measure decode --near scores.csv --build n
 | `deflate` | `deflate-*`, `gzip-*`, `zlib-*` | Streams of zlib-rs at levels 1, 6, and 9. Encodes at the same levels. | sirocco, zlib-rs, zenflate, miniz_oxide, zune-inflate, and libdeflate for decode |
 | `brotli` | `brotli-*` | Streams of mbrotli at qualities 0, 2, 5, 8, and 11. Encodes at qualities 4, 5, and 6. | mbrotli, burli |
 | `xz` | `xz-decode*` | Streams of lzma-turbo at preset 6. Also `ooffice` with each branch filter, `x-ray` with delta, and three files as `.lzma`. | lzma-turbo, lzma-rust2 |
+| `bzip2` | `bzip2-decode*` | Streams of bzip2 1.0.8 at level 9. | mibz2, libbz2-rs-sys, bzip2 1.0.8 |
 | `zstd` | `zstd-decode*` | Frames of libzstd at levels 1, 3, 9, and 19, with a checksum. `-threads` rows take frames of 1 MiB and 8 MiB. | zefiro, structured-zstd, rust-zstd |
 | `zstd` | `zstd-encode` | Encodes at levels -5, -1, and 1 to 22. With a filter that names `versions`: long-distance matching over two versions of 10 MiB. With `messages`: inputs of 256 B to 64 KiB with a raw or a trained dictionary of 110 KiB. With `training`: dictionaries of 4 KiB to 110 KiB from 100 to 100,000 samples. With `threads`: one frame of 1 MiB to 64 MiB on 1, 2, and 4 threads. | libzstd at levels -5 to 22 |
 | `xml` | `xml-read`, `xml-typed`, `xml-session` | S3 and Azure list pages, and the documents of Silesia `xml`: each token, a typed page, or pieces of 4 KiB. | quick-xml, roxmltree, aws-smithy-xml |

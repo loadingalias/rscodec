@@ -1,5 +1,6 @@
 """Writes the seeds of each fuzz target to fuzz/corpus. It reads the fetched test data and runs the zstd command."""
 
+import bz2
 import itertools
 import os
 import random
@@ -136,6 +137,15 @@ for path in json.glob("*/*.jsonl"):
         for high in (6, 10, 15, 19, 21, 27):
             head = length.to_bytes(2, "little") + bytes([high])
             seed("zstd_train", f"{path.stem}.{i}.{high}", head + path.read_bytes()[: 64 << 10])
+
+for path in tests.glob("fetched/bzip2-tests/**/*.bz2*"):
+    if path.stat().st_size <= 64 << 10:
+        seed("bzip2_decode", path.name, path.read_bytes())
+# Two blocks at level 1, few and many byte values, long runs, and texts that repeat a part.
+for name, body in [("noise", noise[:12_000] * 9), ("few", bytes(byte % 5 for byte in noise[:110_000])),
+                   ("runs", runs[:120_000]), ("periods", b"a period of 24 characters" * 3_000 + noise[:7] * 5_000)]:
+    seed("bzip2_decode", name, bz2.compress(body, 1))
+seed("bzip2_decode", "streams", bz2.compress(b"one", 1) + bz2.compress(b"", 5) + bz2.compress(b"two" * 90, 9))
 
 for path in tests.glob("zstd/*.zst"):
     seed("zstd_decode", path.name, path.read_bytes())

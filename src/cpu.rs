@@ -50,6 +50,8 @@ pub(crate) mod x86 {
     pub(crate) const AVX: Caps = Caps::bit(13);
     pub(crate) const FMA: Caps = Caps::bit(14);
     pub(crate) const F16C: Caps = Caps::bit(15);
+    pub(crate) const POPCNT: Caps = Caps::bit(16);
+    pub(crate) const LZCNT: Caps = Caps::bit(17);
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -107,6 +109,8 @@ features!(is_x86_feature_detected:
     "avx" => x86::AVX,
     "fma" => x86::FMA,
     "f16c" => x86::F16C,
+    "popcnt" => x86::POPCNT,
+    "lzcnt" => x86::LZCNT,
 );
 
 #[cfg(target_arch = "aarch64")]
@@ -156,8 +160,8 @@ pub(crate) fn caps() -> Caps {
 /// Each entry of `IMPLIED` pairs a feature with the features that rustc turns on with it:
 /// `rustc --print cfg --target <target> -C target-feature=+<feature>` on the pinned toolchain
 /// (1.101.0-nightly, 3e92e1a2d 2026-11-01), less the features of the target without it. The sets
-/// are transitive, so one comparison with `caps` is enough. On x86_64, BMI1, BMI2, PCLMULQDQ, and
-/// SSE3 imply no other feature. On aarch64, Neon and DIT imply no other feature, and AES implies
+/// are transitive, so one comparison with `caps` is enough. On x86_64, BMI1, BMI2, PCLMULQDQ, SSE3,
+/// POPCNT, and LZCNT imply no other feature. On aarch64, Neon and DIT imply no other feature, and AES implies
 /// Neon (the target `aarch64-unknown-none-softfloat` shows it).
 #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub(crate) fn close_implications(caps: Caps) -> Caps {

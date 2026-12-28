@@ -1,4 +1,4 @@
-"""Plan the DEFLATE or XZ batches, check one without timing, measure one on a Linux benchmark host, or score rows."""
+"""Plan the DEFLATE, XZ, or bzip2 batches, check one without timing, measure one on a Linux host, or score rows."""
 
 import argparse
 import csv
@@ -24,7 +24,12 @@ LIMIT_SECONDS = 870
 INPUT_SECONDS = {
     "deflate": {"decode": ((1, 22.5), (3, 31.5)), "repeat": ((1, 22.5), (3, 31.5)), "encode": ((10, 20), (16, 36))},
     "xz": {"decode": ((0.4, 1.3), (0.7, 1.8)), "repeat": ((0.1, 0.9), (0.1, 1.1))},
+    "bzip2": {"decode": ((0.8, 3), (0.8, 5)), "repeat": ((0.4, 2), (0.4, 3))},
 }
+# The level of the streams of a decode bench, and the decoders of a batch. The XZ rival is lzma-turbo, the rival of the
+# gate.
+DECODERS = {"xz": (6, ("rscodec", "rscodec-session", "lzma-turbo")),
+            "bzip2": (9, ("rscodec", "rscodec-session", "mibz2", "libbz2-rs-sys", "bzip2"))}
 # The files that the XZ bench also reads through a filter, or as `.lzma` files.
 XZ_FORMS = {"ooffice": ("x86", "powerpc", "ia64", "arm", "armthumb", "sparc", "arm64", "riscv"),
             "x-ray": ("delta", "lzma"), "dickens": ("lzma",), "mozilla": ("lzma",)}
@@ -91,11 +96,10 @@ def build(bench, env):
 
 def expected_rows(bench, mode, inputs, sizes):
     # Reconstruct the benchmark's selection from the independent size records.
-    if bench == "xz":
-        # The streams of the XZ bench have preset 6. A batch times lzma-turbo, the rival of the gate.
-        group = "xz-decode-rotation" if mode == "decode" else "xz-decode"
-        return {f"{group}/{codec}/{label}-6" for label in inputs
-                for codec in ("rscodec", "rscodec-session", "lzma-turbo")}
+    if bench in DECODERS:
+        level, codecs = DECODERS[bench]
+        group = f"{bench}-decode-rotation" if mode == "decode" else f"{bench}-decode"
+        return {f"{group}/{codec}/{label}-{level}" for label in inputs for codec in codecs}
     rows = set()
     for fmt in ("deflate", "gzip", "zlib"):
         for session in ("", "session-"):

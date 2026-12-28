@@ -3,6 +3,7 @@
 #![doc = include_str!("../../README.md")]
 #![doc = include_str!("../../docs/content/base64-and-hex.md")]
 #![doc = include_str!("../../docs/content/brotli.md")]
+#![doc = include_str!("../../docs/content/bzip2.md")]
 #![doc = include_str!("../../docs/content/deflate.md")]
 #![doc = include_str!("../../docs/content/gzip-and-zlib.md")]
 #![doc = include_str!("../../docs/content/json.md")]

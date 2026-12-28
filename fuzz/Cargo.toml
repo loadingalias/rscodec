@@ -15,10 +15,12 @@ json = ["rscodec/json", "dep:serde_json", "dep:cc"]
 [dependencies]
 # Google's Brotli library is the independent decoder of the Brotli targets.
 brotlic = "=0.8.4"
+# bzip2 1.0.8 is the independent decoder of `bzip2_decode`.
+bzip2 = { version = "=0.6.1", default-features = false, features = ["bzip2-sys", "static"] }
 libfuzzer-sys = "=0.4.13"
 # The independent decoder and encoder of the Protocol Buffers targets. rscodec has a depth limit, so prost needs none.
 prost = { version = "=0.14.6", default-features = false, features = ["no-recursion-limit"] }
-rscodec = { path = "..", features = ["brotli", "deflate", "protobuf", "xml", "xz", "zstd"] }
+rscodec = { path = "..", features = ["brotli", "bzip2", "deflate", "protobuf", "xml", "xz", "zstd"] }
 # Compare correctly rounded floats and check overflow syntax before converting the number.
 serde_json = { optional = true, version = "=1.0.154", features = ["float_roundtrip", "raw_value"] }
 
@@ -45,6 +47,12 @@ bench = false
 [[bin]]
 name = "brotli_encode"
 path = "fuzz_targets/brotli_encode.rs"
+doc = false
+bench = false
+
+[[bin]]
+name = "bzip2_decode"
+path = "fuzz_targets/bzip2_decode.rs"
 doc = false
 bench = false
 

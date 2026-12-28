@@ -2,9 +2,9 @@
 
 rscodec 0.4.0 requires Rust 1.101 and uses no unstable feature. The tested toolchain is `nightly-2026-11-02`. The API can change before 1.0.
 
-`base64`, `brotli`, `deflate`, `hex`, `json`, `protobuf`, `xml`, `xz`, and `zstd` are independent features. `gzip` and `zlib` each turn on `deflate`.
+`base64`, `brotli`, `bzip2`, `deflate`, `hex`, `json`, `protobuf`, `xml`, `xz`, and `zstd` are independent features. `gzip` and `zlib` each turn on `deflate`.
 The default enables only `std`. Without it, the library uses only `core`.
-The one dependency is rscrypto, for the checksums of `gzip`, `zlib`, `xz`, and `zstd`.
+The one dependency is rscrypto, for the checksums of `bzip2`, `gzip`, `zlib`, `xz`, and `zstd`.
 
 ## Migrate From 0.3.0
 
@@ -30,6 +30,7 @@ Each codec has portable Rust for every target. Protocol Buffers and the XZ filte
 | DEFLATE, gzip, zlib | BMI2 and SSSE3 | Assembly decoder | None |
 | Zstandard | BMI2 | Assembly decoder | None |
 | Brotli decoder | BMI2 | None | None |
+| bzip2 | AVX2, AVX-512 | Neon | None |
 | XZ | Assembly for each CPU | Assembly | None |
 
 With `std`, the crate selects the kernel for the CPU at run time. Without `std`, it uses only the target features of the build.
@@ -49,10 +50,10 @@ These hosts last passed the tests at these commits:
 | Host | Commit | Codecs |
 | --- | --- | --- |
 | Linux on Xeon 6975P-C and Graviton4 | `24c6d3e` | All |
-| Windows x64 on AMD Zen 3 | `35448c5` | All |
-| Windows x64 on Intel Emerald Rapids | `bbeea35` | All |
-| Windows ARM64 on Cobalt 100 | `35448c5` | All |
-| Windows ARM64 on Neoverse V3 | `bbeea35` | All |
+| Windows x64 on AMD Zen 3 | `35448c5` | All but bzip2 |
+| Windows x64 on Intel Emerald Rapids | `bbeea35` | All but bzip2 |
+| Windows ARM64 on Cobalt 100 | `35448c5` | All but bzip2 |
+| Windows ARM64 on Neoverse V3 | `bbeea35` | All but bzip2 |
 
 On a Windows ARM64 CPU without data independent timing (DIT), the probe of `with_dit` faults, and `with_dit` recovers. No such CPU has run the tests.
 On Cobalt 100, the tests of base64, hex, and secret JSON strings pass with a probe that faults.

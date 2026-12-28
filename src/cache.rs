@@ -1,16 +1,19 @@
-//! Cache lines for the match tables of the encoders.
+//! Cache lines for the tables of the codecs.
 
 /// The bytes of a cache line, and its words.
 pub(crate) const LINE_BYTES: usize = 64;
+#[cfg(any(feature = "brotli", feature = "zstd"))]
 pub(crate) const LINE_WORDS: usize = LINE_BYTES / size_of::<u32>();
 
 /// A lent buffer from its first cache line on, so that a row of a table is in one line. A `Vec` often starts between
 /// two lines. The gap has fewer than [`LINE_BYTES`] bytes, and stays when the buffer moves with its owner.
+#[cfg(any(feature = "brotli", feature = "zstd"))]
 pub(crate) struct Lines<B> {
     buffer: B,
     pub(crate) gap: usize,
 }
 
+#[cfg(any(feature = "brotli", feature = "zstd"))]
 impl<B> Lines<B> {
     pub(crate) fn new<T>(mut buffer: B) -> Self
     where
@@ -21,6 +24,7 @@ impl<B> Lines<B> {
     }
 }
 
+#[cfg(any(feature = "brotli", feature = "zstd"))]
 impl<T, B: AsMut<[T]>> AsMut<[T]> for Lines<B> {
     fn as_mut(&mut self) -> &mut [T] {
         &mut self.buffer.as_mut()[self.gap..]
@@ -34,10 +38,23 @@ impl<T, B: AsRef<[T]>> AsRef<[T]> for Lines<B> {
     }
 }
 
-/// Starts the load of the cache line of `target`. The instruction reads no value and accepts each address.
+/// Starts the load of the cache line of `target`.
 #[inline(always)]
+#[cfg(any(feature = "brotli", feature = "zstd"))]
 pub(crate) fn prefetch<T>(target: &T) {
-    let line = core::ptr::from_ref(target);
+    start_load(core::ptr::from_ref(target));
+}
+
+/// Starts the load of the cache line of `slice[index]`. An index past the end does no harm.
+#[inline(always)]
+#[cfg(feature = "bzip2")]
+pub(crate) fn prefetch_at<T>(slice: &[T], index: usize) {
+    start_load(slice.as_ptr().wrapping_add(index));
+}
+
+/// The instruction reads no value and accepts each address.
+#[inline(always)]
+fn start_load<T>(line: *const T) {
     #[cfg(target_arch = "x86_64")]
     #[expect(
         unsafe_code,

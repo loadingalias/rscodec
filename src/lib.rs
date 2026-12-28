@@ -5,6 +5,7 @@
 //! or `deflate` for the raw DEFLATE encoder and decoder.
 //! `gzip` and `zlib` add the gzip and zlib wrappers of DEFLATE, with their checksums from rscrypto.
 //! `brotli` decodes and encodes Brotli streams. `zstd` decodes and encodes Zstandard frames with the rscrypto XXH64 checksum.
+//! `bzip2` decodes bzip2 files and verifies their checksums through rscrypto.
 //! `xz` decodes `.xz` files with each filter of the format, and `.lzma` files. It verifies the block checks through rscrypto.
 //! The default feature, `std`, enables runtime CPU detection. Without it, the crate uses only
 //! `core` and build-time target features.
@@ -18,11 +19,26 @@
 #[cfg(feature = "std")]
 extern crate std;
 
-#[cfg(any(feature = "brotli", feature = "zstd"))]
+#[cfg(any(feature = "brotli", feature = "bzip2", feature = "zstd"))]
 mod cache;
 #[cfg(any(feature = "protobuf", feature = "xml"))]
 mod copy;
-#[cfg(any(feature = "base64", feature = "hex", feature = "json", feature = "xml"))]
+#[cfg(any(
+    feature = "base64",
+    all(feature = "bzip2", target_arch = "x86_64"),
+    feature = "hex",
+    feature = "json",
+    feature = "xml"
+))]
+#[cfg_attr(
+    not(any(feature = "base64", feature = "hex", feature = "json", feature = "xml")),
+    expect(
+        dead_code,
+        unused_imports,
+        unused_macros,
+        reason = "the bzip2 decoder reads only the features of the CPU"
+    )
+)]
 mod cpu;
 #[cfg(any(feature = "base64", feature = "hex"))]
 mod ct;
@@ -35,12 +51,15 @@ mod ct;
     )
 ))]
 mod simd;
-#[cfg(all(
-    any(feature = "base64", feature = "hex", feature = "json", feature = "xml"),
-    any(
-        target_arch = "x86_64",
-        target_arch = "aarch64",
-        all(target_arch = "wasm32", target_feature = "simd128")
+#[cfg(any(
+    all(feature = "bzip2", any(target_arch = "x86_64", target_arch = "aarch64")),
+    all(
+        any(feature = "base64", feature = "hex", feature = "json", feature = "xml"),
+        any(
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            all(target_arch = "wasm32", target_feature = "simd128")
+        )
     )
 ))]
 mod vector;
@@ -56,10 +75,22 @@ mod huffman;
 #[cfg(any(feature = "gzip", feature = "zlib"))]
 mod wrapper;
 
-#[cfg(any(feature = "brotli", feature = "deflate", feature = "xz", feature = "zstd"))]
+#[cfg(any(
+    feature = "brotli",
+    feature = "bzip2",
+    feature = "deflate",
+    feature = "xz",
+    feature = "zstd"
+))]
 #[cfg_attr(
     docsrs,
-    doc(cfg(any(feature = "brotli", feature = "deflate", feature = "xz", feature = "zstd")))
+    doc(cfg(any(
+        feature = "brotli",
+        feature = "bzip2",
+        feature = "deflate",
+        feature = "xz",
+        feature = "zstd"
+    )))
 )]
 pub mod stream;
 
@@ -67,6 +98,8 @@ pub mod stream;
 pub mod base64;
 #[cfg(feature = "brotli")]
 pub mod brotli;
+#[cfg(feature = "bzip2")]
+pub mod bzip2;
 #[cfg(feature = "deflate")]
 pub mod deflate;
 #[cfg(feature = "gzip")]

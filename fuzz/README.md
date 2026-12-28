@@ -1,6 +1,6 @@
 # Fuzz the Codecs
 
-Thirteen targets compare each codec with an independent library, with another path of the crate, or with both.
+Fourteen targets compare each codec with an independent library, with another path of the crate, or with both.
 
 | Target | Input | Check |
 | --- | --- | --- |
@@ -8,6 +8,7 @@ Thirteen targets compare each codec with an independent library, with another pa
 | `deflate` | Raw DEFLATE stream | One call and the checked loops give the same bytes, status, and error. |
 | `brotli_decode` | Brotli stream | One call, a session, and `decode_at` give the same bytes and the same end. Google's decoder agrees. |
 | `brotli_encode` | Four parameter bytes and a body | A session without a sync flush gives the bytes of one call. This crate and Google's decoder decode each stream to the body. |
+| `bzip2_decode` | bzip2 file | One call and two sessions give the same bytes and the same end. bzip2 1.0.8 agrees. |
 | `zstd_decode` | Zstandard frame | One call, a session, and the [stages](../docs/content/zstd.md#decode-one-frame-on-several-threads), with and without a `Check`, give the same bytes and the same end. libzstd 1.6.0 agrees. |
 | `zstd_encode` | Four parameter bytes, a raw dictionary or the last distances and content of a trained one, and a body | libzstd 1.6.0 and this crate decode each frame to the body, in the window of the encoder, and the frame of the parts of a longer input to that input. A session that declares the size, and an output with no byte to spare, give the bytes of one call. |
 | `zstd_frames` | Two parameter bytes and a program that builds a body | One call and a session decode the frame of libzstd to the body. |
@@ -40,8 +41,8 @@ From the repository root, write the seeds, build the targets, and replay each se
 ```sh
 python3 -I fuzz/seeds.py
 cargo build --locked --release --manifest-path fuzz/Cargo.toml
-for target in read deflate brotli_decode brotli_encode zstd_decode zstd_encode zstd_frames zstd_train xz_decode \
-  xml_read xml_write protobuf_read protobuf_write; do
+for target in read deflate brotli_decode brotli_encode bzip2_decode zstd_decode zstd_encode zstd_frames zstd_train \
+  xz_decode xml_read xml_write protobuf_read protobuf_write; do
   ./fuzz/target/release/$target -runs=0 "fuzz/corpus/$target" || break
 done
 ```
@@ -64,7 +65,7 @@ For `read`, leave out `--no-default-features` and add `-dict=fuzz/json.dict`. Se
 | --- | ---: |
 | `read`, `xml_write`, `protobuf_read`, `protobuf_write` | 4,096 |
 | `xml_read` | 16,384 |
-| `deflate`, `brotli_decode`, `zstd_decode`, `zstd_train`, `xz_decode` | 65,536 |
+| `deflate`, `brotli_decode`, `bzip2_decode`, `zstd_decode`, `zstd_train`, `xz_decode` | 65,536 |
 | `zstd_frames` | 163,842 |
 | `brotli_encode`, `zstd_encode` | 163,844 |
 

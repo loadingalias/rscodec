@@ -362,6 +362,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "bzip2"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f3a53fac24f34a81bc9954b5d6cfce0c21e18ec6959f44f56e8e90e4bb7c346c"
+dependencies = [
+ "bzip2-sys",
+]
+
+[[package]]
+name = "bzip2-sys"
+version = "0.1.13+1.0.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "225bff33b2141874fe80d71e07d6eec4f85c5c216453dd96388240f96e1acc14"
+dependencies = [
+ "cc",
+ "pkg-config",
+]
+
+[[package]]
 name = "cast"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1011,6 +1030,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2604dd126bb14f13fb5d1bd6a66155079cb9fa655b37f875b3a742c705dbed17"
 
 [[package]]
+name = "libbz2-rs-sys"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d7ec35daa100c021d93d843dffb47767f7a042751403fccb254424fb4ba9252"
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1082,6 +1107,12 @@ name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+
+[[package]]
+name = "mibz2"
+version = "0.5.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d11cab62d82e11ed3e43849d428f66644cf2cef557704681d0cd122a6dfa996"
 
 [[package]]
 name = "miniz_oxide"
@@ -1418,6 +1449,7 @@ dependencies = [
  "brotlic",
  "buffa",
  "burli",
+ "bzip2",
  "const-hex",
  "criterion",
  "data-encoding",
@@ -1426,11 +1458,13 @@ dependencies = [
  "femtopb",
  "flexon",
  "jiter",
+ "libbz2-rs-sys",
  "libdeflater",
  "liblzma-sys",
  "lzma-rust2",
  "lzma-turbo",
  "mbrotli",
+ "mibz2",
  "miniz_oxide",
  "prost",
  "quick-xml",
@@ -1463,9 +1497,9 @@ dependencies = [
 
 [[package]]
 name = "rscrypto"
-version = "0.16.0"
+version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e8662130f1b199332fc8a85037bdbccee0ecd9fa7faf4e91d7e9dc9b5084d5e"
+checksum = "448cf28a919a9d518d7cf80bf47600d55a99031429f8c34930059a9ac26d8338"
 
 [[package]]
 name = "rust-zstd"
