@@ -22,6 +22,9 @@ Only the Zstandard encoder has cells more than 5% behind, 123 of 5,960. The [los
 | [Brotli encode](results/brotli-encode-1333c86.csv) | `1333c86` | 1,382 / 6 / 4 | −90% | +2.64%: 1 MiB `xml`, quality 5, native Xeon |
 | [XZ and `.lzma` decode](results/xz-decode-9f28bbd.csv) | `9f28bbd` | 1,128 / 0 / 0 | −10% | −0.71%: 1 MiB `x-ray` as `.lzma`, shipped Xeon |
 | [XZ decode with a filter](results/xz-filters-dfe04c4.csv) | `dfe04c4` | 576 / 0 / 0 | −5% | −1.02%: 64 KiB `ooffice` with the SPARC filter, shipped Xeon |
+| [bzip2 decode](results/bzip2-decode-c09517a.csv) | `c09517a` | 464 / 0 / 0 | −44% | −0.42%: 1 MiB `webster` in pieces, native Xeon |
+| [bzip2 decode of one repeated stream](results/bzip2-decode-c09517a.csv) | `c09517a` | 472 / 0 / 0 | −42% | −1.16%: 1 MiB `citm_catalog` in pieces, native Xeon |
+| [bzip2 decode of whole files](results/bzip2-files-c09517a.csv) | `c09517a` | 26 / 0 / 0 | −27% | −8.32%: `dickens`, Xeon |
 | [Zstandard decode](results/zstd-decode-8f2aa0c-linux.csv) | `8f2aa0c` | 1,785 / 63 / 8 | −7% | +4.01%: 64 KiB `citm_catalog`, level 1, shipped Graviton4 |
 | [Zstandard decode on macOS](results/zstd-decode-8f2aa0c-macos.csv) | `8f2aa0c` | 154 / 774 / 0 | −9% | +4.97%: 512 B `dickens`, level 1, native build |
 | [Zstandard decode on 2 and 4 threads](results/zstd-threads-f877418.csv) | `f877418` | 659 / 4 / 9 | −18% | +4.45%: 1 MiB `reymont`, level 9, 2 threads, shipped Graviton4 |
@@ -83,6 +86,8 @@ The table leaves out the repeated Brotli streams, and the cells at most 1% behin
 - DEFLATE, XZ, bzip2, threaded Zstandard, and Protocol Buffers cells run at one address first. Only a near cell, more than 1% behind, runs at eight. Each `.lzma` cell ran at eight.
   The XML cells ran at one address. Their rows at the other addresses compare rscodec only with its earlier commit.
   An XML or Protocol Buffers cell at one address is a win only with separate confidence intervals.
+- A bzip2 cell of a whole file compares the user cycles for each output byte on one CPU, in the shipped build. The least of three runs counts.
+  ibzip2 2.1.0, built for the CPU, lbzip2 2.5, and 7-Zip 26.00 run as programs. Each rival but mibz2 and ibzip2 takes more than three times the time of rscodec, and ran one time.
 - Compression inputs are the chunks of 512 B, 4 KiB, 64 KiB, and 1 MiB of the Silesia files and of three JSON files.
   A row takes the chunks of one file in turn, because a repeated chunk trains the branch predictor.
 - An encoder cell compares time at equal size. Its rival is the fastest pure-Rust configuration, at any level, that writes no more bytes.

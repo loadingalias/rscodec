@@ -20,11 +20,11 @@ MANIFESTS = ["silesia.sha256", "corpora.sha256"]
 POSITIONS = range(8)
 LIMIT_SECONDS = 870
 # The check and one position of one input took at most this, below 1 MiB and at 1 MiB: DEFLATE on a loaded M1 Pro at
-# `2f8ea7f`, and XZ on the benchmark hosts at `dfe04c4`.
+# `2f8ea7f`, and on the benchmark hosts, XZ at `dfe04c4` and bzip2 at `c09517a`.
 INPUT_SECONDS = {
     "deflate": {"decode": ((1, 22.5), (3, 31.5)), "repeat": ((1, 22.5), (3, 31.5)), "encode": ((10, 20), (16, 36))},
     "xz": {"decode": ((0.4, 1.3), (0.7, 1.8)), "repeat": ((0.1, 0.9), (0.1, 1.1))},
-    "bzip2": {"decode": ((0.8, 3), (0.8, 5)), "repeat": ((0.4, 2), (0.4, 3))},
+    "bzip2": {"decode": ((0.8, 6), (0.8, 3.3)), "repeat": ((0.4, 1.4), (0.4, 2.2))},
 }
 # The level of the streams of a decode bench, and the decoders of a batch. The XZ rival is lzma-turbo, the rival of the
 # gate.
