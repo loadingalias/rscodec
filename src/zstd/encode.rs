@@ -702,9 +702,10 @@ impl Coder {
             };
             // The low levels do not split the only block of a frame.
             let whole = first && end && effort < Effort::Good && read == waiting.len();
-            // A step of the split is an equal share of the sequences: one share for each 16 KiB of the block. Tables of their
-            // own do not pay for fewer than 128 sequences.
-            let step = sequences.len().div_ceil(read.div_ceil(1 << 14).max(1)).max(128);
+            // A step of the split is an equal share of the sequences: one share for each 16 KiB of the block, or 32 KiB at a
+            // low level. Tables of their own do not pay for fewer than 128 sequences.
+            let share = if effort < Effort::Good { 1 << 15 } else { 1 << 14 };
+            let step = sequences.len().div_ceil(read.div_ceil(share).max(1)).max(128);
             let mut ahead = None;
             // A block that saves less than 1/64 goes out as it is, so its other form gets no more room than that.
             let room = out.len().min(at + read - (read >> 6));

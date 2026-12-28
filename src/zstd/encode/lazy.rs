@@ -54,6 +54,8 @@ fn fill<const WAYS: usize>(places: &mut [u32; WAYS], known: &[u32; WAYS], base: 
 
 /// The words of tables that the 2 MiB of an L2 cache of a server cannot hold.
 const FAR_WORDS: usize = 1 << 19;
+/// The positions between the start of the load of a row and its use.
+const AHEAD: usize = 24;
 
 /// Finds the rows of a word in two tables. The low bits of a product come only from the low bits of the word, so one product
 /// serves the keys of each length, and one tag the entries of both tables.
@@ -120,8 +122,8 @@ struct Tables<'s, const SHORT: usize, const LONG: usize> {
     start: usize,
     /// The last position with a word.
     last: usize,
-    /// The end of the positions that start the load of the rows eight positions later: none in tables below [`FAR_WORDS`],
-    /// where the second hash takes more time than it saves.
+    /// The end of the positions whose rows are loaded ahead: none in tables below [`FAR_WORDS`], where the second hash takes
+    /// more time than it saves.
     far: usize,
 }
 
@@ -158,7 +160,7 @@ impl<'s, const SHORT: usize, const LONG: usize> Tables<'s, SHORT, LONG> {
             far: if search.slots[0] + search.slots[1] < FAR_WORDS {
                 0
             } else {
-                last.saturating_sub(7)
+                last + 1
             },
         })
     }
@@ -179,17 +181,17 @@ impl<'s, const SHORT: usize, const LONG: usize> Tables<'s, SHORT, LONG> {
         unsafe { (self.short.get_unchecked(look.short), self.long.get_unchecked(look.long)) }
     }
 
-    /// Finds the rows of the keys at `at`.
+    /// Finds the rows of the keys at `at`, and starts the load of those at `next`.
     ///
     /// # Safety
     ///
     /// `at` is at most `last`, and `data` is that of the constructor.
     #[inline(always)]
     #[expect(unsafe_code, reason = "the search checks each position once")]
-    unsafe fn look<const BOTH: bool>(&self, data: &[u8], at: usize) -> Look {
-        if at < self.far {
-            // SAFETY: `at + 8` is at most `last`.
-            let (short, long) = self.rows(self.hash.look(unsafe { load::word(data, at.wrapping_add(8)) }));
+    unsafe fn look<const BOTH: bool>(&self, data: &[u8], at: usize, next: usize) -> Look {
+        if next < self.far {
+            // SAFETY: `next` is at most `last`.
+            let (short, long) = self.rows(self.hash.look(unsafe { load::word(data, next) }));
             short.iter().step_by(LINE_WORDS).for_each(prefetch);
             if BOTH {
                 long.iter().step_by(LINE_WORDS).for_each(prefetch);
@@ -306,7 +308,7 @@ pub(super) fn lazy<const SHORT: usize, const LONG: usize, const MORE: bool>(
         for at in (search.gap..from.min(tables.last + 1)).step_by(search.stride) {
             // SAFETY: the range ends after the last position with a word.
             #[expect(unsafe_code, reason = "the range has the positions with a word")]
-            let look = unsafe { tables.look::<true>(data, at) };
+            let look = unsafe { tables.look::<true>(data, at, at + 64 * search.stride) };
             tables.enter::<true>(look, tables.here(at));
         }
     }
@@ -437,7 +439,7 @@ fn span<const SHORT: usize, const LONG: usize, const MORE: bool, const BOTH: boo
                     break;
                 }
                 // SAFETY: `at` is at most `last`.
-                unsafe { tables.look::<BOTH>(data, at) }
+                unsafe { tables.look::<BOTH>(data, at, at.wrapping_add(AHEAD)) }
             } else {
                 // Most positions have no place that can give a match. After each 256 of them, the stride grows by one.
                 let (mut stride, mut limit) = (0, at);
@@ -450,7 +452,7 @@ fn span<const SHORT: usize, const LONG: usize, const MORE: bool, const BOTH: boo
                         limit = anchor.wrapping_add(stride << 8).min(last.wrapping_add(1));
                     }
                     // SAFETY: `at` is at most `last`.
-                    let look = unsafe { tables.look::<BOTH>(data, at) };
+                    let look = unsafe { tables.look::<BOTH>(data, at, at.wrapping_add(AHEAD)) };
                     let here = tables.here(at);
                     // SAFETY: `near` is at most `at`, which has a word.
                     let again = unsafe { load::word_back(data, at, near) } as u32 == look.word as u32;
@@ -566,7 +568,7 @@ fn span<const SHORT: usize, const LONG: usize, const MORE: bool, const BOTH: boo
             let back = unsafe { load::before(data, start - distance, start, start - anchor) };
             (start, length) = (start - back, length + back);
         }
-        let (start, to) = fit(start, start + length, at);
+        let (start, to) = fit(start, start + length, || at);
         let length = to - start;
         store.push(data, anchor, start - anchor, value as u32, length);
         long += if length >= 8 { length } else { 0 };
@@ -583,7 +585,7 @@ fn span<const SHORT: usize, const LONG: usize, const MORE: bool, const BOTH: boo
         let head = at + if anchor - at > SKIP { HEAD } else { SKIP };
         while at < anchor && at <= last {
             // SAFETY: `at` is at most `last`.
-            let look = unsafe { tables.look::<BOTH>(data, at) };
+            let look = unsafe { tables.look::<BOTH>(data, at, at.wrapping_add(AHEAD)) };
             tables.enter::<BOTH>(look, tables.here(at));
             at += if at < dense { 1 } else { 4 };
             if at >= head {

@@ -217,6 +217,7 @@ impl Search {
             ],
             key: if reach > 1 << 17 { 5 } else { 4 },
             step,
+            stride: 8,
             ..Self::NONE
         }
     }
@@ -442,63 +443,62 @@ struct Tables<'s, const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN
 }
 
 impl<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool> Tables<'_, KEY, SHORT, LONG, KNOWN> {
-    /// Puts `number`, that of the position of `word`, in its slots, and gives the distances to the positions that they held.
-    /// The distance to another key, or to an earlier frame, is longer than the data before the position.
+    /// Puts `at`, the position of `word`, in its slots, and gives the positions that they held. A position of another key, or
+    /// of an earlier frame, is after `at`.
     #[inline(always)]
-    fn put(&mut self, word: u64, number: u32) -> [usize; 2] {
+    #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
+    fn put(&mut self, word: u64, at: usize) -> [usize; 2] {
         // The low bits of the product come only from the low bits of the word. So one product has the hash of each key.
         let product = word.wrapping_mul(self.hash);
         let [short, long] = &mut self.slots;
-        let (key, origin) = (product << (64 - 8 * KEY), self.origin);
-        let distance = put::<SHORT, KNOWN>(short, self.known[0], key, number, origin);
+        let (key, origin) = (if LONG > 0 { product << (64 - 8 * KEY) } else { product }, self.origin);
+        let short = put::<SHORT, KNOWN>(short, self.known[0], key, at as u32, origin);
         let long = if LONG > 0 {
-            put::<LONG, KNOWN>(long, self.known[1], product, number, origin)
+            put::<LONG, KNOWN>(long, self.known[1], product, at as u32, origin)
         } else {
             u32::MAX
         };
-        [distance as usize, long as usize]
+        [short as usize, long as usize]
     }
 }
 
-/// Puts `number` in the slot of `hash`, the top `BITS`, and gives the distance to the number that it held. The tag of an entry
-/// is the next bits of the hash, above the number. So one difference tests the key and the age.
+/// Puts `at` in the slot of `hash`, the top `BITS`, and gives the position that it held. An entry is the number of a position,
+/// and above it a tag: the next bits of the hash. The origin less the tag makes a position of an entry of the same key, and
+/// one after `at` of each other entry. So one addition after the load of the slot gives the place to compare.
 #[inline(always)]
 #[expect(clippy::cast_possible_truncation, reason = "the low half of the shifted hash")]
 #[expect(
     unsafe_code,
     reason = "a check for each entry costs two instructions of the hot loop"
 )]
-fn put<const BITS: u32, const KNOWN: bool>(
-    slots: &mut [u32],
-    known: &[u32],
-    hash: u64,
-    number: u32,
-    origin: u32,
-) -> u32 {
-    let entry = ((hash >> (32 - BITS)) as u32 & !(WIDE as u32 - 1)).wrapping_add(number);
-    let slot = (hash >> (64 - BITS)) as usize;
+fn put<const BITS: u32, const KNOWN: bool>(slots: &mut [u32], known: &[u32], hash: u64, at: u32, origin: u32) -> u32 {
+    let tag = (hash >> (32 - BITS)) as u32 & !(WIDE as u32 - 1);
+    let origin = origin.wrapping_sub(tag);
+    let (slot, entry) = (load::opaque((hash >> (64 - BITS)) as usize), at.wrapping_sub(origin));
     if KNOWN {
         // A frame can have more slots than its dictionary. The tag gives the other bits of the slot.
-        let own = slot | ((entry / WIDE as u32) as usize) << BITS;
-        let near = entry.wrapping_sub(replace(&mut slots[own & (slots.len() - 1)], entry));
-        let old = known[slot & known.len().wrapping_sub(1)].wrapping_sub(1);
-        let far = entry.wrapping_sub(old.wrapping_sub(origin));
+        let own = slot | ((tag / WIDE as u32) as usize) << BITS;
+        let own = replace(&mut slots[own & (slots.len() - 1)], entry).wrapping_add(origin);
+        // The number of an entry of the dictionary is one more than its position.
+        let old = known[slot & known.len().wrapping_sub(1)]
+            .wrapping_sub(1)
+            .wrapping_sub(tag);
         // A branch would skip a load, but no CPU predicts which slots a short frame has filled.
-        return select_unpredictable(near <= number.wrapping_add(origin), near, far);
+        return select_unpredictable(own < at, own, old);
     }
     // SAFETY: the table has `1 << BITS` slots.
-    entry.wrapping_sub(replace(unsafe { slots.get_unchecked_mut(slot) }, entry))
+    replace(unsafe { slots.get_unchecked_mut(slot) }, entry).wrapping_add(origin)
 }
 
 /// The start and the end of the bytes of a match that one sequence holds. The tables can have each position before `past`. A
 /// search there would find its own position, so the sequence ends at `past` or later.
 #[inline(always)]
-pub(super) fn fit(start: usize, end: usize, past: usize) -> (usize, usize) {
-    if end - start <= MATCH_MAX {
+pub(super) fn fit(start: usize, end: usize, past: impl FnOnce() -> usize) -> (usize, usize) {
+    if end.wrapping_sub(start) <= MATCH_MAX {
         return (start, end);
     }
     cold_path();
-    let start = start.max(past.saturating_sub(MATCH_MAX));
+    let start = start.max(past().saturating_sub(MATCH_MAX));
     (start, start + MATCH_MAX)
 }
 
@@ -547,9 +547,8 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
         slots: [short, long],
         known: known.map_or([&[0]; 2], |known| known.slots.split_at(known.search.slots[0]).into()),
         origin: search.origin as u32,
-        hash: if LONG > 0 { black_box(HASH) } else { HASH },
+        hash: black_box(if LONG > 0 { HASH } else { HASH << (64 - 8 * KEY) }),
     };
-    let number = |at: usize| (at as u32).wrapping_sub(search.origin as u32);
     // A longer match can start at one of the bytes after a short match. In small tables, only the first of them pays.
     let later = match LONG {
         0 => 0,
@@ -559,7 +558,7 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
     // SAFETY: each position is at most `last + 1`.
     let word = |at: usize| unsafe { load::word(data, at) };
     for at in (search.gap..from.min(last)).step_by(search.stride) {
-        tables.put(word(at), number(at));
+        tables.put(word(at), at);
     }
     if store.full() {
         return from;
@@ -576,33 +575,32 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
     let mut far = if at > from { UNKNOWN } else { far };
     'search: while at <= last && !room.as_slice().is_empty() {
         // A match skips its positions. The last of them go into the tables here.
-        tables.put(word(at.wrapping_sub(2)), number(at.wrapping_sub(2)));
+        tables.put(word(at.wrapping_sub(2)), at.wrapping_sub(2));
         if LONG > 0 {
-            tables.put(word(at.wrapping_sub(1)), number(at.wrapping_sub(1)));
+            tables.put(word(at.wrapping_sub(1)), at.wrapping_sub(1));
         }
         let mut first = word(at);
         // Without a literal, the offset value 1 is the second last distance.
         if at >= far && word(at.wrapping_sub(far)) as u32 == first as u32 {
             // SAFETY: a distance is not 0, and `at` is at most `last`.
-            let length = unsafe { load::matched(data, at.wrapping_sub(far), at) }.min(MATCH_MAX);
+            let end = unsafe { load::match_end(data, at.wrapping_sub(far), at) }.min(at.wrapping_add(MATCH_MAX));
             (near, far) = (far, near);
-            tables.put(first, number(at));
+            tables.put(first, at);
             if let Some(slot) = room.next() {
-                *slot = sequence(0, 1, length);
+                *slot = sequence(0, 1, end.wrapping_sub(at));
             }
-            at = at.wrapping_add(length);
-            anchor = at;
+            (at, anchor) = (end, end);
             continue;
         }
         // The search looks at two adjacent positions for each turn, and at the last distance once. The step to the next
         // two grows the longer it finds no match. Only a negative level has other steps, and it has no long key.
         let (mut step, grow) = if LONG > 0 { (2, 128) } else { (search.step, search.grow) };
-        let mut stop = last.min(at.wrapping_add(grow));
-        let mut here = number(at);
+        // Many matches start after a few literals, so the first growth is not before 12 bytes.
+        let mut stop = last.min(at.wrapping_add(grow.max(12)));
         // A last distance that is not known, or that reaches before the data, gives the distance to the start of the data.
         let reach = near.min(at);
         let behind = data.as_ptr().wrapping_sub(reach);
-        let (new, distance, ahead) = 'found: loop {
+        let (new, old, ahead) = 'found: loop {
             let mut ahead = at.wrapping_add(step);
             if ahead > stop {
                 cold_path();
@@ -615,33 +613,30 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
             }
             let (next, after) = (word(ahead), at.wrapping_add(1));
             let second = if LONG > 0 { word(after) } else { first >> 8 };
-            for (new, key, entry) in [(at, first, here), (after, second, here.wrapping_add(1))] {
-                // Each lookup puts the new position in the slot. An entry with another key, or of another frame, is farther
-                // away than the start of the data.
-                let [short, long] = tables.put(key, entry);
+            for (new, key) in [(at, first), (after, second)] {
+                // Each lookup puts the new position in the slot.
+                let [short, long] = tables.put(key, new);
                 // SAFETY: `reach` is at most `ahead`.
                 if new == at && unsafe { *behind.wrapping_add(ahead).cast::<[u8; 4]>() } == (next as u32).to_le_bytes()
                 {
                     cold_path();
-                    break 'found (ahead, reach, ahead);
+                    break 'found (ahead, ahead.wrapping_sub(reach), ahead);
                 }
-                // SAFETY: a distance is at most the position.
-                let old = |distance: usize| unsafe { load::word_back(data, new, distance) };
-                if LONG > 0 && long <= at {
+                if LONG > 0 && long < new {
                     cold_path();
-                    if old(long) == key {
+                    if word(long) == key {
                         break 'found (new, long, ahead);
                     }
                 }
-                if short <= at {
+                if short < new {
                     cold_path();
-                    let differ = old(short) ^ key;
+                    let differ = word(short) ^ key;
                     // A far match of fewer than seven bytes takes more bits than its literals, but a short message has few others.
-                    if differ as u32 == 0 && (KNOWN || short <= search.far || differ << 8 == 0) {
+                    if differ as u32 == 0 && (KNOWN || new.wrapping_sub(short) <= search.far || differ << 8 == 0) {
                         for next in new.wrapping_add(1)..at.wrapping_add(later) {
                             let key = word(next);
-                            let [_, long] = tables.put(key, number(next));
-                            if long <= at && word(next.wrapping_sub(long)) == key {
+                            let [_, long] = tables.put(key, next);
+                            if long < next && word(long) == key {
                                 break 'found (next, long, ahead);
                             }
                         }
@@ -650,24 +645,23 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
                 }
             }
             (at, first) = (ahead, next);
-            here = here.wrapping_add(step as u32);
         };
-        // Each position in the tables is before the search, so a match has a distance.
-        assert!(distance > 0);
-        let old = new.wrapping_sub(distance);
+        // Each position in the tables is before the search.
+        assert!(old < new);
         // SAFETY: `old` is before `new`, and `new` is at most `last`.
-        let end = new.wrapping_add(unsafe { load::matched(data, old, new) });
+        let end = unsafe { load::match_end(data, old, new) };
         if ahead < end {
-            tables.put(word(ahead), number(ahead));
+            tables.put(word(ahead), ahead);
         }
-        // The offset value 1 is the last distance only after a literal.
-        let bare = new.wrapping_sub(anchor);
-        let same = distance == near && bare > 0;
+        // The offset value 1 is the last distance only after a literal. The next search needs the distances first, so they do
+        // not wait for the comparison of the bytes before the match.
+        let (distance, bare) = (new.wrapping_sub(old), new.wrapping_sub(anchor));
+        let same = (distance == near) & (bare > 0);
+        let value = select_unpredictable(same, 1, (distance as u32).wrapping_add(3));
+        (near, far) = (distance, select_unpredictable(same, far, near));
         // SAFETY: as before, and the literals are before `new`.
         let back = unsafe { load::before(data, old, new, bare.wrapping_sub(usize::from(same))) };
-        let (start, to) = fit(new.wrapping_sub(back), end, end.min(ahead.wrapping_add(2)));
-        let value = if same { 1 } else { (distance as u32).wrapping_add(3) };
-        (near, far) = (distance, if same { far } else { near });
+        let (start, to) = fit(new.wrapping_sub(back), end, || end.min(ahead.wrapping_add(2)));
         let bare = start.wrapping_sub(anchor);
         // SAFETY: the literals are in the data, 32 bytes are left at both places of the short copy, and `free` has room for
         // all bytes that are left.
