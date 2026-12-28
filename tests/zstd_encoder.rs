@@ -774,6 +774,24 @@ fn an_output_shorter_than_the_frame_is_refused_and_the_next_call_gives_the_frame
     }
 }
 
+#[test]
+fn a_frame_that_does_not_fit_changes_no_byte_after_its_output() {
+    // Each sequence has a distance of its own and two lengths above 256, so it takes more than three bytes. The
+    // sequences end the frame.
+    let (old, new) = (random(20_000, 7), random(20_000, 9));
+    let pairs = new.chunks(300).zip(old.chunks(600));
+    let copies: Vec<_> = pairs.flat_map(|(new, old)| [new, old]).collect();
+    let input = [&old[..], &copies.concat()].concat();
+    let settings = settings(1, 19, false);
+    let fits = once(settings, &input).len();
+    let mut encoder = encoder(settings);
+    let mut out = vec![7; 2 * fits];
+    for len in fits - 64..fits {
+        assert_eq!(encoder.frame(&input, &mut out[..len]), Err(EncodeError::Output));
+        assert!(out[len..].iter().all(|&byte| byte == 7), "{len} bytes of {fits}");
+    }
+}
+
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn libzstd_gives_the_input_of_each_frame() {
