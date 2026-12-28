@@ -3,10 +3,10 @@
 /// Writes fields into `out` from byte `at`. A stream that does not fit drops its last bytes and ends past `out`, so
 /// the caller compares the end with the length once.
 pub(super) struct Bits<'o> {
-    out: &'o mut [u8],
-    at: usize,
-    acc: u64,
-    n: u32,
+    pub(super) out: &'o mut [u8],
+    pub(super) at: usize,
+    pub(super) acc: u64,
+    pub(super) n: u32,
 }
 
 impl<'o> Bits<'o> {

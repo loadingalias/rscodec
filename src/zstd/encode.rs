@@ -225,7 +225,8 @@ impl Settings {
         let block = self.block_max(true);
         let slots = Search::new(self.level, self.window() as u64, self.long_distance).words();
         let sequences = slots + 2 * least(block / 4 + 1, SEQUENCES_MAX);
-        let literals = sequences + block / 4;
+        // Room for one copy past the literals.
+        let literals = sequences + block / 4 + 8;
         // The history, the input of a block and one byte more, and a block that waits for output.
         let window = len + self.window() + 2 * block + 1 + OVERHEAD_MAX;
         [slots, sequences, literals, literals + window.div_ceil(4)]

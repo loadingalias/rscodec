@@ -53,13 +53,13 @@ pub(super) struct Table<const N: usize> {
     log: u32,
     /// The count of the extra bits of each code.
     extras: &'static [u8; CODES],
-    cells: [Cell; CODES],
-    states: [u16; N],
+    pub(super) cells: [Cell; CODES],
+    pub(super) states: [u16; N],
 }
 
 /// The state of one stream, which is written from its last code to its first.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct State(u32);
+pub(super) struct State(pub(super) u32);
 
 impl<const N: usize> Table<N> {
     /// A table that holds no code.

@@ -916,6 +916,19 @@ fn a_frame_after_a_dictionary_gives_its_input_at_each_split_and_after_each_frame
 }
 
 #[test]
+fn a_frame_after_a_dictionary_of_one_byte_gives_its_input() {
+    // The second last distance matches at the second byte of the frame, and no sequence has the first one yet.
+    let dictionary = formatted(9, [1; 3], &[7]);
+    let dictionary = Dictionary::Formatted(&dictionary);
+    for settings in each() {
+        let mut frame = vec![0; settings.bound(300)];
+        let len = encoder_after(&ready(settings, dictionary)).frame(&[7; 300], &mut frame);
+        let len = len.expect("the bound holds the frame");
+        check_after(dictionary, &frame[..len], settings, &[7; 300]);
+    }
+}
+
+#[test]
 fn a_frame_does_not_start_with_a_block_of_one_repeated_byte() {
     // libzstd before 1.4.4 refuses such a block as the first one.
     let settings = settings(3, 17, false);

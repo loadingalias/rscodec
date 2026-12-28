@@ -72,6 +72,8 @@ pub use cpu::{Dit, DitUnknown, with_dit};
 mod finder;
 #[cfg(any(feature = "deflate", feature = "zstd"))]
 mod huffman;
+#[cfg(feature = "zstd")]
+mod load;
 #[cfg(any(feature = "gzip", feature = "zlib"))]
 mod wrapper;
 

@@ -365,24 +365,28 @@ fn plain(kind: u64, count: usize, out: &mut [u8], at: usize) -> usize {
 }
 
 /// The count of each byte.
+#[expect(clippy::cast_possible_truncation, reason = "a byte is the low part of its word")]
 pub(super) fn histogram(literals: &[u8]) -> [u32; 256] {
+    // Tables that take turns, so equal bytes in a row do not wait on one another. Measured, eight pay on x86-64, and
+    // four on AArch64.
+    const TABLES: usize = if cfg!(target_arch = "x86_64") { 8 } else { 4 };
     let mut counts = [0u32; 256];
     let mut rest = literals;
-    // Four tables take turns, so equal bytes in a row do not wait on one another. A short input does not pay for their
-    // sum.
+    // A short input does not pay for their sum.
     if literals.len() >= 1024 {
-        let mut tables = [[0u32; 256]; 4];
-        let groups;
-        (groups, rest) = literals.as_chunks::<4>();
-        for group in groups {
-            for (table, &byte) in tables.iter_mut().zip(group) {
-                let count = &mut table[usize::from(byte)];
+        let mut tables = [[0u32; 256]; TABLES];
+        let words;
+        (words, rest) = literals.as_chunks::<8>();
+        for word in words {
+            let word = u64::from_le_bytes(*word);
+            for i in 0..8 {
+                let count = &mut tables[i % TABLES][usize::from((word >> (8 * i)) as u8)];
                 *count = count.wrapping_add(1);
             }
         }
-        for table in tables {
+        for table in &tables {
             for (count, more) in counts.iter_mut().zip(table) {
-                *count = count.wrapping_add(more);
+                *count = count.wrapping_add(*more);
             }
         }
     }

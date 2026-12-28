@@ -7,6 +7,9 @@ use super::Effort;
 use super::bits::{Bits, store};
 use super::fse::{Cell, Table, cost, describe, normalize, table_log};
 
+#[cfg(target_arch = "x86_64")]
+mod x86_64;
+
 /// A sequence in two words: the offset value of the format, and the lengths. The literal length is in the low 17
 /// bits, because it is below the block maximum. The match length less 3 is in the high 15 bits.
 pub(super) type Sequence = [u32; 2];
@@ -228,11 +231,8 @@ impl Sequences {
     }
 }
 
-bmi2_copy!(fn stream = write_stream(tables: &Sequences, sequences: &[Sequence], out: &mut [u8], at: usize) -> usize);
-
 /// Writes the stream, from the last sequence to the first, and gives the position after it.
-#[inline(always)]
-fn write_stream(tables: &Sequences, sequences: &[Sequence], out: &mut [u8], at: usize) -> usize {
+fn stream(tables: &Sequences, sequences: &[Sequence], out: &mut [u8], at: usize) -> usize {
     let (lls, ofs, mls) = (&tables.ll.table, &tables.of.table, &tables.ml.table);
     let mut bits = Bits::new(out, at);
     let Some((&last, rest)) = sequences.split_last() else {
@@ -245,8 +245,17 @@ fn write_stream(tables: &Sequences, sequences: &[Sequence], out: &mut [u8], at: 
     let mut ll = lls.start(ll_cell(last));
     let mut of = ofs.start(of_cell(last));
     let mut ml = mls.start(ml_cell(last));
+    #[cfg(target_arch = "x86_64")]
+    let rest = if crate::zstd::bmi2() {
+        #[expect(unsafe_code, reason = "the kernel runs only on a CPU that has its features")]
+        // SAFETY: the CPU has BMI2 and LZCNT.
+        unsafe {
+            x86_64::sequences(tables, rest, &mut bits, [&mut ll, &mut ml, &mut of])
+        }
+    } else {
+        rest
+    };
     for &sequence in rest.iter().rev() {
-        // One field ends before the next one starts, so x86-64 keeps the loop in its registers.
         bits.step(ofs, &mut of, of_cell(sequence));
         let ml_cell = ml_cell(sequence);
         bits.step(mls, &mut ml, ml_cell);

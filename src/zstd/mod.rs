@@ -283,13 +283,13 @@ impl Work {
     }
 }
 
-/// The CPU has BMI2, which the kernels need. The macro of `std` caches its detection.
+/// The CPU has BMI2 and LZCNT, which the kernels need. The macro of `std` caches its detection.
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
 fn bmi2() -> bool {
     cfg_select! {
-        feature = "std" => std::arch::is_x86_feature_detected!("bmi2"),
-        _ => cfg!(target_feature = "bmi2"),
+        feature = "std" => std::arch::is_x86_feature_detected!("bmi2") && std::arch::is_x86_feature_detected!("lzcnt"),
+        _ => cfg!(all(target_feature = "bmi2", target_feature = "lzcnt")),
     }
 }
 
