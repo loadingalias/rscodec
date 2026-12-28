@@ -487,7 +487,12 @@ fn span<const SHORT: usize, const LONG: usize, const MORE: bool, const BOTH: boo
             }
             // The longest match, and the nearest of two: a length above a place.
             let mut found = 0u64;
-            let mut places = if BOTH { hits(&longs, here) } else { 0 };
+            let mut places = match longs.as_chunks().0 {
+                _ if !BOTH => 0,
+                // For simd128, LLVM before 23.1.8 reverses the parts of a mask of 32 places.
+                [new, old] if cfg!(target_feature = "simd128") => hits::<16>(new, here) | hits::<16>(old, here) << 16,
+                _ => hits(&longs, here),
+            };
             if LONG > 2 {
                 while let Some(&place) = longs.get(places.trailing_zeros() as usize) {
                     places &= places.wrapping_sub(1);
