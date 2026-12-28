@@ -78,10 +78,16 @@ const SAME: u32 = u32::MAX >> 1 & !(u32::MAX >> TAG);
 )]
 fn hits<const WAYS: usize>((entries, tag): Entries<WAYS>, first: u32) -> impl Iterator<Item = u32> {
     let (tag, first) = (tag ^ SAME, (first | SAME) as i32);
-    let mut hits = 0u32;
-    for (i, entry) in entries.iter().enumerate() {
-        hits |= u32::from((entry ^ tag) as i32 >= first) << i;
-    }
+    let mask = |entries: &[u32]| {
+        let mut mask = 0u32;
+        for (i, entry) in entries.iter().enumerate() {
+            mask |= u32::from((entry ^ tag) as i32 >= first) << i;
+        }
+        mask
+    };
+    // For 32 entries in one mask, the compiler loads each entry by itself.
+    let (new, old) = entries.split_at(WAYS.min(16));
+    let mut hits = mask(new) | mask(old) << 16;
     core::iter::from_fn(move || {
         let i = hits.trailing_zeros() as usize;
         hits &= hits.wrapping_sub(1);
