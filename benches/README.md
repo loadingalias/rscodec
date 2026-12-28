@@ -5,7 +5,8 @@ These benchmarks time each rscodec operation against its fastest rivals. The res
 ## Results
 
 A cell is one operation on one input, in one build on one host. The gap compares the time of rscodec with the fastest rival of that cell.
-A negative gap means that rscodec took less time. No cell is more than 5% behind, and no codec call allocates memory.
+A negative gap means that rscodec took less time. No codec call allocates memory.
+Only the Zstandard encoder has cells more than 5% behind, 123 of 5,960. The [losses](#losses) give their inputs.
 
 | Operation and scores | Source | Won / tied / lost | Median gap | Largest gap |
 | --- | --- | ---: | ---: | --- |
@@ -24,6 +25,12 @@ A negative gap means that rscodec took less time. No cell is more than 5% behind
 | [Zstandard decode](results/zstd-decode-8f2aa0c-linux.csv) | `8f2aa0c` | 1,785 / 63 / 8 | −7% | +4.01%: 64 KiB `citm_catalog`, level 1, shipped Graviton4 |
 | [Zstandard decode on macOS](results/zstd-decode-8f2aa0c-macos.csv) | `8f2aa0c` | 154 / 774 / 0 | −9% | +4.97%: 512 B `dickens`, level 1, native build |
 | [Zstandard decode on 2 and 4 threads](results/zstd-threads-f877418.csv) | `f877418` | 659 / 4 / 9 | −18% | +4.45%: 1 MiB `reymont`, level 9, 2 threads, shipped Graviton4 |
+| [Zstandard encode](results/zstd-encode-24c6d3e.csv) | `24c6d3e` | 3,472 / 22 / 138 | −42% | +83.23%: 1 MiB `citm_catalog`, level 13, shipped Xeon |
+| [Zstandard encode in pieces](results/zstd-encode-24c6d3e.csv) | `24c6d3e` | 1,012 / 9 / 91 | −21% | +21.99%: 64 KiB `nci`, level 3, shipped Xeon |
+| [Zstandard encode with a dictionary](results/zstd-encode-24c6d3e.csv) | `24c6d3e` | 488 / 2 / 6 | −41% | +7.32%: 64 KiB `samba`, trained dictionary, level 19, shipped Xeon |
+| [Zstandard encode with `long_distance`](results/zstd-encode-24c6d3e.csv) | `24c6d3e` | 112 / 1 / 7 | −37% | +33.07%: `mozilla`, level 1, native Xeon |
+| [Zstandard encode on 2 and 4 threads](results/zstd-encode-24c6d3e.csv) | `24c6d3e` | 483 / 16 / 5 | −49% | +71.64%: 4 MiB `mozilla`, level 12, 2 threads, shipped Graviton4 |
+| [Zstandard dictionary training](results/zstd-encode-24c6d3e.csv) | `24c6d3e` | 92 / 0 / 4 | −83% | +22.47%: 4 KiB from 100 records of a package index, shipped Graviton4 |
 | [XML read](results/xml-read-77b0f55.csv) | `77b0f55` | 144 / 0 / 0 | −30% | −4.23%: typed page of 100 S3 objects, native Graviton4 |
 | [XML read in pieces](results/xml-read-77b0f55.csv) | `77b0f55` | 84 / 0 / 0 | −37% | −15.07%: page of one Azure blob, shipped Xeon |
 | [XML write](results/xml-write-77b0f55.csv) | `77b0f55` | 60 / 0 / 0 | −41% | −12.33%: WebDAV listing of 1,000 files, shipped Graviton4 |
@@ -34,13 +41,9 @@ A negative gap means that rscodec took less time. No cell is more than 5% behind
 The source is the rscodec commit that ran. macOS ran on virtual Apple M1 runners, where the times of rscodec and its rivals overlapped in most cells.
 Commit `030407b` holds the [raw medians and heap counts](https://github.com/loadingalias/rscodec/tree/030407b/benches/results) and the [earlier comparisons and experiments](https://github.com/loadingalias/rscodec/blob/030407b/benches/README.md).
 
-The Zstandard encoder has no row yet, because the hosts have not measured its present form. In a development run on an Apple M1 Pro, these cells were more than 5% behind libzstd:
-
-| Cells | Behind | Largest gap |
-| --- | ---: | ---: |
-| Levels −5 to 12, up to 1 MiB | 10 of 812 | 26% |
-| Levels 1 to 12, 4 MiB and whole files | 11 of 200 | 32% |
-| Levels 6 to 12, on 2 and 4 threads | 2 of 126 | 48% |
+The Zstandard encoder ran at three commits. Its score file names the commit of each cell, and `24c6d3e` is the last one.
+In one call on one thread, inputs above 1 MiB ran only on an Apple M1 Pro, with `ba24b38`.
+There, 10 of 184 cells at 4 MiB and on whole files are more than 5% behind libzstd, by at most 26%.
 
 ## Losses
 
@@ -59,6 +62,14 @@ The Zstandard encoder has no row yet, because the hosts have not measured its pr
 | Zstandard decode | On Graviton4: 64 KiB `citm_catalog`, and `canada` at 512 B and 4 KiB | +0.4% to +4.0% | zefiro |
 | Zstandard decode | 4 KiB `nci` at level 3 on native Xeon | +0.6% | structured-zstd |
 | Zstandard decode, 2 threads | On shipped Graviton4: 1 MiB `reymont` and `webster` at level 9, 8 MiB `nci` at level 1 | +1.8% to +4.5% | zefiro |
+| Zstandard encode, levels −5 to 3 | 115 of 1,168 cells, 98 of them on Xeon. 53 are more than 5% behind: `canada`, `citm_catalog`, `nci`, `reymont`, `twitter`, 64 KiB `dickens`, and 4 KiB `sao` | +0.1% to +18.6% | libzstd |
+| Zstandard encode, levels 4 to 12 | On Xeon: 1 MiB `ooffice` at levels 5 to 7, 1 MiB `x-ray` from level 8 on, and 64 KiB `osdb` at level 7 | +2.1% to +11.3% | libzstd |
+| Zstandard encode, levels 13 and 16 | 1 MiB `citm_catalog` at level 13, and 512 B `sao` | +1.6% to +83.2% | libzstd |
+| Zstandard encode in pieces | 91 of 1,112 cells, 74 of them on Xeon. 35 are more than 5% behind: `nci`, `citm_catalog`, `canada`, `reymont`, 4 KiB `sao`, and 64 KiB `x-ray` | Up to +22.0% | libzstd |
+| Zstandard encode with a dictionary | 64 KiB `samba` with a trained dictionary, at levels 16 and 19 | +0.5% to +7.3% | libzstd |
+| Zstandard encode with `long_distance` | `mozilla` at level 1. `samba` at levels 1 and 2 on Xeon | +3.7% to +33.1% | libzstd |
+| Zstandard encode on 2 and 4 threads | 4 MiB `mozilla` at level 12 | +0.4% to +71.6% | libzstd |
+| Zstandard dictionary training | 4 KiB from 100 records of a package index | +21.8% to +22.5% | libzstd |
 | Protocol Buffers write | `media-frame` on native Xeon | +3.8% | buffa |
 
 The table leaves out the repeated Brotli streams, and the cells at most 1% behind that ran at one stack address. The score files name each one.
@@ -75,7 +86,10 @@ The table leaves out the repeated Brotli streams, and the cells at most 1% behin
 - Compression inputs are the chunks of 512 B, 4 KiB, 64 KiB, and 1 MiB of the Silesia files and of three JSON files.
   A row takes the chunks of one file in turn, because a repeated chunk trains the branch predictor.
 - An encoder cell compares time at equal size. Its rival is the fastest pure-Rust configuration, at any level, that writes no more bytes.
-  If each rival writes more, the one with the fewest bytes competes. The rival of the Zstandard encoder is libzstd.
+  If each rival writes more, the one with the fewest bytes competes.
+- The rival of the Zstandard encoder is libzstd 1.6.0, at levels −5 to 22. In 312 more cells, each of these levels writes more bytes. They have no score.
+  The Criterion rows of the encoder do not fit in one run of a host, so a separate program timed them. The two encoders take turns in one process, and a cell compares the least time of each.
+  On Xeon, it compares the core cycles, except for cells of threads. Three cells ran at one address although they are 1.0% to 1.8% behind.
 - Each row checks its output before the timer starts. An independent decoder reads the output of each compression encoder.
 
 ## Run a Benchmark
