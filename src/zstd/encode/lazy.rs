@@ -2,6 +2,7 @@
 
 use super::parse::{HASH, Known, Search, Store, equal, fit, pair};
 use crate::cache::{LINE_WORDS, prefetch};
+use core::hint::select_unpredictable;
 use core::ops::Deref;
 
 /// The bits of a hash that an entry has above its number.
@@ -56,12 +57,13 @@ impl<const WAYS: usize, const BITS: u32> Table<&mut [[u32; WAYS]], WAYS, BITS> {
         let (row, tag) = self.place(product);
         let row = &mut self.rows[row];
         let old = *row;
-        row[1..].copy_from_slice(&old[..WAYS - 1]);
+        row.copy_within(..WAYS - 1, 1);
         row[0] = tag | number;
         (old, tag)
     }
 }
 
+/// In a row of more entries, a loop over the [`hits`] of a long key takes less time than a look at all [`places`].
 const MANY: usize = 4;
 
 /// What an equal tag gives above the number of an entry. As a signed number, no other tag gives more.
@@ -98,16 +100,13 @@ fn hits<const WAYS: usize>((entries, tag): Entries<WAYS>, first: u32) -> impl It
 fn places<const WAYS: usize>((entries, tag): Entries<WAYS>, first: u32) -> Option<[u32; WAYS]> {
     let (tag, first) = (tag ^ SAME, (first | SAME) as i32);
     let entries = entries.map(|entry| (entry ^ tag) as i32);
-    let any = entries.iter().fold(false, |any, &entry| any | (entry >= first));
-    any.then(|| {
-        entries.map(|entry| {
-            if entry >= first {
-                entry.wrapping_sub(first) as u32
-            } else {
-                0
-            }
-        })
-    })
+    let any = if cfg!(target_arch = "x86_64") && WAYS <= MANY {
+        // From so few comparisons, the compiler would make a branch for each entry, not vector code.
+        entries.iter().fold(i32::MIN, |most, &entry| most.max(entry)) >= first
+    } else {
+        entries.iter().fold(false, |any, &entry| any | (entry >= first))
+    };
+    any.then(|| entries.map(|entry| select_unpredictable(entry >= first, entry.wrapping_sub(first) as u32, 0)))
 }
 
 /// The word at `at`.
