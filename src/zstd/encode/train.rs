@@ -241,15 +241,19 @@ impl<'a, V: Iterator<Item = &'a [u8]> + Clone> Voters<'_, V> {
         let slots = &mut self.slots[..search.words()];
         search.clear(slots);
         search.learn(slots, &self.data[..len], 0, 1);
-        let known = (len > 0).then_some(Known { search, slots });
+        let known = (len > 0).then_some(Known { search, slots, len });
         let ends = settings.ends(0);
-        let mut start = 0;
+        let (mut search, mut start, mut end) = (Search::NONE, 0, 0);
         for sample in self.samples.clone() {
-            let end = len + sample.len();
-            self.data[len..end].copy_from_slice(sample);
             let (workspace, _) = Workspace::new(self.words, ends, known);
-            let mut search = Search::NONE;
-            search.restart(0, (settings.level, sample.len() as u64, false), known, workspace.slots);
+            search.restart(
+                end,
+                (settings.level, sample.len() as u64, false),
+                known,
+                workspace.slots,
+            );
+            end = len + sample.len();
+            self.data[len..end].copy_from_slice(sample);
             let mut store = Store {
                 sequences: workspace.sequences,
                 literals: workspace.literals,

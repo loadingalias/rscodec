@@ -148,10 +148,10 @@ impl<'s, const SHORT: usize, const LONG: usize> Tables<'s, SHORT, LONG> {
             hash: Hash::new(short.len(), long.len(), search.key, first),
             short,
             long,
-            known: known.filter(|_| MORE).map(|Known { search, slots }| {
+            known: known.filter(|_| MORE).map(|Known { search, slots, .. }| {
                 let (short, long) = slots.split_at(search.slots[0]);
                 let (short, long) = (short.as_chunks().0, long[..search.slots[1]].as_chunks().0);
-                (short, long, Hash::new(short.len(), long.len(), search.key, first))
+                (short, long, Hash::new(short.len(), long.len(), search.key, 1))
             }),
             start,
             last,

@@ -7,7 +7,7 @@ use super::super::{Dictionary, ErrorKind, Work, dictionary_id};
 use super::literals::Tree;
 use super::parse::{Known, Search};
 use super::sequences::Sequences;
-use super::{EncodeError, OFFSETS, Settings, least};
+use super::{EncodeError, Level, OFFSETS, Settings, least};
 use crate::cache::{LINE_WORDS, Lines};
 use crate::stream::word_bytes;
 
@@ -118,6 +118,7 @@ impl<W: AsRef<[u32]>> EncoderDictionary<W> {
             known: Known {
                 search: self.parts.search,
                 slots,
+                len: self.parts.len,
             },
             content: &content[..self.parts.len.div_ceil(4)],
         }
@@ -153,6 +154,8 @@ impl Settings {
     /// that also serves a large frame.
     pub(super) const fn known(&self, len: usize) -> Search {
         let reach = if len < 1 << 15 { 1 << 15 } else { len };
-        Search::new(self.level, reach as u64, false)
+        // The matches of a short message are short, so the levels below 2 have the keys and the slots of level 2.
+        let level = if self.level.0 < 2 { Level(2) } else { self.level };
+        Search::new(level, reach as u64, false)
     }
 }

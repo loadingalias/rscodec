@@ -48,12 +48,14 @@ impl Store<'_> {
     }
 }
 
-/// The tables of a dictionary, which is the start of the data. They do not change. The own tables of a frame hold the
-/// positions after it.
+/// The tables of a dictionary, which is the start of the data. They do not change, and the number of an entry is one more
+/// than its position. The own tables of a frame hold the positions after the dictionary.
 #[derive(Clone, Copy)]
 pub(super) struct Known<'d> {
     pub(super) search: Search,
     pub(super) slots: &'d [u32],
+    /// The bytes of the dictionary.
+    pub(super) len: usize,
 }
 
 /// Parses `data` from the given position on into the store. The bytes before it are the history that a match can reach.
@@ -131,7 +133,7 @@ impl Search {
         let (step, grow) = (2 + n.saturating_sub(4) / 2, 1 + 127 / n.saturating_mul(n));
         let search = match (level, bits) {
             (3, ..=14) => Self::with::<5, 13, 13>(step),
-            (3, ..=16) => Self::with::<5, 16, 16>(step),
+            (3, ..=17) => Self::with::<5, 16, 16>(step),
             (3, _) => Self::with::<5, 16, 17>(step),
             (..=-5, ..=12) => Self::with::<6, 12, 0>(step),
             (..=-5, ..=14) => Self::with::<6, 14, 0>(step),
@@ -250,7 +252,8 @@ impl Search {
         // The entries count on from frame to frame. An entry of an earlier frame then points before the data, so the slots
         // need no clear until half of the numbers are gone.
         let next = end.wrapping_sub(last.origin);
-        let lone = self.trees.positions == 0 && self.sparse == 0 && known.is_none() && reach <= WIDE as u64 / 2;
+        let reach = reach + known.map_or(0, |known| known.len as u64);
+        let lone = self.trees.positions == 0 && self.sparse == 0 && reach <= WIDE as u64 / 2;
         let words = self.words();
         if !lone || last.clean == 0 || next > WIDE / 2 {
             self.clear(slots);
@@ -403,10 +406,13 @@ impl Search {
 }
 
 /// The tables of [`fast`]: the last position of each hash of `KEY` bytes in `1 << SHORT` slots, and of each hash of 8 bytes in
-/// `1 << LONG`. With `KNOWN`, an empty slot has the position of a dictionary, and the tables can have another size.
+/// `1 << LONG`. With `KNOWN`, a slot without a position of the key has that of a dictionary, and the tables can have another
+/// size.
 struct Tables<'s, const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool> {
     slots: [&'s mut [u32]; 2],
     known: [&'s [u32]; 2],
+    /// [`Search::origin`], modulo 2^32.
+    origin: u32,
 }
 
 impl<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool> Tables<'_, KEY, SHORT, LONG, KNOWN> {
@@ -417,9 +423,10 @@ impl<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool> Table
         // The low bits of the product come only from the low bits of the word. So one product has the hash of each key.
         let product = word.wrapping_mul(HASH);
         let [short, long] = &mut self.slots;
-        let distance = put::<SHORT, KNOWN>(short, self.known[0], product << (64 - 8 * KEY), number);
+        let (key, origin) = (product << (64 - 8 * KEY), self.origin);
+        let distance = put::<SHORT, KNOWN>(short, self.known[0], key, number, origin);
         let long = if LONG > 0 {
-            put::<LONG, KNOWN>(long, self.known[1], product, number)
+            put::<LONG, KNOWN>(long, self.known[1], product, number, origin)
         } else {
             u32::MAX
         };
@@ -435,16 +442,23 @@ impl<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool> Table
     unsafe_code,
     reason = "a check for each entry costs two instructions of the hot loop"
 )]
-fn put<const BITS: u32, const KNOWN: bool>(slots: &mut [u32], known: &[u32], hash: u64, number: u32) -> u32 {
+fn put<const BITS: u32, const KNOWN: bool>(
+    slots: &mut [u32],
+    known: &[u32],
+    hash: u64,
+    number: u32,
+    origin: u32,
+) -> u32 {
     let entry = ((hash >> (32 - BITS)) as u32 & !(WIDE as u32 - 1)).wrapping_add(number);
     let slot = (hash >> (64 - BITS)) as usize;
     if KNOWN {
         // A frame can have more slots than its dictionary. The tag gives the other bits of the slot.
         let own = slot | ((entry / WIDE as u32) as usize) << BITS;
-        let mut old = replace(&mut slots[own & (slots.len() - 1)], entry);
+        let near = entry.wrapping_sub(replace(&mut slots[own & (slots.len() - 1)], entry));
+        let old = known[slot & known.len().wrapping_sub(1)].wrapping_sub(1);
+        let far = entry.wrapping_sub(old.wrapping_sub(origin));
         // A branch would skip a load, but no CPU predicts which slots a short frame has filled.
-        old = select_unpredictable(old == 0, known[slot & known.len().wrapping_sub(1)], old);
-        return entry.wrapping_sub(old);
+        return select_unpredictable(near <= number.wrapping_add(origin), near, far);
     }
     // SAFETY: the table has `1 << BITS` slots.
     entry.wrapping_sub(replace(unsafe { slots.get_unchecked_mut(slot) }, entry))
@@ -500,9 +514,8 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
     assert!(KNOWN || short.len() == 1 << SHORT && (LONG == 0 || long.len() == 1 << LONG));
     let mut tables = Tables::<KEY, SHORT, LONG, KNOWN> {
         slots: [short, long],
-        known: known.map_or([&[0]; 2], |Known { search, slots }| {
-            slots.split_at(search.slots[0]).into()
-        }),
+        known: known.map_or([&[0]; 2], |known| known.slots.split_at(known.search.slots[0]).into()),
+        origin: search.origin as u32,
     };
     let number = |at: usize| (at as u32).wrapping_sub(search.origin as u32);
     // SAFETY: each position is at most `last + 1`.
@@ -585,8 +598,8 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
                 if short <= at {
                     cold_path();
                     let differ = old(short) ^ key;
-                    // A far match of fewer than seven bytes takes more bits than its literals.
-                    if differ as u32 == 0 && (short <= FAR || differ << 8 == 0) {
+                    // A far match of fewer than seven bytes takes more bits than its literals, but a short message has few others.
+                    if differ as u32 == 0 && (KNOWN || short <= FAR || differ << 8 == 0) {
                         // A longer match can start at the next byte.
                         if LONG > 0 && new == at {
                             let [_, long] = tables.put(second, number.wrapping_add(1));
