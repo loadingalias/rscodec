@@ -122,17 +122,6 @@ pub(crate) unsafe fn before(data: &[u8], old: usize, new: usize, most: usize) ->
 /// The equal bytes at the ends of `a` and `b`, for more than one word, and for the first bytes of the data.
 #[cold]
 #[inline(never)]
-fn equal_ends(mut a: &[u8], mut b: &[u8]) -> usize {
-    let len = b.len();
-    while let (Some((left, x)), Some((right, y))) = (a.split_last_chunk::<8>(), b.split_last_chunk())
-        && x == y
-    {
-        (a, b) = (left, right);
-    }
-    while let (Some((x, left)), Some((y, right))) = (a.split_last(), b.split_last())
-        && x == y
-    {
-        (a, b) = (left, right);
-    }
-    len - b.len()
+fn equal_ends(a: &[u8], b: &[u8]) -> usize {
+    a.iter().rev().zip(b.iter().rev()).take_while(|(a, b)| a == b).count()
 }
