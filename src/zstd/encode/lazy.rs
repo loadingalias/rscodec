@@ -4,14 +4,14 @@ use super::parse::{HASH, Known, Search, Store, equal, fit, pair};
 use crate::cache::{LINE_WORDS, prefetch};
 use core::ops::Deref;
 
-/// The bits of a hash that an entry has below its position.
+/// The bits of a hash that an entry has above its number.
 pub(super) const TAG: u32 = 8;
 
 /// The entries of a row, the newest first, and the tag of the key that the search looks for.
 pub(super) type Entries<const WAYS: usize> = ([u32; WAYS], u32);
 
-/// The last `WAYS` positions of the keys of each row. An entry has the position above its tag, `BITS` more bits of the
-/// hash, so the search reads the data of almost no other key.
+/// The last `WAYS` positions of the keys of each row. An entry has the number of its position below its tag, `BITS` more
+/// bits of the hash, so the search reads the data of almost no other key.
 pub(super) struct Table<R, const WAYS: usize, const BITS: u32 = TAG> {
     rows: R,
     /// The bits of a product below the row and the tag.
@@ -28,11 +28,11 @@ impl<R: Deref<Target = [[u32; WAYS]]>, const WAYS: usize, const BITS: u32> Table
     /// The row and the tag of a key, from the [product](HASH) of its word. The low bits of a product come only from the low
     /// bits of the word, so one product serves the keys of each length.
     #[inline(always)]
-    #[expect(clippy::cast_possible_truncation, reason = "the tag is in the low bits")]
+    #[expect(clippy::cast_possible_truncation, reason = "the tag is in the low bits of the hash")]
     fn place(&self, product: u64) -> (usize, u32) {
         let hash = product.wrapping_shr(self.below);
         let row = (hash >> BITS) as usize & self.rows.len().wrapping_sub(1);
-        (row, hash as u32 & ((1 << BITS) - 1))
+        (row, (hash as u32) << (u32::BITS - BITS))
     }
 
     /// Starts the load of the row of a product.
@@ -50,25 +50,64 @@ impl<R: Deref<Target = [[u32; WAYS]]>, const WAYS: usize, const BITS: u32> Table
 }
 
 impl<const WAYS: usize, const BITS: u32> Table<&mut [[u32; WAYS]], WAYS, BITS> {
-    /// Enters `at`, the position of the word of a product. Gives the entries before it.
+    /// Enters `number`, which has no bit of a tag, for the word of a product. Gives the entries before it.
     #[inline(always)]
-    #[expect(clippy::cast_possible_truncation, reason = "an entry has the low bits of a position")]
-    pub(super) fn enter(&mut self, product: u64, at: usize) -> Entries<WAYS> {
+    pub(super) fn enter(&mut self, product: u64, number: u32) -> Entries<WAYS> {
         let (row, tag) = self.place(product);
         let row = &mut self.rows[row];
         let old = *row;
         row[1..].copy_from_slice(&old[..WAYS - 1]);
-        row[0] = (at as u32) << BITS | tag;
+        row[0] = tag | number;
         (old, tag)
     }
 }
 
-/// Whether an entry has the tag.
+const MANY: usize = 4;
+
+/// What an equal tag gives above the number of an entry. As a signed number, no other tag gives more.
+const SAME: u32 = u32::MAX >> 1 & !(u32::MAX >> TAG);
+
+/// The places of the entries that have the tag and at least the number `first`, from that number on.
 #[inline(always)]
-fn tagged<const WAYS: usize>((entries, tag): &Entries<WAYS>) -> bool {
-    entries
-        .iter()
-        .fold(false, |tagged, entry| tagged | ((entry ^ tag) % (1 << TAG) == 0))
+#[expect(
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "the comparison is one of signed numbers"
+)]
+fn hits<const WAYS: usize>((entries, tag): Entries<WAYS>, first: u32) -> impl Iterator<Item = u32> {
+    let (tag, first) = (tag ^ SAME, (first | SAME) as i32);
+    let mut hits = 0u32;
+    for (i, entry) in entries.iter().enumerate() {
+        hits |= u32::from((entry ^ tag) as i32 >= first) << i;
+    }
+    core::iter::from_fn(move || {
+        let i = hits.trailing_zeros() as usize;
+        hits &= hits.wrapping_sub(1);
+        entries.get(i).map(|entry| (entry ^ tag).wrapping_sub(first as u32))
+    })
+}
+
+/// The places of the entries that have the tag and at least the number `first`, from that number on. Each other entry gives
+/// the place 0. Without such an entry, there is no place.
+#[inline(always)]
+#[expect(
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "the comparison is one of signed numbers"
+)]
+fn places<const WAYS: usize>((entries, tag): Entries<WAYS>, first: u32) -> Option<[u32; WAYS]> {
+    let (tag, first) = (tag ^ SAME, (first | SAME) as i32);
+    let entries = entries.map(|entry| (entry ^ tag) as i32);
+    let any = entries.iter().fold(false, |any, &entry| any | (entry >= first));
+    any.then(|| {
+        entries.map(|entry| {
+            if entry >= first {
+                entry.wrapping_sub(first) as u32
+            } else {
+                0
+            }
+        })
+    })
 }
 
 /// The word at `at`.
@@ -98,7 +137,7 @@ struct Tables<'s, const SHORT: usize, const LONG: usize> {
     short: Table<&'s mut [[u32; SHORT]], SHORT>,
     long: Table<&'s mut [[u32; LONG]], LONG>,
     known: Option<(Fixed<'s, SHORT>, Fixed<'s, LONG>)>,
-    /// The position in the data that the entries count from.
+    /// The position in the data that the entries count from, modulo the size of the address space.
     origin: usize,
     /// Whether the tables have [`FAR_WORDS`], so the load of a row starts eight positions early. In small tables, the
     /// second hash takes more time than it saves.
@@ -119,7 +158,7 @@ impl<'s, const SHORT: usize, const LONG: usize> Tables<'s, SHORT, LONG> {
                     Table::new(long.as_chunks().0, 8),
                 )
             }),
-            origin: if MORE { search.origin } else { 0 },
+            origin: search.origin,
             far: search.level_words() >= FAR_WORDS,
         }
     }
@@ -127,6 +166,7 @@ impl<'s, const SHORT: usize, const LONG: usize> Tables<'s, SHORT, LONG> {
     /// Enters `at`. Gives the word there, and the entries of its keys. The last 8 positions have no word. Without `BOTH`, the
     /// long key has no entry.
     #[inline(always)]
+    #[expect(clippy::cast_possible_truncation, reason = "the search bounds the numbers")]
     fn enter<const BOTH: bool>(&mut self, data: &[u8], at: usize) -> Option<(u64, Entries<SHORT>, Entries<LONG>)> {
         let word = load(data, at)?;
         if LONG > 2
@@ -139,11 +179,11 @@ impl<'s, const SHORT: usize, const LONG: usize> Tables<'s, SHORT, LONG> {
                 self.long.prefetch(ahead);
             }
         }
-        let at = at.wrapping_sub(self.origin);
+        let number = at.wrapping_sub(self.origin) as u32;
         let product = word.wrapping_mul(HASH);
-        let mut shorts = self.short.enter(product, at);
+        let mut shorts = self.short.enter(product, number);
         let mut longs = if BOTH {
-            self.long.enter(product, at)
+            self.long.enter(product, number)
         } else {
             ([0; LONG], 0)
         };
@@ -183,6 +223,10 @@ fn gain(length: usize, value: usize) -> i32 {
 /// take more bits.
 const LATER: i32 = 3;
 const LATER_SHORT: i32 = 7;
+/// Of a match with more bytes than `SKIP`, only the positions in the first `HEAD` and the last `TAIL` go into the tables.
+const SKIP: usize = 384;
+const HEAD: usize = 96;
+const TAIL: usize = 32;
 /// The bytes between two choices of the tables.
 const SPAN: usize = 1 << 13;
 
@@ -197,9 +241,9 @@ const fn pays<const LONG: usize>(at: usize, bytes: usize, long: usize, all: usiz
 
 /// Parses as [`Parse`](super::parse::Parse) states, with a table of the last `SHORT` positions of each short key, and of
 /// the last `LONG` positions of each key of eight bytes. A match goes out when the `search.step` positions after it give
-/// no better one. After a span where the long keys do not [pay](pays), the next one uses only the short keys. With `MORE`,
-/// there can be a dictionary, and the window can be larger than an entry can hold. So the entries count from
-/// `search.origin`.
+/// no better one. After a span where the long keys do not [pay](pays), the next one uses only the short keys. The entries
+/// count from `search.origin`, so an entry of an earlier frame gives no position in the data. With `MORE`, there can be a
+/// dictionary.
 pub(super) fn lazy<const SHORT: usize, const LONG: usize, const MORE: bool>(
     search: Search,
     slots: &mut [u32],
@@ -246,9 +290,11 @@ fn span<const SHORT: usize, const LONG: usize, const MORE: bool, const BOTH: boo
     let mut tables = Tables::<SHORT, LONG>::new::<MORE>(search, slots, known);
     let (origin, step) = (tables.origin, search.step);
     let later = if BOTH { LATER } else { LATER_SHORT };
-    let known = &data[origin..];
     let [mut near, mut far, mut third] = *offsets;
-    // An empty entry has the position 0, so the search of a frame starts after it.
+    let first = search.first();
+    let start = if MORE { origin.wrapping_add(first as usize) } else { 0 };
+    let known = &data[start..];
+    // The place 0 is that of no entry, so the search of a frame starts after it.
     let (mut anchor, mut at) = (*from, (*from).max(1));
     let end = anchor + SPAN;
     let (mut long, mut all) = (0, 0);
@@ -287,20 +333,25 @@ fn span<const SHORT: usize, const LONG: usize, const MORE: bool, const BOTH: boo
                 }
             }
             // The longest match, and the nearest of two: a length above a position.
-            let here = at.wrapping_sub(origin);
+            let here = at.wrapping_sub(start);
             let mut found = 0u64;
-            if BOTH && tagged(&longs) {
-                for entry in longs.0 {
-                    let old = (entry >> TAG) as usize;
-                    if load(known, old) == Some(word) {
-                        found = found.max((equal::<8>(known, old, here) as u64) << 32 | old as u64);
-                    }
+            let look = |old: u32| {
+                let place = old as usize;
+                if load(known, place) == Some(word) {
+                    found = found.max((equal::<8>(known, place, here) as u64) << 32 | u64::from(old));
                 }
+            };
+            if BOTH && LONG > MANY {
+                hits(longs, first).for_each(look);
+            } else if BOTH && let Some(places) = places(longs, first) {
+                places.into_iter().for_each(look);
             }
             // A match below eight bytes is not better than one of ten.
-            if found == 0 && best.length < 10 && tagged(&shorts) {
-                for entry in shorts.0 {
-                    let old = entry >> TAG;
+            if found == 0
+                && best.length < 10
+                && let Some(places) = places(shorts, first)
+            {
+                for old in places {
                     let differ = load(known, old as usize).unwrap_or(0) ^ word;
                     found = found.max(u64::from(differ.trailing_zeros() / 8) << 32 | u64::from(old));
                 }
@@ -366,8 +417,16 @@ fn span<const SHORT: usize, const LONG: usize, const MORE: bool, const BOTH: boo
             _ => (near, far, third) = (distance, near, far),
         }
         // Each of the next positions goes into the tables, and then each fourth. A deep search gains more from each position.
+        // The middle of a long match is in the tables with its first occurrence.
         let dense = at + if LONG > 4 { 16 } else { 8 };
         anchor = to;
+        if anchor - at > SKIP {
+            let head = at + HEAD;
+            while at < head && tables.enter::<BOTH>(data, at).is_some() {
+                at += if at < dense { 1 } else { 4 };
+            }
+            at = anchor - TAIL;
+        }
         while at < anchor && tables.enter::<BOTH>(data, at).is_some() {
             at += if at < dense { 1 } else { 4 };
         }

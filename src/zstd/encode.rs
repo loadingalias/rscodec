@@ -642,7 +642,8 @@ impl Coder {
         self.sequences.forget();
         let reach = len.min(settings.window() as u64);
         let known = dictionary.map(|lent| lent.known);
-        self.search = Search::start(settings.level, reach, settings.long_distance, known, slots);
+        let search = (settings.level, reach, settings.long_distance);
+        self.search.restart(self.reach, search, known, slots);
         self.offsets = OFFSETS;
         self.behind = 0;
         self.hash = Xxh64Hasher::new();
@@ -704,8 +705,9 @@ impl Coder {
                 _ => Effort::Quick,
             };
             let whole = effort == Effort::Reuse && end && read == waiting.len();
-            // A step of the split is an equal share of the sequences: one share for each 16 KiB of the block.
-            let step = sequences.len().div_ceil(read.div_ceil(1 << 14).max(1)).max(1);
+            // A step of the split is an equal share of the sequences: one share for each 16 KiB of the block. Tables of their
+            // own do not pay for fewer than 128 sequences.
+            let step = sequences.len().div_ceil(read.div_ceil(1 << 14).max(1)).max(128);
             let next = loop {
                 let (count, filled, counts) = match settings.level.0 {
                     // The literals of a negative level have no codes.

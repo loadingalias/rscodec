@@ -244,7 +244,8 @@ impl<'a, V: Iterator<Item = &'a [u8]> + Clone> Voters<'_, V> {
             let end = len + sample.len();
             self.data[len..end].copy_from_slice(sample);
             let (workspace, _) = Workspace::new(self.words, ends, known);
-            let search = Search::start(settings.level, sample.len() as u64, false, known, workspace.slots);
+            let mut search = Search::NONE;
+            search.restart(0, (settings.level, sample.len() as u64, false), known, workspace.slots);
             let mut store = Store {
                 sequences: workspace.sequences,
                 literals: workspace.literals,

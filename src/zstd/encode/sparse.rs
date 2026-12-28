@@ -12,7 +12,7 @@ const STEP: usize = 16;
 const RATE: u32 = 6;
 /// The entries of a row.
 const WAYS: usize = 4;
-/// The bits of a tag. The 27 bits above it hold a position in the frame, modulo the largest window. So a move of the
+/// The bits of a tag. The 27 bits below it hold a position in the frame, modulo the largest window. So a move of the
 /// window visits no entry.
 const TAG: u32 = 5;
 /// The positions that load their rows, and then the data of their entries, at the same time.
@@ -61,8 +61,10 @@ impl<'s> Sparse<'s> {
     #[expect(clippy::cast_possible_truncation, reason = "an entry has the low bits of a position")]
     fn same(&self, at: usize, (entries, tag): Entries<WAYS>) -> impl Iterator<Item = usize> + use<> {
         let number = self.base.wrapping_add(at) as u32;
-        let same = entries.into_iter().filter(move |entry| (entry ^ tag) % (1 << TAG) == 0);
-        let distances = same.map(move |entry| (number.wrapping_sub(entry >> TAG) << TAG >> TAG) as usize);
+        let same = entries
+            .into_iter()
+            .filter(move |entry| (entry ^ tag) >> (32 - TAG) == 0);
+        let distances = same.map(move |entry| (number.wrapping_sub(entry) << TAG >> TAG) as usize);
         distances.filter_map(move |distance| at.checked_sub(distance).filter(|&old| old < at))
     }
 
@@ -109,6 +111,7 @@ impl<'s> Sparse<'s> {
     }
 
     /// The next match that starts at `from` or later.
+    #[expect(clippy::cast_possible_truncation, reason = "an entry has the low bits of a position")]
     pub(super) fn next(&mut self, data: &[u8], from: usize) -> Option<Far> {
         loop {
             if self.next == self.count {
@@ -116,7 +119,8 @@ impl<'s> Sparse<'s> {
             }
             let &(at, key) = self.batch[..self.count].get(self.next)?;
             self.next += 1;
-            let entries = self.table.enter(key, self.base.wrapping_add(at));
+            let number = self.base.wrapping_add(at) as u32;
+            let entries = self.table.enter(key, number << TAG >> TAG);
             if at < from {
                 continue;
             }

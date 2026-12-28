@@ -36,15 +36,21 @@ pub(super) const BIT: u32 = 256;
 /// The price of a node before a way reaches it.
 const HIGH: u32 = i32::MAX.cast_unsigned();
 
-/// The base-two logarithm in units of 1/[`BIT`]. It has no branch, so a loop over counts is vector code.
+/// The base-two logarithm of 1 to 2^24 in units of 1/[`BIT`]. The bits of a float hold it, up to a curve. Unlike a count
+/// of leading zeros, the conversion is one vector instruction on each target, so a loop over counts is vector code.
 #[inline(always)]
+#[expect(
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    reason = "a float holds each number to 2^24"
+)]
 pub(super) const fn log2(x: u32) -> u32 {
-    let zeros = x.leading_zeros();
-    let part = (x.wrapping_shl(zeros) >> 23) % BIT;
+    // The exponent, and the first eight bits of the fraction.
+    let line = (x as i32 as f32).to_bits() >> 15;
+    let part = line % BIT;
     // The curve is at most 0.086 above the line between two powers of two.
-    let curve = part.wrapping_mul(BIT - part).wrapping_mul(88) >> 16;
-    let whole = 31u32.wrapping_sub(zeros).wrapping_mul(BIT);
-    whole.wrapping_add(part).wrapping_add(curve)
+    let curve = (part.wrapping_mul(BIT - part) % (1 << 15)).wrapping_mul(88) >> 16;
+    line.wrapping_sub(127 * BIT).wrapping_add(curve)
 }
 
 /// Prices each code by its count and its extra bits.
@@ -82,6 +88,8 @@ impl Prices<'_> {
         for (i, literals) in (STEPS..).zip(0..63) {
             prices[i] = prices[RUNS + literal_code(literals + 1)].wrapping_sub(prices[RUNS + literal_code(literals)]);
         }
+        // A longer run seldom changes its code. But a match that ends such a run saves more than its price tells.
+        prices[STEPS + 63] = BIT;
         let mut codes = [0; COUNTS[1]];
         price(&mut codes, lengths, ML_EXTRA);
         let (none, mut rest) = prices[MATCHED..].split_at_mut(LANES + 3);

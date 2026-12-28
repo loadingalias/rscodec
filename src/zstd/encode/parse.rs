@@ -64,11 +64,11 @@ pub(super) type Parse =
 /// How a frame is searched.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Search {
-    /// The parse of a block. The second form also takes the tables of a dictionary and an `origin`.
+    /// The parse of a block. The second form also takes the tables of a dictionary, and an `origin` in the data.
     pub(super) parse: [Parse; 2],
     /// The slots of the short keys, and of the long keys.
     pub(super) slots: [usize; 2],
-    /// The bytes of a short key of [`lazy`], which puts a tag below the position in each slot. For [`fast`], 0.
+    /// The bytes of a short key of [`lazy`], which puts a tag above the number in each slot. For [`fast`], 0.
     pub(super) key: u32,
     /// For [`fast`], the distance between the first two pairs of positions after a match. For [`lazy`], the positions
     /// after a match that can give a better one.
@@ -79,15 +79,18 @@ pub(super) struct Search {
     pub(super) sparse: usize,
     /// The position of the data in the frame, modulo the size of the address space.
     pub(super) base: usize,
-    /// The position in the data that the entries of [`lazy`] count from. In a window of at most 16 MiB, 0.
+    /// The position that the entries of [`lazy`] count from, modulo the size of the address space. It is before the data, so
+    /// an empty entry gives no position. In a window of more than [`WIDE`] bytes, it can move into the data.
     pub(super) origin: usize,
+    /// The words that hold only entries of [`lazy`] from this frame and the ones before it, or empty ones.
+    pub(super) clean: usize,
     /// The start of the last far match of the block, or the largest number. The search enters its positions with this
     /// stride.
     pub(super) gap: usize,
     pub(super) stride: usize,
 }
 
-/// The most positions that an entry of [`lazy`] tells apart.
+/// The numbers that an entry of [`lazy`] tells apart.
 const WIDE: usize = 1 << (32 - lazy::TAG);
 
 impl Search {
@@ -105,7 +108,8 @@ impl Search {
         },
         sparse: 0,
         base: 0,
-        origin: 0,
+        origin: usize::MAX,
+        clean: 0,
         gap: usize::MAX,
         stride: 16,
     };
@@ -217,20 +221,38 @@ impl Search {
         self.slots[0] + self.slots[1]
     }
 
-    /// The search of a frame, as [`Self::new`] gives it, with its slots ready. The keys are those of the dictionary.
-    pub(super) fn start(level: Level, reach: u64, long: bool, known: Option<Known<'_>>, slots: &mut [u32]) -> Self {
-        let mut search = Self::new(level, reach, long);
+    /// Makes this search, whose data ended at `end`, that of the next frame in the same slots, as [`Self::new`] gives it. The
+    /// keys are those of the dictionary.
+    pub(super) fn restart(
+        &mut self,
+        end: usize,
+        (level, reach, long): (Level, u64, bool),
+        known: Option<Known<'_>>,
+        slots: &mut [u32],
+    ) {
+        let last = replace(self, Self::new(level, reach, long));
         if let Some(Known { search: known, .. }) = known {
-            (search.parse, search.key) = (known.parse, known.key);
+            (self.parse, self.key) = (known.parse, known.key);
         }
-        let Some(known) = known.filter(|known| search.continues(known)) else {
-            search.clear(slots);
-            return search;
-        };
-        let (slots, sparse) = slots[..search.words()].split_at_mut(search.level_words());
-        slots.copy_from_slice(&known.slots[..slots.len()]);
-        sparse.fill(0);
-        search
+        if let Some(known) = known.filter(|known| self.continues(known)) {
+            let (slots, sparse) = slots[..self.words()].split_at_mut(self.level_words());
+            slots.copy_from_slice(&known.slots[..slots.len()]);
+            return sparse.fill(0);
+        }
+        // The entries of a lazy search count on from frame to frame. An entry of an earlier frame then points before the
+        // data, so the slots need no clear until half of the numbers are gone.
+        let next = end.wrapping_sub(last.origin);
+        let lone = self.key > 0 && self.sparse == 0 && known.is_none() && reach <= WIDE as u64 / 2;
+        let words = self.words();
+        if !lone || last.clean == 0 || next > WIDE / 2 {
+            self.clear(slots);
+            self.clean = if lone { words } else { 0 };
+            return;
+        }
+        if last.clean < words {
+            slots[last.clean..words].fill(0);
+        }
+        (self.origin, self.clean) = (next.wrapping_neg(), words.max(last.clean));
     }
 
     /// Whether the slots start with the positions of the dictionary. Tables of one size allow it. A lookup in one table gives
@@ -282,14 +304,22 @@ impl Search {
         }
     }
 
+    /// The number of the first position that an entry of [`lazy`] can give: that of the start of the data, or 1 when the
+    /// numbers start later.
+    #[expect(clippy::cast_possible_truncation, reason = "a number is below `WIDE`")]
+    pub(super) const fn first(&self) -> u32 {
+        let start = self.origin.wrapping_neg();
+        if start == 0 || start >= WIDE { 1 } else { start as u32 }
+    }
+
     /// Drops the start of the data, which ends at `end`: the bytes before its last `window`, which no match can reach.
     /// Gives their count. This visits all slots of the level, so it takes a multiple of an eighth of their reach.
     pub(super) fn shorten(&mut self, slots: &mut [u32], window: usize, end: usize) -> usize {
         let past = |reach: usize, end: usize| end.saturating_sub(reach).next_multiple_of(reach / 8);
-        let reach = if self.key > 0 { least(window, WIDE) } else { window };
-        let (by, past) = (past(reach, end - self.origin), past(window, end));
-        self.advance(slots, by, past);
-        past
+        let (dropped, entries) = (past(window, end), end.wrapping_sub(self.origin));
+        let by = if self.key > 0 { past(WIDE, entries) } else { dropped };
+        self.advance(slots, by, dropped);
+        dropped
     }
 
     /// Drops the first `past` bytes of the data, and moves the entries by `by`. A position before the new start becomes the
@@ -297,14 +327,17 @@ impl Search {
     #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
     pub(super) fn advance(&mut self, slots: &mut [u32], by: usize, past: usize) {
         self.base = self.base.wrapping_add(past);
-        self.origin = self.origin + by - past;
+        self.origin = self.origin.wrapping_add(by).wrapping_sub(past);
         let slots = &mut slots[..self.level_words()];
+        if by > 0 {
+            self.clean = least(self.clean, slots.len());
+        }
         if by > 0 && self.trees.positions > 0 {
             self.trees.advance(&mut slots[optimal::WORDS..], by as u32);
         } else if by > 0 {
-            let by = (by as u32) << if self.key > 0 { lazy::TAG } else { 0 };
+            let (by, numbers) = (by as u32, if self.key > 0 { WIDE as u32 - 1 } else { u32::MAX });
             for slot in slots {
-                *slot = slot.saturating_sub(by);
+                *slot = if *slot & numbers > by { slot.wrapping_sub(by) } else { 0 };
             }
         }
     }
@@ -322,7 +355,8 @@ impl Search {
         store: &mut Store<'_>,
     ) -> usize {
         let known = known.filter(|known| !self.continues(known));
-        let parse = self.parse[usize::from(known.is_some() || self.origin > 0)];
+        // A position before the data is in the upper half of the address space.
+        let parse = self.parse[usize::from(known.is_some() || self.origin < usize::MAX / 2)];
         let mut end = from;
         // A far match cuts the block. The level searches the bytes between two of them. Only [`optimal`] compares a far
         // match with the others.
@@ -436,16 +470,31 @@ fn starts(bytes: &[u8], word: u64) -> bool {
 pub(super) fn equal<const KNOWN: usize>(data: &[u8], old: usize, new: usize) -> usize {
     let new = &data[new.wrapping_add(KNOWN)..];
     let old = &data[old.wrapping_add(KNOWN)..][..new.len()];
-    let mut length = 0usize;
-    for (a, b) in old.as_chunks::<8>().0.iter().zip(new.as_chunks::<8>().0) {
+    let words = old.as_chunks::<8>().0.iter().zip(new.as_chunks::<8>().0);
+    let mut length = KNOWN;
+    for (a, b) in words.take(8) {
         let differ = u64::from_le_bytes(*a) ^ u64::from_le_bytes(*b);
         if differ != 0 {
-            return length.wrapping_add((differ.trailing_zeros() / 8) as usize + KNOWN);
+            return length.wrapping_add((differ.trailing_zeros() / 8) as usize);
         }
         length = length.wrapping_add(8);
     }
+    length + equal_long(&old[length - KNOWN..], &new[length - KNOWN..])
+}
+
+/// The equal bytes at the start of `old` and of `new`. A match that is longer than a few words is often much longer.
+#[cold]
+fn equal_long(old: &[u8], new: &[u8]) -> usize {
+    let mut length = 0usize;
+    for (a, b) in old.as_chunks::<16>().0.iter().zip(new.as_chunks::<16>().0) {
+        let differ = u128::from_le_bytes(*a) ^ u128::from_le_bytes(*b);
+        if differ != 0 {
+            return length.wrapping_add((differ.trailing_zeros() / 8) as usize);
+        }
+        length = length.wrapping_add(16);
+    }
     let rest = old[length..].iter().zip(&new[length..]);
-    length + KNOWN + rest.take_while(|(a, b)| a == b).count()
+    length + rest.take_while(|(a, b)| a == b).count()
 }
 
 /// As [`equal`] after four equal bytes, for a match that mostly ends in the next word.
