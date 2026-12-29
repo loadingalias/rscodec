@@ -16,6 +16,7 @@ The one dependency is rscrypto, for the checksums of `bzip2`, `gzip`, `zlib`, `x
    The Brotli encoder needs 15 words and 63 bytes more, and the Zstandard encoder at most 16,404 words more.
    `zstd::Settings::bound` gives 4 bytes more for a short input, and up to 1% more with a small window.
 
+From 0.4.0, do only step 4, and only for a Zstandard encoder at level 3 with `window_bits` of 14 or less. It needs 8,192 words more.
 From 0.2.2, first [migrate the XML code](xml.md#migrate-from-022).
 
 ## Kernels
@@ -49,7 +50,7 @@ These hosts last passed the tests at these commits:
 
 | Host | Commit | Codecs |
 | --- | --- | --- |
-| Linux on Xeon 6975P-C and Graviton4 | `43633ff` | All |
+| Linux on Xeon 6975P-C and Graviton4 | `170734d` | All |
 | Windows x64 on AMD Zen 4 | `dbddc21` | All |
 | Windows ARM64 on Cobalt 100 | `dbddc21` | All |
 | Windows x64 on AMD Zen 3 | `35448c5` | All but bzip2 |
