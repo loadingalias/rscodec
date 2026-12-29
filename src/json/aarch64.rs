@@ -1,42 +1,84 @@
+use core::arch::aarch64::*;
+
+use super::{escape, simd};
+use crate::vector::aarch64::{load16, store16};
+
+/// Whether no byte needs an escape.
 #[cfg(target_feature = "neon")]
-#[expect(
-    unsafe_code,
-    reason = "the build has Neon, the feature of each function that it calls"
-)]
-pub(super) mod escape {
-    use core::arch::aarch64::{
-        uint8x16_t, vceqq_u8, vcltq_u8, vcombine_u64, vcreate_u64, vdupq_n_u8, vget_lane_u64, vorrq_u8,
-        vreinterpret_u64_u8, vreinterpretq_u8_u64, vreinterpretq_u16_u8, vshrn_n_u16,
-    };
-
-    use crate::vector::aarch64::load16;
-
-    pub(in super::super) const BITS: u32 = 4;
-
-    #[inline(always)]
-    pub(in super::super) fn escapes(block: &[u8; 16]) -> u64 {
-        // SAFETY: the build has Neon, the feature of `load16` and `scan`.
-        unsafe { scan(load16::<0, 16>(block)) }
+#[expect(unsafe_code, reason = "the build has Neon, the feature of each call")]
+#[inline(always)]
+pub(super) fn clean(blocks: &[[u8; 16]]) -> bool {
+    // SAFETY: the build has Neon, the feature of each call.
+    unsafe {
+        // The least byte, after the quote moves next to the control characters, and the backslash to zero.
+        let least = blocks.iter().fold(vdupq_n_u8(u8::MAX), |least, block| {
+            let bytes = load16::<0, 16>(block);
+            let moved = vbicq_u8(veorq_u8(bytes, vdupq_n_u8(2)), vceqq_u8(bytes, vdupq_n_u8(b'\\')));
+            vminq_u8(least, moved)
+        });
+        vminvq_u8(least) > b' '
     }
+}
 
-    #[inline(always)]
-    pub(in super::super) fn escapes_of_words(low: u64, high: u64) -> u64 {
-        // SAFETY: the build has Neon, the feature of `scan`.
-        unsafe { scan(vreinterpretq_u8_u64(vcombine_u64(vcreate_u64(low), vcreate_u64(high)))) }
-    }
+/// The letter of each short escape, and else the byte itself.
+static LETTERS: [u8; 16] = [0, 1, 2, 3, 4, 5, 6, 7, b'b', b't', b'n', 11, b'f', b'r', 14, 15];
 
-    #[inline(always)]
-    /// # Safety
-    /// The CPU must support Neon.
-    #[target_feature(enable = "neon")]
-    fn scan(bytes: uint8x16_t) -> u64 {
-        let quote = vceqq_u8(bytes, vdupq_n_u8(b'"'));
-        let backslash = vceqq_u8(bytes, vdupq_n_u8(b'\\'));
-        let control = vcltq_u8(bytes, vdupq_n_u8(0x20));
-        let hit = vorrq_u8(vorrq_u8(quote, backslash), control);
-        // Four bits for each byte: the narrowing shift keeps the middle byte of each 16-bit lane.
-        vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(vreinterpretq_u16_u8(hit))))
+/// Writes the forms of a text in a JSON string, as [`escape::fill`] does.
+/// # Safety
+/// The CPU must support Neon.
+#[target_feature(enable = "neon")]
+pub(super) fn escape_neon(text: &str, out: &mut [u8]) -> (usize, usize) {
+    escape::fill(
+        text,
+        out,
+        |rest, last, count, out| {
+            let blocks = simd::blocks(rest, last)
+                .map(|(block, places)| vqtbx1q_u8(vdupq_n_u8(b' '), load16::<0, 16>(block), load16::<0, 16>(places)));
+            expand(blocks, count, out)
+        },
+        |chunk, out| {
+            let blocks = [
+                load16::<0, 64>(chunk),
+                load16::<16, 64>(chunk),
+                load16::<32, 64>(chunk),
+                load16::<48, 64>(chunk),
+            ];
+            expand(blocks, 64, out)
+        },
+    )
+}
+
+/// Writes the form of the first `count` bytes, as [`escape::fill`] needs it.
+#[inline(always)]
+/// # Safety
+/// The CPU must support Neon.
+#[target_feature(enable = "neon")]
+fn expand(blocks: [uint8x16_t; 4], count: usize, out: &mut [u8; escape::ROOM]) -> Result<usize, u64> {
+    let (space, backslash) = (vdupq_n_u8(b' '), vdupq_n_u8(b'\\'));
+    let least = |[a, b, c, d]: [uint8x16_t; 4]| vminvq_u8(vminq_u8(vminq_u8(a, b), vminq_u8(c, d)));
+    // Each byte that needs an escape becomes a space or less: the quote by the change of a bit.
+    let moved = blocks.map(|bytes| vbicq_u8(veorq_u8(bytes, vdupq_n_u8(2)), vceqq_u8(bytes, backslash)));
+    if least(moved) > b' ' {
+        for (block, dest) in blocks.into_iter().zip(out.as_chunks_mut().0) {
+            store16::<0, 16>(dest, block);
+        }
+        return Ok(count);
     }
+    let escaped = shift::bits::<false>(moved.map(|bytes| vcleq_u8(bytes, space))) & u64::MAX >> (64 - count);
+    let letters = load16::<0, 16>(&LETTERS);
+    let letters = blocks.map(|bytes| vqtbx1q_u8(bytes, letters, bytes));
+    if least(letters) < b' ' {
+        return Err(escaped);
+    }
+    Ok(simd::place(escaped, count, out, |eight, places, dest| {
+        let places = load16::<0, 16>(places);
+        let places = if eight % 2 == 0 {
+            places
+        } else {
+            vorrq_u8(places, vdupq_n_u8(8))
+        };
+        store16::<0, 16>(dest, vqtbx1q_u8(backslash, letters[eight / 2], places));
+    }))
 }
 
 #[cfg(target_feature = "neon")]
@@ -249,7 +291,7 @@ macro_rules! kernel {
             #[inline]
             #[doc = concat!("# Safety\nThe CPU must support ", $features, ".")]
             #[target_feature(enable = $features)]
-            fn bits<const SECRET: bool>(lanes: [uint8x16_t; 4]) -> u64 {
+            pub(super) fn bits<const SECRET: bool>(lanes: [uint8x16_t; 4]) -> u64 {
                 const WEIGHTS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
                 let weights = load16::<0, 16>(&WEIGHTS);
                 let [a, b, c, d] = lanes.map(|lane| vandq_u8(lane, weights));

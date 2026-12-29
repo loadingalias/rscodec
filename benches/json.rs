@@ -1,4 +1,4 @@
-//! Benchmark token visits, tree reads, typed decoding, writing, and float conversion.
+//! Benchmark token visits, tree reads, typed decoding, writing, string escapes, and float conversion.
 //! Each row processes all documents in its input class. Check semantic results against serde_json.
 //! simd-json mutates its input, so its timed read includes a copy into a reusable aligned buffer.
 
@@ -590,6 +590,77 @@ fn write(criterion: &mut Criterion) {
     }
 }
 
+fn strings<'t>(tree: &'t Value, out: &mut Vec<&'t str>) {
+    match tree {
+        Value::String(text) => out.push(text),
+        Value::Array(items) => items.iter().for_each(|item| strings(item, out)),
+        Value::Object(members) => members.iter().for_each(|(key, value)| {
+            out.push(key);
+            strings(value, out);
+        }),
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
+/// Times one codec on texts, and reads each output back. `quotes` tells whether the codec writes them.
+fn escape_row(
+    group: &mut Group<'_>,
+    input: &str,
+    texts: &[&str],
+    codec: &str,
+    quotes: bool,
+    write: impl Fn(&str, &mut Vec<u8>) -> usize,
+) {
+    let bytes_max = texts.iter().map(|text| text.len()).max().unwrap_or(0);
+    group.row(
+        codec,
+        input,
+        vec![0; 6 * bytes_max + 2],
+        |out| texts.iter().map(|text| write(text, out)).sum::<usize>(),
+        |_, out| {
+            for text in texts {
+                let len = write(text, out);
+                let quote: &[u8] = if quotes { b"" } else { b"\"" };
+                let back: String =
+                    serde_json::from_slice(&[quote, &out[..len], quote].concat()).expect("a JSON string");
+                assert!(back == *text, "{codec} writes {text:?} of {input}");
+            }
+        },
+    );
+}
+
+fn escape(criterion: &mut Criterion) {
+    let mut group = Group::new(criterion, "json-escape");
+    for class in classes() {
+        let mut texts = Vec::new();
+        class.trees.iter().for_each(|tree| strings(tree, &mut texts));
+        let documents = class.docs.iter().map(|doc| str::from_utf8(doc).expect("JSON is UTF-8"));
+        for (input, texts) in [
+            (class.name.to_owned(), texts),
+            (format!("{}-document", class.name), documents.collect()),
+        ] {
+            let bytes: usize = texts.iter().map(|text| text.len()).sum();
+            group.throughput(Throughput::Bytes(bytes.try_into().expect("a length fits u64")));
+            let mut row = |codec: &str, write: fn(&str, &mut Vec<u8>) -> bool| {
+                escape_row(&mut group, &input, &texts, codec, true, |text, out| {
+                    out.clear();
+                    assert!(write(text, out), "{codec} writes each text");
+                    out.len()
+                });
+            };
+            row("serde_json", |text, out| serde_json::to_writer(out, text).is_ok());
+            row("sonic-rs", |text, out| sonic_rs::to_writer(out, text).is_ok());
+            row("simd-json", |text, out| {
+                simd_json::BorrowedValue::from(text).write(out).is_ok()
+            });
+            row("flexon", |text, out| flexon::to_writer(out, text).is_ok());
+            escape_row(&mut group, &input, &texts, "rscodec", false, |text, out| {
+                json::escape(text, out).written
+            });
+        }
+    }
+}
+
 fn print_row(
     group: &mut Group<'_>,
     input: &str,
@@ -774,5 +845,5 @@ fn read_f64(criterion: &mut Criterion) {
 }
 
 fn main() {
-    common::run(&[read, typed, write, typed::strict::bench, print_f64, read_f64]);
+    common::run(&[read, typed, write, escape, typed::strict::bench, print_f64, read_f64]);
 }

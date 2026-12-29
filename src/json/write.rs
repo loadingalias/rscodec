@@ -1,7 +1,7 @@
 use super::{Error, ErrorKind, Number, Str, escape, float, integer};
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// Writes one compact JSON value and returns its byte length. Use only the returned prefix.
 /// A failed write can leave bytes in the output buffer.
@@ -100,7 +100,7 @@ impl Place<'_> {
     /// # Errors
     ///
     /// [`ErrorKind::Full`] if the slice ends.
-    #[inline]
+    #[inline(always)]
     pub fn str(mut self, text: &str) -> Result<(), Error> {
         let full = Error::new(ErrorKind::Full, *self.len);
         let at = self.begin().ok_or(full)?;
@@ -277,7 +277,7 @@ impl Place<'_> {
             at += 1;
         }
         if let Some(key) = self.key {
-            at = escape::write(self.out, at, key)?;
+            at = escape::write_key(self.out, at, key)?;
             *self.out.get_mut(at)? = b':';
             at += 1;
         }

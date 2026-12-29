@@ -8,10 +8,10 @@ pub(crate) mod x86 {
     use core::arch::x86_64::_mm_storeu_si128;
     #[cfg(any(feature = "base64", feature = "hex", feature = "json", feature = "xml"))]
     use core::arch::x86_64::_mm512_mask_loadu_epi8;
-    #[cfg(any(feature = "base64", feature = "hex"))]
+    #[cfg(any(feature = "base64", feature = "hex", feature = "json"))]
     use core::arch::x86_64::_mm512_mask_storeu_epi8;
     use core::arch::x86_64::{__m128i, __m256i, __m512i, _mm_loadu_si128, _mm256_loadu_si256, _mm512_loadu_si512};
-    #[cfg(any(feature = "base64", feature = "bzip2", feature = "hex"))]
+    #[cfg(any(feature = "base64", feature = "bzip2", feature = "hex", feature = "json"))]
     use core::arch::x86_64::{_mm256_storeu_si256, _mm512_storeu_si512};
 
     /// Whether a byte of `value` is not zero, by VPTESTMB and KORTESTQ, which are on the DOIT list.
@@ -70,7 +70,7 @@ pub(crate) mod x86 {
         unsafe { _mm256_loadu_si256(src.as_ptr().add(AT).cast()) }
     }
 
-    #[cfg(any(feature = "base64", feature = "bzip2", feature = "hex"))]
+    #[cfg(any(feature = "base64", feature = "bzip2", feature = "hex", feature = "json"))]
     #[inline]
     /// # Safety
     /// The CPU must support AVX.
@@ -91,7 +91,7 @@ pub(crate) mod x86 {
         unsafe { _mm512_loadu_si512(src.as_ptr().add(AT).cast()) }
     }
 
-    #[cfg(any(feature = "base64", feature = "bzip2", feature = "hex"))]
+    #[cfg(any(feature = "base64", feature = "bzip2", feature = "hex", feature = "json"))]
     #[inline]
     /// # Safety
     /// The CPU must support AVX512F.
@@ -126,7 +126,7 @@ pub(crate) mod x86 {
         unsafe { _mm512_mask_loadu_epi8(fill, lanes(src.len()), src.as_ptr().cast()) }
     }
 
-    #[cfg(any(feature = "base64", feature = "hex"))]
+    #[cfg(any(feature = "base64", feature = "hex", feature = "json"))]
     #[inline]
     /// # Safety
     /// The CPU must support AVX512BW.
@@ -359,7 +359,7 @@ pub(crate) mod wasm32 {
         unsafe { v128_load(src.as_ptr().add(AT).cast()) }
     }
 
-    #[cfg(any(feature = "base64", feature = "hex"))]
+    #[cfg(any(feature = "base64", feature = "hex", feature = "json"))]
     #[inline]
     pub(crate) fn store16<const AT: usize, const N: usize>(dst: &mut [u8; N], value: v128) {
         const { assert!(AT + 16 <= N) };

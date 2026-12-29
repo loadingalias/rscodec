@@ -8,7 +8,7 @@ use super::{Place, write};
 use crate::json::{Error, ErrorKind, Kind, Limits, Profile, Slot, read, reader::tests::tree, string_len};
 
 /// The JSON string of `text` with the escapes of RFC 8785, one character at a time.
-fn reference(text: &str) -> String {
+pub(in crate::json) fn reference(text: &str) -> String {
     let mut out = String::from("\"");
     for character in text.chars() {
         match character {

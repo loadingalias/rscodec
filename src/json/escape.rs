@@ -1,185 +1,252 @@
-//! RFC 8785 uses lowercase hex escapes and the short escapes for backspace, tab, newline, form feed, and carriage return.
+//! The escapes of a JSON string. RFC 8785 uses lowercase hex escapes and the short escapes for backspace, tab, newline,
+//! form feed, and carriage return.
 
+#[cfg(not(all(target_arch = "x86_64", target_feature = "avx512bw")))]
+mod parts;
 #[cfg(test)]
 mod tests;
 
-const BLOCK: usize = 16;
+#[cfg(all(target_arch = "x86_64", target_feature = "avx512bw"))]
+use super::x86::copy;
+#[cfg(not(all(target_arch = "x86_64", target_feature = "avx512bw")))]
+use parts::copy;
 
-cfg_select! {
-    target_arch = "x86_64" => {
-        use super::x86::escape::{BITS, escapes, escapes_of_words};
-    }
-    all(target_arch = "aarch64", target_feature = "neon") => {
-        use super::aarch64::escape::{BITS, escapes, escapes_of_words};
-    }
-    all(target_arch = "wasm32", target_feature = "simd128") => {
-        use super::wasm32::{BITS, escapes, escapes_of_words};
-    }
-    _ => {
-        const BITS: u32 = 1;
+use super::Backend;
+use crate::stream::{Progress, Status};
 
-        #[inline(always)]
-        fn escapes(block: &[u8; BLOCK]) -> u64 {
-            let (words, _) = block.as_chunks::<8>();
-            escapes_of_words(u64::from_le_bytes(words[0]), u64::from_le_bytes(words[1]))
+/// The bytes that the kernel of a CPU takes at once.
+pub(super) const CHUNK: usize = 64;
+
+/// The room for the form of a chunk with no `\u` escape, and for the rest of the last store.
+pub(super) const ROOM: usize = 2 * CHUNK + 16;
+
+/// The form of each byte in a string, and its length.
+static FORMS: ([[u8; 8]; 256], [u8; 256]) = {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let (mut forms, mut lens, mut byte) = ([[0; 8]; 256], [1; 256], 0_u8);
+    loop {
+        let at = byte as usize;
+        (forms[at], lens[at]) = match byte {
+            b'"' | b'\\' => ([b'\\', byte, 0, 0, 0, 0, 0, 0], 2),
+            0x08..=0x0d if byte != 0x0b => ([b'\\', b"btn.fr"[at - 8], 0, 0, 0, 0, 0, 0], 2),
+            0..0x20 => ([b'\\', b'u', b'0', b'0', HEX[at >> 4], HEX[at & 15], 0, 0], 6),
+            _ => ([byte, 0, 0, 0, 0, 0, 0, 0], 1),
+        };
+        if byte == u8::MAX {
+            break;
         }
-
-        #[inline(always)]
-        fn escapes_of_words(low: u64, high: u64) -> u64 {
-            const ONES: u64 = u64::from_ne_bytes([0x01; 8]);
-            const HIGH: u64 = u64::from_ne_bytes([0x80; 8]);
-            let zeros = |word: u64| !(((word & !HIGH) + !HIGH) | word) & HIGH;
-            let pack = |bytes: u64| (bytes >> 7).wrapping_mul(0x0102_0408_1020_4080) >> 56;
-            let escapes = |word: u64| {
-                let (quote, backslash, high_bits) = (ONES * u64::from(b'"'), ONES * u64::from(b'\\'), ONES * 0xe0);
-                pack(zeros(word ^ quote) | zeros(word ^ backslash) | zeros(word & high_bits))
-            };
-            escapes(low) | escapes(high) << 8
-        }
+        byte += 1;
     }
-}
-
-#[inline(always)]
-const fn first(mask: u64) -> usize {
-    (mask.trailing_zeros() / BITS) as usize
-}
-
-const SHORT: [u8; 32] = {
-    let mut short = [0; 32];
-    (short[0x08], short[0x09], short[0x0a], short[0x0c], short[0x0d]) = (b'b', b't', b'n', b'f', b'r');
-    short
+    (forms, lens)
 };
 
-#[inline]
-fn escape(byte: u8) -> ([u8; 8], usize) {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    match SHORT.get(usize::from(byte)) {
-        Some(0) => {
-            let (high, low) = (HEX[usize::from(byte >> 4)], HEX[usize::from(byte & 0x0f)]);
-            ([b'\\', b'u', b'0', b'0', high, low, 0, 0], 6)
-        }
-        Some(&short) => ([b'\\', short, 0, 0, 0, 0, 0, 0], 2),
-        None => ([b'\\', byte, 0, 0, 0, 0, 0, 0], 2),
-    }
-}
-
+/// The form of a byte, and its length.
 #[inline(always)]
-fn tail(text: &[u8]) -> (u64, u64) {
-    const SPACES: u64 = u64::from_ne_bytes([b' '; 8]);
-    let len = text.len();
-    let bits = |count: usize| u32::try_from(8 * count).unwrap_or(u32::MAX);
-    if let (Some(first), Some(last)) = (text.first_chunk::<8>(), text.last_chunk::<8>()) {
-        let last = u64::from_le_bytes(*last).unbounded_shr(bits(BLOCK - len));
-        (u64::from_le_bytes(*first), last | SPACES.unbounded_shl(bits(len - 8)))
-    } else if let (Some(first), Some(last)) = (text.first_chunk::<4>(), text.last_chunk::<4>()) {
-        let (first, last) = (u32::from_le_bytes(*first), u32::from_le_bytes(*last));
-        let low = u64::from(first) | u64::from(last) << bits(len - 4) | SPACES.unbounded_shl(bits(len));
-        (low, SPACES)
-    } else {
-        let low = text.iter().rev().fold(0, |word, &byte| word << 8 | u64::from(byte));
-        (low | SPACES.unbounded_shl(bits(len)), SPACES)
-    }
+fn form(byte: u8) -> (&'static [u8; 8], usize) {
+    let (forms, lens) = &FORMS;
+    (&forms[usize::from(byte)], usize::from(lens[usize::from(byte)]))
 }
 
-#[inline(always)]
-fn step(text: &[u8], out: &mut [u8], at: usize) -> (u64, usize) {
-    let dest = out.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<BLOCK>);
-    if let Some(block) = text.first_chunk::<BLOCK>() {
-        if let Some(dest) = dest {
-            *dest = *block;
-        }
-        return (escapes(block), BLOCK);
-    }
-    let (low, high) = tail(text);
-    if let Some(dest) = dest {
-        let (words, _) = dest.as_chunks_mut::<8>();
-        (words[0], words[1]) = (low.to_le_bytes(), high.to_le_bytes());
-    }
-    (escapes_of_words(low, high), text.len())
-}
-
-#[inline(always)]
-pub(super) fn write(out: &mut [u8], at: usize, text: &str) -> Option<usize> {
-    let bytes = text.as_bytes();
-    if bytes.len() < BLOCK
-        && let Some(dest) = out.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<{ BLOCK + 1 }>)
-    {
-        let (low, high) = tail(bytes);
-        if escapes_of_words(low, high) == 0 {
-            dest[0] = b'"';
-            let (words, _) = dest[1..].as_chunks_mut::<8>();
-            (words[0], words[1]) = (low.to_le_bytes(), high.to_le_bytes());
-            dest[1 + bytes.len()] = b'"';
-            return Some(at + bytes.len() + 2);
-        }
-    }
-    write_scanned(out, at, text)
-}
-
-fn write_scanned(out: &mut [u8], mut at: usize, text: &str) -> Option<usize> {
-    *out.get_mut(at)? = b'"';
-    at += 1;
-    let mut rest = text.as_bytes();
+/// Writes the forms of the first `count` bytes of a text. `escaped` has a bit for each byte that needs an escape. Gives
+/// the count of the bytes read and of the bytes written.
+#[inline(never)]
+pub(super) fn mixed(text: &[u8], escaped: u64, count: usize, out: &mut [u8]) -> (usize, usize) {
+    let escaped = escaped & u64::MAX >> (CHUNK - count);
+    let (Some(chunks), Some(room), true) = (
+        text.first_chunk::<{ 2 * CHUNK }>(),
+        out.first_chunk_mut::<{ 9 * CHUNK }>(),
+        escaped.count_ones() <= 16,
+    ) else {
+        return singly(&text[..count], out);
+    };
+    let (mut left, mut read, mut at) = (escaped, 0, 0);
     loop {
-        let room = out.len().saturating_sub(at);
-        let (mut copied, mut escaped) = (0, false);
-        if rest.len() >= BLOCK && room >= BLOCK {
-            let blocks = rest.len().min(room) / BLOCK;
-            let (texts, _) = rest.as_chunks::<BLOCK>();
-            let (dests, _) = out.get_mut(at..)?.as_chunks_mut::<BLOCK>();
-            for (block, dest) in texts.get(..blocks)?.iter().zip(dests.get_mut(..blocks)?) {
-                *dest = *block;
-                let mask = escapes(block);
-                if mask != 0 {
-                    (copied, escaped) = (copied + first(mask), true);
-                    break;
-                }
-                copied += BLOCK;
-            }
-        } else {
-            let (mask, len) = step(rest, out, at);
-            (copied, escaped) = if mask == 0 { (len, false) } else { (first(mask), true) };
-            if room < BLOCK {
-                out.get_mut(at..at + copied)?.copy_from_slice(&rest[..copied]);
-            }
-            if mask == 0 && len < BLOCK {
-                at += copied;
-                break;
-            }
+        // The bytes up to the next escape, and bytes that the next step overwrites.
+        if let (Some(run), Some(dest)) = (
+            chunks[read % (CHUNK + 1)..].first_chunk::<CHUNK>(),
+            room[at % (8 * CHUNK)..].first_chunk_mut(),
+        ) {
+            *dest = *run;
         }
-        at += copied;
-        rest = &rest[copied..];
-        let Some((&byte, after)) = rest.split_first().filter(|_| escaped) else {
-            continue;
-        };
-        let (form, form_len) = escape(byte);
-        match out.get_mut(at..at + form.len()) {
-            Some(dest) => dest.copy_from_slice(&form),
-            None => out.get_mut(at..at + form_len)?.copy_from_slice(&form[..form_len]),
+        if left == 0 {
+            return (count, at + count - read);
         }
-        at += form_len;
-        rest = after;
+        let next = left.trailing_zeros() as usize;
+        at += next - read;
+        let (form, len) = form(chunks[next]);
+        if let Some(dest) = room[at % (8 * CHUNK)..].first_chunk_mut() {
+            *dest = *form;
+        }
+        at += len;
+        (left, read) = (left & (left - 1), next + 1);
     }
-    *out.get_mut(at)? = b'"';
-    Some(at + 1)
 }
 
-/// The exact length of the JSON string that [`write`] writes for `text`, quotes included.
+/// Writes the forms of a text byte by byte. Gives the count of the bytes read and of the bytes written.
+fn singly(text: &[u8], out: &mut [u8]) -> (usize, usize) {
+    if text.len() <= CHUNK
+        && let Some(out) = out.first_chunk_mut::<{ 8 * CHUNK + 8 }>()
+    {
+        let mut at = 0;
+        for &byte in text {
+            let (form, len) = form(byte);
+            if let Some(dest) = out[at % (8 * CHUNK)..].first_chunk_mut() {
+                *dest = *form;
+            }
+            at += len;
+        }
+        return (text.len(), at);
+    }
+    let (room, mut rest) = (out.len(), out);
+    let mut read = 0;
+    for &byte in text {
+        let (form, len) = form(byte);
+        if let Some(dest) = rest.first_chunk_mut() {
+            *dest = *form;
+        } else {
+            core::hint::cold_path();
+            match rest.get_mut(..len) {
+                Some(dest) => dest.copy_from_slice(&form[..len]),
+                None => break,
+            }
+        }
+        rest = &mut rest[len..];
+        read += 1;
+    }
+    (read, room - rest.len())
+}
+
+/// Writes the forms of a text, as many as fit, and no part of a character. Gives the count of the bytes read and of the
+/// bytes written.
+///
+/// `whole` writes the form of a chunk. `part` writes the form of the first bytes of a text, and also takes the last 16
+/// bytes of the text. Each gives the length of the form. If a byte needs a `\u` escape, it gives a bit for each byte that
+/// needs an escape.
+#[inline(always)]
+pub(super) fn fill(
+    text: &str,
+    out: &mut [u8],
+    part: impl Fn(&[u8], &[u8; 16], usize, &mut [u8; ROOM]) -> Result<usize, u64>,
+    whole: impl Fn(&[u8; CHUNK], &mut [u8; ROOM]) -> Result<usize, u64>,
+) -> (usize, usize) {
+    let room = out.len();
+    let (mut rest, mut dest) = (text.as_bytes(), out);
+    while !rest.is_empty() {
+        // The first part ends where the last chunks start, so that each of them is whole.
+        let count = (rest.len() - 1) % CHUNK + 1;
+        let expanded = match (rest.first_chunk(), rest.last_chunk(), dest.first_chunk_mut()) {
+            (Some(chunk), _, Some(dest)) if count == CHUNK => whole(chunk, dest),
+            (_, Some(last), Some(dest)) => part(rest, last, count, dest),
+            _ => {
+                let clean = dest.get_mut(..count).is_some_and(|dest| copy(&rest[..count], dest));
+                clean.ok_or(u64::MAX).map(|()| count)
+            }
+        };
+        let (taken, written) = expanded.map_or_else(|escaped| mixed(rest, escaped, count, dest), |len| (count, len));
+        (rest, dest) = (&rest[taken..], &mut dest[written..]);
+        if taken < count {
+            let read = text.len() - rest.len();
+            let whole = text.floor_char_boundary(read);
+            return (whole, room - dest.len() - (read - whole));
+        }
+    }
+    (text.len(), room - dest.len())
+}
+
+/// Writes the forms of a text with the fastest kernel of the CPU.
+#[expect(
+    unsafe_code,
+    reason = "a `Backend` exists only on a CPU that has the features of its kernel"
+)]
+#[inline(never)]
+fn chosen(text: &str, out: &mut [u8]) -> (usize, usize) {
+    let backend = cfg_select! {
+        // The build has Neon, so the choice of this kernel reads nothing.
+        all(target_arch = "aarch64", target_feature = "neon") => {
+            Backend(super::Kernel::Neon, crate::cpu::Timing::Public)
+        }
+        _ => Backend::chosen(),
+    };
+    // SAFETY: as above.
+    unsafe { backend.escape()(text, out) }
+}
+
+/// The reference of each kernel.
+pub(super) fn portable(text: &str, out: &mut [u8]) -> (usize, usize) {
+    let step =
+        |text: &[u8], out: &mut [u8; ROOM]| copy(text, &mut out[..text.len()]).ok_or(u64::MAX).map(|()| text.len());
+    fill(
+        text,
+        out,
+        |rest, _, count, out| step(&rest[..count], out),
+        |chunk, out| step(chunk, out),
+    )
+}
+
+/// Writes the JSON string of a text, quotes included. `None` means that the output is full.
+#[inline(never)]
+pub(super) fn write(out: &mut [u8], at: usize, text: &str) -> Option<usize> {
+    write_key(out, at, text)
+}
+
+/// Writes the JSON string of a key, as [`write`] does. Most keys are constants, and then only the stores stay in the
+/// code of the caller.
+#[inline(always)]
+pub(super) fn write_key(out: &mut [u8], at: usize, text: &str) -> Option<usize> {
+    let len = text.len() + 2;
+    if let Some([open, inner @ .., close]) = out.get_mut(at..)?.get_mut(..len)
+        && copy(text.as_bytes(), inner)
+    {
+        (*open, *close) = (b'"', b'"');
+        return Some(at + len);
+    }
+    write_escaped(out, at, text)
+}
+
+#[inline(never)]
+fn write_escaped(out: &mut [u8], at: usize, text: &str) -> Option<usize> {
+    let (open, rest) = out.get_mut(at..)?.split_first_mut()?;
+    *open = b'"';
+    let (read, written) = chosen(text, rest);
+    *rest.get_mut(written).filter(|_| read == text.len())? = b'"';
+    Some(at + written + 2)
+}
+
+/// Writes a text as it is inside a JSON string, with the escapes of RFC 8785 and with no quotes.
+///
+/// [`Status::Done`] means that the output has the whole text. After [`Status::Output`], give more output and the text
+/// from `read` on. No character is in two parts, and an output of 6 bytes takes each one.
+#[inline]
+#[must_use]
+pub fn escape(text: &str, out: &mut [u8]) -> Progress {
+    let clean = out.get_mut(..text.len()).is_some_and(|out| copy(text.as_bytes(), out));
+    let (read, written) = if clean {
+        (text.len(), text.len())
+    } else {
+        chosen(text, out)
+    };
+    let status = if read == text.len() {
+        Status::Done
+    } else {
+        Status::Output
+    };
+    Progress { read, written, status }
+}
+
+/// The exact length of the JSON string that [`write`](super::write) writes for `text`, quotes included.
 #[must_use]
 pub fn string_len(text: &str) -> usize {
-    let mut len = text.len().saturating_add(2);
-    let mut rest = text.as_bytes();
-    loop {
-        let (mask, count) = step(rest, &mut [], 0);
-        if mask == 0 {
-            if count < BLOCK {
-                return len;
-            }
-            rest = &rest[BLOCK..];
-            continue;
-        }
-        let index = first(mask);
-        len = len.saturating_add(escape(rest[index]).1 - 1);
-        rest = &rest[index + 1..];
-    }
+    let added = |bytes: &[u8]| {
+        bytes.iter().fold(0, |sum: u8, &byte| {
+            let short = (byte == b'"') | (byte == b'\\') | (byte.wrapping_sub(8) < 6) & (byte != 0x0b);
+            let long = !short & (byte < b' ');
+            sum.wrapping_add(u8::from(short) | (5 * u8::from(long)))
+        })
+    };
+    // Each chunk adds at most 160 bytes, so its sum is a byte.
+    let (chunks, rest) = text.as_bytes().as_chunks::<32>();
+    let len = chunks
+        .iter()
+        .fold(text.len(), |len, chunk| len.saturating_add(usize::from(added(chunk))));
+    len.saturating_add(usize::from(added(rest)) + 2)
 }

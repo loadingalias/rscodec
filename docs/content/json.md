@@ -238,6 +238,38 @@ fn main() -> Result<(), json::Error> {
 A write error restores the logical length of the failed value. The buffer can still contain bytes from that value.
 Retry the entire document in a larger buffer after `Full`. Clear caller-owned secret buffers after use, including after failure.
 
+## Escape a Text
+
+If you write the document yourself, `json::escape(text, &mut out)` writes only the text of a string: with its escapes, and with no quotes.
+It writes what fits, and never a part of a character. After `Status::Output`, give more room and continue at `read`:
+
+```rust
+use rscodec::{json, stream::Status};
+
+/// Appends the escaped text to the first `len` bytes of `out`. The other bytes are room.
+fn escape(mut text: &str, out: &mut Vec<u8>, len: &mut usize) {
+    loop {
+        let progress = json::escape(text, &mut out[*len..]);
+        *len += progress.written;
+        if progress.status == Status::Done {
+            return;
+        }
+        text = &text[progress.read..];
+        out.resize(2 * out.len() + 64, 0);
+    }
+}
+
+fn main() {
+    let (mut out, mut len) = (Vec::new(), 0);
+    escape("Not \"found\":\n", &mut out, &mut len);
+    escape("C:\\src", &mut out, &mut len);
+    assert_eq!(out[..len], *br#"Not \"found\":\nC:\\src"#);
+}
+```
+
+Keep the room between the calls. To fill new room for each short text takes longer than the escape.
+A fixed buffer of 6 bytes or more always makes progress, so a long text can also go out in pieces.
+
 ## Size the Slice
 
 | Value | Output bytes |

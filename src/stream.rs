@@ -1,4 +1,5 @@
-//! Shared progress for DEFLATE, gzip, zlib, Brotli, bzip2, XZ, and Zstandard streams.
+//! Shared progress for DEFLATE, gzip, zlib, Brotli, bzip2, XZ, and Zstandard streams, and for the escapes of a JSON
+//! string.
 
 /// What the decoder or the encoder needs next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

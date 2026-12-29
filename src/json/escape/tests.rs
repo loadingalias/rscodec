@@ -1,71 +1,142 @@
 extern crate std;
 
-use super::{BLOCK, escape, escapes, escapes_of_words, first, tail};
+use std::{string::String, vec, vec::Vec};
 
-fn first_escape(block: &[u8; BLOCK]) -> usize {
-    match escapes(block) {
-        0 => BLOCK,
-        mask => first(mask),
+use super::escape;
+use crate::{
+    cpu::Timing,
+    json::{Backend, string_len, tests::kernels, write::tests::reference},
+    stream::Status,
+};
+
+#[expect(
+    unsafe_code,
+    reason = "a `Backend` exists only on a CPU that has the features of its kernel"
+)]
+fn run(kernel: Backend, text: &str, out: &mut [u8]) -> (usize, usize) {
+    // SAFETY: as above.
+    unsafe { kernel.escape()(text, out) }
+}
+
+fn public_kernels() -> Vec<Backend> {
+    kernels()
+        .into_iter()
+        .filter(|kernel| kernel.1 == Timing::Public)
+        .collect()
+}
+
+/// Checks the function and each kernel, in an output of the exact length and in a longer one.
+fn check(text: &str, kernels: &[Backend]) {
+    let quoted = reference(text);
+    assert_eq!(string_len(text), quoted.len(), "the length of {text:?}");
+    let expected = &quoted.as_bytes()[1..quoted.len() - 1];
+    for room in [expected.len(), expected.len() + 600] {
+        let mut out = vec![0; room];
+        let progress = escape(text, &mut out);
+        assert_eq!(
+            (progress.status, progress.read, &out[..progress.written]),
+            (Status::Done, text.len(), expected),
+            "{room} bytes for {text:?}"
+        );
+        for &kernel in kernels {
+            out.fill(0);
+            let (read, written) = run(kernel, text, &mut out);
+            assert_eq!(
+                (read, &out[..written]),
+                (text.len(), expected),
+                "{kernel:?}, {room} bytes for {text:?}"
+            );
+        }
     }
 }
 
-/// The bytes that RFC 8259 section 7 requires to escape.
-fn needs_escape(byte: u8) -> bool {
-    byte == b'"' || byte == b'\\' || byte < 0x20
+/// A text of `len` bytes that need no escape, with `character` at the byte `at`.
+fn with(character: char, at: usize, len: usize) -> String {
+    let mut text: String = ('a'..='z').cycle().take(at).collect();
+    text.push(character);
+    text.extend(('A'..='Z').cycle().take(len.saturating_sub(text.len())));
+    text
 }
 
 #[test]
-fn the_scan_finds_the_first_byte_to_escape_at_each_place_for_each_byte() {
-    for place in 0..BLOCK {
-        for byte in 0..=u8::MAX {
-            let mut bytes = [b'a'; BLOCK];
-            bytes[place] = byte;
-            let expected = if needs_escape(byte) { place } else { BLOCK };
-            assert_eq!(first_escape(&bytes), expected, "byte {byte:#04x} at {place}");
-            for later in place + 1..BLOCK {
-                bytes[later] = 0x1f;
-                assert_eq!(first_escape(&bytes), if needs_escape(byte) { place } else { later });
-                bytes[later] = b'a';
+fn each_kernel_writes_the_escape_of_a_character_at_each_place_of_each_length() {
+    let kernels = public_kernels();
+    for len in (1..=80).chain([127, 128, 129, 200]) {
+        for at in 0..len {
+            // Each short escape, some of the long ones, and the bytes beside them that need none.
+            for character in "\"\\\u{8}\t\n\u{c}\r\0\u{7}\u{b}\u{1f} !#[]é".chars() {
+                check(&with(character, at, len), &kernels);
             }
         }
     }
 }
 
 #[test]
-fn the_words_of_each_tail_length_hold_the_tail_and_spaces_after_it() {
-    let text: [u8; BLOCK] = core::array::from_fn(|index| u8::try_from(index * 17 + 1).unwrap_or(0));
-    for len in 0..BLOCK {
-        let (low, high) = tail(&text[..len]);
-        let mut bytes = [0; BLOCK];
-        bytes[..8].copy_from_slice(&low.to_le_bytes());
-        bytes[8..].copy_from_slice(&high.to_le_bytes());
-        assert_eq!(bytes[..len], text[..len], "the bytes of a tail of {len}");
-        assert!(
-            bytes[len..].iter().all(|&byte| byte == b' '),
-            "the spaces after a tail of {len}"
-        );
-        assert_eq!(
-            escapes_of_words(low, high),
-            escapes(&bytes),
-            "the scan of the words of a tail of {len}"
-        );
+fn each_kernel_writes_each_character_and_each_set_of_escapes_at_each_place_of_a_chunk() {
+    let characters: String = (0..0x800)
+        .chain(0xffd0..0x1_0040)
+        .chain(0x10_ffc0..=0x10_ffff)
+        .filter_map(char::from_u32)
+        .collect();
+    let short = ['"', '\\', '\u{8}', '\t', '\n', '\u{c}', '\r'];
+    let sets: String = (0..256 * 8)
+        .map(|at| {
+            if (at / 8) >> (at % 8) & 1 == 0 {
+                'x'
+            } else {
+                short[at % 7]
+            }
+        })
+        .collect();
+    // One byte of a chunk needs a long escape, and more of its bytes need a short one.
+    let mixed: String = (0..64 * 64)
+        .map(|at| {
+            if at % 65 == 0 {
+                '\u{1b}'
+            } else if at % (at / 64 + 1) == 0 {
+                short[at % 7]
+            } else {
+                'x'
+            }
+        })
+        .collect();
+    let kernels = public_kernels();
+    for text in [&characters, &sets, &mixed] {
+        for pad in 0..64 {
+            let mut padded = "p".repeat(pad);
+            padded.push_str(text);
+            check(&padded, &kernels);
+        }
     }
 }
 
 #[test]
-fn each_byte_to_escape_has_its_rfc_8785_escape() {
-    for byte in (0..=u8::MAX).filter(|&byte| needs_escape(byte)) {
-        let expected = match byte {
-            b'"' => std::string::String::from("\\\""),
-            b'\\' => "\\\\".into(),
-            0x08 => "\\b".into(),
-            0x09 => "\\t".into(),
-            0x0a => "\\n".into(),
-            0x0c => "\\f".into(),
-            0x0d => "\\r".into(),
-            _ => std::format!("\\u{byte:04x}"),
-        };
-        let (form, len) = escape(byte);
-        assert_eq!(form[..len], *expected.as_bytes(), "the escape of {byte:#04x}");
+fn each_output_length_takes_the_whole_characters_that_fit() {
+    let text = "Say \"é\" to 😀\n\u{1b}[0m\\ and 鯨: ".repeat(8);
+    let expected = reference(&text);
+    let expected = &expected.as_bytes()[1..expected.len() - 1];
+    for kernel in public_kernels() {
+        for room in 0..=expected.len() {
+            let (mut rest, mut joined, mut out) = (text.as_str(), Vec::new(), vec![0; room]);
+            loop {
+                let (read, written) = run(kernel, rest, &mut out);
+                joined.extend_from_slice(&out[..written]);
+                rest = rest.get(read..).expect("a part ends between two characters");
+                let Some(next) = rest.chars().next() else { break };
+                let len = reference(next.encode_utf8(&mut [0; 4])).len() - 2;
+                assert!(
+                    written + len > room,
+                    "{kernel:?}: {next:?} fits in {room} bytes after {written}"
+                );
+                if read == 0 {
+                    break;
+                }
+            }
+            assert_eq!(joined, expected[..joined.len()], "{kernel:?}, parts of {room} bytes");
+            assert!(
+                rest.is_empty() || room < 6,
+                "{kernel:?}: a part of {room} bytes takes no character"
+            );
+        }
     }
 }

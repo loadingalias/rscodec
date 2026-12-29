@@ -18,7 +18,7 @@
 //! assert_eq!((error.kind(), error.offset()), (ErrorKind::Duplicate, 14));
 //! ```
 //!
-//! [`write()`] writes compact JSON and returns its byte length.
+//! [`write()`] writes compact JSON and returns its byte length. [`escape()`] writes only the text of a string.
 //! [Reader and writer examples](https://github.com/loadingalias/rscodec/blob/main/docs/content/json.md)
 
 #[cfg(target_arch = "aarch64")]
@@ -49,7 +49,7 @@ mod write;
 mod x86;
 
 pub use error::{Error, ErrorKind, Limit};
-pub use escape::string_len;
+pub use escape::{escape, string_len};
 pub use number::{Decimal, Number, NumberClass};
 pub use reader::{Elements, Kind, Members, Reader, Token, Tokens, Value};
 pub use scratch::Slot;
@@ -216,6 +216,7 @@ enum Kernel {
 }
 
 type Classify = unsafe fn(&[u8], usize, Carry) -> Block;
+type Escape = unsafe fn(&str, &mut [u8]) -> (usize, usize);
 
 impl Kernel {
     const ALL: &[Self] = &[
@@ -238,7 +239,7 @@ impl Kernel {
         #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
         use crate::cpu::wasm32::SIMD128;
         #[cfg(target_arch = "x86_64")]
-        use crate::cpu::x86::{AVX2, AVX512BW, AVX512VBMI2, AVX512VL, BMI1, BMI2, PCLMULQDQ};
+        use crate::cpu::x86::{AVX2, AVX512BW, AVX512VBMI2, AVX512VL, BMI1, BMI2, PCLMULQDQ, POPCNT};
         let features = match self {
             Self::Swar => Caps::NONE,
             #[cfg(target_arch = "x86_64")]
@@ -247,7 +248,8 @@ impl Kernel {
                 .union(AVX512VBMI2)
                 .union(PCLMULQDQ)
                 .union(BMI1)
-                .union(BMI2),
+                .union(BMI2)
+                .union(POPCNT),
             #[cfg(target_arch = "x86_64")]
             Self::Avx2 => AVX2.union(PCLMULQDQ).union(BMI1).union(BMI2),
             #[cfg(target_arch = "aarch64")]
@@ -303,6 +305,22 @@ impl Backend {
         match self.1 {
             Timing::Public => self.0.function::<false>(),
             Timing::Secret => self.0.function::<true>(),
+        }
+    }
+
+    /// Writes a text as it is inside a JSON string, as [`escape::fill`] does.
+    #[inline(always)]
+    fn escape(self) -> Escape {
+        match self.0 {
+            Kernel::Swar => escape::portable,
+            #[cfg(target_arch = "x86_64")]
+            Kernel::Avx512 => x86::escape_avx512,
+            #[cfg(target_arch = "x86_64")]
+            Kernel::Avx2 => x86::escape_avx2,
+            #[cfg(target_arch = "aarch64")]
+            Kernel::NeonPmull | Kernel::Neon => aarch64::escape_neon,
+            #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+            Kernel::Simd128 => wasm32::escape_simd128,
         }
     }
 }

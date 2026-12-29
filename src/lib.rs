@@ -81,6 +81,7 @@ mod wrapper;
     feature = "brotli",
     feature = "bzip2",
     feature = "deflate",
+    feature = "json",
     feature = "xz",
     feature = "zstd"
 ))]
@@ -90,6 +91,7 @@ mod wrapper;
         feature = "brotli",
         feature = "bzip2",
         feature = "deflate",
+        feature = "json",
         feature = "xz",
         feature = "zstd"
     )))

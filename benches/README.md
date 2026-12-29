@@ -153,6 +153,7 @@ python3 -I benches/qualify.py deflate measure decode --near scores.csv --build n
 | `base_n` | `base64-*`, `hex-*` | One input of 16 B to 64 KiB. A `-secret` row runs in a DIT scope. | base64, base64-ng, base64-simd, base64-turbo, base64ct, data-encoding, encodify, simdutf, base16ct, const-hex, faster-hex |
 | `json` | `json-read` | The documents of one class. rscodec visits the tokens and decodes each string and number. The rivals build trees. | serde_json, sonic-rs, simd-json, flexon, jiter |
 | `json` | `json-typed`, `json-strict`, `json-write` | Read into one application type, check for repeated keys, or write compact JSON. | The same. jiter has only strict rows here. |
+| `json` | `json-escape` | The strings of the documents of one class, or each document as one string. Only rscodec writes no quotes. | serde_json, sonic-rs, simd-json, flexon |
 | `json` | `f64-print`, `f64-read` | One set of values. | ryu, zmij, `core` |
 | `deflate` | `deflate-*`, `gzip-*`, `zlib-*` | Streams of zlib-rs at levels 1, 6, and 9. Encodes at the same levels. | sirocco, zlib-rs, zenflate, miniz_oxide, zune-inflate, and libdeflate for decode |
 | `brotli` | `brotli-*` | Streams of mbrotli at qualities 0, 2, 5, 8, and 11. Encodes at qualities 4, 5, and 6. | mbrotli, burli |
