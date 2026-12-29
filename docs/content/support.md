@@ -49,10 +49,11 @@ These hosts last passed the tests at these commits:
 
 | Host | Commit | Codecs |
 | --- | --- | --- |
-| Linux on Xeon 6975P-C and Graviton4 | `c09517a` | All |
+| Linux on Xeon 6975P-C and Graviton4 | `17b167a` | All |
+| Windows x64 on AMD Zen 4 | `dbddc21` | All |
+| Windows ARM64 on Cobalt 100 | `dbddc21` | All |
 | Windows x64 on AMD Zen 3 | `35448c5` | All but bzip2 |
 | Windows x64 on Intel Emerald Rapids | `bbeea35` | All but bzip2 |
-| Windows ARM64 on Cobalt 100 | `35448c5` | All but bzip2 |
 | Windows ARM64 on Neoverse V3 | `bbeea35` | All but bzip2 |
 
 On a Windows ARM64 CPU without data independent timing (DIT), the probe of `with_dit` faults, and `with_dit` recovers. No such CPU has run the tests.

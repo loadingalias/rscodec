@@ -56,8 +56,10 @@ From the repository root, run one target for ten minutes:
 
 ```sh
 cargo fuzz run --no-default-features --debug-assertions --target "$(rustc --print host-tuple)" deflate -- \
-  -fork=4 -max_total_time=600 -timeout=60 -max_len=65536
+  -fork=4 -ignore_timeouts=0 -ignore_ooms=0 -max_total_time=600 -timeout=60 -max_len=65536
 ```
+
+Without the two `ignore` options, a campaign with `-fork` ends with success after a timeout or an exhausted memory.
 
 For `read`, leave out `--no-default-features` and add `-dict=fuzz/json.dict`. Set `-max_len` for the target:
 
@@ -104,10 +106,11 @@ These campaigns ran with AddressSanitizer on Linux. No input failed, ran out of 
 | `deflate` | `621b206` | 3,774,085 | 4,962,599 | None |
 | `brotli_decode` | `f6c426e` | 87,670 | 121,858 | The prefix table writes |
 | `brotli_encode` | `f6c426e` | 17,722 | 18,514 | The match search, the block types, and the start of the tables |
+| `bzip2_decode` | `5b304cb` | 37,951 | 150,144 | None |
 | `zstd_decode` | `5ed06d7` | 2,402,413 | 3,442,209 | None |
-| `zstd_encode` | `24c6d3e` | 12,042 | 16,796 | The search, the tables, and the coder of each level |
+| `zstd_encode` | `17b167a` | 12,879 | 35,627 | None |
 | `zstd_frames` | `8f2aa0c` | 82,695 | 212,826 | The split of the sequence kernel in two halves |
-| `zstd_train` | `900e8a1` | 15,236 | 39,064 | The search, the tables, and the prices of the parse |
+| `zstd_train` | `17b167a` | 12,125 | 44,626 | None |
 | `xz_decode` | `5701a7a` | 773,440 | 1,790,602 | None |
 | `xml_read` | `77b0f55` | 1,904,408 | 4,292,508 | None |
 | `xml_write` | `77b0f55` | 470,416 | 897,485 | The copy of short values |
