@@ -482,14 +482,16 @@ impl<W: AsMut<[u32]>, D: Deref<Target = EncoderDictionary<B>>, B: AsRef<[u32]>> 
         let (mut workspace, _) = Workspace::new(self.words.as_mut(), self.ends, None);
         let reach = part.start.min(settings.window());
         let data = &input[part.start - reach..part.end];
-        self.coder.start(settings, None, data.len() as u64, workspace.slots);
+        let block_max = settings.block_max(input.len() <= settings.window());
+        let first = &data[reach..data.len().min(reach + block_max)];
+        self.coder
+            .start(settings, None, data.len() as u64, workspace.slots, first);
         let mut at = 0;
         if part.start == 0 {
             at = frame_header(&self.settings, 0, Some(input.len() as u64), output);
         } else {
             self.coder.resume(workspace.slots, &data[..reach], reach.min(near));
         }
-        let block_max = settings.block_max(input.len() <= settings.window());
         let mut from = reach;
         loop {
             let to = data.len().min(from + block_max);
@@ -590,7 +592,9 @@ impl<W: AsMut<[u32]>, D: Deref<Target = EncoderDictionary<B>>, B: AsRef<[u32]>> 
                     s.content = Some(s.read);
                 }
                 let len = s.content.unwrap_or(u64::MAX);
-                self.coder.start(&self.settings, dictionary, len, workspace.slots);
+                let first = &data[s.waiting.start..to];
+                self.coder
+                    .start(&self.settings, dictionary, len, workspace.slots, first);
                 let id = dictionary.map_or(0, |lent| lent.parts.id);
                 at = frame_header(&self.settings, id, s.content, out);
             }
@@ -636,14 +640,14 @@ impl Coder {
         }
     }
 
-    /// Starts a frame, or a part of one, of `len` bytes.
-    fn start(&mut self, settings: &Settings, dictionary: Option<Lent<'_>>, len: u64, slots: &mut [u32]) {
+    /// Starts a frame, or a part of one, of `len` bytes with its history, whose `first` block the caller has.
+    fn start(&mut self, settings: &Settings, dictionary: Option<Lent<'_>>, len: u64, slots: &mut [u32], first: &[u8]) {
         self.literals.forget();
         self.sequences.forget();
         let reach = len.min(settings.window() as u64);
         let known = dictionary.map(|lent| lent.known);
         let search = (settings.level, reach, settings.long_distance);
-        self.search.restart(self.reach, search, known, slots);
+        self.search.restart(self.reach, search, known, slots, first);
         self.offsets = OFFSETS;
         self.behind = 0;
         self.hash = Xxh64Hasher::new();
@@ -710,9 +714,12 @@ impl Coder {
             // A block that saves less than 1/64 goes out as it is, so its other form gets no more room than that.
             let room = out.len().min(at + read - (read >> 6));
             let next = loop {
+                // The literals of a negative level have no codes, so too many of them make the block a raw one.
+                if settings.level.0 < 0 && start + literals.len() > room {
+                    break room + 1;
+                }
                 let out = &mut out[..room];
                 let (count, filled, counts) = match settings.level.0 {
-                    // The literals of a negative level have no codes.
                     ..0 => (sequences.len(), literals.len(), Counts::of(sequences, &[])),
                     _ if whole => (sequences.len(), literals.len(), Counts::of(sequences, literals)),
                     _ => first_part(sequences, literals, step, &mut ahead),

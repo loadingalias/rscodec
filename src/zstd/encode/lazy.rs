@@ -1,6 +1,6 @@
 //! The lazy parse: before a match goes out, the search looks for a better one at the next positions.
 
-use super::parse::{HASH, Known, Search, Store, fit};
+use super::parse::{HASH, Known, Search, Store, extend, fit};
 use crate::cache::{LINE_WORDS, prefetch};
 use crate::load;
 #[cfg(target_arch = "x86_64")]
@@ -52,8 +52,12 @@ fn fill<const WAYS: usize>(places: &mut [u32; WAYS], known: &[u32; WAYS], base: 
     }
 }
 
-/// The words of tables that the 2 MiB of an L2 cache of a server cannot hold.
-const FAR_WORDS: usize = 1 << 19;
+/// The words of tables that leave the L2 cache of a server too little room.
+const FAR_WORDS: usize = if cfg!(target_arch = "aarch64") {
+    3 << 17
+} else {
+    1 << 18
+};
 /// The positions between the start of the load of a row and its use.
 const AHEAD: usize = 24;
 
@@ -122,8 +126,8 @@ struct Tables<'s, const SHORT: usize, const LONG: usize> {
     start: usize,
     /// The last position with a word, or the start of the next far match.
     last: usize,
-    /// The end of the positions whose rows are loaded ahead: none in tables below [`FAR_WORDS`], where the second hash takes
-    /// more time than it saves.
+    /// The end of the positions whose rows are loaded ahead: none in tables below [`FAR_WORDS`] or with rows of one entry,
+    /// where the second hash takes more time than it saves.
     far: usize,
 }
 
@@ -157,7 +161,7 @@ impl<'s, const SHORT: usize, const LONG: usize> Tables<'s, SHORT, LONG> {
             }),
             start,
             last,
-            far: if search.slots[0] + search.slots[1] < FAR_WORDS {
+            far: if LONG == 1 || search.slots[0] + search.slots[1] < FAR_WORDS {
                 0
             } else {
                 last + 1
@@ -555,7 +559,7 @@ fn span<const SHORT: usize, const LONG: usize, const MORE: bool, const BOTH: boo
             mut start,
             mut length,
             distance,
-            value,
+            mut value,
         } = best;
         if length == 0 || start >= search.next[0] && start + length < search.next[1] {
             break;
@@ -567,13 +571,19 @@ fn span<const SHORT: usize, const LONG: usize, const MORE: bool, const BOTH: boo
             // SAFETY: eight bytes are equal.
             length = unsafe { load::equal(data, start - distance, start, 8) };
         }
+        let (end, mut covers) = (start + length, false);
         if value > 3 {
             // The bytes before a new match can be equal too.
-            // SAFETY: the match is before `start`, and `anchor` is at most `start`.
-            let back = unsafe { load::before(data, start - distance, start, start - anchor) };
-            (start, length) = (start - back, length + back);
+            // SAFETY: the match is before `start`, which has a word, and so is the last match.
+            (start, covers) = unsafe { extend(data, start, distance, [anchor - store.matched(), anchor], 0) };
         }
-        let (start, to) = fit(start, start + length, || at);
+        let (mut start, to) = fit(start, end, || at);
+        if covers {
+            let new;
+            let last = [near, far, third];
+            ([near, far, third], anchor, start, new) = store.absorb(data, last, anchor, start, to, distance);
+            value = new as usize;
+        }
         let length = to - start;
         store.push(data, anchor, start - anchor, value as u32, length);
         long += if length >= 8 { length } else { 0 };

@@ -1,15 +1,18 @@
 //! The match search: it turns the bytes of a block into sequences and literals.
 
 use super::lazy::{self, lazy};
-use super::optimal::{self, next, optimal};
-use super::sequences::{MATCH_MAX, Sequence, sequence};
+use super::optimal::{self, BIT, log2, next, optimal};
+use super::sequences::{LITERAL_BITS, LITERALS, MATCH_MAX, Sequence, sequence};
 use super::sparse::Sparse;
-use super::{Level, OFFSETS, UNKNOWN, least};
+use super::{BLOCK_MAX, Level, OFFSETS, UNKNOWN, least};
 pub(super) use crate::finder::HASH;
 use crate::finder::Trees;
 use crate::load;
 use core::hint::{black_box, cold_path, select_unpredictable};
 use core::mem::replace;
+
+/// The longest match that a later one replaces. It bounds the bytes that each match compares again.
+pub(super) const REPLACED_MAX: usize = 1 << 10;
 
 /// The sequences and the literals of one block, in the lent workspace.
 pub(super) struct Store<'a> {
@@ -17,6 +20,8 @@ pub(super) struct Store<'a> {
     pub(super) literals: &'a mut [u8],
     pub(super) count: usize,
     pub(super) filled: usize,
+    /// [`REPLACED_MAX`], or 0 to keep each match.
+    pub(super) replaced_max: usize,
 }
 
 impl<'a> Store<'a> {
@@ -26,6 +31,7 @@ impl<'a> Store<'a> {
             literals,
             count: 0,
             filled: 0,
+            replaced_max: REPLACED_MAX,
         }
     }
 
@@ -66,6 +72,98 @@ impl<'a> Store<'a> {
         self.sequences[self.count] = sequence(literals, value, length);
         self.count += 1;
     }
+
+    /// The bytes of the last match, or 0 without one.
+    #[inline(always)]
+    pub(super) fn matched(&self) -> usize {
+        self.sequences[..self.count]
+            .last()
+            .map_or(0, |[_, both]| (both >> LITERAL_BITS) as usize + 3)
+    }
+
+    /// Drops the last sequences while the match from `start` to `end`, whose source is `distance` before it, has all bytes
+    /// of their matches: one sequence takes fewer bits than two. Takes the last distances, and the end of the last match.
+    /// Gives both, the start of the match, and its offset value.
+    #[inline(never)]
+    #[expect(unsafe_code, reason = "the caller gives a match")]
+    pub(super) fn absorb(
+        &mut self,
+        data: &[u8],
+        mut last: [usize; 3],
+        mut anchor: usize,
+        mut start: usize,
+        end: usize,
+        distance: usize,
+    ) -> ([usize; 3], usize, usize, u32) {
+        while let Some(&[value, both]) = self.sequences[..self.count].last() {
+            let (literals, matched) = ((both & LITERALS) as usize, self.matched());
+            let prior = anchor - matched;
+            if start > anchor || matched > self.replaced_max || end - prior > MATCH_MAX || distance > prior {
+                break;
+            }
+            if data[prior - distance..][..matched] != data[prior..anchor] {
+                break;
+            }
+            self.count -= 1;
+            self.filled -= literals;
+            anchor = prior - literals;
+            // SAFETY: the source of the match is in the data, and so are the literals.
+            let back = unsafe { load::before(data, prior - distance, prior, literals) };
+            start = prior - back.min(MATCH_MAX - (end - prior));
+            // The distances before the sequence. One that it dropped is not known.
+            let [a, b, c] = last;
+            last = match value + u32::from(literals == 0) {
+                1 => [a, b, c],
+                2 => [b, a, c],
+                3 => [b, c, a],
+                _ => [b, c, UNKNOWN],
+            };
+        }
+        (last, anchor, start, value_of(&last, distance, start == anchor))
+    }
+}
+
+/// The offset value of a match of `distance` after the `last` distances. The match is `bare` without a literal before it.
+#[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
+fn value_of(last: &[usize; 3], distance: usize, bare: bool) -> u32 {
+    match last.iter().position(|&last| last == distance) {
+        Some(i) if !bare => i as u32 + 1,
+        Some(i @ 1..) => i as u32,
+        _ => distance as u32 + 3,
+    }
+}
+
+/// The start of the match at `new` with the equal bytes before it, of which `least` stay literals, and whether to
+/// [absorb](Store::absorb) the last match, from `prior` to `anchor`. The new match has all of it almost always when it has
+/// its last byte and its first word. One comparison tells both, because a branch for each is often wrong.
+///
+/// # Safety
+///
+/// `prior` is at most `anchor`, which is at most `new`. `distance` is at most `new`, and `data` has a word at `new`.
+#[inline(always)]
+#[expect(unsafe_code, reason = "a check for each load costs a fifth of a search")]
+pub(super) unsafe fn extend(
+    data: &[u8],
+    new: usize,
+    distance: usize,
+    [prior, anchor]: [usize; 2],
+    least: usize,
+) -> (usize, bool) {
+    let bare = new.wrapping_sub(anchor);
+    // SAFETY: the caller proves the places, and a byte is before `anchor` when `prior` is.
+    let (back, differ) = unsafe {
+        (
+            load::before(
+                data,
+                new.wrapping_sub(distance),
+                new,
+                bare.wrapping_add(usize::from(prior < anchor)),
+            ),
+            load::word(data, prior) ^ load::word(data, prior.saturating_sub(distance)),
+        )
+    };
+    let start = new.wrapping_sub(back.min(bare.wrapping_sub(least)));
+    (start, differ ^ back.wrapping_sub(bare) as u64 == 1)
 }
 
 /// The tables of a dictionary, which is the start of the data. They do not change, and the number of an entry is one more
@@ -213,7 +311,7 @@ impl Search {
 
     /// The search with [`lazy`]: two slots for each position in reach, in at most 2^17 rows for each table. Above 512 KiB,
     /// the short keys have 2^18 rows, because they find most matches of binary data. A far match of four bytes saves
-    /// little, so above 128 KiB these keys have five.
+    /// little, so above 128 KiB the keys of a dictionary have five. Without one, [`restart`](Self::restart) decides.
     const fn rows<const SHORT: usize, const LONG: usize>(reach: usize, step: usize) -> Self {
         Self {
             parse: [lazy::<SHORT, LONG, false>, lazy::<SHORT, LONG, true>],
@@ -264,15 +362,20 @@ impl Search {
     }
 
     /// Makes this search, whose data ended at `end`, that of the next frame in the same slots, as [`Self::new`] gives it. The
-    /// keys are those of the dictionary.
+    /// keys are those of the dictionary, or fit the `first` block of the frame.
     pub(super) fn restart(
         &mut self,
         end: usize,
         (level, reach, long): (Level, u64, bool),
         known: Option<Known<'_>>,
         slots: &mut [u32],
+        first: &[u8],
     ) {
         let last = replace(self, Self::new(level, reach, long));
+        // In a frame of 8 KiB, the other key saves less than its choice costs.
+        if self.key > 0 && known.is_none() && reach > 1 << 13 {
+            self.key = Self::key(reach, first);
+        }
         if let Some(known) = known {
             (self.parse, self.key) = (known.search.parse, known.search.key);
             if self.continues(&known) {
@@ -298,6 +401,30 @@ impl Search {
             slots[last.clean..words].fill(0);
         }
         (self.origin, self.clean) = (next.wrapping_neg(), words.max(last.clean));
+    }
+
+    /// The bytes of a short key for a frame that starts with the block `first`: five when four literals take fewer bits than
+    /// a far match of four bytes. Pieces of the block tell the entropy of a byte. A byte that repeats the one before it is
+    /// seldom a literal, so it does not count.
+    fn key(reach: u64, first: &[u8]) -> u32 {
+        let mut counts = [0u32; 256];
+        for piece in first.chunks(64).step_by(64).take(BLOCK_MAX >> 12) {
+            for [last, byte] in piece.array_windows() {
+                counts[usize::from(*byte)] += u32::from(byte != last);
+            }
+        }
+        let (mut total, mut saved) = (0, 0);
+        for count in counts {
+            total += count;
+            saved += count * log2(count.max(1));
+        }
+        let bits = total * log2(total.max(1)) - saved;
+        // Measured: 16.5 bits for four literals at 16 KiB, 4 more for each four times the reach, and at most 26.
+        if 8 * bits < total * BIT * (4 * (reach | 0x3ff).ilog2() - 23).min(52) {
+            5
+        } else {
+            4
+        }
     }
 
     /// Whether the slots start with the positions of the dictionary. Tables of one size allow it. A lookup in one table gives
@@ -419,11 +546,7 @@ impl Search {
                     continue;
                 }
                 let bare = start == end;
-                let value = match offsets.iter().position(|&last| last == distance) {
-                    Some(i) if !bare => i + 1,
-                    Some(i @ 1..) => i,
-                    _ => distance + 3,
-                } as u32;
+                let value = value_of(offsets, distance, bare);
                 let length = length.min(MATCH_MAX);
                 store.push(data, end, start - end, value, length);
                 *offsets = next(offsets.map(|last| last as u32), value, bare).map(|last| last as usize);
@@ -577,10 +700,10 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
         return from;
     }
     // Each literal is a byte of the data from `from` on, so a copy of 32 bytes at the end of the literals fits.
-    let free = &mut store.literals[store.filled..];
-    assert!(free.len() >= data.len() - from + 32);
-    let first_free = free.as_mut_ptr();
-    let mut free = first_free;
+    assert!(store.literals.len() - store.filled >= data.len() - from + 32);
+    let mut free = store.literals.as_mut_ptr().wrapping_add(store.filled);
+    // The start of the last match.
+    let mut prior = from - store.matched();
     let mut room = store.sequences[store.count..].iter_mut();
     let [mut near, far, _] = *offsets;
     let (mut anchor, mut at) = (from, from.max(2));
@@ -602,7 +725,7 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
             if let Some(slot) = room.next() {
                 *slot = sequence(0, 1, end.wrapping_sub(at));
             }
-            (at, anchor) = (end, end);
+            (prior, at, anchor) = (at, end, end);
             continue;
         }
         // The search looks at two adjacent positions for each turn, and at the last distance once. The step to the next
@@ -673,11 +796,23 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
         // not wait for the comparison of the bytes before the match.
         let (distance, bare) = (new.wrapping_sub(old), new.wrapping_sub(anchor));
         let same = (distance == near) & (bare > 0);
-        let value = select_unpredictable(same, 1, (distance as u32).wrapping_add(3));
+        let mut value = select_unpredictable(same, 1, (distance as u32).wrapping_add(3));
+        let last = [near, far, UNKNOWN];
         (near, far) = (distance, select_unpredictable(same, far, near));
-        // SAFETY: as before, and the literals are before `new`.
-        let back = unsafe { load::before(data, old, new, bare.wrapping_sub(usize::from(same))) };
-        let (start, to) = fit(new.wrapping_sub(back), end, || end.min(ahead.wrapping_add(2)));
+        // SAFETY: as before, and the last match and the literals are before `new`.
+        let (start, covers) = unsafe { extend(data, new, distance, [prior, anchor], usize::from(same)) };
+        let (mut start, to) = fit(start, end, || end.min(ahead.wrapping_add(2)));
+        if covers {
+            cold_path();
+            let left = room.len();
+            store.count = store.sequences.len() - left;
+            store.filled = free.addr() - store.literals.as_ptr().addr();
+            let (first, second);
+            ([first, second, _], anchor, start, value) = store.absorb(data, last, anchor, start, to, distance);
+            far = if value == 1 && start > anchor { second } else { first };
+            free = store.literals.as_mut_ptr().wrapping_add(store.filled);
+            room = store.sequences[store.count..].iter_mut();
+        }
         let bare = start.wrapping_sub(anchor);
         // SAFETY: the literals are in the data, 32 bytes are left at both places of the short copy, and `free` has room for
         // all bytes that are left.
@@ -693,11 +828,11 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
         if let Some(slot) = room.next() {
             *slot = sequence(bare, value, to.wrapping_sub(start));
         }
-        (at, anchor) = (to, to);
+        (prior, at, anchor) = (start, to, to);
     }
     let left = room.len();
     store.count = store.sequences.len() - left;
-    store.filled += free.addr() - first_free.addr();
+    store.filled = free.addr() - store.literals.as_ptr().addr();
     *offsets = [near, far, UNKNOWN];
     anchor
 }

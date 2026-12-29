@@ -14,7 +14,7 @@ use super::super::{BLOCK_MAX, DICTIONARY_MAGIC};
 use super::fse::{Table, cost, describe, normalize};
 use super::literals::describe_tree;
 use super::optimal::next;
-use super::parse::{Known, Search, Store};
+use super::parse::{Known, REPLACED_MAX, Search, Store};
 use super::sequences::{LITERAL_BITS, LITERALS, LL_EXTRA, ML_EXTRA, Sequence, literal_code, match_code, offset_code};
 use super::{EncodeError, Level, OFFSETS, Settings, Workspace, least, most};
 use crate::huffman::Ranking;
@@ -141,7 +141,7 @@ pub fn train<S: AsRef<[u8]>>(
 
     // Without a dictionary, a byte is a literal or has a share of a match.
     costs.fill(LITERAL);
-    voters.parse(&VOTE, 0, OFFSETS, |start, sequences, _| {
+    voters.parse(&VOTE, 0, OFFSETS, REPLACED_MAX, |start, sequences, _| {
         for found in matches(sequences, start, OFFSETS) {
             let share = found.bits() / found.length as u32;
             costs[found.at..][..found.length].fill(share.clamp(1, u32::from(LITERAL)) as u8);
@@ -229,12 +229,14 @@ struct Voters<'w, V> {
 
 impl<'a, V: Iterator<Item = &'a [u8]> + Clone> Voters<'_, V> {
     /// Parses each sample as a frame that starts with the distances `offsets` after a content, the first `len` bytes of
-    /// the data. Gives `each` the count of the bytes before the sample, its sequences, and its literals.
+    /// the data. A match of at most `replaced_max` bytes can be replaced. Gives `each` the count of the bytes before the
+    /// sample, its sequences, and its literals.
     fn parse(
         &mut self,
         settings: &Settings,
         len: usize,
         offsets: [usize; 3],
+        replaced_max: usize,
         mut each: impl FnMut(usize, &[Sequence], &[u8]),
     ) {
         let search = settings.known(len);
@@ -251,10 +253,12 @@ impl<'a, V: Iterator<Item = &'a [u8]> + Clone> Voters<'_, V> {
                 (settings.level, sample.len() as u64, false),
                 known,
                 workspace.slots,
+                sample,
             );
             end = len + sample.len();
             self.data[len..end].copy_from_slice(sample);
-            let mut store = Store::new(workspace.sequences, workspace.literals);
+            let store = Store::new(workspace.sequences, workspace.literals);
+            let mut store = Store { replaced_max, ..store };
             let data = &self.data[..end];
             search.run(workspace.slots, known, data, len, &mut { offsets }, &mut store);
             let (sequences, literals) = store.parts(sample);
@@ -269,7 +273,8 @@ impl<'a, V: Iterator<Item = &'a [u8]> + Clone> Voters<'_, V> {
     fn round(&mut self, len: usize, room: usize, votes: &mut [[u32; 2]], costs: &[u8]) -> usize {
         let votes = &mut votes[..=len];
         votes.fill([0; 2]);
-        self.parse(&VOTE, len, OFFSETS, |start, sequences, _| {
+        // Each match votes for its own source, so no match replaces another.
+        self.parse(&VOTE, len, OFFSETS, 0, |start, sequences, _| {
             vote(votes, len, matches(sequences, len, OFFSETS), &costs[start..]);
         });
         // The votes are the sums of the changes. A match has at least four bytes, so there are at most 2^20 for a byte. The
@@ -329,7 +334,7 @@ impl<'a, V: Iterator<Item = &'a [u8]> + Clone> Voters<'_, V> {
         let mut literals = [1; 256];
         let mut bits = 0;
         seen.fill(0);
-        self.parse(settings, len, offsets, |_, sequences, bytes| {
+        self.parse(settings, len, offsets, REPLACED_MAX, |_, sequences, bytes| {
             for &byte in bytes {
                 literals[usize::from(byte)] += 1;
             }
