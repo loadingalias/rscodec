@@ -14,7 +14,8 @@ Only the Zstandard encoder has cells more than 5% behind, 36 of 12,460. The [los
 | [hex](results/base64-hex-e03f296.csv), with [shipped Xeon decode](results/hex-decode-927d7db.csv) | `e03f296`, `927d7db` | 85 / 8 / 3 | −42% | +4.68%: encode 256 B, native Graviton4 |
 | [`f64` print and read](results/f64-34ec4e1.csv) | `34ec4e1` | 14 / 2 / 0 | −20% | +2.97%: print random values, shipped Xeon |
 | [JSON read](results/json-48d75bd.csv) | `48d75bd` | 70 / 4 / 2 | −24% | +3.80%: visit `b1-sparse-index`, native Xeon |
-| [JSON write](results/json-48d75bd.csv) | `48d75bd` | 38 / 2 / 0 | −29% | +0.13%: `citm_catalog`, shipped Xeon |
+| [JSON write](results/json-write-43633ff.csv) | `43633ff` | 36 / 3 / 1 | −37% | +2.79%: `canada`, native Graviton4 |
+| [JSON string escapes](results/json-write-43633ff.csv) | `43633ff` | 78 / 2 / 0 | −60% | +0.01%: `canada` in one string, native Xeon |
 | [DEFLATE, gzip, and zlib decode](results/deflate-decode-621b206.csv) ([near cells](results/deflate-decode-621b206-near.csv)) | `621b206` | 4,122 / 4 / 50 | −9% | +3.92%: 512 B `x-ray`, level 9, native Xeon |
 | [DEFLATE, gzip, and zlib encode](results/deflate-encode-19fa367.csv) ([near cells](results/deflate-encode-19fa367-near.csv)) | `19fa367` | 4,093 / 9 / 74 | −19% | +3.92%: 4 KiB `mr`, level 9, shipped Graviton4 |
 | [Brotli decode](results/brotli-decode-7b4f47b.csv) | `7b4f47b` | 2,316 / 2 / 2 | −20% | +2.42%: 1 MiB `nci`, quality 11, shipped Xeon |
@@ -52,6 +53,7 @@ Commit `030407b` holds the [raw medians and heap counts](https://github.com/load
 | base64 decode | URL text on Graviton4: 32 B, and 4 KiB in the native build | +0.6% to +1.2% | base64-simd, encodify |
 | hex encode | 16 B on shipped Xeon. 256 B and 4 KiB on native Graviton4 | +0.2% to +4.7% | const-hex, faster-hex |
 | JSON token visit | `b1-sparse-index` on native Xeon, `b2-rustc-diagnostics` on native Graviton4 | +2.4% to +3.8% | sonic-rs |
+| JSON write | `canada` on native Graviton4 | +2.8% | flexon |
 | DEFLATE decode | On Xeon: `mozilla` at level 1, and 512 B of `x-ray` and `sao` | +1.1% to +3.9% | sirocco |
 | DEFLATE decode | `citm_catalog`: 64 KiB on native Xeon, 512 B on Graviton4 | +0.5% to +2.6% | libdeflate |
 | DEFLATE encode | At level 9: `mr`, `osdb`, `webster`, `nci`, and `dickens`. At level 6: 4 KiB `dickens` on Xeon | +0.7% to +3.9% | sirocco |

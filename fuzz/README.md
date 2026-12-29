@@ -106,7 +106,7 @@ These campaigns ran with AddressSanitizer on Linux. No input failed, ran out of 
 | `deflate` | `621b206` | 3,774,085 | 4,962,599 | None |
 | `brotli_decode` | `f6c426e` | 87,670 | 121,858 | The prefix table writes |
 | `brotli_encode` | `f6c426e` | 17,722 | 18,514 | The match search, the block types, and the start of the tables |
-| `bzip2_decode` | `5b304cb` | 37,951 | 150,144 | None |
+| `bzip2_decode` | `83a479f` | 87,178 | 128,326 | None |
 | `zstd_decode` | `5ed06d7` | 2,402,413 | 3,442,209 | None |
 | `zstd_encode` | `17b167a` | 12,879 | 35,627 | None |
 | `zstd_frames` | `8f2aa0c` | 82,695 | 212,826 | The split of the sequence kernel in two halves |
