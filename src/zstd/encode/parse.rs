@@ -196,7 +196,7 @@ pub(super) struct Search {
     /// For [`fast`], the first bytes of a block, in which its step does not grow. Then the turns without a match after which
     /// it grows, and the bytes by which it grows at least.
     pub(super) grow: [usize; 3],
-    /// For [`fast`], the distance up to which it takes a match of fewer than seven bytes.
+    /// For [`fast`] with keys of five bytes, the distance up to which it takes a match of fewer than seven bytes.
     pub(super) far: usize,
     /// For [`optimal`], the trees. For the others, none.
     pub(super) trees: Trees,
@@ -231,7 +231,7 @@ impl Search {
         key: 0,
         step: 0,
         grow: [0; 3],
-        far: FAR,
+        far: 0,
         trees: Trees {
             positions: 0,
             depth: 0,
@@ -652,9 +652,6 @@ unsafe fn copy_long(from: *const u8, to: *mut u8, count: usize) {
     unsafe { to.copy_from_nonoverlapping(from, count) };
 }
 
-/// The [`far`](Search::far) of a search at first.
-pub(super) const FAR: usize = 1 << 16;
-
 /// Parses as [`Parse`] states, with a table of one position for each hash of `KEY` bytes. With `LONG`, a second table has
 /// the hashes of 8 bytes, and its matches go first. The search looks only at the last two distances. With `KNOWN`, there
 /// can be a dictionary.
@@ -771,8 +768,10 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
                 if short < new {
                     cold_path();
                     let differ = word(short) ^ key;
-                    // A far match of fewer than seven bytes takes more bits than its literals, but a short message has few others.
-                    if differ as u32 == 0 && (KNOWN || new.wrapping_sub(short) <= search.far || differ << 8 == 0) {
+                    // A far match of five bytes takes more bits than its literals, but a short message has few others.
+                    if differ as u32 == 0
+                        && (KNOWN || KEY > 5 || new.wrapping_sub(short) <= search.far || differ << 8 == 0)
+                    {
                         for next in new.wrapping_add(1)..at.wrapping_add(later) {
                             let key = word(next);
                             let [_, long] = tables.put(key, next);

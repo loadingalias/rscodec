@@ -414,6 +414,17 @@ pub(super) fn histogram(literals: &[u8]) -> [u32; 256] {
     counts
 }
 
+/// Whether the data looks like numbers: in each word of a sample, at least six bytes are spaces, digits, or punctuation.
+pub(super) fn numbers(data: &[u8]) -> bool {
+    let words = data.as_chunks::<8>().0;
+    // Less than 1 KiB does not pay for the sample.
+    words.len() >= 128
+        && words.chunks(words.len() / 8).all(|part| {
+            let others = part[0].map(|byte| u8::from(byte & 0xe0 != 0x20));
+            others.iter().fold(0u8, |sum, &other| sum.wrapping_add(other)) <= 2
+        })
+}
+
 /// The bytes of `count` words from all parts of the literals.
 fn sample(words: &[[u8; 8]], count: usize) -> impl Iterator<Item = usize> {
     let words = words.iter().step_by(words.len() / count).take(count);

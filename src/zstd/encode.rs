@@ -54,8 +54,8 @@ use crate::stream::{Flush, Progress, Status, word_bytes};
 use bits::store;
 pub use dictionary::EncoderDictionary;
 use dictionary::{Lent, Parts, REACH_MAX};
-use literals::{Literals, raw, text};
-use parse::{FAR, Known, Search, Store};
+use literals::{Literals, numbers, raw, text};
+use parse::{Known, Search, Store};
 use sequences::{Sequence, Sequences};
 use split::{Counts, first_part};
 pub use train::train;
@@ -67,7 +67,7 @@ pub struct Level(i32);
 impl Level {
     /// The level with this number in libzstd: 1 to 22, or -1 to -131,072. `None` for each other number. libzstd reads 0
     /// as its default, which is level 3. A negative level skips more input the lower it is, and gives a prefix code only to
-    /// literals that look like text.
+    /// literals that look like text or numbers.
     #[must_use]
     pub const fn new(level: i32) -> Option<Self> {
         match level {
@@ -692,6 +692,9 @@ impl Coder {
             let mut parsed = Store::new(workspace.sequences, workspace.literals);
             let offsets = self.offsets;
             let data = &data[from - self.reach..];
+            // For numbers, a short match from far away takes more bits than its literals.
+            let numbers = numbers(waiting);
+            self.search.far = if numbers { 1 << 8 } else { 1 << 16 };
             let search = self.search;
             let known = workspace.known.filter(|_| self.behind > 0);
             let read = search.run(workspace.slots, known, data, self.reach, &mut self.offsets, &mut parsed);
@@ -713,8 +716,8 @@ impl Coder {
             let mut ahead = None;
             // A block that saves less than 1/64 goes out as it is, so its other form gets no more room than that.
             let room = out.len().min(at + read - (read >> 6));
-            // Codes take time here and in the decoder, so a negative level gives them only to text.
-            let plain = settings.level.0 < 0 && !text(literals);
+            // Codes take time here and in the decoder, so a negative level gives them only to numbers and text.
+            let plain = settings.level.0 < 0 && !numbers && !text(literals);
             let next = loop {
                 // Too many literals without codes make the block a raw one.
                 if plain && start + literals.len() > room {
@@ -731,10 +734,7 @@ impl Coder {
                     raw(literals, out, start)
                 } else {
                     let literals = &literals[..filled];
-                    let end = self.literals.write(literals, &counts.literals, effort, out, start);
-                    // A short match from far away does not pay when a literal takes fewer than four bits.
-                    self.search.far = if 2 * (end - start) < filled { 1 << 8 } else { FAR };
-                    end
+                    self.literals.write(literals, &counts.literals, effort, out, start)
                 };
                 let part = &sequences[..count];
                 let next = self.sequences.write(part, &counts.codes, effort, out, next);

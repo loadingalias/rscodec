@@ -118,7 +118,7 @@ fn main() -> Result<(), EncodeError> {
 | Level | Time | Output | Largest window | `frame_words` | `session_words` |
 | --- | --- | --- | --- | --- | --- |
 | -10 | 0.4 | 1.17 | 19 bits | 320 KiB | 1.06 MiB |
-| -5 | 0.6 | 1.12 | 19 bits | 320 KiB | 1.06 MiB |
+| -5 | 0.6 | 1.11 | 19 bits | 320 KiB | 1.06 MiB |
 | -1 | 0.7 | 1.07 | 19 bits | 384 KiB | 1.13 MiB |
 | 1 | 1 | 1 | 19 bits | 384 KiB | 1.13 MiB |
 | 2 | 1.1 | 0.97 | 20 bits | 768 KiB | 2 MiB |

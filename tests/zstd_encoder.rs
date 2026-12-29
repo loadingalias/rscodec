@@ -419,6 +419,25 @@ fn a_high_level_writes_at_most_one_percent_more_than_libzstd() {
 
 #[cfg(not(target_family = "wasm"))]
 #[test]
+fn a_negative_level_gives_a_code_to_text_and_to_numbers() {
+    // Coordinates as a writer of JSON gives them.
+    let coordinate = |&bytes: &[u8; 4]| format!("{:.15},", f64::from(u32::from_le_bytes(bytes) >> 4) / 1e6);
+    let numbers: String = random(256, 3).as_chunks().0.iter().map(coordinate).collect();
+    for (name, input) in [("text", &text()[..4096]), ("numbers", &numbers.as_bytes()[..1024])] {
+        for level in [-1, -4, -10] {
+            let ours = once(settings(level, 19, false), input).len();
+            // libzstd gives no code to literals at these levels.
+            let theirs = zstd::bulk::compress(input, level).expect("libzstd encodes").len();
+            assert!(
+                5 * ours <= 4 * theirs,
+                "{name} at level {level}: {ours} bytes, and {theirs} of libzstd"
+            );
+        }
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
 fn a_long_match_at_a_later_position_replaces_a_short_one() {
     // The marks are matches, so the search enters each position.
     let mut source = random(200 * 64, 7);
