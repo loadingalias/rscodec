@@ -127,6 +127,9 @@ impl Plan<'_> {
             }
             *near = word(strip);
         }
+        let mut parts = [Part::new(0, 0); 64];
+        self.follow(start, start + 1, &mut parts)?;
+        // After the way of the start row: all other ways can jump over a mark in it, and the walk then never comes back to it.
         for &[first, end, _] in self.strips {
             for mark in ((first as usize).next_multiple_of(gap)..end as usize).step_by(gap) {
                 self.rows[mark] = DEAD;
@@ -135,7 +138,6 @@ impl Plan<'_> {
         // The rows between the images of two strips come from outside.
         let firsts: [u32; 256] = array::from_fn(|byte| self.steps[byte][0].wrapping_add(word(byte) << BYTE));
         let mut ends = firsts;
-        let mut parts = [Part::new(0, 0); 64];
         for &[first, end, entry] in self.strips {
             let byte = (entry >> BYTE) as usize;
             let to = entry.wrapping_add(self.steps[byte][0]);
@@ -145,18 +147,18 @@ impl Plan<'_> {
         for (&end, &next) in ends.iter().zip(firsts[1..].iter().chain([&word(self.rows.len())])) {
             self.follow(end, next, &mut parts)?;
         }
-        self.follow(start, start + 1, &mut parts)?;
-        // A text that repeats has several cycles. The one from the start row must meet a mark.
-        let (mut row, mut left) = (start, self.rows.len() / START_MAX);
-        loop {
-            let entry = self.rows[row as usize];
+        // A text that repeats has several cycles. The one from the start row must meet a mark with an entry.
+        let (mut entry, mut left) = (self.rows[start as usize], self.rows.len() / START_MAX);
+        while entry != DEAD {
             let code = (entry >> BYTE) as usize;
             left = left.checked_sub(usize::from(self.words[code][0]))?;
-            row = entry.wrapping_add(self.steps[code][0]);
-            if (row as usize).is_multiple_of(gap) {
+            let row = entry.wrapping_add(self.steps[code][0]) as usize;
+            entry = self.rows[row];
+            if entry != DEAD && row.is_multiple_of(gap) {
                 return Some(());
             }
         }
+        None
     }
 
     /// Follows the rows from `from` to `end` as long as they are in strips.

@@ -251,6 +251,15 @@ fn each_text_comes_back_in_any_pieces() {
             check(&text, 1);
         }
     }
+    // Most last bytes of these texts are in the equal part of a record, so the walk starts in a long run of the transform.
+    let part = text(&mut other, 200, [60, 0, 2]);
+    let mut text: Vec<u8> = (0..75)
+        .flat_map(|_| [&part[..], &text(&mut other, 3, [256, 0, 1])].concat())
+        .collect();
+    for _ in 0..12 {
+        text.rotate_left(11);
+        check(&text, 1);
+    }
 }
 
 #[cfg(not(target_family = "wasm"))]
