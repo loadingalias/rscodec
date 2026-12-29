@@ -120,13 +120,12 @@ impl Literals {
         at: usize,
     ) -> usize {
         let count = literals.len();
-        let largest = counts.iter().copied().fold(0, u32::max) as usize;
-        if count > 1 && largest == count {
+        if count > 1 && literals[1..] == literals[..count - 1] {
             let at = plain(RUN, count, out, at);
             store(out, at, u64::from(literals[0]));
             return at + 1;
         }
-        // A tree does not pay for few literals, or for literals of almost equal counts. But the last one has no price.
+        // A tree does not pay for few literals. But the last one has no price.
         let known = self.tree.known && count < 64;
         let few = if known {
             8
@@ -136,7 +135,7 @@ impl Literals {
             64
         };
         if count >= few
-            && (known || effort == Effort::Best || largest > (count >> 7) + 4)
+            && (known || effort == Effort::Best || pays(counts, count))
             && let Some(end) = self.code(literals, counts, effort, out, at)
         {
             return end;
@@ -247,6 +246,22 @@ impl Literals {
         }
         best
     }
+}
+
+/// Whether enough of the `count` literals are equal to pay for a tree with their symbols. The constants are a fit to 24,000
+/// sections of 15 files: of the trees that do not pay, it refuses 93%, and it loses 0.01% of what the others save.
+#[expect(clippy::cast_possible_truncation, reason = "a block has at most 128 Ki literals")]
+fn pays(counts: &[u32; 256], count: usize) -> bool {
+    // The counts of a long block lose one bit or two, so that the sum of their squares fits.
+    let shift = count >> 16;
+    let (mut squares, mut kinds) = (0u32, 0u32);
+    for &count in counts {
+        let count = count >> shift;
+        squares = squares.wrapping_add(count.wrapping_mul(count));
+        kinds = kinds.wrapping_add(u32::from(count > 0));
+    }
+    let count = (count >> shift) as u32;
+    squares >= count * (count / 5 + 120 + kinds) / 48
 }
 
 /// Writes the weights of the symbols before `last` (RFC 8878, section 4.2.1), and gives the position after them.
@@ -399,21 +414,46 @@ pub(super) fn histogram(literals: &[u8]) -> [u32; 256] {
     counts
 }
 
+/// The bytes of `count` words from all parts of the literals.
+fn sample(words: &[[u8; 8]], count: usize) -> impl Iterator<Item = usize> {
+    let words = words.iter().step_by(words.len() / count).take(count);
+    words.flatten().map(|&byte| usize::from(byte))
+}
+
+/// Whether a sample of the literals has as few different bytes as text or numbers, so that a code saves about a third of
+/// them. On 15 files, the samples of text had at most 76, and those of programs, photos, and binary tables at least 78.
+/// The tree takes time for each of these bytes, so more of them need more literals.
+pub(super) fn text(literals: &[u8]) -> bool {
+    let words = literals.as_chunks::<8>().0;
+    // Less than 1 KiB does not pay for the sample.
+    words.len() >= 128 && {
+        let mut seen = [0u8; 256];
+        for byte in sample(words, 32) {
+            seen[byte] = 1;
+        }
+        let kinds = seen
+            .iter()
+            .fold(0u16, |kinds, &seen| kinds.wrapping_add(u16::from(seen)));
+        usize::from(kinds) <= 76.min(words.len() / 3)
+    }
+}
+
 /// Whether a short and a long sample of the literals look random, so that no code makes them shorter.
 pub(super) fn random(literals: &[u8]) -> bool {
     let words = literals.as_chunks::<8>().0;
     words.len() >= 256
         && [32, 128].into_iter().all(|count| {
-            let mut counts = [0; 256];
-            for word in words.iter().step_by(words.len() / count).take(count) {
-                for &byte in word {
-                    counts[usize::from(byte)] += 1;
-                }
+            let mut counts = [0u32; 256];
+            for byte in sample(words, count) {
+                counts[byte] += 1;
             }
+            let squares = counts
+                .iter()
+                .fold(0u32, |sum, &count| sum.wrapping_add(count.wrapping_mul(count)));
             // For n random bytes, the sum is near n²/256 + n, with a standard deviation of n/11. In the long sample, a code
             // that saves 1% gives this limit.
             let n = 8 * count;
-            counts.iter().map(|count| count * count).sum::<usize>() < n * n / 256 + n + n / 2
+            (squares as usize) < n * n / 256 + n + n / 2
         })
 }
 

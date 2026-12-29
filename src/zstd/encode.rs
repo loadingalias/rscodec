@@ -54,7 +54,7 @@ use crate::stream::{Flush, Progress, Status, word_bytes};
 use bits::store;
 pub use dictionary::EncoderDictionary;
 use dictionary::{Lent, Parts, REACH_MAX};
-use literals::{Literals, raw};
+use literals::{Literals, raw, text};
 use parse::{FAR, Known, Search, Store};
 use sequences::{Sequence, Sequences};
 use split::{Counts, first_part};
@@ -66,8 +66,8 @@ pub struct Level(i32);
 
 impl Level {
     /// The level with this number in libzstd: 1 to 22, or -1 to -131,072. `None` for each other number. libzstd reads 0
-    /// as its default, which is level 3. A negative level skips more input the lower it is, and leaves the literals
-    /// without a prefix code.
+    /// as its default, which is level 3. A negative level skips more input the lower it is, and gives a prefix code only to
+    /// literals that look like text.
     #[must_use]
     pub const fn new(level: i32) -> Option<Self> {
         match level {
@@ -713,18 +713,21 @@ impl Coder {
             let mut ahead = None;
             // A block that saves less than 1/64 goes out as it is, so its other form gets no more room than that.
             let room = out.len().min(at + read - (read >> 6));
+            // Codes take time here and in the decoder, so a negative level gives them only to text.
+            let plain = settings.level.0 < 0 && !text(literals);
             let next = loop {
-                // The literals of a negative level have no codes, so too many of them make the block a raw one.
-                if settings.level.0 < 0 && start + literals.len() > room {
+                // Too many literals without codes make the block a raw one.
+                if plain && start + literals.len() > room {
                     break room + 1;
                 }
                 let out = &mut out[..room];
-                let (count, filled, counts) = match settings.level.0 {
-                    ..0 => (sequences.len(), literals.len(), Counts::of(sequences, &[])),
-                    _ if whole => (sequences.len(), literals.len(), Counts::of(sequences, literals)),
-                    _ => first_part(sequences, literals, step, &mut ahead),
+                let (count, filled, counts) = if whole || settings.level.0 < 0 {
+                    let coded = if plain { &[] } else { literals };
+                    (sequences.len(), literals.len(), Counts::of(sequences, coded))
+                } else {
+                    first_part(sequences, literals, step, &mut ahead)
                 };
-                let next = if settings.level.0 < 0 {
+                let next = if plain {
                     raw(literals, out, start)
                 } else {
                     let literals = &literals[..filled];

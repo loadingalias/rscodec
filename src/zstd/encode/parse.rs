@@ -11,7 +11,7 @@ use crate::load;
 use core::hint::{black_box, cold_path, select_unpredictable};
 use core::mem::replace;
 
-/// The longest match that a later one replaces. It bounds the bytes that each match compares again.
+/// The most bytes before a match that it takes from earlier ones. It bounds the bytes that each match compares again.
 pub(super) const REPLACED_MAX: usize = 1 << 10;
 
 /// The sequences and the literals of one block, in the lent workspace.
@@ -81,9 +81,9 @@ impl<'a> Store<'a> {
             .map_or(0, |[_, both]| (both >> LITERAL_BITS) as usize + 3)
     }
 
-    /// Drops the last sequences while the match from `start` to `end`, whose source is `distance` before it, has all bytes
-    /// of their matches: one sequence takes fewer bits than two. Takes the last distances, and the end of the last match.
-    /// Gives both, the start of the match, and its offset value.
+    /// Drops the last sequences whose matches lie in the match from `start` to `end`, whose source is `distance` before it:
+    /// one sequence takes fewer bits than two. All bytes from the end of the last match, `anchor`, to `end` are equal to
+    /// the source. Takes the last distances. Gives them, the new `anchor`, the start of the match, and its offset value.
     #[inline(never)]
     #[expect(unsafe_code, reason = "the caller gives a match")]
     pub(super) fn absorb(
@@ -95,21 +95,21 @@ impl<'a> Store<'a> {
         end: usize,
         distance: usize,
     ) -> ([usize; 3], usize, usize, u32) {
+        let most = self
+            .replaced_max
+            .min(MATCH_MAX.saturating_sub(end - anchor))
+            .min(anchor);
+        // SAFETY: the source is before `anchor`, which is in the data and has `most` bytes before it.
+        let first = anchor - unsafe { load::before(data, anchor.saturating_sub(distance), anchor, most) };
         while let Some(&[value, both]) = self.sequences[..self.count].last() {
-            let (literals, matched) = ((both & LITERALS) as usize, self.matched());
-            let prior = anchor - matched;
-            if start > anchor || matched > self.replaced_max || end - prior > MATCH_MAX || distance > prior {
-                break;
-            }
-            if data[prior - distance..][..matched] != data[prior..anchor] {
+            let (literals, prior) = ((both & LITERALS) as usize, anchor - self.matched());
+            if first > prior {
                 break;
             }
             self.count -= 1;
             self.filled -= literals;
             anchor = prior - literals;
-            // SAFETY: the source of the match is in the data, and so are the literals.
-            let back = unsafe { load::before(data, prior - distance, prior, literals) };
-            start = prior - back.min(MATCH_MAX - (end - prior));
+            start = first.max(anchor);
             // The distances before the sequence. One that it dropped is not known.
             let [a, b, c] = last;
             last = match value + u32::from(literals == 0) {
@@ -191,11 +191,11 @@ pub(super) struct Search {
     pub(super) slots: [usize; 2],
     /// The bytes of a short key of [`lazy`].
     pub(super) key: u32,
-    /// For [`fast`], the distance between the first two pairs of positions after a match. For [`lazy`], the positions
-    /// after a match that can give a better one.
+    /// For [`lazy`], the positions after a match that can give a better one.
     pub(super) step: usize,
-    /// For [`fast`], the bytes without a match after which the step grows by one.
-    pub(super) grow: usize,
+    /// For [`fast`], the first bytes of a block, in which its step does not grow. Then the turns without a match after which
+    /// it grows, and the bytes by which it grows at least.
+    pub(super) grow: [usize; 3],
     /// For [`fast`], the distance up to which it takes a match of fewer than seven bytes.
     pub(super) far: usize,
     /// For [`optimal`], the trees. For the others, none.
@@ -230,7 +230,7 @@ impl Search {
         slots: [0; 2],
         key: 0,
         step: 0,
-        grow: 0,
+        grow: [0; 3],
         far: FAR,
         trees: Trees {
             positions: 0,
@@ -255,23 +255,26 @@ impl Search {
         // The trees take the most memory, so they cover at most the own window of the level.
         let near = least(reach, 1 << level.window_bits_max());
         let level = level.0;
-        // Each negative level visits fewer positions than the one above it.
-        let n = if level < 0 { level.unsigned_abs() as usize } else { 1 };
-        let (step, grow) = (2 + n.saturating_sub(4) / 2, 1 + 127 / n.saturating_mul(n));
+        // The step of a lower level grows sooner, and by more.
+        let n = if level < 0 {
+            2 * level.unsigned_abs() as usize
+        } else {
+            1
+        };
         let search = match (level, bits) {
-            (3, ..=14) => Self::with::<5, 13, 13>(step),
-            (3, ..=17) => Self::with::<5, 16, 16>(step),
-            (3, _) => Self::with::<5, 16, 17>(step),
-            (..=-5, ..=12) => Self::with::<6, 12, 0>(step),
-            (..=-5, ..=14) => Self::with::<6, 14, 0>(step),
-            (..=2, ..=12) => Self::with::<5, 12, 0>(step),
-            (..=2, ..=14) => Self::with::<5, 14, 0>(step),
-            (2, ..=16) | (-1, 17..=18) => Self::with::<6, 15, 0>(step),
-            (2, ..=17) => Self::with::<6, 16, 0>(step),
-            (2, _) => Self::with::<7, 17, 0>(step),
-            (1, 17..) | (-1, 19..) => Self::with::<7, 15, 0>(step),
-            (..=1, ..=18) => Self::with::<6, 14, 0>(step),
-            (..=1, _) => Self::with::<7, 14, 0>(step),
+            (3, ..=14) => Self::with::<5, 14, 13>(),
+            (3, ..=17) => Self::with::<5, 16, 16>(),
+            (3, _) => Self::with::<5, 16, 17>(),
+            (..=-5, ..=12) => Self::with::<6, 12, 0>(),
+            (..=-5, ..=14) => Self::with::<6, 14, 0>(),
+            (..=2, ..=12) => Self::with::<5, 12, 0>(),
+            (..=2, ..=14) => Self::with::<5, 14, 0>(),
+            (2, ..=16) | (-1, 17..=18) => Self::with::<6, 15, 0>(),
+            (2, ..=17) => Self::with::<6, 16, 0>(),
+            (2, _) => Self::with::<7, 17, 0>(),
+            (1, 17..) | (-1, 19..) => Self::with::<7, 15, 0>(),
+            (..=1, ..=18) => Self::with::<6, 14, 0>(),
+            (..=1, _) => Self::with::<7, 14, 0>(),
             // One slot for each position. A second one saves 0.3% of 1 MiB, for up to a tenth of the time.
             (4, _) => Self::rows::<1, 1>(reach / 2, 1),
             (5, _) => Self::rows::<1, 2>(reach, 1),
@@ -289,18 +292,17 @@ impl Search {
             _ => Self::trees(near, 64, 1000),
         };
         Self {
-            grow,
+            grow: [192 / n.saturating_mul(n), 32usize.div_ceil(n), 1 + n / 16],
             sparse: if long { Sparse::words(bits) } else { 0 },
             ..search
         }
     }
 
     /// The search with [`fast`].
-    const fn with<const KEY: u32, const SHORT: u32, const LONG: u32>(step: usize) -> Self {
+    const fn with<const KEY: u32, const SHORT: u32, const LONG: u32>() -> Self {
         Self {
             parse: [fast::<KEY, SHORT, LONG, false>, fast::<KEY, SHORT, LONG, true>],
             slots: Self::sizes::<SHORT, LONG>(),
-            step,
             ..Self::NONE
         }
     }
@@ -707,6 +709,11 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
     let mut room = store.sequences[store.count..].iter_mut();
     let [mut near, far, _] = *offsets;
     let (mut anchor, mut at) = (from, from.max(2));
+    // The step from one turn to the next grows after some turns without a match, and each match halves it. So data with few
+    // matches takes little time, and where matches start again, the search soon looks at each position.
+    // Only a level with one table has other numbers. With constants, level 3 takes 2.5% less time on Xeon.
+    let [first, turns, more] = if LONG > 0 { [192, 32, 1] } else { search.grow };
+    let (mut step, steady) = (2, from.wrapping_add(first));
     // The first turn looks for a match without a literal, so it needs a start after the first two bytes of the data.
     let mut far = if at > from { UNKNOWN } else { far };
     'search: while at <= last && !room.as_slice().is_empty() {
@@ -728,11 +735,8 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
             (prior, at, anchor) = (at, end, end);
             continue;
         }
-        // The search looks at two adjacent positions for each turn, and at the last distance once. The step to the next
-        // two grows the longer it finds no match. Only a negative level has other steps, and it has no long key.
-        let (mut step, grow) = if LONG > 0 { (2, 128) } else { (search.step, search.grow) };
-        // Many matches start after a few literals, so the first growth is not before 12 bytes.
-        let mut stop = last.min(at.wrapping_add(grow.max(12)));
+        // The search looks at two adjacent positions for each turn, and at the last distance once.
+        let mut stop = last.min(at.wrapping_add(turns.wrapping_mul(step)).max(steady));
         // A last distance that is not known, or that reaches before the data, gives the distance to the start of the data.
         let reach = near.min(at);
         let behind = data.as_ptr().wrapping_sub(reach);
@@ -740,12 +744,12 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
             let mut ahead = at.wrapping_add(step);
             if ahead > stop {
                 cold_path();
-                let more = 1 + step / 64;
-                (ahead, step) = (ahead.wrapping_add(more), step.wrapping_add(more));
+                step = step.wrapping_add(more.wrapping_add(step / 8));
+                ahead = at.wrapping_add(step);
                 if ahead > last {
                     break 'search;
                 }
-                stop = last.min(stop.wrapping_add(grow));
+                stop = last.min(ahead.wrapping_add(turns.wrapping_mul(step)));
             }
             let (next, after) = (word(ahead), at.wrapping_add(1));
             let second = if LONG > 0 { word(after) } else { first >> 8 };
@@ -828,6 +832,7 @@ fn fast<const KEY: u32, const SHORT: u32, const LONG: u32, const KNOWN: bool>(
         if let Some(slot) = room.next() {
             *slot = sequence(bare, value, to.wrapping_sub(start));
         }
+        step = (step / 2).max(2);
         (prior, at, anchor) = (start, to, to);
     }
     let left = room.len();

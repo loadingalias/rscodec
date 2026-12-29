@@ -116,12 +116,22 @@ pub(crate) unsafe fn before(data: &[u8], old: usize, new: usize, most: usize) ->
             return length;
         }
     }
-    equal_ends(&data[old - old.min(most)..old], &data[new - most..new])
+    let most = most.min(old);
+    equal_ends(&data[old - most..old], &data[new - most..new])
 }
 
-/// The equal bytes at the ends of `a` and `b`, for more than one word, and for the first bytes of the data.
+/// The equal bytes at the ends of `a` and `b`, which have one length: for more than one word, and for the first bytes of
+/// the data.
 #[cold]
 #[inline(never)]
 fn equal_ends(a: &[u8], b: &[u8]) -> usize {
-    a.iter().rev().zip(b.iter().rev()).take_while(|(a, b)| a == b).count()
+    let ((a_first, a), (b_first, b)) = (a.as_rchunks::<8>(), b.as_rchunks::<8>());
+    for (i, (a, b)) in a.iter().zip(b).rev().enumerate() {
+        let differ = u64::from_le_bytes(*a) ^ u64::from_le_bytes(*b);
+        if differ != 0 {
+            return 8 * i + (differ.leading_zeros() / 8) as usize;
+        }
+    }
+    let first = a_first.iter().zip(b_first).rev().take_while(|(a, b)| a == b);
+    8 * a.len() + first.count()
 }

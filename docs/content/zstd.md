@@ -117,19 +117,20 @@ fn main() -> Result<(), EncodeError> {
 
 | Level | Time | Output | Largest window | `frame_words` | `session_words` |
 | --- | --- | --- | --- | --- | --- |
-| -5 | 0.5 | 1.28 | 19 bits | 320 KiB | 1.06 MiB |
-| -1 | 0.7 | 1.19 | 19 bits | 384 KiB | 1.13 MiB |
+| -10 | 0.4 | 1.17 | 19 bits | 320 KiB | 1.06 MiB |
+| -5 | 0.6 | 1.12 | 19 bits | 320 KiB | 1.06 MiB |
+| -1 | 0.7 | 1.07 | 19 bits | 384 KiB | 1.13 MiB |
 | 1 | 1 | 1 | 19 bits | 384 KiB | 1.13 MiB |
 | 2 | 1.1 | 0.97 | 20 bits | 768 KiB | 2 MiB |
 | 3 | 1.5 | 0.93 | 21 bits | 1 MiB | 3.25 MiB |
 | 4 | 2.8 | 0.90 | 21 bits | 1.75 MiB | 4 MiB |
 | 5 | 3.2 | 0.88 | 21 bits | 2.25 MiB | 4.5 MiB |
 | 6 | 3.9 | 0.87 | 21 bits | 3.25 MiB | 5.5 MiB |
-| 7 | 4.5 | 0.86 | 21 bits | 4.25 MiB | 6.5 MiB |
-| 8 | 5.6 | 0.85 | 21 bits | 8.25 MiB | 10.5 MiB |
-| 9 | 5.6 | 0.85 | 22 bits | 8.25 MiB | 12.5 MiB |
-| 10 and 11 | 5.6 | 0.85 | 22 bits | 12.25 MiB | 16.5 MiB |
-| 12 | 5.6 | 0.85 | 22 bits | 20.25 MiB | 24.5 MiB |
+| 7 | 4.4 | 0.86 | 21 bits | 4.25 MiB | 6.5 MiB |
+| 8 | 5.4 | 0.85 | 21 bits | 8.25 MiB | 10.5 MiB |
+| 9 | 5.4 | 0.85 | 22 bits | 8.25 MiB | 12.5 MiB |
+| 10 and 11 | 5.4 | 0.85 | 22 bits | 12.25 MiB | 16.5 MiB |
+| 12 | 5.4 | 0.85 | 22 bits | 20.25 MiB | 24.5 MiB |
 | 13 | 45 | 0.80 | 22 bits | 36.4 MiB | 40.6 MiB |
 | 14 to 16 | 51 | 0.80 | 22 bits | 36.4 MiB | 40.6 MiB |
 | 17 to 19 | 51 | 0.80 | 23 bits | 72.4 MiB | 80.6 MiB |

@@ -54,7 +54,7 @@ fn long(settings: Settings) -> Settings {
 
 /// The settings of each level with a frame check and three windows: the smallest, one below a block, and the largest.
 /// Levels 13 and 16 are slow, so they have two: the smallest, and the first whose trees are larger than the caches.
-/// Then a level of each search with long-distance matching.
+/// Then a level of each search with long-distance matching, and the lowest level.
 fn each() -> impl Iterator<Item = Settings> {
     let far = [1, 7, 13]
         .into_iter()
@@ -67,7 +67,7 @@ fn each() -> impl Iterator<Item = Settings> {
         };
         windows.into_iter().map(move |bits| settings(level, bits, true))
     });
-    near.chain(far)
+    near.chain(far).chain([settings(-131_072, 19, true)])
 }
 
 /// An encoder in a workspace that holds data of an earlier use.
@@ -239,7 +239,6 @@ fn mixed() -> Vec<u8> {
 
 #[test]
 fn a_level_a_window_or_a_workspace_that_the_encoder_does_not_take_is_refused() {
-    assert!(Level::new(-131_072).is_some(), "the lowest level of libzstd");
     for level in [i32::MIN, -131_073, 0, 23, i32::MAX] {
         assert_eq!(Level::new(level), None, "level {level}");
     }
