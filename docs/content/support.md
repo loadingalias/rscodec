@@ -1,6 +1,6 @@
 # Platform and Feature Support
 
-rscodec 0.4.0 requires Rust 1.101 and uses no unstable feature. The tested toolchain is `nightly-2026-11-02`. The API can change before 1.0.
+rscodec 0.4.1 requires Rust 1.101 and uses no unstable feature. The tested toolchain is `nightly-2026-11-02`. The API can change before 1.0.
 
 `base64`, `brotli`, `bzip2`, `deflate`, `hex`, `json`, `protobuf`, `xml`, `xz`, and `zstd` are independent features. `gzip` and `zlib` each turn on `deflate`.
 The default enables only `std`. Without it, the library uses only `core`.
@@ -49,7 +49,7 @@ These hosts last passed the tests at these commits:
 
 | Host | Commit | Codecs |
 | --- | --- | --- |
-| Linux on Xeon 6975P-C and Graviton4 | `17b167a` | All |
+| Linux on Xeon 6975P-C and Graviton4 | `43633ff` | All |
 | Windows x64 on AMD Zen 4 | `dbddc21` | All |
 | Windows ARM64 on Cobalt 100 | `dbddc21` | All |
 | Windows x64 on AMD Zen 3 | `35448c5` | All but bzip2 |

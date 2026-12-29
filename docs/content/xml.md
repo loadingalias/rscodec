@@ -5,7 +5,7 @@ Each operation uses caller storage and allocates nothing.
 
 ```toml
 [dependencies]
-rscodec = { version = "0.4.0", features = ["xml"] }
+rscodec = { version = "0.4.1", features = ["xml"] }
 ```
 
 [Read](#read-a-document) · [Read in pieces](#read-a-document-in-pieces) · [External entities](#read-external-entities) · [Write](#write-a-document) · [Write namespaces](#write-namespaces) · [Write in pieces](#write-a-document-in-pieces) · [Limits](#set-the-limits) · [Errors](#errors) · [Platform support](support.md) · [Speed](../../benches/README.md#results)

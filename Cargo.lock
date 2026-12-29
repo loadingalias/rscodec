@@ -1450,7 +1450,7 @@ dependencies = [
 
 [[package]]
 name = "rscodec"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "aws-smithy-xml",
  "base16ct",

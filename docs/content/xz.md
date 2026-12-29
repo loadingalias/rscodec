@@ -2,7 +2,7 @@
 
 ```toml
 [dependencies]
-rscodec = { version = "0.4.0", features = ["xz"] }
+rscodec = { version = "0.4.1", features = ["xz"] }
 ```
 
 The experimental `xz` feature decodes `.xz` files with each [filter](#filters) of the format, and [`.lzma` files](#decode-a-lzma-file).
