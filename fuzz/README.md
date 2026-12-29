@@ -8,7 +8,7 @@ Fourteen targets compare each codec with an independent library, with another pa
 | `deflate` | Raw DEFLATE stream | One call and the checked loops give the same bytes, status, and error. |
 | `brotli_decode` | Brotli stream | One call, a session, and `decode_at` give the same bytes and the same end. Google's decoder agrees. |
 | `brotli_encode` | Four parameter bytes and a body | A session without a sync flush gives the bytes of one call. This crate and Google's decoder decode each stream to the body. |
-| `bzip2_decode` | bzip2 file | One call and two sessions give the same bytes and the same end. bzip2 1.0.8 agrees. |
+| `bzip2_decode` | bzip2 file | One call, two sessions, and the [stages](../docs/content/bzip2.md#decode-a-file-on-several-threads) give the same bytes and the same end. bzip2 1.0.8 agrees. |
 | `zstd_decode` | Zstandard frame | One call, a session, and the [stages](../docs/content/zstd.md#decode-one-frame-on-several-threads), with and without a `Check`, give the same bytes and the same end. libzstd 1.6.0 agrees. |
 | `zstd_encode` | Four parameter bytes, a raw dictionary or the last distances and content of a trained one, and a body | libzstd 1.6.0 and this crate decode each frame to the body, in the window of the encoder, and the frame of the parts of a longer input to that input. A session that declares the size, and an output with no byte to spare, give the bytes of one call. |
 | `zstd_frames` | Two parameter bytes and a program that builds a body | One call and a session decode the frame of libzstd to the body. |

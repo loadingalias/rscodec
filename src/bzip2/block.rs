@@ -141,7 +141,7 @@ pub(super) struct Block {
     next: [u32; 256],
     /// The slots of the rows so far, with the one before the first row. After the last symbol, the count of the rows.
     len: usize,
-    runs: Runs,
+    pub(super) runs: Runs,
 }
 
 impl Block {
@@ -446,6 +446,12 @@ impl Block {
             text::restore(&mut word_bytes(rows)[..self.len]);
         }
         self.runs.begin();
+    }
+
+    /// Goes on with the last `len` bytes of the text of another block, after the copies of a byte.
+    pub(super) const fn go_on(&mut self, len: usize, check: u32, copies: usize, byte: u8) {
+        (self.len, self.check) = (len, check);
+        self.runs.go_on(copies, byte);
     }
 
     /// Writes the text with expanded runs. Gives the count of the bytes, and whether the text ended.

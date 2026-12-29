@@ -6,7 +6,7 @@ rscodec = { version = "0.4.0", features = ["bzip2"] }
 ```
 
 The `bzip2` feature decodes `.bz2` files of every level and verifies each checksum.
-You lend the memory and the buffers, and it allocates nothing.
+You lend the memory and the buffers, and it allocates nothing. The blocks of a file can decode on [several threads](#decode-a-file-on-several-threads).
 [Platform support](support.md) · [Speed](../../benches/README.md#results)
 
 ## Decode a File
@@ -58,6 +58,36 @@ The [example](../../examples/bzip2_stream.rs) decodes standard input:
 ```sh
 bzip2 -c README.md | cargo run --quiet --locked --example bzip2_stream --features bzip2 | cmp - README.md
 ```
+
+## Decode a File on Several Threads
+
+The blocks of a file can decode on threads that you start, while the file arrives. rscodec starts no thread and allocates nothing.
+
+1. Give each thread a `Worker` with the memory of a decoder: `Worker::new(vec![0; WORKSPACE_WORDS_MAX])`. Keep it for each block and each file.
+2. For each block in flight, make a `Job` with 1 MiB of output.
+3. Give each piece of the file to one `Scan`. `scan.next(&mut piece)` gives a `Start` for each place at which a block can start.
+4. On any thread, call `job.decode(&mut worker, start, input)`. The input goes from `start.offset()` to the offset of the next start, with that byte. More input does no harm.
+5. On the thread of the decoder, take the starts in order. Call `decoder.decode` with the input up to `start.offset()`, with that byte. Then call `decoder.take(&mut job)`. It gives the bytes of the block, or `None`.
+6. Go on with the input from `decoder.position()` on. After the last start, decode the rest of the file, and call `finish()`.
+
+`take` gives `None` when the job does not hold the next block of the file, or when the block is damaged, exceeds a limit, or needs more memory.
+The decoder then decodes the block itself. So the bytes and the errors are those of `Decoder::decode`, also with your limits.
+The bits of a start can also occur inside a block. Such a job costs time, and `take` refuses it.
+
+| Memory at level 9 | Size |
+| --- | --- |
+| Each `Worker`, and the decoder | 4.9 MB |
+| Each `Job` | 1 MiB of output, and the compressed bytes of the block: at most 0.9 MB in a file of `bzip2` |
+
+If a block expands to more than the output of its job, the decoder expands the rest.
+
+The [example](../../examples/bzip2_threads/main.rs) and its [pool](../../examples/bzip2_threads/pool.rs) decode standard input on 4 threads, while it arrives:
+
+```sh
+bzip2 -c README.md | cargo run --quiet --release --locked --example bzip2_threads --features bzip2 -- 4 | cmp - README.md
+```
+
+The program keeps two jobs for each thread. For an archive of 1.7 GB, it needs 42 MB on 4 threads, 78 MB on 8, and 148 MB on 16.
 
 ## Concatenated Streams
 

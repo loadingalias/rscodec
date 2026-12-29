@@ -1,7 +1,11 @@
 //! Contracts of the bzip2 decoder. bzip2 1.0.8 writes the streams, and decodes each file independently.
 
+#[cfg(not(target_family = "wasm"))]
+#[path = "../examples/bzip2_threads/pool.rs"]
+mod pool;
+
 use rscodec::{
-    bzip2::{Decoder, ErrorKind, Limits, WORKSPACE_WORDS_MAX, workspace_words},
+    bzip2::{Decoder, ErrorKind, Job, Limits, Scan, WORKSPACE_WORDS_MAX, Worker, workspace_words},
     stream::Status,
 };
 
@@ -20,40 +24,90 @@ type Field = (u64, usize);
 const BLOCK: Field = (0x3141_5926_5359, 48);
 const END: Field = (0x1772_4538_5090, 48);
 
-/// A decoder with old data in its memory.
-fn decoder() -> Decoder<Vec<u32>> {
-    Decoder::new(vec![0xdead_beef; WORKSPACE_WORDS_MAX], LIMITS)
+/// A decoder and a worker with old data in their memory.
+fn decoder() -> (Decoder<Vec<u32>>, Worker<Vec<u32>>) {
+    let memory = vec![0xdead_beef; WORKSPACE_WORDS_MAX];
+    (Decoder::new(memory.clone(), LIMITS), Worker::new(memory))
 }
 
-/// Decodes a file in pieces. Gives the provisional bytes and the end.
-fn pieces<W: AsMut<[u32]>>(decoder: &mut Decoder<W>, file: &[u8], source: usize, destination: usize) -> (Vec<u8>, End) {
-    let mut buffer = vec![0; destination];
-    let (mut bytes, mut read) = (Vec::new(), 0);
+/// Gives a decoder the rest of a file in pieces, and appends the provisional bytes.
+fn feed<W: AsMut<[u32]>>(
+    decoder: &mut Decoder<W>,
+    file: &[u8],
+    source: usize,
+    buffer: &mut [u8],
+    bytes: &mut Vec<u8>,
+) -> End {
     loop {
-        let piece = &file[read..file.len().min(read + source)];
-        let progress = match decoder.decode(piece, &mut buffer, usize::MAX) {
+        let read = usize::try_from(decoder.position()).unwrap();
+        let rest = file.get(read..).unwrap_or_default();
+        let piece = &rest[..rest.len().min(source)];
+        let progress = match decoder.decode(piece, buffer, usize::MAX) {
             Ok(progress) => progress,
             Err(error) => {
                 bytes.extend_from_slice(&buffer[..error.written]);
-                return (bytes, Err((error.kind, error.offset)));
+                return Err((error.kind, error.offset));
             }
         };
-        read += progress.read;
         bytes.extend_from_slice(&buffer[..progress.written]);
         if progress.status == Status::Output {
-            assert_eq!(progress.written, destination, "an output request fills the destination");
+            assert_eq!(
+                progress.written,
+                buffer.len(),
+                "an output request fills the destination"
+            );
         } else {
             assert_eq!(progress.read, piece.len(), "an input request takes the whole piece");
-            if read == file.len() {
-                return (bytes, decoder.finish().map_err(|error| (error.kind, error.offset)));
+            if piece.len() == rest.len() {
+                return Ok(());
             }
         }
     }
 }
 
-/// Decodes a file in one call and in pieces, after any file before it. Each way gives the same bytes and the same end.
-/// bzip2 1.0.8 gives the same bytes, or also refuses the file.
-fn decode(decoder: &mut Decoder<Vec<u32>>, file: &[u8], splits: &[(usize, usize)]) -> (Vec<u8>, End) {
+/// Decodes a file in pieces. Gives the provisional bytes and the end.
+fn pieces<W: AsMut<[u32]>>(decoder: &mut Decoder<W>, file: &[u8], source: usize, destination: usize) -> (Vec<u8>, End) {
+    let mut bytes = Vec::new();
+    let end = feed(decoder, file, source, &mut vec![0; destination], &mut bytes);
+    let finish = |()| decoder.finish().map_err(|error| (error.kind, error.offset));
+    (bytes, end.and_then(finish))
+}
+
+/// Decodes a file with a job for each start. Gives also the count of the jobs that the decoder did not take.
+fn stages<W: AsMut<[u32]>>(
+    decoder: &mut Decoder<Vec<u32>>,
+    worker: &mut Worker<W>,
+    file: &[u8],
+    room: usize,
+) -> (Vec<u8>, End, usize) {
+    let (mut scan, mut rest, mut job) = (Scan::new(), file, Job::new(vec![0; room]));
+    let (mut bytes, mut end, mut missed) = (Vec::new(), Ok(()), 0);
+    while end.is_ok()
+        && let Some(start) = scan.next(&mut rest)
+    {
+        let at = usize::try_from(start.offset()).unwrap();
+        job.decode(worker, start, &file[at..]);
+        end = feed(decoder, &file[..=at], file.len(), &mut [0; 999], &mut bytes);
+        match decoder.take(&mut job) {
+            Some(block) => bytes.extend_from_slice(block),
+            None => missed += 1,
+        }
+    }
+    let (last, end) = match end {
+        Ok(()) => pieces(decoder, file, file.len(), 1 << 20),
+        Err(end) => (Vec::new(), Err(end)),
+    };
+    bytes.extend_from_slice(&last);
+    (bytes, end, missed)
+}
+
+/// Decodes a file in one call, in pieces, and with jobs, after any file before it. Each way gives the same bytes and the
+/// same end. bzip2 1.0.8 gives the same bytes, or also refuses the file.
+fn decode(
+    (decoder, worker): &mut (Decoder<Vec<u32>>, Worker<Vec<u32>>),
+    file: &[u8],
+    splits: &[(usize, usize)],
+) -> (Vec<u8>, End) {
     decoder.reset();
     let (bytes, end) = pieces(decoder, file, file.len(), 1 << 20);
     for &(source, destination) in splits {
@@ -61,6 +115,16 @@ fn decode(decoder: &mut Decoder<Vec<u32>>, file: &[u8], splits: &[(usize, usize)
         let (other, other_end) = pieces(decoder, file, source, destination);
         assert_eq!(other_end, end, "pieces={source},{destination}");
         assert!(other == bytes, "pieces={source},{destination}");
+    }
+    for room in [1 << 20, bytes.len() * 2 / 3] {
+        decoder.reset();
+        let (other, other_end, missed) = stages(decoder, worker, file, room);
+        assert_eq!(other_end, end, "room={room}");
+        assert!(other == bytes, "room={room}");
+        assert!(
+            missed == 0 || end.is_err() || room < 1 << 20,
+            "a job has room for each block"
+        );
     }
     #[cfg(not(target_family = "wasm"))]
     assert!(
@@ -214,6 +278,8 @@ fn each_file_of_the_bzip2_suite_gives_its_output_or_refuses() {
         let (bytes, end) = decode(&mut decoder, &file, &[(61, 70_001), (1, 4096)]);
         let digest = u64::from_be_bytes(*rscrypto::Sha256::digest(&bytes).first_chunk().unwrap());
         assert_eq!(end.map(|()| digest), expected, "{name}");
+        #[cfg(not(target_family = "wasm"))]
+        check_threads(&file, &bytes, end);
     }
 }
 
@@ -273,10 +339,14 @@ fn each_level_decodes_in_the_memory_of_its_header_and_refuses_one_word_less() {
         assert_eq!(workspace_words(&file[..3]), Ok(None));
         let words = workspace_words(&file).unwrap().expect("the header is complete");
         let mut decoder = Decoder::new(vec![u32::MAX; words], LIMITS);
-        assert!(
-            pieces(&mut decoder, &file, 4099, 70_001) == (text, Ok(())),
-            "level {level}"
-        );
+        let (bytes, end) = pieces(&mut decoder, &file, 4099, 70_001);
+        assert_eq!((bytes == text, end), (true, Ok(())), "level {level}");
+        // A job for a block that does not fit stays empty.
+        for (words, expected) in [(words, 0), (words - 1, if level == 1 { 2 } else { 1 })] {
+            decoder.reset();
+            let (bytes, end, missed) = stages(&mut decoder, &mut Worker::new(vec![u32::MAX; words]), &file, 1 << 20);
+            assert_eq!((bytes == text, end, missed), (true, Ok(()), expected), "level {level}");
+        }
         let error = Decoder::new(vec![0; words - 1], LIMITS)
             .decode(&file, &mut [0; 9], usize::MAX)
             .expect_err("a word less");
@@ -344,22 +414,147 @@ fn two_exchanged_blocks_fail_the_check_of_the_stream() {
     assert_eq!(bytes.len(), text.len(), "the check of each block passes");
 }
 
+/// Puts the checksum of its text into the bits of a file with one block.
 #[cfg(not(target_family = "wasm"))]
-#[test]
-fn a_randomized_block_gives_the_text_of_bzip2() {
+fn seal(mut file: Vec<bool>) -> Vec<u8> {
     use rscrypto::checksum::{Checksum, Crc32Bzip2};
 
-    // The table of the format has 512 distances with a sum of 261,120 bytes, and then starts again.
-    let mut file = unpack(&encode(&text(&mut random(), 600_000, [90, 20, 9]), 9));
-    file[112] = true;
-    let mut decoder = decoder();
-    let (bytes, end) = decode(&mut decoder, &pack(&file), &[(977, 4096)]);
-    assert_eq!(end, Err((ErrorKind::BlockCheck, 4)), "the text is another one");
+    let (bytes, end) = pieces(&mut decoder().0, &pack(&file), 1 << 20, 1 << 20);
+    assert_eq!(end, Err((ErrorKind::BlockCheck, 4)), "the file has another checksum");
     let check = bits((Crc32Bzip2::checksum(&bytes).into(), 32));
     let end = places(&file, END)[0] + END.1;
     file[80..112].copy_from_slice(&check);
     file[end..end + 32].copy_from_slice(&check);
-    assert!(decode(&mut decoder, &pack(&file), &[]) == (bytes, Ok(())));
+    pack(&file)
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn a_randomized_block_gives_the_text_of_bzip2() {
+    // The table of the format has 512 distances with a sum of 261,120 bytes, and then starts again.
+    let mut file = unpack(&encode(&text(&mut random(), 600_000, [90, 20, 9]), 9));
+    file[112] = true;
+    assert_eq!(decode(&mut decoder(), &seal(file), &[(977, 4096)]).1, Ok(()));
+}
+
+/// The bits of a file with one block: the fields of its byte values, the lengths of each code, and its codes.
+#[cfg(not(target_family = "wasm"))]
+fn one_block(values: &[Field], lengths: &[Field], codes: &[Field]) -> Vec<bool> {
+    let selectors = codes.len().div_ceil(50);
+    let fields = [
+        &[(0x425a_6839, 32), BLOCK, (0, 32), (0, 25)],
+        values,
+        &[(2, 3), (selectors as u64, 15)],
+        &vec![(0, 1); selectors],
+        lengths,
+        lengths,
+        codes,
+        &[END, (0, 32)],
+    ];
+    fields.concat().into_iter().flat_map(bits).collect()
+}
+
+/// A file with one block, which has a second complete block in its codes. Each code has eight bits.
+#[cfg(not(target_family = "wasm"))]
+fn nested() -> Vec<u8> {
+    let inner = unpack(&encode(&text(&mut random(), 700, [20, 9, 3]), 1));
+    let inner = &inner[32..places(&inner, END)[0]];
+    let codes = (0..8)
+        .map(|before| pack(&[&vec![false; before][..], inner].concat()))
+        .find(|codes| !codes.contains(&0xff))
+        .expect("eight ones end the outer block");
+    let codes: Vec<Field> = codes.iter().chain(&[0xff]).map(|&code| (code.into(), 8)).collect();
+    // 254 byte values, so 256 codes.
+    let values = [vec![(0xffff, 16); 16], vec![(0xfffc, 16)]].concat();
+    seal(one_block(
+        &values,
+        &[(8, 5), (0, 64), (0, 64), (0, 64), (0, 64)],
+        &codes,
+    ))
+}
+
+/// A file with a block of 2.2 MB, which bzip2 never writes: almost each code has 20 bits.
+#[cfg(not(target_family = "wasm"))]
+fn long() -> Vec<u8> {
+    // The byte values `a` and `b`. The codes have 1, 2, 20, and 20 bits.
+    let lengths = [(0b1_0100, 9), (0xa_aaaa_aaaa, 36), (0, 2)];
+    let codes = [vec![(0xc_0000, 20); 899_000], vec![(0xc_0001, 20)]].concat();
+    seal(one_block(&FILE[GROUPS..TABLES], &lengths, &codes))
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn a_block_inside_a_block_is_not_a_block_of_the_file() {
+    let (good, nested, (mut decoder, mut worker)) = (good(), nested(), decoder());
+    let file = [&good, &nested, &good[..]].concat();
+    let (bytes, end, missed) = stages(&mut decoder, &mut worker, &file, 1 << 20);
+    assert_eq!((reference(&file) == Some(bytes), end, missed), (true, Ok(()), 1));
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn the_scan_finds_each_start_in_any_pieces() {
+    // The starts are at each bit of a byte. Between them are other bits, with parts of a start.
+    let (mut random, mut file) = (random(), Vec::new());
+    for _ in 0..40 {
+        file.extend((0..random(900)).map(|_| random(2) != 0));
+        file.extend(&bits(BLOCK)[..random(48)]);
+        file.extend(bits(BLOCK));
+    }
+    let starts = places(&file, BLOCK);
+    let file = pack(&file);
+    for source in 1..200 {
+        let (mut scan, mut found) = (Scan::new(), Vec::new());
+        for mut piece in file.chunks(source) {
+            found.extend(core::iter::from_fn(|| scan.next(&mut piece)).map(|start| start.offset()));
+        }
+        assert!(
+            found.into_iter().eq(starts.iter().map(|&bit| bit as u64 / 8)),
+            "pieces={source}"
+        );
+    }
+}
+
+/// Decodes a file with the pool of the example `bzip2_threads`, and compares the bytes and the end.
+#[cfg(not(target_family = "wasm"))]
+fn check_threads(file: &[u8], bytes: &[u8], end: End) {
+    for threads in [1, 2, 4, 8, 16] {
+        let mut other = Vec::new();
+        let other_end = pool::decode(file, &mut other, threads, LIMITS).map_err(|error| {
+            let error: rscodec::bzip2::Error = error.downcast().expect("only the decoder refuses");
+            (error.kind, error.offset)
+        });
+        assert_eq!(other_end, end, "{threads} threads");
+        assert!(other == bytes, "{threads} threads");
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn threads_give_the_bytes_and_the_end_of_one_call_also_after_a_failure_in_any_block() {
+    let mut random = random();
+    let file = [
+        // Five blocks, a block with another one inside, one that is longer than a part, and one that expands to 3 MB.
+        encode(&text(&mut random, 450_000, [90, 20, 9]), 1),
+        nested(),
+        long(),
+        encode(&text(&mut random, 3_000_000, [256, 0, 600]), 9),
+    ]
+    .concat();
+    let mut decoder = decoder().0;
+    let mut check = |file: &[u8]| {
+        decoder.reset();
+        let (bytes, end) = pieces(&mut decoder, file, file.len(), 1 << 20);
+        check_threads(file, &bytes, end);
+        end
+    };
+    assert_eq!(check(&file), Ok(()));
+    let (mut scan, mut rest) = (Scan::new(), &file[..]);
+    while let Some(start) = scan.next(&mut rest) {
+        let mut file = file.clone();
+        file[usize::try_from(start.offset()).unwrap() + 90] ^= 1;
+        assert!(check(&file).is_err());
+    }
 }
 
 /// The numbers of the fields of [`FILE`] that a case replaces.
@@ -433,8 +628,8 @@ fn each_broken_rule_gives_its_kind_and_its_offset_at_each_split() {
         (b"aab".to_vec(), Ok(()))
     );
     // The byte with the last bit of a block gives its text.
-    decoder.reset();
-    let progress = decoder.decode(&good[..=last], &mut [0; 9], usize::MAX).unwrap();
+    decoder.0.reset();
+    let progress = decoder.0.decode(&good[..=last], &mut [0; 9], usize::MAX).unwrap();
     assert_eq!((progress.read, progress.written), (last + 1, 3));
 
     let literals = [(0xaaaa_aaaa_aaaa_aaaa, 64), (0xaa_aaaa_aaaa, 38), (0b11, 2)];
@@ -536,7 +731,7 @@ fn a_file_gives_each_of_its_streams_and_counts_its_offsets_from_its_start() {
 fn one_stream_leaves_the_bytes_after_it_to_the_caller() {
     let good = good();
     let file = [&good, &b"BZh9 the next field"[..]].concat();
-    let mut decoder = decoder().one_stream();
+    let mut decoder = decoder().0.one_stream();
     for source in 1..=file.len() {
         decoder.reset();
         let (mut read, mut bytes, mut buffer) = (0, Vec::new(), [0; 2]);
@@ -580,4 +775,19 @@ fn each_limit_ends_the_file_with_its_kind() {
     assert_eq!(decode(&file, 2 * half, 5, 12), Err((ErrorKind::OutputLimit, 5)));
     assert_eq!(decode(&file, 2 * half, 6, 11), Err((ErrorKind::Work, 5)));
     assert_eq!(decode(&file, 2 * half, 6, 8), Err((ErrorKind::Work, 3)));
+    // With jobs, each limit gives the bytes and the end of one call.
+    let mut worker = decoder().1;
+    for (input_bytes, output_bytes) in
+        (0..=2 * half as u64).flat_map(|input| (0..=6).map(move |output| (input, output)))
+    {
+        let limits = Limits {
+            input_bytes,
+            output_bytes,
+        };
+        let mut decoder = Decoder::new(vec![0; WORKSPACE_WORDS_MAX], limits);
+        let expected = pieces(&mut decoder, &file, 2 * half, 9);
+        decoder.reset();
+        let (bytes, end, _) = stages(&mut decoder, &mut worker, &file, 9);
+        assert_eq!((bytes, end), expected, "{limits:?}");
+    }
 }

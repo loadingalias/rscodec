@@ -7,6 +7,7 @@ mod block;
 mod literals;
 mod places;
 mod runs;
+mod stage;
 mod symbols;
 mod text;
 mod words;
@@ -15,6 +16,7 @@ use core::fmt;
 
 use block::Block;
 use rscrypto::checksum::{Checksum, Crc32Bzip2};
+pub use stage::{Job, Scan, Start, Worker};
 
 use crate::stream::{Progress, Status};
 

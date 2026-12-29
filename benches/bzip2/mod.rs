@@ -1,17 +1,22 @@
 //! The bzip2 rows. A rotating row decodes the streams of one rotation in turn, and a repeated row decodes the stream of
 //! one input again. Before its timing, each row decodes each stream of its cell back to its input. bzip2 1.0.8 writes
 //! each stream at level 9. A row names its input and the level.
+//!
+//! With a filter that names the group `bzip2-decode-threads`, the bench measures the threaded rows and no other row. They
+//! decode whole files on 1 to 16 threads: rscodec with the pool of the `bzip2_threads` example, and mibz2 with its own.
 
 #[path = "../common/mod.rs"]
 mod common;
 #[path = "../common/corpus.rs"]
 mod corpus;
+#[path = "../../examples/bzip2_threads/pool.rs"]
+mod pool;
 
 use core::error::Error;
 use std::{ffi::OsString, sync::LazyLock, time::Instant};
 
 use common::Group;
-use corpus::{Aligned, CHUNKS, CUTS, INPUTS};
+use corpus::{Aligned, CHUNKS, CUTS, FILES, INPUTS};
 use criterion::{Criterion, Throughput};
 use rscodec::{
     bzip2::{Decoder, Limits, WORKSPACE_WORDS_MAX},
@@ -22,6 +27,12 @@ use rscodec::{
 const LEVEL: u32 = 9;
 /// The input and the output of each session call.
 const PIECE_BYTES: usize = 4096;
+/// The group of the threaded rows.
+const THREADS_GROUP: &str = "bzip2-decode-threads";
+const LIMITS: Limits = Limits {
+    input_bytes: u64::MAX,
+    output_bytes: u64::MAX,
+};
 
 const USAGE: &str = "use --once <rscodec|session|mibz2|libbz2-rs|bzip2> <file> <cut> <rounds>, or give a Criterion \
                      filter for qualification";
@@ -91,11 +102,7 @@ trait Decode {
 }
 
 fn decoder() -> Decoder<Aligned<u32>> {
-    let limits = Limits {
-        input_bytes: u64::MAX,
-        output_bytes: u64::MAX,
-    };
-    Decoder::new(Aligned::zeroed(WORKSPACE_WORDS_MAX), limits)
+    Decoder::new(Aligned::zeroed(WORKSPACE_WORDS_MAX), LIMITS)
 }
 
 struct Rscodec(Decoder<Aligned<u32>>);
@@ -250,6 +257,38 @@ fn repeated(criterion: &mut Criterion) {
     rows(criterion, "bzip2-decode", &REPEATED);
 }
 
+fn pooled(stream: &[u8], threads: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    pool::decode(stream, &mut out, threads, LIMITS).expect("rscodec decodes the stream");
+    out
+}
+
+fn mibz2_threads(stream: &[u8], threads: usize) -> Vec<u8> {
+    mibz2::decode_parallel(stream, threads).expect("mibz2 decodes the stream")
+}
+
+fn threads(criterion: &mut Criterion) {
+    let mut group = Group::new(criterion, THREADS_GROUP);
+    for (name, file) in FILES.iter().filter(|(name, _)| ["mozilla", "webster"].contains(name)) {
+        let cell = Cell::new(name, file.len(), &[file]);
+        group.throughput(Throughput::Bytes(u64::try_from(file.len()).unwrap_or(u64::MAX)));
+        for threads in [1, 2, 4, 8, 16] {
+            for (codec, decode) in [
+                ("rscodec", pooled as fn(&[u8], usize) -> Vec<u8>),
+                ("mibz2", mibz2_threads),
+            ] {
+                group.row(
+                    &format!("{codec}-{threads}"),
+                    name,
+                    (),
+                    |()| decode(&cell.streams[0], threads),
+                    |out, ()| assert!(out[..] == file[..], "{codec} reproduces {name}"),
+                );
+            }
+        }
+    }
+}
+
 /// One timed measurement of one decoder on one rotation, for a development screen or a profile.
 #[expect(clippy::print_stdout, reason = "the benchmark reports one verified measurement")]
 fn once(args: &[OsString]) -> Result<(), Box<dyn Error>> {
@@ -304,6 +343,14 @@ pub(super) fn main() -> Result<(), Box<dyn Error>> {
         && flag == "--once"
     {
         return once(rest);
+    }
+    // The threaded rows take whole files, so only a filter that names their group makes them.
+    if args
+        .iter()
+        .any(|arg| arg.to_str().is_some_and(|arg| arg.contains(THREADS_GROUP)))
+    {
+        common::run(&[threads]);
+        return Ok(());
     }
     let groups: &[fn(&mut Criterion)] = if let Some(batch) = BATCH.as_deref() {
         let mut fields = batch.split_ascii_whitespace();

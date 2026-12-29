@@ -71,6 +71,17 @@ impl Runs {
         (self.copies, self.at, self.end, self.next, self.count) = (0, 0, 0, 0, 0);
     }
 
+    /// What is left of the text: copies of a byte, and then the text from a place on.
+    pub(super) const fn rest(&self) -> (usize, u8, usize) {
+        (self.copies, self.byte, self.at)
+    }
+
+    /// Goes on with copies of a byte, and then with a text from its first byte on.
+    pub(super) const fn go_on(&mut self, copies: usize, byte: u8) {
+        self.begin();
+        (self.copies, self.byte) = (copies, byte);
+    }
+
     /// Writes the text with expanded runs. The text is the first `len` bytes of `memory`, which has `SLACK` bytes more.
     /// Gives the count of the bytes, and whether the text ended.
     pub(super) fn write(&mut self, memory: &[u8], len: usize, output: &mut [u8]) -> Result<(usize, bool), ErrorKind> {
