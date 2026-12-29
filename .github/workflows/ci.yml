@@ -165,8 +165,9 @@ jobs:
         shell: bash
         run: cargo xtask test --target wasm32-wasip1 --config "$SIMD128"
 
-      # Wasmtime without SIMD refuses a binary that holds a SIMD instruction.
-      # Thus a test binary that it compiles holds no simd128 kernel.
+      # Wasmtime without SIMD refuses a binary that holds a simd128 kernel. It names
+      # the function, or the module when a function type has a vector. A binary with
+      # no refusal after its name holds no kernel.
       # Only test profiles count: both wasm builds write each example to one shared path.
       - name: Each simd128 test binary holds the simd128 kernels
         shell: bash
@@ -177,10 +178,7 @@ jobs:
             | grep -o '"executable":"[^"]*"' | cut -d'"' -f4)
           test -n "$binaries"
           for binary in $binaries; do
-            if wasmtime compile -W simd=n,relaxed-simd=n -o /dev/null "$binary" 2> "$RUNNER_TEMP/refusal.txt"; then
-              echo "::error::$binary holds no simd128 kernel"
-              exit 1
-            fi
-            grep -q 'Invalid input WebAssembly code' "$RUNNER_TEMP/refusal.txt"
-            echo "$binary: refused without SIMD"
+            echo "$binary"
+            wasmtime compile -W simd=n,relaxed-simd=n -o /dev/null "$binary" |& tee "$RUNNER_TEMP/refusal.txt" || true
+            grep -q 'SIMD support is not enabled' "$RUNNER_TEMP/refusal.txt"
           done
