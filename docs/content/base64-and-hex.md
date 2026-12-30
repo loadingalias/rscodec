@@ -97,6 +97,7 @@ A default build uses the default target features. A native build uses `-C target
 | Instruction and branch counts | One count for each length and outcome, in the same builds at `ea85a8e`. Xeon ran 15,606 cases, and each Graviton4 build ran 9,620. |
 | Fixed versus random inputs | All six secret operations passed at 16, 32, 64, and 4,096 decoded bytes, in the same builds at `28bdb86`. The largest absolute t statistic was 3.15, against a limit of 8. |
 | The later hex decoder of `927d7db` | It passed the four checks in the default Xeon build. The largest absolute t statistic was 2.48. |
+| The secret XML text of `0f356d1` | Its read passed the four checks in the default builds on Xeon 6975P-C and Graviton4, with printable ASCII text. The largest absolute t statistic was 3.32. |
 
 One result has no known cause. In the native Graviton4 build, standard base64 encode at 4,096 bytes exceeded the limit in two of 35 runs.
 The largest absolute t statistic was 17.04. All 12 runs of the default build passed.
