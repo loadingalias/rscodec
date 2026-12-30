@@ -22,7 +22,7 @@ libfuzzer-sys = "=0.4.13"
 prost = { version = "=0.14.6", default-features = false, features = ["no-recursion-limit"] }
 rscodec = { path = "..", features = ["brotli", "bzip2", "deflate", "protobuf", "xml", "xz", "zstd"] }
 # Compare correctly rounded floats and check overflow syntax before converting the number.
-serde_json = { optional = true, version = "=1.0.154", features = ["float_roundtrip", "raw_value"] }
+serde_json = { optional = true, version = "=1.0.157", features = ["float_roundtrip", "raw_value"] }
 
 # libzstd is the independent decoder of the Zstandard targets, and writes the frames of `zstd_frames`.
 # `experimental` gives the literal compression mode.

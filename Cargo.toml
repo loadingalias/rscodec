@@ -65,7 +65,7 @@ jiter = { version = "=0.19.0", default-features = false }
 ryu = "=1.0.23"
 serde = { version = "=1.0.230", features = ["derive"] }
 # Without float_roundtrip, serde_json misses correct rounding by 1 ULP for 11,975 of 111,080 canada.json floats.
-serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 # Without runtime-detection, simd-json selects the native kernel at compile time.
 simd-json = { version = "=0.19.0", default-features = false, features = ["serde_impl", "swar-number-parsing"] }
 # `avx512` takes effect only where `-C target-cpu` enables AVX-512.
