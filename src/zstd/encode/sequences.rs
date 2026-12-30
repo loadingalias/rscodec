@@ -1,7 +1,7 @@
 //! The sequences section of a block (RFC 8878, section 3.1.1.3.2).
 
 use super::super::block::{LL_CODES, LL_COUNTS, ML_CODES, ML_COUNTS, OF_CODES, OF_COUNTS};
-use super::super::entropy::{Codes, SYMBOLS};
+use super::super::entropy::{Codes, States};
 use super::super::{ErrorKind, Work};
 use super::Effort;
 use super::bits::{Bits, store};
@@ -98,9 +98,9 @@ impl<const N: usize> Field<N> {
 
     /// Reads the table of a dictionary.
     fn read(&mut self, input: &mut &[u8], codes: &Codes, work: &mut Work) -> Result<(), ErrorKind> {
-        let mut counts = [0; SYMBOLS];
-        let (log, counts) = codes.counts(input, N, &mut counts, work)?;
-        self.table.build(log, counts);
+        let mut states = States::EMPTY;
+        states.read(input, codes.count, N, work)?;
+        self.table.fill(&mut states);
         self.known = true;
         Ok(())
     }

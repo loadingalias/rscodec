@@ -256,6 +256,8 @@ impl Tables {
         if bits.finished() { Ok(()) } else { Err(ErrorKind::Data) }
     }
 
+    /// The literals of a block. Inside its caller the fields stay in registers, as those of a header do.
+    #[inline(always)]
     fn literals<'a>(
         &mut self,
         input: &mut &'a [u8],

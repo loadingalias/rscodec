@@ -190,8 +190,11 @@ impl FrameHeader {
             }
             size
         };
-        let dictionary_id = u32::try_from(field([0, 1, 2, 4][usize::from(flags & 3)])?).unwrap_or(u32::MAX);
-        let n = [usize::from(single), 2, 4, 8][usize::from(flags >> 6)];
+        let dictionary_id = u32::try_from(field((1 << (flags & 3)) >> 1)?).unwrap_or(u32::MAX);
+        let n = match flags >> 6 {
+            0 => usize::from(single),
+            code => 1 << code,
+        };
         let content_bytes = if n == 0 {
             None
         } else {
@@ -473,6 +476,8 @@ impl Decoder {
         })
     }
 
+    /// The history before the output. Inside its caller the slice stays in registers, as the fields of a header do.
+    #[inline(always)]
     fn history<'a>(&mut self, dict: Dictionary<'a>, expected: u32, work: &mut Work) -> Result<&'a [u8], ErrorKind> {
         match dict {
             Dictionary::None if expected == 0 => Ok(&[]),

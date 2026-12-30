@@ -6,8 +6,8 @@
 //! The stages of a frame use the two halves of that kernel. `decode` runs the same decode and stores each sequence,
 //! and `copies` loads each sequence and runs the same copies. The three kernels share the text of each half.
 //!
-//! `sequences` holds 15 values in registers. Rust does not lend `rbx` and `rbp` to `asm!`, so the kernel saves them,
-//! takes its values from a frame, and keeps the cold ones on the stack.
+//! `sequences` holds 15 values in registers, and keeps the others on the stack. Rust does not lend `rbx` and `rbp` to
+//! `asm!`, so each kernel saves them.
 //!
 //! | Register | Value |
 //! | --- | --- |
@@ -27,19 +27,12 @@ use super::stage::{Bounds, LESS_MAX, Sequence};
 use super::wild::Cursor;
 use super::{Exit, Seat, Tables, WILD};
 
-/// The values of a run of `sequences` or of `decode`, which has no output: its `op` is the next sequence.
+/// The values of a kernel that have no register.
 #[repr(C)]
-struct Frame {
-    /// The address of the stream word, and its unread bits: 64 less the bits read.
-    ip: *const u8,
-    rem: u64,
-    states: [usize; 3],
-    tables: *const Tables,
-    repeats: [usize; 3],
-    op: *mut u8,
-    lit: *const u8,
-    /// The sequences left, less one.
-    left: usize,
+struct Cold {
+    /// The second and the third repeat offset.
+    r1: usize,
+    r2: usize,
     /// The lowest word address that a sequence may start at, with 16 readable bytes below it.
     floor: *const u8,
     /// The highest literal address after a sequence's literals: 32 bytes before the end of the literal slice.
@@ -47,28 +40,11 @@ struct Frame {
     limit: *mut u8,
     base: *mut u8,
     window: usize,
-    spread: *const [i64; 18],
-    /// How the kernel ended, and the literal length and the match length of a sequence for the exact path.
-    exit: usize,
-    n: usize,
-    length: usize,
 }
 
 /// libzstd's spread of a short match, for distances 0 to 8: what the source moves before its second four bytes, then
 /// what it moves after them. Distances from 8 on take the row of a plain copy.
 static SPREAD: [i64; 18] = [0, 1, 2, 1, 4, 4, 4, 4, 4, 0, 0, 0, 1, 0, -1, -2, -3, 4];
-
-// The stack of the kernel: the frame, the second and third repeat offsets, and the cold values.
-const FRAME: usize = 0;
-const R1: usize = 8;
-const R2: usize = 16;
-const FLOOR: usize = 24;
-const LEND: usize = 32;
-const LIMIT: usize = 40;
-const BASE: usize = 48;
-const WINDOW: usize = 56;
-const SPREAD_AT: usize = 64;
-const STACK: usize = 72;
 
 /// `$dst` = the code's base plus its extra bits, read from the word. `$d` is the low half of `$dst`, `$b` its low
 /// byte, `$state` the state register, and `$table` the name of the table's offsets.
@@ -181,65 +157,26 @@ macro_rules! advance {
     };
 }
 
-/// Saves `rbx` and `rbp`, and takes the values of the frame in `rax` into the registers and the stack.
+/// Saves `rbx` and `rbp`, and copies the `Cold` at `rax` to the stack, so that `rsp` is its address.
 macro_rules! enter {
     () => {
         concat!(
             "   push rbx\n",
             "   push rbp\n",
-            "   sub rsp, {STACK}\n",
-            "   mov qword ptr [rsp + {FRAME}], rax\n",
-            "   mov rcx, qword ptr [rax + {F_REPEATS} + 8]\n",
-            "   mov qword ptr [rsp + {R1}], rcx\n",
-            "   mov rcx, qword ptr [rax + {F_REPEATS} + 16]\n",
-            "   mov qword ptr [rsp + {R2}], rcx\n",
-            "   mov rcx, qword ptr [rax + {F_FLOOR}]\n",
-            "   mov qword ptr [rsp + {FLOOR}], rcx\n",
-            "   mov rcx, qword ptr [rax + {F_LEND}]\n",
-            "   mov qword ptr [rsp + {LEND}], rcx\n",
-            "   mov rcx, qword ptr [rax + {F_LIMIT}]\n",
-            "   mov qword ptr [rsp + {LIMIT}], rcx\n",
-            "   mov rcx, qword ptr [rax + {F_BASE}]\n",
-            "   mov qword ptr [rsp + {BASE}], rcx\n",
-            "   mov rcx, qword ptr [rax + {F_WINDOW}]\n",
-            "   mov qword ptr [rsp + {WINDOW}], rcx\n",
-            "   mov rcx, qword ptr [rax + {F_SPREAD}]\n",
-            "   mov qword ptr [rsp + {SPREAD_AT}], rcx\n",
-            "   mov r9, qword ptr [rax + {F_IP}]\n",
-            "   mov rcx, qword ptr [rax + {F_REM}]\n",
-            "   mov r10, qword ptr [rax + {F_STATES}]\n",
-            "   mov r11, qword ptr [rax + {F_STATES} + 8]\n",
-            "   mov r12, qword ptr [rax + {F_STATES} + 16]\n",
-            "   mov r13, qword ptr [rax + {F_TABLES}]\n",
-            "   mov r14, qword ptr [rax + {F_REPEATS}]\n",
-            "   mov rdi, qword ptr [rax + {F_OP}]\n",
-            "   mov rsi, qword ptr [rax + {F_LIT}]\n",
-            "   mov r15, qword ptr [rax + {F_LEFT}]\n",
-            "   mov r8, qword ptr [r9]\n",
+            "   .irp at, 48, 40, 32, 24, 16, 8, 0\n",
+            "   push qword ptr [rax + \\at]\n",
+            "   .endr\n",
         )
     };
 }
 
-/// Gives the frame the result in `rax` and the registers, and restores `rbx`, `rbp`, and the stack pointer.
+/// Takes the second and the third repeat offset into `rdx` and `r8`, and restores `rbx`, `rbp`, and the stack pointer.
 macro_rules! leave {
     () => {
         concat!(
-            "   mov rdx, qword ptr [rsp + {FRAME}]\n",
-            "   mov qword ptr [rdx + {F_EXIT}], rax\n",
-            "   mov qword ptr [rdx + {F_REPEATS}], r14\n",
-            "   mov rax, qword ptr [rsp + {R1}]\n",
-            "   mov qword ptr [rdx + {F_REPEATS} + 8], rax\n",
-            "   mov rax, qword ptr [rsp + {R2}]\n",
-            "   mov qword ptr [rdx + {F_REPEATS} + 16], rax\n",
-            "   mov qword ptr [rdx + {F_IP}], r9\n",
-            "   mov qword ptr [rdx + {F_REM}], rcx\n",
-            "   mov qword ptr [rdx + {F_STATES}], r10\n",
-            "   mov qword ptr [rdx + {F_STATES} + 8], r11\n",
-            "   mov qword ptr [rdx + {F_STATES} + 16], r12\n",
-            "   mov qword ptr [rdx + {F_OP}], rdi\n",
-            "   mov qword ptr [rdx + {F_LIT}], rsi\n",
-            "   mov qword ptr [rdx + {F_LEFT}], r15\n",
-            "   add rsp, {STACK}\n",
+            "   pop rdx\n",
+            "   pop r8\n",
+            "   add rsp, 40\n",
             "   pop rbp\n",
             "   pop rbx\n",
         )
@@ -428,7 +365,7 @@ macro_rules! match_paths {
             "   mov byte ptr [rax + 2], bpl\n",
             "   movzx ebp, byte ptr [rbx + 3]\n",
             "   mov byte ptr [rax + 3], bpl\n",
-            "   mov rbp, qword ptr [rsp + {SPREAD_AT}]\n",
+            "   lea rbp, [rip + {SPREAD}]\n",
             "   add rbx, qword ptr [rbp + rdx*8]\n",
             "   movd xmm0, dword ptr [rbx]\n",
             "   movd dword ptr [rax + 4], xmm0\n",
@@ -516,42 +453,43 @@ pub(super) fn sequences<const STRAIGHT: bool>(
     assert!(
         states[0] < tables.ll.cells.len() && states[1] < tables.ml.cells.len() && states[2] < tables.of.cells.len()
     );
-    let [ls, ms, os] = *states;
-    let mut frame = Frame {
-        ip: seat.ip,
-        rem: 64 - u64::from(seat.used),
-        states: [ls, ms, os],
-        tables,
-        repeats: *repeats,
-        op: cursor.base.wrapping_add(cursor.op),
-        lit: cursor.lits.wrapping_add(cursor.at),
-        left: *left - 1,
+    let [mut ls, mut ms, mut os] = *states;
+    let [mut r0, mut r1, mut r2] = *repeats;
+    let cold = Cold {
+        r1,
+        r2,
         floor: seat.floor,
         lend: cursor.lits.wrapping_add(cursor.lits_len - WILD),
         limit: cursor.base.wrapping_add(cursor.limit),
         base: cursor.base,
         window,
-        spread: &raw const SPREAD,
-        exit: 0,
-        n: 0,
-        length: 0,
     };
+    let mut ip = seat.ip;
+    // The unread bits of the word.
+    let mut rem = 64 - u64::from(seat.used);
+    let mut op = cursor.base.wrapping_add(cursor.op);
+    let mut lit = cursor.lits.wrapping_add(cursor.at);
+    // The sequences left, less one.
+    let mut sequences = *left - 1;
+    let exit: usize;
+    let (n, length): (usize, usize);
     // SAFETY: the CPU has BMI2. Each state indexes its table: the assert holds at entry, and `Fse::fill` gives each
     // cell a next state `next` and state bits `b` with `next + 2^b <= size`, so the next state stays below the table
-    // size. `Seat::new` gives a word of 8 bytes in the block and a floor with 16 block bytes below it. A sequence starts
-    // with `ip >= floor` and at least 57 unread bits in its word. The offset and match
-    // length take at most 47 of them. The first reload runs when fewer than 26 would remain after the literal length,
-    // and the states take at most 26, so each read stays inside the word. The two reloads move back at most 6 and 8
-    // bytes, so each stream load lies in the block, and `ip` only falls. A literal
-    // copy reads 32 bytes at `lit <= lend`, then 32-byte steps up to `lit + n + 31` after it checked
-    // `lit + n <= lend`, inside the literal slice. The output steps write up to 32 bytes past the output position or a match start, or 31
-    // past a match start or end, inside the `WILD` room after `limit`, which `Cursor::new` checked against the buffer, because
-    // `end <= limit` and a match has at least 3 bytes. A match reads from `start - distance >= base`: the signed
-    // comparison also refuses a distance above the address of the start. Each copy step reads bytes before its write,
-    // as in `wild`. The kernel restores `rbx`, `rbp`, and the stack pointer.
+    // size. `Seat::new` gives a word of 8 bytes in the block and a floor with 16 block bytes below it. A sequence
+    // starts with `ip >= floor` and at least 57 unread bits in its word. The offset and match length take at most 47 of
+    // them. The first reload runs when fewer than 26 would remain after the literal length, and the states take at most
+    // 26, so each read stays inside the word. The two reloads move back at most 6 and 8 bytes, so each stream load lies
+    // in the block, and `ip` only falls. A literal copy reads 32 bytes at `lit <= lend`, then 32-byte steps up to
+    // `lit + n + 31` after it checked `lit + n <= lend`, inside the literal slice. The output steps write up to 32
+    // bytes past the output position or a match start, or 31 past a match start or end, inside the `WILD` room after
+    // `limit`, which `Cursor::new` checked against the buffer, because `end <= limit` and a match has at least 3 bytes.
+    // A match reads from `start - distance >= base`: the signed comparison also refuses a distance above the address of
+    // the start. Each copy step reads bytes before its write, as in `wild`. The kernel restores `rbx`, `rbp`, and the
+    // stack pointer.
     unsafe {
         asm!(
             enter!(),
+            "   mov r8, qword ptr [r9]",
             "   .p2align 5",
             // A sequence starts with 16 stream bytes below the word, and is not the last.
             fields!(),
@@ -573,11 +511,10 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             literal_paths!(),
             reload_literals!(),
             back!(),
-            // The frame takes both lengths of the sequence before the states use their registers.
+            // The states use the registers of both lengths.
             "82:",
-            "   mov rdx, qword ptr [rsp + {FRAME}]",
-            "   mov qword ptr [rdx + {F_N}], rbx",
-            "   mov qword ptr [rdx + {F_LENGTH}], rbp",
+            "   movq xmm0, rbx",
+            "   movq xmm1, rbp",
             "   dec r15",
             advance!(),
             "   mov eax, 2",
@@ -587,50 +524,31 @@ pub(super) fn sequences<const STRAIGHT: bool>(
             "   mov eax, 3",
             "99:",
             leave!(),
-            inout("rax") &raw mut frame => _,
-            out("rcx") _,
-            out("rdx") _,
-            out("rsi") _,
-            out("rdi") _,
-            out("r8") _,
-            out("r9") _,
-            out("r10") _,
-            out("r11") _,
-            out("r12") _,
-            out("r13") _,
-            out("r14") _,
-            out("r15") _,
-            out("xmm0") _,
-            out("xmm1") _,
+            inout("rax") &raw const cold => exit,
+            inout("rcx") rem,
+            out("rdx") r1,
+            inout("rsi") lit,
+            inout("rdi") op,
+            out("r8") r2,
+            inout("r9") ip,
+            inout("r10") ls,
+            inout("r11") ms,
+            inout("r12") os,
+            in("r13") tables,
+            inout("r14") r0,
+            inout("r15") sequences,
+            out("xmm0") n,
+            out("xmm1") length,
             STRAIGHT = const STRAIGHT as usize,
             CHECKED = const 1,
-            STACK = const STACK,
-            FRAME = const FRAME,
-            R1 = const R1,
-            R2 = const R2,
-            FLOOR = const FLOOR,
-            LEND = const LEND,
-            LIMIT = const LIMIT,
-            BASE = const BASE,
-            WINDOW = const WINDOW,
-            SPREAD_AT = const SPREAD_AT,
-            F_IP = const offset_of!(Frame, ip),
-            F_REM = const offset_of!(Frame, rem),
-            F_STATES = const offset_of!(Frame, states),
-            F_TABLES = const offset_of!(Frame, tables),
-            F_REPEATS = const offset_of!(Frame, repeats),
-            F_OP = const offset_of!(Frame, op),
-            F_LIT = const offset_of!(Frame, lit),
-            F_LEFT = const offset_of!(Frame, left),
-            F_FLOOR = const offset_of!(Frame, floor),
-            F_LEND = const offset_of!(Frame, lend),
-            F_LIMIT = const offset_of!(Frame, limit),
-            F_BASE = const offset_of!(Frame, base),
-            F_WINDOW = const offset_of!(Frame, window),
-            F_SPREAD = const offset_of!(Frame, spread),
-            F_EXIT = const offset_of!(Frame, exit),
-            F_N = const offset_of!(Frame, n),
-            F_LENGTH = const offset_of!(Frame, length),
+            SPREAD = sym SPREAD,
+            R1 = const offset_of!(Cold, r1),
+            R2 = const offset_of!(Cold, r2),
+            FLOOR = const offset_of!(Cold, floor),
+            LEND = const offset_of!(Cold, lend),
+            LIMIT = const offset_of!(Cold, limit),
+            BASE = const offset_of!(Cold, base),
+            WINDOW = const offset_of!(Cold, window),
             LL_EXTRA = const offset_of!(Tables, ll.cells) + Cell::EXTRA,
             LL_BASE = const offset_of!(Tables, ll.cells) + Cell::BASE,
             LL_BITS = const offset_of!(Tables, ll.cells) + Cell::BITS,
@@ -646,18 +564,18 @@ pub(super) fn sequences<const STRAIGHT: bool>(
         );
     }
     // A position past the first bit of the stream is an error of the stream, as in the portable loop.
-    let used = u32::try_from(64u64.wrapping_sub(frame.rem)).unwrap_or(u32::MAX);
-    if !bits.place(seat.offset(frame.ip), used) {
+    let used = u32::try_from(64u64.wrapping_sub(rem)).unwrap_or(u32::MAX);
+    if !bits.place(seat.offset(ip), used) {
         return Exit::Corrupt;
     }
-    *states = frame.states;
-    *repeats = frame.repeats;
-    *left = frame.left + 1;
-    cursor.op = frame.op.addr() - cursor.base.addr();
-    cursor.at = frame.lit.addr() - cursor.lits.addr();
-    match frame.exit {
+    *states = [ls, ms, os];
+    *repeats = [r0, r1, r2];
+    *left = sequences + 1;
+    cursor.op = op.addr() - cursor.base.addr();
+    cursor.at = lit.addr() - cursor.lits.addr();
+    match exit {
         0 => Exit::Near,
-        2 => Exit::Pending([frame.n, frame.length, frame.repeats[0]]),
+        2 => Exit::Pending([n, length, r0]),
         _ => Exit::Corrupt,
     }
 }
@@ -686,32 +604,30 @@ pub(super) fn decode(
     assert!(
         states[0] < tables.ll.cells.len() && states[1] < tables.ml.cells.len() && states[2] < tables.of.cells.len()
     );
-    let mut frame = Frame {
-        ip: seat.ip,
-        rem: 64 - u64::from(seat.used),
-        states: *states,
-        tables,
-        repeats: *repeats,
-        // The next sequence of `out`.
-        op: out.as_mut_ptr().cast(),
-        lit: ptr::null(),
-        left: *left - 1,
+    let [mut ls, mut ms, mut os] = *states;
+    let [mut r0, mut r1, mut r2] = *repeats;
+    let cold = Cold {
+        r1,
+        r2,
         floor: seat.floor,
         lend: ptr::null(),
         limit: ptr::null_mut(),
         base: ptr::null_mut(),
         window: 0,
-        spread: &raw const SPREAD,
-        exit: 0,
-        n: 0,
-        length: 0,
     };
+    let mut ip = seat.ip;
+    // The unread bits of the word.
+    let mut rem = 64 - u64::from(seat.used);
+    // The sequences left, less one.
+    let mut sequences = *left - 1;
+    let exit: usize;
     // SAFETY: the CPU has BMI2. The stream and the tables have the bounds of `sequences`, with the same text. The
     // kernel stores one sequence of 12 bytes for each one that it decodes, at most `left - 1` of them, and `out`
     // holds `left`. The kernel restores `rbx`, `rbp`, and the stack pointer.
     unsafe {
         asm!(
             enter!(),
+            "   mov r8, qword ptr [r9]",
             "   .p2align 5",
             fields!(),
             repeat!(),
@@ -736,44 +652,21 @@ pub(super) fn decode(
             "   mov eax, 3",
             "99:",
             leave!(),
-            inout("rax") &raw mut frame => _,
-            out("rcx") _,
-            out("rdx") _,
-            out("rsi") _,
-            out("rdi") _,
-            out("r8") _,
-            out("r9") _,
-            out("r10") _,
-            out("r11") _,
-            out("r12") _,
-            out("r13") _,
-            out("r14") _,
-            out("r15") _,
-            STACK = const STACK,
-            FRAME = const FRAME,
-            R1 = const R1,
-            R2 = const R2,
-            FLOOR = const FLOOR,
-            LEND = const LEND,
-            LIMIT = const LIMIT,
-            BASE = const BASE,
-            WINDOW = const WINDOW,
-            SPREAD_AT = const SPREAD_AT,
-            F_IP = const offset_of!(Frame, ip),
-            F_REM = const offset_of!(Frame, rem),
-            F_STATES = const offset_of!(Frame, states),
-            F_TABLES = const offset_of!(Frame, tables),
-            F_REPEATS = const offset_of!(Frame, repeats),
-            F_OP = const offset_of!(Frame, op),
-            F_LIT = const offset_of!(Frame, lit),
-            F_LEFT = const offset_of!(Frame, left),
-            F_FLOOR = const offset_of!(Frame, floor),
-            F_LEND = const offset_of!(Frame, lend),
-            F_LIMIT = const offset_of!(Frame, limit),
-            F_BASE = const offset_of!(Frame, base),
-            F_WINDOW = const offset_of!(Frame, window),
-            F_SPREAD = const offset_of!(Frame, spread),
-            F_EXIT = const offset_of!(Frame, exit),
+            inout("rax") &raw const cold => exit,
+            inout("rcx") rem,
+            out("rdx") r1,
+            inout("rdi") out.as_mut_ptr() => _,
+            out("r8") r2,
+            inout("r9") ip,
+            inout("r10") ls,
+            inout("r11") ms,
+            inout("r12") os,
+            in("r13") tables,
+            inout("r14") r0,
+            inout("r15") sequences,
+            R1 = const offset_of!(Cold, r1),
+            R2 = const offset_of!(Cold, r2),
+            FLOOR = const offset_of!(Cold, floor),
             LL_EXTRA = const offset_of!(Tables, ll.cells) + Cell::EXTRA,
             LL_BASE = const offset_of!(Tables, ll.cells) + Cell::BASE,
             LL_BITS = const offset_of!(Tables, ll.cells) + Cell::BITS,
@@ -789,35 +682,14 @@ pub(super) fn decode(
         );
     }
     // A position past the first bit of the stream is an error of the stream, as in the portable loop.
-    let used = u32::try_from(64u64.wrapping_sub(frame.rem)).unwrap_or(u32::MAX);
-    if frame.exit != 0 || !bits.place(seat.offset(frame.ip), used) {
+    let used = u32::try_from(64u64.wrapping_sub(rem)).unwrap_or(u32::MAX);
+    if exit != 0 || !bits.place(seat.offset(ip), used) {
         return Exit::Corrupt;
     }
-    *states = frame.states;
-    *repeats = frame.repeats;
-    *left = frame.left + 1;
+    *states = [ls, ms, os];
+    *repeats = [r0, r1, r2];
+    *left = sequences + 1;
     Exit::Near
-}
-
-/// The values of a run of `copies`.
-#[repr(C)]
-struct Run {
-    next: *const Sequence,
-    end: *const Sequence,
-    op: *mut u8,
-    lit: *const u8,
-    lend: *const u8,
-    limit: *mut u8,
-    base: *mut u8,
-    window: usize,
-    spread: *const [i64; 18],
-    /// The repeat offsets at the start of the block, and a zero for a symbol with no offset.
-    entry: [usize; 4],
-    /// How the kernel ended, and the sequence for the exact path.
-    exit: usize,
-    n: usize,
-    length: usize,
-    distance: usize,
 }
 
 /// Stage 3 of a block: runs the copies of `sequences` as `sequences` runs them, until none is left or one needs the
@@ -882,22 +754,22 @@ unsafe fn run<const STRAIGHT: bool, const CHECKED: bool>(
     }
     assert!(cursor.op <= cursor.limit);
     let range = sequences.as_ptr_range();
-    let mut frame = Run {
-        next: range.start,
-        end: range.end,
-        op: cursor.base.wrapping_add(cursor.op),
-        lit: cursor.lits.wrapping_add(cursor.at),
+    let cold = Cold {
+        r1: 0,
+        r2: 0,
+        floor: ptr::null(),
         lend: cursor.lits.wrapping_add(cursor.lits_len - WILD),
         limit: cursor.base.wrapping_add(cursor.limit),
         base: cursor.base,
         window,
-        spread: &raw const SPREAD,
-        entry: [entry[0], entry[1], entry[2], 0],
-        exit: 0,
-        n: 0,
-        length: 0,
-        distance: 0,
     };
+    // The repeat offsets at the start of the block, and a zero for a symbol with no offset.
+    let entry = [entry[0], entry[1], entry[2], 0];
+    let mut next = range.start;
+    let mut op = cursor.base.wrapping_add(cursor.op);
+    let mut lit = cursor.lits.wrapping_add(cursor.at);
+    let exit: usize;
+    let (n, length, distance): (usize, usize, usize);
     // SAFETY: the kernel loads sequences of 12 bytes from `next < end`, inside the slice. With its checks, the copies
     // have the bounds of `sequences`, with the same text, for each value of a sequence: a literal copy and a match
     // copy check their ends against `lend` and `limit` before a step past the first 32 bytes, and a match reads from
@@ -908,24 +780,7 @@ unsafe fn run<const STRAIGHT: bool, const CHECKED: bool>(
     // four words of `entry`. The kernel restores `rbx`, `rbp`, and the stack pointer.
     unsafe {
         asm!(
-            "   push rbx",
-            "   push rbp",
-            "   sub rsp, {STACK}",
-            "   mov qword ptr [rsp + {FRAME}], rax",
-            "   mov rcx, qword ptr [rax + {R_LEND}]",
-            "   mov qword ptr [rsp + {LEND}], rcx",
-            "   mov rcx, qword ptr [rax + {R_LIMIT}]",
-            "   mov qword ptr [rsp + {LIMIT}], rcx",
-            "   mov rcx, qword ptr [rax + {R_BASE}]",
-            "   mov qword ptr [rsp + {BASE}], rcx",
-            "   mov rcx, qword ptr [rax + {R_WINDOW}]",
-            "   mov qword ptr [rsp + {WINDOW}], rcx",
-            "   mov rcx, qword ptr [rax + {R_SPREAD}]",
-            "   mov qword ptr [rsp + {SPREAD_AT}], rcx",
-            "   mov r9, qword ptr [rax + {R_NEXT}]",
-            "   mov r15, qword ptr [rax + {R_END}]",
-            "   mov rdi, qword ptr [rax + {R_OP}]",
-            "   mov rsi, qword ptr [rax + {R_LIT}]",
+            enter!(),
             "   .p2align 5",
             // The sequence at `r9`: its literal length in `rbx`, its match length in `rbp`, and its distance in `r14`.
             "2:",
@@ -946,9 +801,8 @@ unsafe fn run<const STRAIGHT: bool, const CHECKED: bool>(
             literal_paths!(),
             back!(),
             "82:",
-            "   mov rdx, qword ptr [rsp + {FRAME}]",
-            "   mov qword ptr [rdx + {R_N}], rbx",
-            "   mov qword ptr [rdx + {R_LENGTH}], rbp",
+            "   movq xmm0, rbx",
+            "   movq xmm1, rbp",
             "   mov eax, 2",
             "   jmp 99f",
             // A symbol: the repeat offset of its number at the start of the block, less its count. A distance of
@@ -958,8 +812,7 @@ unsafe fn run<const STRAIGHT: bool, const CHECKED: bool>(
             "   mov eax, r14d",
             "   shr eax, 24",
             "   and eax, 3",
-            "   mov rdx, qword ptr [rsp + {FRAME}]",
-            "   mov rdx, qword ptr [rdx + rax*8 + {R_ENTRY}]",
+            "   mov rdx, qword ptr [r10 + rax*8]",
             "   and r14d, 0xffffff",
             "   mov eax, {LESS_MAX}",
             "   sub rax, r14",
@@ -976,61 +829,40 @@ unsafe fn run<const STRAIGHT: bool, const CHECKED: bool>(
             "83:",
             "   mov eax, 3",
             "99:",
-            "   mov rdx, qword ptr [rsp + {FRAME}]",
-            "   mov qword ptr [rdx + {R_EXIT}], rax",
-            "   mov qword ptr [rdx + {R_DISTANCE}], r14",
-            "   mov qword ptr [rdx + {R_NEXT}], r9",
-            "   mov qword ptr [rdx + {R_OP}], rdi",
-            "   mov qword ptr [rdx + {R_LIT}], rsi",
-            "   add rsp, {STACK}",
-            "   pop rbp",
-            "   pop rbx",
-            inout("rax") &raw mut frame => _,
-            out("rcx") _,
+            leave!(),
+            inout("rax") &raw const cold => exit,
             out("rdx") _,
-            out("rsi") _,
-            out("rdi") _,
-            out("r9") _,
-            out("r14") _,
-            out("r15") _,
-            out("xmm0") _,
-            out("xmm1") _,
+            inout("rsi") lit,
+            inout("rdi") op,
+            out("r8") _,
+            inout("r9") next,
+            in("r10") entry.as_ptr(),
+            out("r14") distance,
+            in("r15") range.end,
+            out("xmm0") n,
+            out("xmm1") length,
             STRAIGHT = const STRAIGHT as usize,
             CHECKED = const CHECKED as usize,
             LESS_MAX = const LESS_MAX,
-            STACK = const STACK,
-            FRAME = const FRAME,
-            LEND = const LEND,
-            LIMIT = const LIMIT,
-            BASE = const BASE,
-            WINDOW = const WINDOW,
-            SPREAD_AT = const SPREAD_AT,
-            R_NEXT = const offset_of!(Run, next),
-            R_END = const offset_of!(Run, end),
-            R_OP = const offset_of!(Run, op),
-            R_LIT = const offset_of!(Run, lit),
-            R_LEND = const offset_of!(Run, lend),
-            R_LIMIT = const offset_of!(Run, limit),
-            R_BASE = const offset_of!(Run, base),
-            R_WINDOW = const offset_of!(Run, window),
-            R_SPREAD = const offset_of!(Run, spread),
-            R_ENTRY = const offset_of!(Run, entry),
-            R_EXIT = const offset_of!(Run, exit),
-            R_N = const offset_of!(Run, n),
-            R_LENGTH = const offset_of!(Run, length),
-            R_DISTANCE = const offset_of!(Run, distance),
+            SPREAD = sym SPREAD,
+            LEND = const offset_of!(Cold, lend),
+            LIMIT = const offset_of!(Cold, limit),
+            BASE = const offset_of!(Cold, base),
+            WINDOW = const offset_of!(Cold, window),
         );
     }
-    cursor.op = frame.op.addr() - cursor.base.addr();
-    cursor.at = frame.lit.addr() - cursor.lits.addr();
-    let done = (frame.next.addr() - range.start.addr()) / size_of::<Sequence>();
-    match frame.exit {
+    cursor.op = op.addr() - cursor.base.addr();
+    cursor.at = lit.addr() - cursor.lits.addr();
+    let done = (next.addr() - range.start.addr()) / size_of::<Sequence>();
+    match exit {
         0 => (done, Exit::Near),
-        2 => (done, Exit::Pending([frame.n, frame.length, frame.distance])),
+        2 => (done, Exit::Pending([n, length, distance])),
         _ => (done, Exit::Corrupt),
     }
 }
 
 const _: () = assert!(WILD >= 32 && size_of::<Cell>() == 8);
+// `enter` copies the seven words of `Cold`, and `leave` takes its first two.
+const _: () = assert!(size_of::<Cold>() == 56 && offset_of!(Cold, r1) == 0 && offset_of!(Cold, r2) == 8);
 // A kernel stores and loads a sequence as three words.
 const _: () = assert!(size_of::<Sequence>() == 12 && align_of::<Sequence>() == 4);

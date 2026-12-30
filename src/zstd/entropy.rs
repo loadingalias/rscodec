@@ -1,4 +1,5 @@
 use super::{ErrorKind, Work, byte, padded, take};
+use core::hint::{cold_path, select_unpredictable};
 
 #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
 #[path = "entropy/aarch64.rs"]
@@ -66,46 +67,27 @@ impl Cell {
 /// build adds the state to the cell of each code, so it reads no code list.
 pub(super) struct Codes {
     cells: [u64; 64],
-    count: usize,
-    /// One bit for each code with 2 to 4 extra bits: offset distances 1 to 28 in an offset table.
-    short: u64,
+    pub(super) count: usize,
 }
 
 impl Codes {
     /// The base value and the extra bits of each code, at most 64 codes.
     pub(super) const fn new(codes: &[(u32, u8)]) -> Self {
         let mut cells = [0; 64];
-        let mut short = 0;
         let mut symbol = 0;
         while symbol < codes.len() {
             let (base, extra) = codes[symbol];
             cells[symbol] = u64::from_le_bytes(Cell::new(base, extra, 0, 0).0);
-            if extra >= 2 && extra <= 4 {
-                short |= 1 << symbol;
-            }
             symbol += 1;
         }
         Self {
             cells,
             count: codes.len(),
-            short,
         }
     }
 
     const fn cell(&self, code: usize) -> Cell {
         Cell(self.cells[code].to_le_bytes())
-    }
-
-    /// Read the normalized counts of the codes, for a table of at most `cells` states.
-    #[inline(always)]
-    pub(super) fn counts<'c>(
-        &self,
-        input: &mut &[u8],
-        cells: usize,
-        counts: &'c mut [i16; SYMBOLS],
-        work: &mut Work,
-    ) -> Result<(u8, &'c [i16])> {
-        read_counts(input, self.count - 1, cells, counts, work)
     }
 
     /// The bits after each code in the stream.
@@ -271,9 +253,6 @@ impl<'a> Reverse<'a> {
     }
 }
 
-// Match lengths have the largest sequence alphabet. Huffman weights use at most twelve symbols.
-pub(super) const SYMBOLS: usize = 53;
-
 #[expect(
     clippy::cast_possible_truncation,
     reason = "The base-two logarithm of a nonzero usize fits in six bits."
@@ -285,7 +264,7 @@ const fn log2(n: usize) -> u8 {
 #[derive(Debug)]
 pub(super) struct Fse<const N: usize> {
     pub(super) log: u8,
-    /// The cells whose codes have 2 to 4 extra bits: offset distances 1 to 28 in an offset table.
+    /// The cells of codes 2 to 4: distances 1 to 28 in an offset table.
     short: usize,
     /// The cells hold the standard table from an earlier block or frame, so a block that selects it copies nothing.
     standard: bool,
@@ -311,16 +290,16 @@ impl<const N: usize> Fse<N> {
 
     #[cfg_attr(target_arch = "x86_64", inline(always))]
     fn build(&mut self, input: &mut &[u8], codes: &Codes, work: &mut Work) -> Result<()> {
-        let mut counts = [0; SYMBOLS];
-        let (log, counts) = codes.counts(input, N, &mut counts, work)?;
+        let mut states = States::EMPTY;
+        states.read(input, codes.count, N, work)?;
         self.standard = false;
-        self.fill(log, &state_symbols::<N>(log, counts), counts, codes);
+        self.fill(&mut states, codes);
         Ok(())
     }
 
     /// Read normalized counts and build no table: stage 1 of a frame passes each description this way.
     pub(super) fn skip(input: &mut &[u8], codes: &Codes, work: &mut Work) -> Result<()> {
-        codes.counts(input, N, &mut [0; SYMBOLS], work).map(|_| ())
+        counts(input, codes.count, N, work, |_, _, _, _| ()).map(|_| ())
     }
 
     /// The cell of a state. Each state is below the table size, so the mask keeps it and removes the bounds check.
@@ -338,42 +317,25 @@ impl<const N: usize> Fse<N> {
     /// The standard distributions fill each table at compile time.
     pub(super) const fn predefined(counts: &[i16], codes: &Codes) -> Self {
         let mut table = Self::EMPTY;
-        let log = log2(N);
-        table.fill(log, &spread_low::<N>(log, counts), counts, codes);
+        let mut states = States::EMPTY;
+        states.set(log2(N), counts);
+        table.fill(&mut states, codes);
         table
     }
 
-    /// Give each state its code and its next state, from the symbol of each state. The loop has no check: a mask
-    /// keeps each index, and the states of a symbol count up from its count, below twice the table size.
-    #[cfg_attr(target_arch = "x86_64", inline(always))]
-    const fn fill(&mut self, log: u8, symbols: &[u8; N], counts: &[i16], codes: &Codes) {
-        const { assert!(N.is_power_of_two()) }
-        // The count of the states of each symbol so far.
-        let mut next = [0u16; 64];
-        let mut short = 0;
-        let mut symbol = 0;
-        while symbol < counts.len() && symbol < next.len() {
-            next[symbol] = counts[symbol].unsigned_abs();
-            if codes.short >> symbol & 1 != 0 {
-                short += next[symbol] as usize;
-            }
-            symbol += 1;
+    /// Give each state its code and its next state.
+    #[inline(always)]
+    const fn fill(&mut self, states: &mut States, codes: &Codes) {
+        self.log = states.log;
+        self.short = states.next[2] as usize + states.next[3] as usize + states.next[4] as usize;
+        let mut state = 0;
+        let mut cells = self.cells.split_at_mut(1 << states.log).0;
+        while let Some((cell, rest)) = cells.split_first_mut() {
+            let (code, bits, next) = states.decode(state);
+            *cell = Cell((codes.cells[code] | (bits as u64) << 8 | (next as u64) << 16).to_le_bytes());
+            state = state.wrapping_add(1);
+            cells = rest;
         }
-        self.short = short;
-        let size = 1u16.wrapping_shl(log as u32);
-        let mut i = 0;
-        while i < size as usize {
-            let symbol = (symbols[i & (N - 1)] & 63) as usize;
-            let n = next[symbol];
-            // The state bits are the table logarithm less the logarithm of the state count.
-            let bits = (log as u32).wrapping_add((n | 1).leading_zeros()).wrapping_sub(15) & 15;
-            let state = n.wrapping_shl(bits).wrapping_sub(size);
-            let cell = codes.cells[symbol] | (bits as u64) << 8 | (state as u64) << 16;
-            self.cells[i & (N - 1)] = Cell(cell.to_le_bytes());
-            next[symbol] = n.wrapping_add(1);
-            i += 1;
-        }
-        self.log = log;
     }
 
     pub(super) fn select<const D: usize>(
@@ -400,7 +362,7 @@ impl<const N: usize> Fse<N> {
                     return Err(ErrorKind::Data);
                 }
                 self.log = 0;
-                self.short = usize::from(codes.short >> code & 1 != 0);
+                self.short = usize::from(matches!(code, 2..=4));
                 self.standard = false;
                 self.cells[0] = Cell(codes.cells[code].to_le_bytes());
             }
@@ -412,167 +374,203 @@ impl<const N: usize> Fse<N> {
     }
 }
 
-/// Read normalized counts in forward bit order, for a table of at most `cells` states. The alphabet bounds zero runs.
-/// Returns the table logarithm and the count of each symbol read. One load gives the bits of a count and of the zero
-/// run after it. The bits past the end of the input read as zero, and the last check refuses a field that took them.
+const HUFF_BITS: u8 = 11;
+
+/// Read normalized counts in forward bit order, for a table of at most `cells` states and `symbols` symbols. The bits
+/// past the end of the input read as zero, and the last check refuses a field that took them. `each` takes a symbol, the
+/// count of the states before it, its own count, and whether its probability is low. Gives the table logarithm.
 #[cfg_attr(target_arch = "x86_64", inline(always))]
-fn read_counts<'c>(
+#[expect(clippy::cast_possible_truncation, reason = "a field has at most 10 bits")]
+fn counts(
     input: &mut &[u8],
-    max: usize,
+    symbols: usize,
     cells: usize,
-    counts: &'c mut [i16; SYMBOLS],
     work: &mut Work,
-) -> Result<(u8, &'c [i16])> {
-    // The codes of a zero run that one window holds after a count of at most 10 bits.
-    const CODES: usize = 22;
+    mut each: impl FnMut(usize, usize, usize, bool),
+) -> Result<u8> {
     let data = *input;
     let log = (data.first().ok_or(ErrorKind::Data)? & 15) + 5;
     let size = 1usize << log;
     if size > cells {
         return Err(ErrorKind::Data);
     }
-    // At least 57 bits from bit `pos`.
-    let window = |pos: usize| {
-        let rest = data.get(pos / 8..).unwrap_or_default();
-        let word = match rest.first_chunk::<8>() {
-            Some(word) => *word,
-            None => padded(rest),
-        };
-        u64::from_le_bytes(word) >> (pos & 7)
-    };
-    let mut pos = 4usize;
-    let mut symbol = 0;
-    let mut remaining = size;
-    let mut width = u32::from(log);
-    let mut used = 0;
-    while remaining != 0 {
-        if symbol > max {
+    // The largest value of the next field: the states left, plus one.
+    let mut most = size + 1;
+    let (mut pos, mut symbol, mut count) = (4usize, 0usize, 0);
+    while most > 1 {
+        if symbol >= symbols {
             return Err(ErrorKind::Data);
         }
-        // A value below the split takes `width` bits. Any other value takes one bit more.
-        let split = (2 << width) - 2 - remaining;
-        let bits = window(pos);
-        let field = usize::try_from(bits & ((2 << width) - 1)).unwrap_or(0);
-        let low = field & ((1 << width) - 1);
-        let (value, read) = if low < split {
-            (low, width)
-        } else {
-            // The bit above `low` selects the values from the split on.
-            (field - if field == low { 0 } else { split }, width + 1)
+        // At least 57 bits from bit `pos`: a count and the zero run after it.
+        let at = pos / 8;
+        let word = match data.get(at..at + 8) {
+            Some(word) => padded(word),
+            None => padded(data.get(at..).unwrap_or_default()),
         };
-        let count = i16::try_from(value).map_err(|_| ErrorKind::Data)? - 1;
-        counts[symbol] = count;
-        symbol += 1;
-        remaining = remaining
-            .checked_sub(usize::from(count.unsigned_abs()))
-            .ok_or(ErrorKind::Data)?;
-        pos += read as usize;
-        if count != 0 {
-            used += 1;
-            width = (remaining + 1).ilog2();
-        } else {
-            // Each code of two bits skips up to three symbols, and a code of three takes one more code.
-            let mut run = bits >> read;
-            loop {
-                let threes = ((!run).trailing_zeros() as usize / 2).min(CODES);
-                symbol += 3 * threes;
-                pos += 2 * threes;
-                if threes < CODES {
-                    symbol += usize::try_from(run >> (2 * threes) & 3).unwrap_or(0);
-                    pos += 2;
-                    break;
-                }
-                if symbol > max {
-                    break;
-                }
-                run = window(pos);
-            }
+        let bits = u64::from_le_bytes(word) >> (pos & 7);
+        // A value below the split takes `width` bits. Any other value takes one bit more, and that bit selects the
+        // values from the split on.
+        let width = most.ilog2();
+        let mask = usize::MAX >> 1 >> most.leading_zeros();
+        let split = (2 * mask + 1).wrapping_sub(most);
+        let field = bits as usize & (2 * mask + 1);
+        let short = field & mask;
+        let long = field.wrapping_sub(if field > mask { split } else { 0 });
+        let value = select_unpredictable(short < split, short, long);
+        let read = width.wrapping_add(u32::from(short >= split));
+        pos = pos.wrapping_add(read as usize);
+        // The value is the count plus one. A count of -1 is a low probability, which takes one state.
+        count = value.abs_diff(1);
+        if count >= most {
+            return Err(ErrorKind::Data);
         }
+        if count > 0 {
+            each(symbol, (size + 1).wrapping_sub(most), count, value == 0);
+            most -= count;
+        } else {
+            // Each code of two bits skips up to three symbols, and a code of three takes one more code. The bits
+            // hold 23 codes, for more symbols than an alphabet has.
+            let run = bits >> read;
+            let threes = run.trailing_ones() / 2;
+            symbol += (3 * threes + ((run >> (2 * threes)) as u32 & 3)) as usize;
+            pos = pos.wrapping_add(2 * threes as usize + 2);
+        }
+        symbol = symbol.wrapping_add(1);
     }
-    if used < 2 || pos > 8 * data.len() {
+    // One symbol with each state has no code.
+    if count == size || pos > 8 * data.len() {
         return Err(ErrorKind::Data);
     }
     *input = &data[pos.div_ceil(8)..];
     work.charge(size)?;
-    Ok((log, &counts[..symbol]))
+    Ok(log)
 }
 
-const HUFF_BITS: u8 = 11;
-
-/// The symbol of each state, with the step of RFC 8878, section 4.1.1.
-#[cfg_attr(target_arch = "x86_64", inline(always))]
-pub(super) fn state_symbols<const N: usize>(log: u8, counts: &[i16]) -> [u8; N] {
-    if counts.iter().all(|&count| count >= 0) {
-        spread_states(log, counts)
-    } else {
-        spread_low(log, counts)
-    }
+/// The states of a table with normalized counts (RFC 8878, section 4.1.1).
+pub(super) struct States {
+    pub(super) log: u8,
+    /// The symbol of a state is at the state times `stride`, modulo the table size.
+    symbols: [u8; 520],
+    stride: usize,
+    /// The number of the next state of each symbol. The states of a symbol count up from its count.
+    pub(super) next: [u16; 64],
 }
 
-/// The symbol of each state for any counts: low-probability symbols take the last states.
-pub(super) const fn spread_low<const N: usize>(log: u8, counts: &[i16]) -> [u8; N] {
-    let size = 1usize << log;
-    let mut symbols = [0u8; N];
-    let mut high = size;
-    let mut symbol = 0u8;
-    while (symbol as usize) < counts.len() {
-        let count = counts[symbol as usize];
-        if count < 0 {
-            high -= 1;
-            symbols[high] = symbol;
-        }
-        symbol += 1;
-    }
-    let step = size / 2 + size / 8 + 3;
-    let mut pos = 0;
-    symbol = 0;
-    while (symbol as usize) < counts.len() {
-        let mut count = counts[symbol as usize];
-        while count > 0 {
-            symbols[pos] = symbol;
-            loop {
-                pos = (pos + step) & (size - 1);
-                if pos < high {
-                    break;
-                }
+impl States {
+    pub(super) const EMPTY: Self = Self {
+        log: 0,
+        symbols: [0; 520],
+        stride: 0,
+        next: [0; 64],
+    };
+
+    /// The states of these counts, for at most 64 symbols.
+    #[inline(always)]
+    pub(super) const fn set(&mut self, log: u8, counts: &[i16]) {
+        self.log = log;
+        let (mut symbol, mut at, mut low) = (0, 0, 0);
+        while symbol < counts.len() {
+            let count = counts[symbol].unsigned_abs() as usize;
+            if count > 0 {
+                self.place(symbol, at, count);
+                at += count;
+                low |= ((counts[symbol] < 0) as u64) << symbol;
             }
-            count -= 1;
+            symbol += 1;
         }
-        symbol += 1;
+        self.spread(low);
     }
-    symbols
-}
 
-/// The symbol of each state for counts without a low-probability symbol, as libzstd spreads them: first each
-/// symbol in order, eight bytes per store, then each position in turn with the step, without a branch per symbol.
-#[cfg_attr(target_arch = "x86_64", inline(always))]
-fn spread_states<const N: usize>(log: u8, counts: &[i16]) -> [u8; N] {
-    let size = 1usize << log;
-    // Room for the last eight-byte store of the ordered pass.
-    let mut ordered = [0u8; 520];
-    let mut pos = 0;
-    for (symbol, &count) in (0u8..).zip(counts) {
-        let count = count.unsigned_abs() as usize;
-        let mut at = 0;
+    /// The states of the counts of a description.
+    #[inline(always)]
+    pub(super) fn read(&mut self, input: &mut &[u8], symbols: usize, cells: usize, work: &mut Work) -> Result<()> {
+        let mut low = 0;
+        self.log = counts(input, symbols, cells, work, |symbol, at, count, rare| {
+            self.place(symbol, at, count);
+            if rare {
+                cold_path();
+                low |= 1u64 << (symbol & 63);
+            }
+        })?;
+        self.spread(low);
+        Ok(())
+    }
+
+    /// Give `symbol` the next `count` places from `at` on, eight for each store.
+    #[inline(always)]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a table has at most 64 symbols and 512 states"
+    )]
+    const fn place(&mut self, symbol: usize, at: usize, count: usize) {
+        self.next[symbol & 63] = count as u16;
+        let end = at.wrapping_add(count);
+        let mut run = at;
         loop {
-            ordered[pos + at..pos + at + 8].fill(symbol);
-            at += 8;
-            if at >= count {
+            // One check for the slice and for its first eight bytes.
+            assert!(run <= 512);
+            let places = self.symbols.split_at_mut(run).1.first_chunk_mut();
+            *places.expect("eight bytes follow each place") = [symbol as u8; 8];
+            run += 8;
+            if run >= end {
                 break;
             }
         }
-        pos += count;
     }
-    // Two positions for each step of the position chain, as libzstd spreads them. A table has an even size.
-    let step = size / 2 + size / 8 + 3;
-    let mut symbols = [0u8; N];
-    let mut position = 0;
-    for &[first, second] in ordered[..size].as_chunks::<2>().0 {
-        symbols[position & (N - 1)] = first;
-        symbols[(position + step) & (size - 1) & (N - 1)] = second;
-        position = (position + 2 * step) & (size - 1);
+
+    /// Spread the symbols from their places over the states. The step of the format is odd, so a state times the
+    /// inverse of the step is the place of its symbol. The symbols with a bit in `low` take the last states, from the
+    /// last one down, and the step skips these states.
+    #[inline(always)]
+    const fn spread(&mut self, low: u64) {
+        let size = 1usize << self.log;
+        let step = size / 2 + size / 8 + 3;
+        if low == 0 {
+            // Each product doubles the correct low bits of the inverse, from three.
+            let six = step.wrapping_mul(2usize.wrapping_sub(step.wrapping_mul(step)));
+            self.stride = six.wrapping_mul(2usize.wrapping_sub(step.wrapping_mul(six)));
+            return;
+        }
+        let places = self.symbols;
+        let end = size - low.count_ones() as usize;
+        let (mut place, mut state, mut last) = (0, 0, size);
+        while place < size {
+            let symbol = places[place];
+            if low >> (symbol & 63) & 1 != 0 {
+                last -= 1;
+                self.symbols[last] = symbol;
+            } else {
+                self.symbols[state] = symbol;
+                loop {
+                    state = (state + step) & (size - 1);
+                    if state < end {
+                        break;
+                    }
+                }
+            }
+            place += 1;
+        }
+        self.stride = 1;
     }
-    symbols
+
+    /// The symbol of `state` and the number of the state. Each caller takes the states in order.
+    #[inline(always)]
+    pub(super) const fn take(&mut self, state: usize) -> (usize, u32) {
+        let mask = ((1usize << self.log) - 1) & 511;
+        let symbol = (self.symbols[state.wrapping_mul(self.stride) & mask] & 63) as usize;
+        let number = self.next[symbol];
+        self.next[symbol] = number.wrapping_add(1);
+        (symbol, number as u32)
+    }
+
+    /// The symbol of `state`, the bits that a decoder reads for the next state, and the next state without them.
+    #[inline(always)]
+    const fn decode(&mut self, state: usize) -> (usize, u32, u32) {
+        let (symbol, number) = self.take(state);
+        // The table logarithm less the logarithm of the number.
+        let bits = (self.log as u32).wrapping_add(number.leading_zeros()).wrapping_sub(31);
+        (symbol, bits, number.wrapping_shl(bits).wrapping_sub(1 << self.log))
+    }
 }
 
 /// The cells of the two-symbol table. Only this module makes a cell, so each cell has a count of at most 2.
@@ -654,24 +652,16 @@ fn spread<const R: usize>(cells: &mut [u16], symbols: &[u8], bits: u8) {
 /// The states of a Huffman weight table, each in 16 bits: 63 less the bits of its next state in bits 0 to 5, its
 /// weight in bits 6 to 9, and its next state in bits 10 to 15. A shift by the whole cell shifts by its low six bits,
 /// so a step of the weight decode waits on one load, one shift, and one addition.
-#[cfg_attr(target_arch = "x86_64", inline(always))]
-fn weight_states(log: u8, counts: &[i16]) -> [u16; 64] {
-    let symbols = state_symbols::<64>(log, counts);
-    // The count of the states of each weight so far.
-    let mut next = [0u16; 16];
-    for (next, &count) in next.iter_mut().zip(counts) {
-        *next = count.unsigned_abs();
-    }
-    let size = 1u16.wrapping_shl(u32::from(log));
+#[inline(always)]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a table of weights has at most 64 states"
+)]
+fn weight_states(states: &mut States) -> [u16; 64] {
     let mut cells = [0; 64];
-    for (cell, &weight) in cells[..usize::from(size).min(64)].iter_mut().zip(&symbols) {
-        let weight = weight & 15;
-        let n = next[usize::from(weight)];
-        // The state bits are the table logarithm less the logarithm of the state count, as in `Fse::fill`.
-        let bits = u32::from(log).wrapping_add((n | 1).leading_zeros()).wrapping_sub(15) & 15;
-        let state = n.wrapping_shl(bits).wrapping_sub(size) & 63;
-        *cell = (63 - bits as u16) | u16::from(weight) << 6 | state << 10;
-        next[usize::from(weight)] = n.wrapping_add(1);
+    for (state, cell) in cells.iter_mut().enumerate().take(1 << states.log) {
+        let (weight, bits, next) = states.decode(state);
+        *cell = (63 - bits as u16) | (weight as u16 & 15) << 6 | (next as u16) << 10;
     }
     cells
 }
@@ -763,15 +753,15 @@ const LANES: [[u64; 2]; 16] = {
     lanes
 };
 
-/// The table builds and the one-stream Huffman loop compiled for BMI2, as the DEFLATE and Brotli decoders have their
-/// loops. A shift by a bit count from the input is then one instruction.
+/// The table builds and the one-stream Huffman loop compiled for BMI2 and LZCNT, as the DEFLATE and Brotli decoders
+/// have their loops. A shift by a bit count from the input and a logarithm are then one instruction each.
 #[cfg(target_arch = "x86_64")]
-#[expect(unsafe_code, reason = "a BMI2 copy runs only on a CPU that has BMI2")]
+#[expect(unsafe_code, reason = "each copy runs only on a CPU that has its instructions")]
 mod bmi2 {
     use super::super::{Work, bmi2};
     use super::{Codes, Fse, Huffman, Result};
 
-    /// Builds a sequence table, or gives `None` if the CPU does not have BMI2.
+    /// Builds a sequence table, or gives `None` if the CPU does not have BMI2 and LZCNT.
     #[inline(always)]
     pub(super) fn table<const N: usize>(
         table: &mut Fse<N>,
@@ -779,44 +769,44 @@ mod bmi2 {
         codes: &Codes,
         work: &mut Work,
     ) -> Option<Result<()>> {
-        // SAFETY: the CPU has BMI2.
+        // SAFETY: the CPU has BMI2 and LZCNT.
         bmi2().then(|| unsafe { table_copy(table, input, codes, work) })
     }
 
     /// # Safety
     ///
-    /// The CPU must support BMI2.
-    #[target_feature(enable = "bmi2")]
+    /// The CPU must support BMI2 and LZCNT.
+    #[target_feature(enable = "bmi2,lzcnt")]
     fn table_copy<const N: usize>(table: &mut Fse<N>, input: &mut &[u8], codes: &Codes, work: &mut Work) -> Result<()> {
         table.build(input, codes, work)
     }
 
-    /// Builds a Huffman table, or gives `None` if the CPU does not have BMI2.
+    /// Builds a Huffman table, or gives `None` if the CPU does not have BMI2 and LZCNT.
     #[inline(always)]
     pub(super) fn tree(huffman: &mut Huffman, input: &mut &[u8], work: &mut Work, double: bool) -> Option<Result<()>> {
-        // SAFETY: the CPU has BMI2.
+        // SAFETY: the CPU has BMI2 and LZCNT.
         bmi2().then(|| unsafe { tree_copy(huffman, input, work, double) })
     }
 
     /// # Safety
     ///
-    /// The CPU must support BMI2.
-    #[target_feature(enable = "bmi2")]
+    /// The CPU must support BMI2 and LZCNT.
+    #[target_feature(enable = "bmi2,lzcnt")]
     fn tree_copy(huffman: &mut Huffman, input: &mut &[u8], work: &mut Work, double: bool) -> Result<()> {
         huffman.build(input, work, double)
     }
 
-    /// Decodes one Huffman stream, or gives `None` if the CPU does not have BMI2.
+    /// Decodes one Huffman stream, or gives `None` if the CPU does not have BMI2 and LZCNT.
     #[inline(always)]
     pub(super) fn stream(huffman: &Huffman, section: &[u8], start: usize, out: &mut [u8]) -> Option<Result<()>> {
-        // SAFETY: the CPU has BMI2.
+        // SAFETY: the CPU has BMI2 and LZCNT.
         bmi2().then(|| unsafe { stream_copy(huffman, section, start, out) })
     }
 
     /// # Safety
     ///
-    /// The CPU must support BMI2.
-    #[target_feature(enable = "bmi2")]
+    /// The CPU must support BMI2 and LZCNT.
+    #[target_feature(enable = "bmi2,lzcnt")]
     fn stream_copy(huffman: &Huffman, section: &[u8], start: usize, out: &mut [u8]) -> Result<()> {
         huffman.single(section, start, out)
     }
@@ -975,7 +965,7 @@ impl Huffman {
     fn build(&mut self, input: &mut &[u8], work: &mut Work, double: bool) -> Result<()> {
         let header = byte(input)?;
         let mut weights = [0; 256];
-        // The symbols of each weight, one byte each. A direct weight can reach 15. At most 255 weights, so no byte carries.
+        // The symbols of each weight, one byte each. A direct weight can reach 15. No byte carries at 255 weights.
         let (count, tally) = if header >= 128 {
             let count = usize::from(header) - 127;
             for (i, &b) in take(input, count.div_ceil(2))?.iter().enumerate() {
@@ -991,9 +981,9 @@ impl Huffman {
             (count, [low, high])
         } else {
             let mut desc = take(input, usize::from(header))?;
-            let mut counts = [0; SYMBOLS];
-            let (log, counts) = read_counts(&mut desc, usize::from(HUFF_BITS), 64, &mut counts, work)?;
-            fse_weights(log, &weight_states(log, counts), desc, &mut weights)?
+            let mut states = States::EMPTY;
+            states.read(&mut desc, usize::from(HUFF_BITS) + 1, 64, work)?;
+            fse_weights(states.log, &weight_states(&mut states), desc, &mut weights)?
         };
         let mut counts = (u128::from(tally[0]) | u128::from(tally[1]) << 64)
             .to_le_bytes()

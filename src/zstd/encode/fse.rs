@@ -1,9 +1,12 @@
 //! The FSE tables of the encoder: normalized counts, their description, and the transform of each code.
 
-use super::super::entropy::{SYMBOLS, spread_low, state_symbols};
+use super::super::entropy::States;
 use super::bits::Bits;
 
-/// The codes of a table: at least the 53 match length codes, and a power of two.
+/// The codes of the largest alphabet, the match lengths.
+const SYMBOLS: usize = 53;
+
+/// The codes of a table: at least [`SYMBOLS`], and a power of two.
 const CODES: usize = 64;
 
 /// The transform of a code. The sum of a state and the low half, shifted right by 16, gives the bits that leave the
@@ -75,13 +78,42 @@ impl<const N: usize> Table<N> {
     /// The table of a predefined distribution, built at compile time.
     pub(super) const fn predefined(log: u8, counts: &[i16], extras: &'static [u8; CODES]) -> Self {
         let mut table = Self::new(extras);
-        table.fill(log, &spread_low(log, counts), counts);
+        table.build(log, counts);
         table
     }
 
     /// Builds the table of normalized counts.
-    pub(super) fn build(&mut self, log: u8, counts: &[i16]) {
-        self.fill(log, &state_symbols(log, counts), counts);
+    pub(super) const fn build(&mut self, log: u8, counts: &[i16]) {
+        let mut states = States::EMPTY;
+        states.set(log, counts);
+        self.fill(&mut states);
+    }
+
+    /// Builds the table of these states.
+    #[expect(clippy::cast_possible_truncation, reason = "a table has at most 512 states")]
+    pub(super) const fn fill(&mut self, states: &mut States) {
+        const { assert!(N.is_power_of_two()) }
+        self.log = states.log as u32;
+        self.cells = [Cell::ABSENT; CODES];
+        let size = 1 << self.log;
+        // The states of a code are in one run, in the order of the table. From here on, `next` holds the next slot.
+        let mut before = 0;
+        let mut code = 0;
+        while before < size {
+            let count = states.next[code];
+            if count > 0 {
+                self.cells[code] = Cell::new(self.log, count as u32, before as u32, self.extras[code]);
+                states.next[code] = before as u16;
+                before += count as usize;
+            }
+            code += 1;
+        }
+        let mut state = 0;
+        while state < size {
+            let slot = states.take(state).1 as usize;
+            self.states[slot & (N - 1)] = (size + state) as u16;
+            state += 1;
+        }
     }
 
     /// Builds the table that holds only `code`, which takes no bits.
@@ -97,34 +129,6 @@ impl<const N: usize> Table<N> {
         self.log = table.log;
         self.cells = table.cells;
         self.states[..M].copy_from_slice(&table.states);
-    }
-
-    #[expect(clippy::cast_possible_truncation, reason = "a table has at most 512 states")]
-    const fn fill(&mut self, log: u8, symbols: &[u8; N], counts: &[i16]) {
-        const { assert!(N.is_power_of_two()) }
-        self.log = log as u32;
-        self.cells = [Cell::ABSENT; CODES];
-        // The next slot of each code. Its states are in one run, in the order of the table.
-        let mut slots = [0u16; CODES];
-        let mut before = 0;
-        let mut code = 0;
-        while code < counts.len() {
-            let count = counts[code].unsigned_abs() as u32;
-            if count > 0 {
-                self.cells[code] = Cell::new(self.log, count, before, self.extras[code]);
-                slots[code] = before as u16;
-                before += count;
-            }
-            code += 1;
-        }
-        let size = 1 << log;
-        let mut state = 0;
-        while state < size {
-            let slot = &mut slots[symbols[state & (N - 1)] as usize & (CODES - 1)];
-            self.states[*slot as usize & (N - 1)] = (size + state) as u16;
-            *slot = slot.wrapping_add(1);
-            state += 1;
-        }
     }
 
     /// The mean bits that the table takes for codes with these counts, in units of 1/512 bits.
