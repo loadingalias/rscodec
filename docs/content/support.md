@@ -50,7 +50,7 @@ These hosts last passed the tests at these commits:
 
 | Host | Commit | Codecs |
 | --- | --- | --- |
-| Linux on Xeon 6975P-C and Graviton4 | `feb1c32` | All |
+| Linux on Xeon 6975P-C and Graviton4 | `b35deae` | All |
 | Windows x64 on Intel Emerald Rapids | `89f0cd0` | All |
 | Windows ARM64 on Cobalt 100 | `89f0cd0` | All |
 | Windows x64 on AMD Zen 4 | `dbddc21` | All |
