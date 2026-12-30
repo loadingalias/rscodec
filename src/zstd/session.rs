@@ -1,7 +1,7 @@
 use super::{
     Block, Decoder, Dictionary, Error, ErrorKind, FrameHeader, Limits, Work,
     block::{Output, Room, WILD},
-    le, padded,
+    le, padded, take,
 };
 use crate::stream::{Progress, Status};
 use core::hash::Hasher;
@@ -139,6 +139,9 @@ impl Session<'_> {
     fn drive(&mut self, input: &[u8], output: &mut [u8], work: &mut Work) -> Result<Progress, Error> {
         let mut rest = input;
         let mut written = 0;
+        // The content size, when this call decodes all of the content in its output. The first block that the call
+        // decodes gives the answer, so the call searches the end of the content one time.
+        let mut whole = None;
         let status = loop {
             let offset = self.input_at - self.filled as u64;
             let here = |kind| Error { kind, offset };
@@ -235,25 +238,7 @@ impl Session<'_> {
                     let (bytes, tail) = rest.split_at(n);
                     self.input_at += n as u64;
                     rest = tail;
-                    let direct = if self.filled == 0 && n == need {
-                        // No later match can read the last block. The header already admitted the declared size.
-                        if block.last
-                            && block.kind == 0
-                            && n <= output.len() - written
-                            && self.declared.is_some_and(|size| size - self.produced == n as u64)
-                        {
-                            work.charge(n).map_err(err)?;
-                            Self::deliver(&mut self.hash, bytes, &mut output[written..written + n], work).map_err(
-                                |kind| Error {
-                                    kind,
-                                    offset: self.input_at,
-                                },
-                            )?;
-                            written += n;
-                            self.produced += n as u64;
-                            self.phase = self.after_last_block();
-                            continue;
-                        }
+                    let body = if self.filled == 0 && n == need {
                         Some(bytes)
                     } else {
                         self.workspace[self.filled..self.filled + n].copy_from_slice(bytes);
@@ -264,18 +249,24 @@ impl Session<'_> {
                         None
                     };
                     self.filled = 0;
-                    self.decode_block(block, direct, work).map_err(err)?;
+                    let size = *whole.get_or_insert_with(|| self.whole(block, rest, output.len(), work));
+                    let place = size.map(|size| (&mut output[..size], written));
+                    self.decode_block(block, body, place, work).map_err(err)?;
                 }
                 Phase::Drain { next, end, last } => {
                     let n = (output.len() - written).min(end - next);
                     let arena = &mut self.workspace[self.block_max.max(1) + self.block_max..];
-                    Self::deliver(
-                        &mut self.hash,
-                        &arena[next..next + n],
-                        &mut output[written..written + n],
-                        work,
-                    )
-                    .map_err(here)?;
+                    let (piece, out) = (&arena[next..next + n], &mut output[written..written + n]);
+                    let in_place = whole.flatten().is_some();
+                    // A block that is in the output also pays for its copies, so each split of a frame costs the same.
+                    work.charge(if self.hash.is_some() { 2 * n } else { n }).map_err(here)?;
+                    // Hash each piece just before its copy so the copy reads it from the cache.
+                    if let Some(hash) = &mut self.hash {
+                        hash.write(if in_place { out } else { piece });
+                    }
+                    if !in_place {
+                        out.copy_from_slice(piece);
+                    }
                     written += n;
                     if next + n < end {
                         self.phase = Phase::Drain {
@@ -286,13 +277,19 @@ impl Session<'_> {
                         break Status::Output;
                     }
                     if last {
-                        self.phase = self.after_last_block();
+                        self.phase = if self.hash.is_some() {
+                            Phase::Checksum
+                        } else {
+                            Phase::Done
+                        };
                     } else {
                         self.cursor = end;
                         if end >= self.ring {
                             self.cursor -= self.ring;
                             work.charge(self.cursor).map_err(here)?;
-                            arena.copy_within(self.ring..end, 0);
+                            if !in_place {
+                                arena.copy_within(self.ring..end, 0);
+                            }
                         }
                         self.phase = Phase::Block;
                     }
@@ -306,30 +303,6 @@ impl Session<'_> {
             written,
             status,
         })
-    }
-
-    fn after_last_block(&self) -> Phase {
-        if self.hash.is_some() {
-            Phase::Checksum
-        } else {
-            Phase::Done
-        }
-    }
-
-    // Hash each piece just before its copy so the copy reads it from the cache.
-    fn deliver(
-        hash: &mut Option<Xxh64Hasher>,
-        piece: &[u8],
-        output: &mut [u8],
-        work: &mut Work,
-    ) -> Result<(), ErrorKind> {
-        if let Some(hash) = hash {
-            work.charge(piece.len())?;
-            hash.write(piece);
-        }
-        work.charge(piece.len())?;
-        output.copy_from_slice(piece);
-        Ok(())
     }
 
     #[inline(always)]
@@ -367,18 +340,45 @@ impl Session<'_> {
         Ok(())
     }
 
-    fn decode_block(&mut self, block: Block, direct: Option<&[u8]>, work: &mut Work) -> Result<(), ErrorKind> {
+    /// The content size, when `block` and the blocks in `rest` are all of the content, and `room` holds it.
+    /// This call then ends the content or refuses the frame, so no later call needs the history.
+    fn whole(&self, block: Block, rest: &[u8], room: usize, work: &Work) -> Option<usize> {
+        let size = usize::try_from(self.declared?).ok()?;
+        if self.produced != 0 || size > room {
+            return None;
+        }
+        // Each byte of a block costs work, so the search ends where the budget of the call does.
+        let mut rest = &rest[..rest.len().min(usize::try_from(work.0).unwrap_or(usize::MAX))];
+        let mut last = block.last;
+        while !last {
+            let field = u32::from_le_bytes(padded(take(&mut rest, 3).ok()?));
+            let next = Block::read(field, self.block_max).ok()?;
+            take(&mut rest, next.encoded()).ok()?;
+            last = next.last;
+        }
+        Some(size)
+    }
+
+    /// Decodes a block in `place`, the output and the length of the content before the block, or in the workspace.
+    fn decode_block(
+        &mut self,
+        block: Block,
+        body: Option<&[u8]>,
+        place: Option<(&mut [u8], usize)>,
+        work: &mut Work,
+    ) -> Result<(), ErrorKind> {
         let (encoded, rest) = self.workspace.split_at_mut(self.block_max.max(1));
         let (literals, arena) = rest.split_at_mut(self.block_max);
-        let prior = self.produced - self.cursor as u64;
+        let (buf, start) = place.unwrap_or((arena, self.cursor));
+        let prior = self.produced - start as u64;
         let limit = usize::try_from(self.output_max - prior)
             .unwrap_or(usize::MAX)
-            .min(arena.len());
+            .min(buf.len());
         let mut out = Output {
             limit,
-            buf: Room::new(arena),
-            pos: self.cursor,
-            start: self.cursor,
+            buf: Room::new(buf),
+            pos: start,
+            start,
             maximum: self.block_max,
             prior,
             ring: self.ring,
@@ -387,20 +387,20 @@ impl Session<'_> {
             dictionary: self.history,
         };
         block.decode(
-            direct.unwrap_or_else(|| &encoded[..block.encoded()]),
+            body.unwrap_or_else(|| &encoded[..block.encoded()]),
             literals,
             &mut self.decoder.tables,
             &mut out,
             work,
         )?;
-        let bytes = out.buf.range(self.cursor..out.pos);
-        self.produced += bytes.len() as u64;
+        let len = out.pos - start;
+        self.produced += len as u64;
         if block.last && self.declared.is_some_and(|n| n != self.produced) {
             return Err(ErrorKind::ContentSize);
         }
         self.phase = Phase::Drain {
             next: self.cursor,
-            end: out.pos,
+            end: self.cursor + len,
             last: block.last,
         };
         Ok(())

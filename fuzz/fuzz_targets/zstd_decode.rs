@@ -1,5 +1,6 @@
-//! Decodes each input as a Zstandard frame in four ways: one call, a session of short pieces and outputs, the
-//! three stages of a frame, and the stages with a `Check`. Each way must end in the same way and give the same bytes.
+//! Decodes each input as a Zstandard frame in five ways: one call, a session of short pieces and outputs, a session of
+//! one piece, the three stages of a frame, and the stages with a `Check`. Each way must end in the same way and give the
+//! same bytes.
 //! libzstd must accept each frame that this crate accepts, at the same byte with the same bytes. The README gives
 //! each rule.
 
@@ -20,12 +21,12 @@ const LIMITS: Limits = Limits {
     window_bytes_max: 8 << 20,
     work_max: u64::MAX,
 };
-/// The input pieces and the outputs of the session.
+/// The short input pieces and outputs of a session.
 const PIECE: usize = 7;
 const SLICE: usize = 13;
 /// More calls than a decode needs: each call with input or room reads or writes a byte, or ends the decode.
 const CALLS_MAX: usize = 1 << 18;
-/// The checksum of the stages in the fourth way. Each frame takes it after the frame before it.
+/// The checksum of the stages in the last way. Each frame takes it after the frame before it.
 static CHECK: Check = Check::new();
 
 /// How a decode of this crate ends: the bytes read and written, or the cause of the refusal. Each way reads up to
@@ -45,9 +46,19 @@ fuzz_target!(|frame: &[u8]| {
         Ok(done) => End::Done(done.read, done.written),
         Err(error) => End::Error(error.kind),
     };
-    let (other, other_end) = session(frame);
+    let (other, other_result) = session(frame, PIECE, SLICE);
+    let other_end = match other_result {
+        Ok(read) => End::Done(read, other.len()),
+        Err(error) => End::Error(error.kind),
+    };
     assert_eq!(other_end, end, "the session ends as one call does");
     assert!(other == out, "the session gives the bytes of one call");
+    let (whole, whole_result) = session(frame, INPUT_MAX, OUTPUT_MAX);
+    assert_eq!(
+        whole_result, other_result,
+        "each split ends in the same way, at the same offset"
+    );
+    assert!(whole == other, "each split gives the same bytes");
     for check in [None, Some(&CHECK)] {
         let (other, other_result) = stages(frame, check);
         assert_eq!(
@@ -147,9 +158,9 @@ fn drive<'a>(
     stages.finish(worker, job)
 }
 
-/// A session of `PIECE`-byte input pieces and `SLICE`-byte outputs, with the output limit of `once`. Each call gets
-/// only the bytes after the last byte read. At the end of the input, `finish` gives the refusal of a short frame.
-fn session(frame: &[u8]) -> (Vec<u8>, End) {
+/// A session of input pieces and outputs with these lengths, and with the output limit of `once`. Each call gets only
+/// the bytes after the last byte read. At the end of the input, `finish` gives the refusal of a short frame.
+fn session(frame: &[u8], piece: usize, room: usize) -> (Vec<u8>, Result<usize, Error>) {
     let bytes = FrameHeader::read(frame, LIMITS.window_bytes_max)
         .ok()
         .and_then(|header| header.session_bytes(OUTPUT_MAX as u64).ok())
@@ -157,29 +168,26 @@ fn session(frame: &[u8]) -> (Vec<u8>, End) {
     let mut workspace = vec![0; bytes];
     let mut decoder = Decoder::new();
     let mut session = decoder.session(&mut workspace, Dictionary::None, OUTPUT_MAX as u64, LIMITS);
-    let (mut out, mut slice) = (Vec::new(), [0; SLICE]);
+    let (mut out, mut slice) = (Vec::new(), vec![0; room]);
     let (mut start, mut end) = (0, 0);
     for _ in 0..CALLS_MAX {
         let progress = match session.decode(&frame[start..end], &mut slice, u64::MAX) {
             Ok(progress) => progress,
-            Err(error) => return (Vec::new(), End::Error(error.kind)),
+            Err(error) => return (Vec::new(), Err(error)),
         };
         out.extend_from_slice(&slice[..progress.written]);
         start += progress.read;
         match progress.status {
-            Status::Done => {
-                let written = out.len();
-                return (out, End::Done(start, written));
-            }
+            Status::Done => return (out, Ok(start)),
             Status::Input => {
                 assert_eq!(start, end, "a call that needs input reads all of it");
                 if end == frame.len() {
                     let error = session.finish().expect_err("a frame that needs input is short");
-                    return (Vec::new(), End::Error(error.kind));
+                    return (Vec::new(), Err(error));
                 }
-                end = (end + PIECE).min(frame.len());
+                end = (end + piece).min(frame.len());
             }
-            Status::Output => assert_eq!(progress.written, SLICE, "a call that needs output fills it"),
+            Status::Output => assert_eq!(progress.written, room, "a call that needs output fills it"),
         }
     }
     panic!("the session passed {CALLS_MAX} calls");

@@ -76,6 +76,8 @@ cargo run --release --example zstd_threads --features zstd -- 4 < frame.zst > fr
 6. If the enclosing input ends after `Status::Input`, call `finish()` to report truncation.
 
 The workspace holds the window, or all the output when that is smaller, and less than 385 KiB more. A skippable frame uses none.
+A session decodes in its workspace and copies the result to the output.
+A call that gets the whole frame, and an output with room for its declared content size, decodes in the output without this copy.
 
 ## Dictionaries, Integrity, and Limits
 

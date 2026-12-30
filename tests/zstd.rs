@@ -460,9 +460,6 @@ fn stored_frame_charges_the_checksum_and_each_delivered_byte() {
             .decode(frame, &mut output, budget)
             .expect_err("short call budget");
         assert_eq!((err.kind, err.offset), (ErrorKind::Work, 12));
-        if budget == 20 {
-            assert_eq!(output, [0xa5; 4], "refuse delivery before the copy");
-        }
         assert_eq!(session.finish(), Err(err));
     }
 
@@ -479,6 +476,89 @@ fn stored_frame_charges_the_checksum_and_each_delivered_byte() {
         assert_eq!((last.status, last.read, last.written), (Status::Done, 4, 3 - room));
         assert_eq!(output, [b'a', b'b', b'c', 0xa5]);
     }
+}
+
+/// A session gives the same bytes, the same error, and the same charge of work for each split of a frame. A call that
+/// gets all of the content and room for it decodes in its output. Each other call keeps its history in the workspace.
+#[test]
+fn a_session_gives_the_same_result_for_each_split_of_a_frame() {
+    // A window of 1 KiB. After the runs, the history of a session starts over. The first match of the last block is a
+    // window back, in the first run, and each later match copies that byte. libzstd 1.6.0 decodes the frame.
+    let blocks =
+        b"\x28\xb5\x2f\xfd\x44\0\x7c\x03\x42\x1f\0y\x22\x03\0z\x3d\x01\0\0\x10\0\x38\0\x70\0\xe0\0\xc0\x01\x80\
+        \x03\0\x07\0\x0e\0\x1c\0\x38\0\x70\0\xe0\0\xc0\x01\x80\x03\0\x07\0\x0e\x80\x01\x80\x0c\x04\x11\xa9\xd9\x6f";
+    let stored = b"\x28\xb5\x2f\xfd\x24\x03\x19\0\0abc\x99\x09\x77\xad";
+    let raw = records(90, 12);
+    for (frame, dictionary, expected) in [
+        (&stored[..], Dictionary::None, b"abc".to_vec()),
+        (
+            blocks,
+            Dictionary::None,
+            [&[b'y'; 1000][..], &[b'z'; 100], &[b'y'; 48]].concat(),
+        ),
+        (WITH_ID, Dictionary::Formatted(TRAINED), records(19, 6)),
+        (RAW, Dictionary::Raw(&raw), records(95, 9)),
+    ] {
+        let limit = expected.len() as u64;
+        let header = FrameHeader::read(frame, LIMITS.window_bytes_max).expect("header");
+        let bytes = header.session_bytes(limit).expect("workspace");
+        // The bytes read and the output, or the error.
+        let decode = |frame: &[u8], work_max, piece: usize, room: usize| {
+            let (mut decoder, mut workspace) = (Decoder::new(), vec![0xa5; bytes]);
+            let mut session = decoder.session(&mut workspace, dictionary, limit, Limits { work_max, ..LIMITS });
+            let (mut at, mut output) = (0, Vec::new());
+            loop {
+                let mut slice = vec![0xa5; room];
+                let p = session.decode(&frame[at..frame.len().min(at + piece)], &mut slice, u64::MAX)?;
+                at += p.read;
+                assert!(
+                    slice[p.written..].iter().all(|&b| b == 0xa5),
+                    "only the reported bytes change"
+                );
+                output.extend_from_slice(&slice[..p.written]);
+                if p.status == Status::Done || (p.status == Status::Input && at == frame.len()) {
+                    return session.finish().map(|()| (at, output));
+                }
+            }
+        };
+        let compare = |frame: &[u8], work_max| {
+            // A copy of a fixed width can pass the end of the content, into the room after it.
+            let room = expected.len() + 32;
+            let whole = decode(frame, work_max, frame.len(), room);
+            for (piece, room) in [(frame.len(), 13), (1, room), (7, 13)] {
+                let split = decode(frame, work_max, piece, room);
+                assert_eq!(
+                    split, whole,
+                    "pieces of {piece} and {room} bytes, and a work limit of {work_max}"
+                );
+            }
+            whole
+        };
+        assert_eq!(compare(frame, u64::MAX), Ok((frame.len(), expected.clone())));
+        // Each work limit up to the least one that decodes the frame.
+        assert!((0..1 << 14).any(|work_max| compare(frame, work_max).is_ok()));
+        for len in 1..frame.len() {
+            compare(&frame[..len], u64::MAX).unwrap_err();
+        }
+        for bit in 0..8 * frame.len() {
+            let mut damaged = frame.to_vec();
+            damaged[bit / 8] ^= 1 << (bit % 8);
+            drop(compare(&damaged, 1 << 14));
+        }
+    }
+}
+
+/// The time of a session follows the length of the frame. A session that searches the last block of the frame again at
+/// each empty block does not end within the time limit of a test.
+#[test]
+fn a_session_decodes_many_empty_blocks_in_linear_time() {
+    let mut frame = b"\x28\xb5\x2f\xfd\x20\0".to_vec();
+    frame.extend_from_slice(&[0; 3 << 20]);
+    frame.extend_from_slice(&[1, 0, 0]);
+    let (mut decoder, mut workspace) = (Decoder::new(), [0; 1]);
+    let mut session = decoder.session(&mut workspace, Dictionary::None, 0, LIMITS);
+    let p = session.decode(&frame, &mut [], u64::MAX).expect("empty blocks");
+    assert_eq!((p.status, p.read, p.written), (Status::Done, frame.len(), 0));
 }
 
 #[test]
@@ -630,7 +710,7 @@ fn the_standard_sequence_tables_decode_after_one_code_tables() {
 }
 
 /// libzstd writes each Brotli test file, and all of them as one multi-block input, at each level.
-/// One call into an exact destination and a session of short pieces both recover each input.
+/// One call into an exact destination, a session of short pieces, and a session of one piece recover each input.
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn reference_encoder_frames_decode_at_each_level_in_one_call_and_in_sessions() {
@@ -671,26 +751,29 @@ fn reference_encoder_frames_decode_at_each_level_in_one_call_and_in_sessions() {
 
             let limit = input.len() as u64;
             let mut workspace = vec![0; header.session_bytes(limit).expect("workspace")];
-            let mut session = decoder.session(&mut workspace, Dictionary::None, limit, limits);
-            let (mut at, mut written) = (0, 0);
-            loop {
-                let end = (written + 89).min(output.len());
-                let p = session
-                    .decode(
-                        &frame[at..(at + 73).min(frame.len())],
-                        &mut output[written..end],
-                        u64::MAX,
-                    )
-                    .expect("session");
-                at += p.read;
-                written += p.written;
-                if p.status == Status::Done {
-                    break;
+            for (piece, room) in [(73, 89), (frame.len(), input.len())] {
+                output.fill(0);
+                let mut session = decoder.session(&mut workspace, Dictionary::None, limit, limits);
+                let (mut at, mut written) = (0, 0);
+                loop {
+                    let end = (written + room).min(output.len());
+                    let p = session
+                        .decode(
+                            &frame[at..(at + piece).min(frame.len())],
+                            &mut output[written..end],
+                            u64::MAX,
+                        )
+                        .expect("session");
+                    at += p.read;
+                    written += p.written;
+                    if p.status == Status::Done {
+                        break;
+                    }
                 }
+                session.finish().expect("verified frame");
+                assert_eq!((at, written), (frame.len(), input.len()));
+                assert!(output == *input, "session at level {level} in pieces of {piece} bytes");
             }
-            session.finish().expect("verified frame");
-            assert_eq!((at, written), (frame.len(), input.len()));
-            assert!(output == *input, "session at level {level}");
         }
     }
 }
