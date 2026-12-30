@@ -107,10 +107,10 @@ These campaigns ran with AddressSanitizer on Linux. No input failed, ran out of 
 | `brotli_decode` | `f6c426e` | 87,670 | 121,858 | The prefix table writes |
 | `brotli_encode` | `f6c426e` | 17,722 | 18,514 | The match search, the block types, and the start of the tables |
 | `bzip2_decode` | `83a479f` | 87,178 | 128,326 | None |
-| `zstd_decode` | `5ed06d7` | 2,402,413 | 3,442,209 | None |
-| `zstd_encode` | `170734d` | 28,590 | 46,445 | None |
-| `zstd_frames` | `8f2aa0c` | 82,695 | 212,826 | The split of the sequence kernel in two halves |
-| `zstd_train` | `170734d` | 27,822 | 44,913 | None |
+| `zstd_decode` | `5ed06d7` | 2,402,413 | 3,442,209 | The build of the FSE tables, and the registers of the x86-64 sequence kernel |
+| `zstd_encode` | `170734d` | 28,590 | 46,445 | The build of the FSE tables |
+| `zstd_frames` | `8f2aa0c` | 82,695 | 212,826 | The split of the sequence kernel in two halves, and the changes of `zstd_decode` |
+| `zstd_train` | `170734d` | 27,822 | 44,913 | The build of the FSE tables |
 | `xz_decode` | `5701a7a` | 773,440 | 1,790,602 | None |
 | `xml_read` | `77b0f55` | 1,904,408 | 4,292,508 | None |
 | `xml_write` | `77b0f55` | 470,416 | 897,485 | The copy of short values |
