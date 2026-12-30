@@ -208,8 +208,8 @@ pub(crate) struct Group {
 #[expect(clippy::print_stdout, reason = "the comparison writes its scores as CSV")]
 pub(crate) fn compare(groups: &[Group]) {
     let mut names: Vec<String> = env::args().skip(1).collect();
-    // `cargo bench` appends `--bench`, and `cargo test` does not.
-    let timed = names.pop_if(|name| name == "--bench").is_some();
+    // `cargo bench` gives `--bench`, and `cargo test` does not.
+    let timed = names.extract_if(.., |name| name == "--bench").count() > 0;
     let cpus = thread::available_parallelism().map_or(1, NonZero::get);
     let mut inputs: Vec<(usize, Input)> = Vec::new();
     for group in groups {
