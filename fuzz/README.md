@@ -14,7 +14,7 @@ Fourteen targets compare each codec with an independent library, with another pa
 | `zstd_frames` | Two parameter bytes and a program that builds a body | One call and a session decode the frame of libzstd to the body. |
 | `zstd_train` | The length and the level of a dictionary in three bytes, and samples, one for each line | The samples give the same dictionary in each workspace. libzstd 1.6.0 decodes a frame that this crate encodes after it. |
 | `xz_decode` | `.xz` or `.lzma` file | One call and a session give the same bytes and the same end. No dictionary larger than the output limit is necessary. |
-| `xml_read` | Six parameter bytes, an XML document, and its external entities | The token visit, the typed walk, and a session accept the document, or refuse it at the same offset. The session reads the document in pieces, and gives the tokens of the visit. Each decoded text fits its raw length. |
+| `xml_read` | Six parameter bytes, an XML document, and its external entities | The token visit, the typed walk, and a session accept the document, or refuse it at the same offset. The session reads the document in pieces, and gives the tokens of the visit. Each decoded text fits its raw length. The secret read of the root gives the text of the public read, or refuses its form. |
 | `xml_write` | Four parameter bytes and a list of events | One call and a session with a short buffer take the same events, refuse the others at the same offsets, and give the same bytes. The reader gives the accepted events back. |
 | `protobuf_read` | Two parameter bytes and a Protocol Buffers message | One call, a session, and a walk that skips each value give the same fields and the same refusal. prost gives the same fields. Each byte field also reads as a string, as lists, and as a message. |
 | `protobuf_write` | Two parameter bytes and a program of calls | Each accepted call adds the bytes of the encoder of prost. Each other call gives its refusal at its offset, and adds nothing. |
@@ -112,7 +112,7 @@ These campaigns ran with AddressSanitizer on Linux. No input failed, ran out of 
 | `zstd_frames` | `8f2aa0c` | 82,695 | 212,826 | The split of the sequence kernel in two halves, and the changes of `zstd_decode` |
 | `zstd_train` | `170734d` | 27,822 | 44,913 | The build of the FSE tables |
 | `xz_decode` | `5701a7a` | 773,440 | 1,790,602 | None |
-| `xml_read` | `77b0f55` | 1,904,408 | 4,292,508 | None |
+| `xml_read` | `77b0f55` | 1,904,408 | 4,292,508 | The secret read |
 | `xml_write` | `77b0f55` | 470,416 | 897,485 | The copy of short values |
 | `protobuf_read` | `c927357` | 1,863,511 | 3,848,167 | None |
 | `protobuf_write` | `c927357` | 1,770,769 | 3,291,571 | None |

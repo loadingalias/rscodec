@@ -16,6 +16,7 @@ use super::{
     kernel::{Class, Classify, Kernel, Masks},
     name_len, name_rest, part, reference, reserved, space,
 };
+use crate::cpu::Timing;
 
 // The namespace of a name, its link: none, that of the prefix `xml` or `xmlns`, or that of declaration `n` at
 // `FIRST + n`.
@@ -81,6 +82,8 @@ pub struct Reader<'a, 's> {
     /// The start of the token that the reader reads. A session reads a cut token again from it.
     token: usize,
     limits: Limits,
+    /// [`Timing::Secret`] in a reader of [`read_secret`](super::read_secret), whose scans stop before a secret text.
+    pub(super) timing: Timing,
     scratch: &'s mut [Slot],
     depth: usize,
     /// The attributes of the open tag. They follow the open elements in `scratch`.
@@ -182,6 +185,7 @@ impl<'a, 's> Reader<'a, 's> {
             at: 0,
             token: 0,
             limits: *limits,
+            timing: Timing::Public,
             scratch,
             depth: 0,
             attributes: 0,
@@ -1293,6 +1297,72 @@ impl<'a, 'r, 's> Element<'a, 'r, 's> {
         }
     }
 
+    /// The secret text of the element, in a reader of [`read_secret`](super::read_secret). It borrows the input, so the
+    /// caller owns and clears each copy of the secret.
+    ///
+    /// The element holds only this text, in ASCII, with no reference, `>`, or carriage return. The bytes of another text
+    /// are not its value, so the call refuses it.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::PublicReader`] in a reader of [`read`](super::read), [`ErrorKind::Type`] for another text or a child
+    /// element, comment, CDATA section, or instruction, or a refusal of the document.
+    ///
+    /// ```
+    /// use rscodec::{
+    ///     with_dit,
+    ///     xml::{self, Error, ErrorKind, Limits, Slot},
+    /// };
+    ///
+    /// # fn main() -> Result<(), Box<dyn core::error::Error>> {
+    /// let response = b"<Credentials><AccessKeyId>AKIAIOSFODNN7EXAMPLE</AccessKeyId>\
+    ///     <SecretAccessKey>wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY</SecretAccessKey></Credentials>";
+    /// let limits = Limits {
+    ///     input_bytes_max: 4096,
+    ///     depth_max: 4,
+    ///     name_bytes_max: 64,
+    ///     attributes_max: 4,
+    ///     text_bytes_max: 2048,
+    ///     bindings_max: 1,
+    ///     expansion_bytes_max: 0,
+    ///     entity_depth_max: 0,
+    /// };
+    /// let key = with_dit(|dit| {
+    ///     xml::read_secret(dit, response, &limits, &mut [Slot::EMPTY; 8], |reader| {
+    ///         let mut fields = reader.root()?.children();
+    ///         while let Some(field) = fields.next()? {
+    ///             if field.is("", "SecretAccessKey") {
+    ///                 return field.text_secret(dit);
+    ///             }
+    ///         }
+    ///         Err(Error::new(ErrorKind::Type, 0))
+    ///     })
+    /// })??;
+    /// assert_eq!(key.len(), 40);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn text_secret(self, dit: &crate::Dit) -> Result<&'a str, Error> {
+        dit.renew();
+        if self.reader.timing == Timing::Public {
+            return Err(Error::new(ErrorKind::PublicReader, self.offset()));
+        }
+        let reader = self.reader;
+        let start = reader.at;
+        // An empty-element tag has no text.
+        if reader.state == State::Content {
+            let len = secret_len(from(reader.text, start).as_bytes())
+                .ok_or_else(|| Error::new(ErrorKind::Type, reader.input(start)))?;
+            reader.mapped(reader.limit(start, len))?;
+            reader.at += len;
+        }
+        let text = part(reader.text, start, reader.at);
+        match reader.next()? {
+            Some((at, token)) if !matches!(token, Token::End(_)) => Err(Error::new(ErrorKind::Type, at)),
+            _ => Ok(text),
+        }
+    }
+
     /// Checks the element and moves past it.
     ///
     /// # Errors
@@ -1330,6 +1400,20 @@ impl<'a, 's> Children<'a, '_, 's> {
         }
         Ok(None)
     }
+}
+
+/// The length of the secret text before the next `<`, or `None` for a text that decoding changes or that XML refuses.
+/// Each other test of a byte only sets a flag, so no branch and no address depends on the text.
+#[inline(never)]
+fn secret_len(text: &[u8]) -> Option<usize> {
+    let (mut len, mut refused) = (0, false);
+    while let Some(&byte) = text.get(len)
+        && byte != b'<'
+    {
+        refused |= (byte == b'&') | (byte == b'>') | (byte == b'\r') | !byte.is_ascii();
+        len += 1;
+    }
+    (!refused).then_some(len)
 }
 
 #[expect(

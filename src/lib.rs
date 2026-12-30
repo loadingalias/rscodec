@@ -10,7 +10,7 @@
 //! The default feature, `std`, enables runtime CPU detection. Without it, the crate uses only
 //! `core` and build-time target features.
 //!
-//! Base64 and hex provide separate functions for public and secret data.
+//! Base64 and hex provide separate functions for public and secret data. The JSON and XML readers can take a secret text.
 //! [Guides, examples, and platform support](https://github.com/loadingalias/rscodec#rscodec)
 
 #![no_std]
@@ -64,8 +64,8 @@ mod simd;
 ))]
 mod vector;
 
-#[cfg(any(feature = "base64", feature = "hex"))]
-#[cfg_attr(docsrs, doc(cfg(any(feature = "base64", feature = "hex"))))]
+#[cfg(any(feature = "base64", feature = "hex", feature = "xml"))]
+#[cfg_attr(docsrs, doc(cfg(any(feature = "base64", feature = "hex", feature = "xml"))))]
 pub use cpu::{Dit, DitUnknown, with_dit};
 
 #[cfg(feature = "zstd")]

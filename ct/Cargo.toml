@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [target.'cfg(any(target_arch = "x86_64", target_arch = "aarch64"))'.dependencies]
-rscodec = { path = "..", features = ["base64", "hex", "json"] }
+rscodec = { path = "..", features = ["base64", "hex", "json", "xml"] }
 
 [lints]
 workspace = true

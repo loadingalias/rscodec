@@ -33,6 +33,9 @@ const CLASSIFIERS_A64: [&str; 2] = [
     "rscodec::json::aarch64::pmull::block::<true>",
     "rscodec::json::aarch64::shift::block::<true>",
 ];
+/// The part of `Element::text_secret` that reads the secret text, a secret entry of its own. The checks of the
+/// whole document before it compare each printable ASCII byte only with constants outside that range.
+const XML_TEXT: &str = "rscodec::xml::reader::secret_len";
 
 const PANICS: [&str; 3] = ["core::panicking::", "core::slice::index::", "core::option::"];
 
@@ -120,6 +123,10 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
         return Err(Failure::Host("the binary has no JSON classifier".to_owned()));
     }
     entries.extend(linked);
+    let (text, _) = functions
+        .get_key_value(XML_TEXT)
+        .ok_or_else(|| Failure::Host("the binary has no scan of a secret XML text".to_owned()))?;
+    entries.push(text);
     if let Some(traced) = args.get(2)
         && let Some(function) = functions.get(traced)
     {
@@ -129,7 +136,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
     let mut panics = BTreeSet::new();
     let mut secret_code = BTreeSet::new();
     for &entry in &entries {
-        let secret = entry.ends_with("_secret") || classifiers.contains(&entry.as_str());
+        let secret = entry.ends_with("_secret") || entry == XML_TEXT || classifiers.contains(&entry.as_str());
         let (code, external) = closure(isa, &functions, entry, &mut panics);
         let instructions: usize = code.iter().filter_map(|name| functions.get(name)).map(Vec::len).sum();
         println!("scan {entry}: {} functions, {instructions} instructions", code.len());

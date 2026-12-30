@@ -1,6 +1,6 @@
 //! Reads each document in three ways: one visit, the typed walk, and a session that gets the document in pieces. Each
 //! way accepts the document, or refuses it with the same error at the same offset. The session gives the tokens of the
-//! visit, and asks for no other external entity.
+//! visit, and asks for no other external entity. The secret read of the root gives the text of the public read.
 //!
 //! The first six bytes set the limits, the slots, the growth of the buffer, and the pieces. A form feed, which XML
 //! refuses, ends the document and each external entity after it. An entity starts with its system identifier and a line
@@ -11,7 +11,10 @@
 use core::iter;
 
 use libfuzzer_sys::fuzz_target;
-use rscodec::xml::{self, Element, Error, ErrorKind, External, ExternalId, Limits, Session, Slot, Token};
+use rscodec::{
+    with_dit,
+    xml::{self, Element, Error, ErrorKind, External, ExternalId, Limits, Session, Slot, Token},
+};
 
 /// The longest buffer of a session that gives each token in the call that reads its end.
 const PROMPT: usize = 16 << 10;
@@ -73,6 +76,25 @@ fuzz_target!(|input: &[u8]| {
         |reader| walk(reader.root()?),
     );
     assert_eq!(walked, visited, "the walk and the visit give the same outcome");
+
+    let mut slots = vec![Slot::EMPTY; scratch.len()];
+    let mut public = || {
+        xml::read(&document, &limits, &mut slots, &mut [], None, |reader| {
+            reader.root()?.text(&mut []).map(str::to_owned)
+        })
+    };
+    let secret = with_dit(|dit| {
+        xml::read_secret(dit, &document, &limits, &mut scratch, |reader| {
+            reader.root()?.text_secret(dit)
+        })
+    });
+    match secret.expect("this build makes the proof") {
+        Ok(text) => assert_eq!(public().as_deref(), Ok(text), "both reads give the same text"),
+        Err(error) => assert!(
+            error.kind() == ErrorKind::Type || public().is_err(),
+            "only the secret read refuses the root: {error}"
+        ),
+    }
 
     // Few documents need more room, and a session has no such limit.
     if visited.is_err_and(|error| error.kind() == ErrorKind::Buffer) {

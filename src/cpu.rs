@@ -197,7 +197,7 @@ pub(crate) fn close_implications(caps: Caps) -> Caps {
         .fold(caps, |closed, &(feature, _)| closed.difference(feature))
 }
 
-#[cfg(any(feature = "base64", feature = "hex"))]
+#[cfg(any(feature = "base64", feature = "hex", all(feature = "xml", target_arch = "aarch64")))]
 #[inline(always)]
 pub(crate) fn has(required: Caps) -> bool {
     caps_static().has(required) || caps().has(required)
@@ -254,7 +254,7 @@ const fn runnable(detected: Caps) -> Caps {
 pub(crate) enum Timing {
     Public,
     #[cfg_attr(
-        not(any(feature = "base64", feature = "hex")),
+        not(any(feature = "base64", feature = "hex", feature = "xml")),
         expect(dead_code, reason = "a build with only the JSON codec has no secret class")
     )]
     Secret,
@@ -356,11 +356,11 @@ pub(crate) use choice;
 /// ```compile_fail
 /// rscodec::with_dit(|dit| std::thread::scope(|scope| scope.spawn(|| dit).join().ok()));
 /// ```
-#[cfg(any(feature = "base64", feature = "hex"))]
+#[cfg(any(feature = "base64", feature = "hex", feature = "xml"))]
 #[derive(Debug)]
 pub struct Dit(core::marker::PhantomData<*const ()>);
 
-#[cfg(any(feature = "base64", feature = "hex"))]
+#[cfg(any(feature = "base64", feature = "hex", feature = "xml"))]
 impl Dit {
     /// Sets DIT again in a scope that lost it. When an unwind resumes a frame, Windows clears
     /// PSTATE.DIT, so a scope that caught a panic can hold the proof while DIT is clear. Each
@@ -377,11 +377,11 @@ impl Dit {
 /// The refusal of [`with_dit`]: this build cannot tell whether the CPU has DIT, so it cannot hold
 /// `PSTATE.DIT`. It occurs only on aarch64. Recovery: build with `-C target-feature=+dit` for CPUs
 /// that have DIT, or with the `std` feature on Linux, Android, an Apple OS, or Windows.
-#[cfg(any(feature = "base64", feature = "hex"))]
+#[cfg(any(feature = "base64", feature = "hex", feature = "xml"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DitUnknown;
 
-#[cfg(any(feature = "base64", feature = "hex"))]
+#[cfg(any(feature = "base64", feature = "hex", feature = "xml"))]
 impl core::fmt::Display for DitUnknown {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(
@@ -391,7 +391,7 @@ impl core::fmt::Display for DitUnknown {
     }
 }
 
-#[cfg(any(feature = "base64", feature = "hex"))]
+#[cfg(any(feature = "base64", feature = "hex", feature = "xml"))]
 impl core::error::Error for DitUnknown {}
 
 /// Runs secret operations in one scope. On Arm CPUs with DIT, sets `PSTATE.DIT` and
@@ -417,7 +417,7 @@ impl core::error::Error for DitUnknown {}
 /// # }
 /// # Ok::<(), Box<dyn core::error::Error>>(())
 /// ```
-#[cfg(any(feature = "base64", feature = "hex"))]
+#[cfg(any(feature = "base64", feature = "hex", feature = "xml"))]
 #[inline]
 pub fn with_dit<T>(scope: impl FnOnce(&Dit) -> T) -> Result<T, DitUnknown> {
     let proof = Dit(core::marker::PhantomData);
@@ -445,7 +445,7 @@ pub fn with_dit<T>(scope: impl FnOnce(&Dit) -> T) -> Result<T, DitUnknown> {
 
 /// `PSTATE.DIT`, which has no intrinsic. The system register `S3_3_C4_C2_5` is DIT, and bit 24 is
 /// its value.
-#[cfg(all(target_arch = "aarch64", any(feature = "base64", feature = "hex")))]
+#[cfg(all(target_arch = "aarch64", any(feature = "base64", feature = "hex", feature = "xml")))]
 #[expect(
     unsafe_code,
     reason = "the asm reads and writes only PSTATE.DIT and orders speculation, which changes no value, and only on a CPU that has DIT"
@@ -510,7 +510,7 @@ mod dit {
     feature = "std",
     target_arch = "aarch64",
     windows,
-    any(feature = "base64", feature = "hex")
+    any(feature = "base64", feature = "hex", feature = "xml")
 ))]
 #[expect(
     unsafe_code,

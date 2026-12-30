@@ -1,8 +1,8 @@
 //! A bounded reader and writer of XML 1.0 documents, for caller-owned storage.
 //!
-//! [`visit`] gives each token of one document with its offset. [`read`] walks its elements by name. A [`Session`] gives
-//! the tokens of a document that arrives in pieces. [`write()`] writes a compact document in UTF-8, and a
-//! [`WriteSession`] writes it in pieces. None allocates.
+//! [`visit`] gives each token of one document with its offset. [`read`] walks its elements by name, and [`read_secret`]
+//! also takes a secret text. A [`Session`] gives the tokens of a document that arrives in pieces. [`write()`] writes a
+//! compact document in UTF-8, and a [`WriteSession`] writes it in pieces. None allocates.
 //!
 //! The reader checks the DTD. It expands entities and supplies default attributes within [`Limits`]. It does no I/O:
 //! only the [`External`] callback of the caller gives the bytes of an external entity or of the external subset. It does
@@ -35,6 +35,8 @@ mod x86;
 pub use error::{Error, ErrorKind, Limit};
 pub use reader::{Children, Element, ExternalId, Reader, Session};
 pub use write::{WriteSession, Writer, write};
+
+use crate::cpu::Timing;
 
 /// Resource limits for one document. Set the limits for the input you accept.
 /// Exceeding a limit gives [`ErrorKind::Limit`] with its offset.
@@ -381,6 +383,33 @@ pub fn read<'a, T>(
     let mut external = external.map(|external| move |id: ExternalId<'_>| external(id));
     let external = external.as_mut().map(|external| external as &mut External<'_>);
     let mut reader = Reader::new(input, buf, kernel::Kernel::of_cpu(), limits, scratch, external)?;
+    let value = decode(&mut reader)?;
+    while reader.next()?.is_some() {}
+    Ok(value)
+}
+
+/// [`read`] for a decoder that takes a secret text with [`Element::text_secret`], inside [`with_dit`](crate::with_dit).
+/// No branch and no address depends on the printable ASCII characters of that text. The rest of the document is public,
+/// and so are the place and the length of each secret text.
+///
+/// Each other call reads its text as public data. So take each secret text with [`Element::text_secret`], also one that
+/// the decoder does not need. The reader uses the portable kernel, so it is slower than [`read`].
+///
+/// It takes no `buf` and no callback for external data, so it writes no copy of a secret text.
+///
+/// # Errors
+///
+/// As [`read`]. A document that needs a conversion to UTF-8 or a DTD rewrite gives [`ErrorKind::Buffer`].
+pub fn read_secret<'a, T>(
+    dit: &crate::Dit,
+    input: &'a [u8],
+    limits: &Limits,
+    scratch: &mut [Slot],
+    decode: impl FnOnce(&mut Reader<'a, '_>) -> Result<T, Error>,
+) -> Result<T, Error> {
+    dit.renew();
+    let mut reader = Reader::new(input, &mut [], kernel::Kernel::Portable, limits, scratch, None)?;
+    reader.timing = Timing::Secret;
     let value = decode(&mut reader)?;
     while reader.next()?.is_some() {}
     Ok(value)

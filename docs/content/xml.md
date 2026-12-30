@@ -8,7 +8,7 @@ Each operation uses caller storage and allocates nothing.
 rscodec = { version = "0.4.1", features = ["xml"] }
 ```
 
-[Read](#read-a-document) · [Read in pieces](#read-a-document-in-pieces) · [External entities](#read-external-entities) · [Write](#write-a-document) · [Write namespaces](#write-namespaces) · [Write in pieces](#write-a-document-in-pieces) · [Limits](#set-the-limits) · [Errors](#errors) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
+[Read](#read-a-document) · [Read a secret](#read-a-secret-text) · [Read in pieces](#read-a-document-in-pieces) · [External entities](#read-external-entities) · [Write](#write-a-document) · [Write namespaces](#write-namespaces) · [Write in pieces](#write-a-document-in-pieces) · [Limits](#set-the-limits) · [Errors](#errors) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
 
 ## Migrate From 0.2.2
 
@@ -35,6 +35,59 @@ cargo run --locked --example s3_list --features xml
 `children` skips text, comments, and instructions. `text` gives `Type` at the first child element.
 `element.skip()?` checks the element and moves past it. After the closure succeeds, the reader checks the rest of the document.
 Use `xml::Error::new(kind, element.offset())` to report an application error.
+
+## Read a Secret Text
+
+An S3 Express [`CreateSession` response](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CreateSession.html) holds a secret key and a session token.
+Inside `with_dit`, read such a document with `xml::read_secret`. Then take each secret with `Element::text_secret`. Both calls need rscodec 0.4.2.
+A reader of `xml::read` refuses `text_secret` with `PublicReader`.
+
+```rust
+use rscodec::{
+    with_dit,
+    xml::{self, Limits, Slot},
+};
+
+fn main() -> Result<(), Box<dyn core::error::Error>> {
+    let response = b"<CreateSessionResult><Credentials><AccessKeyId>AKIAIOSFODNN7EXAMPLE</AccessKeyId>\
+        <SecretAccessKey>wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY</SecretAccessKey>\
+        <SessionToken>AQoEXAMPLEH4aoAH0gNCAPy</SessionToken></Credentials></CreateSessionResult>";
+    let limits = Limits {
+        input_bytes_max: 8192, depth_max: 3, name_bytes_max: 64, attributes_max: 1,
+        text_bytes_max: 4096, bindings_max: 1, expansion_bytes_max: 0, entity_depth_max: 0,
+    };
+    let mut scratch = [Slot::EMPTY; 5];
+    let (key, token) = with_dit(|dit| {
+        xml::read_secret(dit, response, &limits, &mut scratch, |reader| {
+            let (mut key, mut token) = (None, None);
+            let mut results = reader.root()?.children();
+            while let Some(credentials) = results.next()? {
+                let mut fields = credentials.children();
+                while let Some(field) = fields.next()? {
+                    match field.local() {
+                        "SecretAccessKey" => key = Some(field.text_secret(dit)?),
+                        "SessionToken" => token = Some(field.text_secret(dit)?),
+                        _ => field.skip()?,
+                    }
+                }
+            }
+            Ok((key, token))
+        })
+    })??;
+    assert_eq!(key, Some("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"));
+    assert_eq!(token, Some("AQoEXAMPLEH4aoAH0gNCAPy"));
+    Ok(())
+}
+```
+
+- No branch and no address depends on the printable ASCII characters of the secret text. The rest of the document is public, and so are the place and the length of the text.
+- Take each secret with `text_secret`, also one that you do not need. `text`, `skip`, and the check of the rest of the document read public data.
+- The text borrows the input. Clear the input after use, also after a failure.
+- The element holds only the secret, in ASCII, with no reference, `>`, or carriage return. Any other content gives `Type` at its offset.
+- The call takes no conversion buffer and no callback. UTF-16, other encodings with a byte outside ASCII, and an expanded entity give `Buffer`.
+- The reader uses the portable kernel. It is slower than `xml::read`, so use it only for a document with a secret.
+
+The claim does not cover WebAssembly. [Timing evidence](base64-and-hex.md#timing-evidence)
 
 ## Read the Tokens
 
@@ -385,7 +438,8 @@ Invalid UTF-8 takes precedence over syntax at the same byte.
 | `Buffer` | Check the [conversion and rewrite sizes](#read-other-encodings) and the [entity sizes](#bound-external-data) before retrying with a larger buffer. |
 | `Token` | Lend the [session](#read-a-document-in-pieces) a buffer of `offset()` bytes, then repeat the call. |
 | `Output` | For decoded text, `offset()` gives the required buffer length. |
-| `Type` | A child element interrupts leaf text, or the writer received content in the wrong place. At offset zero, the written document has no complete root element. |
+| `Type` | A child element interrupts leaf text, a [secret text](#read-a-secret-text) has another form, or the writer received content in the wrong place. At offset zero, the written document has no complete root element. |
+| `PublicReader` | `Element::text_secret` ran in a reader of `xml::read`. Read the document with `xml::read_secret`. |
 | `Full` | The writer needs more space for the next bytes and all open end tags. A [session](#write-a-document-in-pieces) can continue. |
 
 ## Conformance

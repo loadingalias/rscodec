@@ -3,7 +3,10 @@
 
 #![cfg(feature = "xml")]
 
-use rscodec::xml::{self, Error, ErrorKind, ExternalId, Limit, Limits, Name, Session, Slot, Token, WriteSession};
+use rscodec::{
+    with_dit,
+    xml::{self, Error, ErrorKind, ExternalId, Limit, Limits, Name, Session, Slot, Token, WriteSession},
+};
 
 const LIMITS: Limits = Limits {
     input_bytes_max: 1 << 20,
@@ -510,6 +513,113 @@ fn the_typed_walk_refuses_a_child_in_text_and_a_short_buffer() {
         rest.map_err(|error| (error.kind(), error.offset())),
         Err((ErrorKind::Syntax, 11))
     );
+}
+
+/// The secret text of the root of `input`, in the class that `with_dit` proves. `None` on a build that has no proof.
+fn root_secret<'a>(input: &'a [u8], limits: &Limits) -> Option<Result<&'a str, (ErrorKind, usize)>> {
+    let read = with_dit(|dit| {
+        xml::read_secret(dit, input, limits, &mut [Slot::EMPTY; 8], |reader| {
+            reader.root()?.text_secret(dit)
+        })
+    });
+    Some(read.ok()?.map_err(|error| (error.kind(), error.offset())))
+}
+
+/// The answer of the S3 `CreateSession` operation, with the example credentials of the AWS documentation.
+#[test]
+fn a_secret_read_gives_the_credentials_of_an_s3_session() {
+    let answer = br#"<?xml version="1.0" encoding="UTF-8"?>
+<CreateSessionResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Credentials><SessionToken>AQoEXAMPLEH4aoAH0gNCAPy/J7o+q==</SessionToken><SecretAccessKey>wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY</SecretAccessKey><AccessKeyId>AKIAIOSFODNN7EXAMPLE</AccessKeyId><Expiration>2026-12-30T20:41:00Z</Expiration></Credentials></CreateSessionResult>"#;
+    let read = with_dit(|dit| {
+        xml::read_secret(dit, answer, &LIMITS, &mut [Slot::EMPTY; 4], |reader| {
+            let (mut token, mut key, mut id) = ("", "", String::new());
+            let mut results = reader.root()?.children();
+            while let Some(result) = results.next()? {
+                let mut fields = result.children();
+                while let Some(field) = fields.next()? {
+                    match field.local() {
+                        "SessionToken" => token = field.text_secret(dit)?,
+                        "SecretAccessKey" => key = field.text_secret(dit)?,
+                        "AccessKeyId" => field.text(&mut [0; 32])?.clone_into(&mut id),
+                        _ => field.skip()?,
+                    }
+                }
+            }
+            Ok((token, key, id))
+        })
+    });
+    if let Ok(read) = read {
+        assert_eq!(
+            read,
+            Ok((
+                "AQoEXAMPLEH4aoAH0gNCAPy/J7o+q==",
+                "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+                "AKIAIOSFODNN7EXAMPLE".to_owned(),
+            ))
+        );
+    }
+}
+
+/// A text in another form than the bytes of the secret would give a wrong key, so each one refuses.
+#[test]
+fn a_secret_read_refuses_each_text_that_is_not_the_bytes_of_the_secret() {
+    let short = Limits {
+        text_bytes_max: 3,
+        ..LIMITS
+    };
+    let utf16: Vec<u8> = "\u{feff}<a>key</a>".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    for (input, limits, expected) in [
+        (&b"<a>key</a>"[..], &short, Ok("key")),
+        (b"<a k='v'>]\n ~</a>", &LIMITS, Ok("]\n ~")),
+        (b"<a></a>", &LIMITS, Ok("")),
+        (b"<a/>", &LIMITS, Ok("")),
+        (b"<a>k&amp;y</a>", &LIMITS, Err((ErrorKind::Type, 3))),
+        (b"<a>k&#101;y</a>", &LIMITS, Err((ErrorKind::Type, 3))),
+        (b"<a>k\r\ny</a>", &LIMITS, Err((ErrorKind::Type, 3))),
+        (b"<a>k]]>y</a>", &LIMITS, Err((ErrorKind::Type, 3))),
+        ("<a>ké</a>".as_bytes(), &LIMITS, Err((ErrorKind::Type, 3))),
+        (b"<a>k<![CDATA[ey]]></a>", &LIMITS, Err((ErrorKind::Type, 4))),
+        (b"<a><![CDATA[key]]></a>", &LIMITS, Err((ErrorKind::Type, 3))),
+        (b"<a>key<!--c--></a>", &LIMITS, Err((ErrorKind::Type, 6))),
+        (b"<a>key<?p?></a>", &LIMITS, Err((ErrorKind::Type, 6))),
+        (b"<a><b>key</b></a>", &LIMITS, Err((ErrorKind::Type, 3))),
+        (b"<a>keys</a>", &short, Err((ErrorKind::Limit(Limit::TextBytes), 6))),
+        (b"<a>key", &LIMITS, Err((ErrorKind::End, 6))),
+        (b"<a>key</b>", &LIMITS, Err((ErrorKind::EndTag, 6))),
+        // The reader checks the rest of the document.
+        (b"<a>key</a><b/>", &LIMITS, Err((ErrorKind::Syntax, 10))),
+        // With no `buf`, no conversion and no entity can hold a copy of the secret.
+        (&utf16, &LIMITS, Err((ErrorKind::Buffer, 0))),
+        (
+            b"<!DOCTYPE a [<!ENTITY e 'key'>]><a>&e;</a>",
+            &LIMITS,
+            Err((ErrorKind::Type, 35)),
+        ),
+    ] {
+        let read = root_secret(input, limits);
+        assert!(
+            read.is_none_or(|read| read == expected),
+            "{}: {read:?}, not {expected:?}",
+            String::from_utf8_lossy(input)
+        );
+    }
+    // The scans of `read` classify whole blocks, with the bytes of the secret.
+    let public = with_dit(|dit| {
+        xml::read(
+            b" <a>key</a>",
+            &LIMITS,
+            &mut [Slot::EMPTY; 1],
+            &mut [],
+            None,
+            |reader| reader.root()?.text_secret(dit).map(|_| ()),
+        )
+    });
+    if let Ok(public) = public {
+        assert_eq!(
+            public.map_err(|error| (error.kind(), error.offset())),
+            Err((ErrorKind::PublicReader, 1))
+        );
+    }
 }
 
 /// Each file of the W3C suite, by its path.

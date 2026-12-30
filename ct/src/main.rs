@@ -1,4 +1,4 @@
-//! Check base64, hex, and the JSON writer's secret base64url path.
+//! Check the secret paths of base64, hex, JSON, and XML.
 //! Run `cargo run --locked --release -p rscodec-ct --config 'profile.release.overflow-checks=false' -- <command>`.
 //!
 //! - `paths [case]` compares hardware instruction and branch counts for each length and outcome. Requires Linux counters.

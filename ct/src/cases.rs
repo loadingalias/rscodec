@@ -112,7 +112,8 @@ pub(crate) enum Class {
 enum Call {
     Plain(entry::Plain),
     Json(entry::Plain),
-    JsonRead(entry::Plain),
+    /// A read of the secret text between the two parts of a document.
+    Read(entry::Plain, [&'static str; 2]),
     Hex(entry::HexWith, hex::Backend),
     Base64(entry::Base64With, base64::Backend),
 }
@@ -180,16 +181,23 @@ impl Case {
             class: Class::Secret,
             codec: Codec::Base64(Profile::Url),
             direction: Direction::Decode,
-            call: Call::JsonRead(read::json_url_secret),
+            call: Call::Read(read::json_url_secret, [r#"{"c":""#, r#""}"#]),
+        });
+        cases.push(Self {
+            name: "xml-standard-read-secret".to_owned(),
+            class: Class::Secret,
+            codec: Codec::Base64(Profile::Standard),
+            direction: Direction::Decode,
+            call: Call::Read(read::xml_standard_secret, ["<a>", "</a>"]),
         });
         cases
     }
 
-    /// The bytes of `input` that the call holds secret: all of them, or the string of a JSON read.
+    /// The bytes of `input` that the call holds secret: all of them, or the text of a read.
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     pub(crate) fn secret<'i>(&self, input: &'i [u8]) -> &'i [u8] {
         match self.call {
-            Call::JsonRead(_) => &input[read::OPEN.len()..input.len() - read::CLOSE.len()],
+            Call::Read(_, [open, close]) => &input[open.len()..input.len() - close.len()],
             _ => input,
         }
     }
@@ -238,13 +246,13 @@ impl Case {
             Outcome::Symbol if symbols == 0 => return Ok(None),
             Outcome::Symbol => {
                 let offset = at.map_or_else(|| random.below(symbols), |at| at.min(symbols - 1));
-                // In a JSON string, a quote, a backslash, a control byte, or a byte that is not ASCII
-                // ends the text with another refusal, whose offset is public.
-                let json = matches!(self.call, Call::JsonRead(_));
+                // In a document, a byte of its markup, a control byte, or a byte that is not ASCII ends the
+                // text with another refusal, whose offset is public.
+                let document = matches!(self.call, Call::Read(..));
                 let bad = loop {
                     let [byte, ..] = random.next().to_le_bytes();
-                    let token = !(0x20..0x7f).contains(&byte) || byte == b'"' || byte == b'\\';
-                    if !self.codec.has(byte) && byte != b'=' && !(json && token) {
+                    let token = !(0x20..0x7f).contains(&byte) || br#""\<>&"#.contains(&byte);
+                    if !self.codec.has(byte) && byte != b'=' && !(document && token) {
                         break byte;
                     }
                 };
@@ -265,8 +273,8 @@ impl Case {
                 self.name
             )));
         }
-        if matches!(self.call, Call::JsonRead(_)) {
-            text = [read::OPEN.as_bytes(), &text, read::CLOSE.as_bytes()].concat();
+        if let Call::Read(_, [open, close]) = self.call {
+            text = [open.as_bytes(), &text, close.as_bytes()].concat();
         }
         Ok(Some(text))
     }
@@ -294,22 +302,19 @@ impl Case {
     #[inline(always)]
     pub(crate) fn call(&self, dit: &Dit, input: &[u8], out: &mut [u8]) -> usize {
         match self.call {
-            Call::Plain(entry) | Call::Json(entry) | Call::JsonRead(entry) => entry(dit, input, out),
+            Call::Plain(entry) | Call::Json(entry) | Call::Read(entry, _) => entry(dit, input, out),
             Call::Hex(entry, backend) => entry(backend, input, out),
             Call::Base64(entry, backend) => entry(backend, input, out),
         }
     }
 }
 
-/// The read of a secret member. It is not an entry of the scan, which reads the classifier
-/// kernels that it reaches as entries of their own. The rest of the reader branches on public data.
+/// The reads of a secret text in a document. They are not entries of the scan, which reads the classifiers
+/// that they reach as entries of their own. The rest of each reader branches on public data.
 mod read {
-    use rscodec::{Dit, json};
+    use rscodec::{Dit, base64::Profile, json, xml};
 
-    pub(super) const OPEN: &str = r#"{"c":""#;
-    pub(super) const CLOSE: &str = r#""}"#;
-
-    const LIMITS: json::Limits = json::Limits {
+    const JSON: json::Limits = json::Limits {
         input_bytes_max: u32::MAX,
         depth_max: 1,
         string_bytes_max: u32::MAX,
@@ -321,7 +326,7 @@ mod read {
     #[inline(never)]
     pub(super) fn json_url_secret(dit: &Dit, input: &[u8], out: &mut [u8]) -> usize {
         let mut scratch = [json::Slot::EMPTY; 2];
-        let read = json::read_secret(dit, input, &LIMITS, json::Profile::Rfc8259, &mut scratch, |reader| {
+        let read = json::read_secret(dit, input, &JSON, json::Profile::Rfc8259, &mut scratch, |reader| {
             let mut members = reader.value().members()?;
             let mut len = usize::MAX;
             while let Some((_, value)) = members.next()? {
@@ -330,6 +335,28 @@ mod read {
             Ok(len)
         });
         core::hint::black_box(read).unwrap_or(usize::MAX)
+    }
+
+    const XML: xml::Limits = xml::Limits {
+        input_bytes_max: u32::MAX,
+        depth_max: 1,
+        name_bytes_max: 1,
+        attributes_max: 0,
+        text_bytes_max: u32::MAX,
+        bindings_max: 0,
+        expansion_bytes_max: 0,
+        entity_depth_max: 0,
+    };
+
+    #[inline(never)]
+    pub(super) fn xml_standard_secret(dit: &Dit, input: &[u8], out: &mut [u8]) -> usize {
+        let mut scratch = [xml::Slot::EMPTY; 2];
+        let read = xml::read_secret(dit, input, &XML, &mut scratch, |reader| reader.root()?.text_secret(dit));
+        let Ok(text) = core::hint::black_box(read) else {
+            return usize::MAX;
+        };
+        let decoded = Profile::Standard.decode_secret(dit, text.as_bytes(), out);
+        core::hint::black_box(decoded).map_or(usize::MAX, |out| out.len())
     }
 }
 

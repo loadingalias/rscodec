@@ -58,9 +58,13 @@ pub enum ErrorKind {
     /// The buffer of a decode is too short. The offset is the length of the decoded text, and the
     /// recovery is a buffer of that length.
     Output,
-    /// The element at the offset holds an element, and the call reads its text. The writer: the
+    /// The element at the offset holds an element, and the call reads its text. For
+    /// [`Element::text_secret`](super::Element::text_secret), the offset is that of any other content. The writer: the
     /// content does not belong at its place, for example text outside the root or a second root.
     Type,
+    /// [`Element::text_secret`](super::Element::text_secret) reads the element at the offset in a reader of
+    /// [`read`](super::read). Read the document with [`read_secret`](super::read_secret).
+    PublicReader,
     /// The writer: the output has no room for the next bytes and the end tags of the open elements.
     /// The offset is the written length before the failed write. A [`WriteSession`](super::WriteSession) can continue
     /// after this refusal.
