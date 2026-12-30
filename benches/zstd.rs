@@ -1,12 +1,12 @@
-//! Measure the Zstd decoder against zefiro, structured-zstd, rust-zstd, zstd-native, and mzstd, with libzstd as a reference
-//! row, and the encoder against libzstd, zstd-native, and mzstd.
+//! Compares the Zstd decoder with zefiro, structured-zstd, rust-zstd, zstd-native, and mzstd, and the encoder with libzstd,
+//! zstd-native, and mzstd. `cargo bench` times the inputs whose `<group>/<input>` has one of the arguments in it, and
+//! `cargo test` only checks them.
 
 #[cfg(not(target_family = "wasm"))]
 #[path = "zstd/mod.rs"]
 mod rivals;
 
-fn main() -> Result<(), Box<dyn core::error::Error>> {
+fn main() {
     #[cfg(not(target_family = "wasm"))]
-    rivals::main()?;
-    Ok(())
+    rivals::main();
 }

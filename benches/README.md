@@ -89,8 +89,7 @@ The table leaves out the repeated Brotli streams, and the cells at most 1% behin
   If each rival writes more, the one with the fewest bytes competes.
 - The rivals of the Zstandard encoder are libzstd 1.6.0, zstd-native 0.2.2, and mzstd 0.2.18, at levels −10 to 19, and to 22 after a dictionary. In 1,248 more cells, no level that ran writes as few bytes. They have no score.
   mzstd does not compete with `long_distance` at levels 1 and 2, because its frames are wrong there. In one call, chunks of 16 KiB and 256 KiB ran too. Inputs above 1 MiB ran only with `long_distance` and on threads.
-  A separate program timed the cells, because the Criterion rows do not fit in one run of a host. The codecs take turns in one process, and a cell compares the least time of each.
-  On Xeon, it compares the core cycles, except for cells of threads.
+  The codecs take turns in one process, and a cell compares the least time of each. On Xeon, it compares the core cycles, except for cells of threads.
 - The Zstandard decode rows do not have zstd-native and mzstd. One run of 12 cells at level 3 has both: rscodec takes 2% to 4% less time in the mean, and 1 MiB `dickens` on Xeon is the worst, 4.0% behind zstd-native.
 - Each row checks its output before the timer starts. An independent decoder reads the output of each compression encoder.
 
@@ -111,7 +110,6 @@ cargo bench --locked --bench deflate -- 'deflate-decode-rotation/.*/dickens-6553
 cargo bench --locked --bench brotli -- 'brotli-decode-rotation/.*/dickens-65536-q5-w22$'
 cargo bench --locked --bench xz -- 'xz-decode-rotation/.*/dickens-65536-6$'
 cargo bench --locked --bench bzip2 -- 'bzip2-decode-rotation/.*/dickens-65536-9$'
-cargo bench --locked --bench zstd -- 'zstd-decode/.*/dickens-65536-l3$'
 cargo bench --locked --bench xml -- 'xml-read/.*/s3-1000$'
 cargo bench --locked --bench protobuf -- 'protobuf-read/.*/find-missing-100$'
 ```
@@ -125,10 +123,20 @@ cargo bench --locked --bench deflate -- --once decode rscodec 6 benches/data/fet
 cargo bench --locked --bench brotli -- --once encode rscodec 4 benches/data/fetched/silesia/ooffice 4096 rotation --vs burli 5
 cargo bench --locked --bench xz -- --once rscodec dickens 65536 4
 cargo bench --locked --bench bzip2 -- --once rscodec dickens 65536 4
-cargo bench --locked --bench zstd -- --once rscodec dickens 65536 3 20
 ```
 
 A wrong argument prints the choices. The Brotli encoder runs one round, and each `--vs` adds a configuration.
+
+### Compare Zstandard
+
+The `zstd` bench writes the scores itself, as CSV. An argument selects the inputs with that text in their `<group>/<input>`. Without one, each input runs.
+
+```sh
+cargo bench --locked --bench zstd -- frame/dickens-65536 decode/dickens-65536
+```
+
+The bench uses each CPU that it gets, so give it cores without other work with `taskset`.
+On x86-64 Linux, it counts cycles. Allow that first with `sudo sysctl kernel.perf_event_paranoid=2`.
 
 ### Compare DEFLATE, XZ, or Bzip2
 
@@ -161,8 +169,12 @@ python3 -I benches/qualify.py deflate measure decode --near scores.csv --build n
 | `brotli` | `brotli-*` | Streams of mbrotli at qualities 0, 2, 5, 8, and 11. Encodes at qualities 4, 5, and 6. | mbrotli, burli |
 | `xz` | `xz-decode*` | Streams of lzma-turbo at preset 6. Also `ooffice` with each branch filter, `x-ray` with delta, and three files as `.lzma`. | lzma-turbo, lzma-rust2 |
 | `bzip2` | `bzip2-decode*` | Streams of bzip2 1.0.8 at level 9. | mibz2, libbz2-rs-sys, bzip2 1.0.8 |
-| `zstd` | `zstd-decode*` | Frames of libzstd at levels 1, 3, 9, and 19, with a checksum. `-threads` rows take frames of 1 MiB and 8 MiB. | zefiro, structured-zstd, rust-zstd, zstd-native, mzstd |
-| `zstd` | `zstd-encode` | Encodes at levels -5, -1, and 1 to 22. With a filter that names `versions`: long-distance matching over two versions of 10 MiB. With `messages`: inputs of 256 B to 64 KiB with a raw or a trained dictionary of 110 KiB. With `training`: dictionaries of 4 KiB to 110 KiB from 100 to 100,000 samples. With `threads`: one frame of 1 MiB to 64 MiB on 1, 2, and 4 threads. | libzstd, zstd-native, and mzstd at levels -5 to 22 |
+| `zstd` | `decode*` | Frames of libzstd at levels 1, 3, 9, and 19, with a checksum. On 2 and 4 threads, frames of 1 MiB and 8 MiB. | zefiro, structured-zstd, rust-zstd, zstd-native, mzstd. Only zefiro has threads. |
+| `zstd` | `frame`, `session` | Encodes the first MiB of a file at levels −10 to 19, in chunks of 512 B to 1 MiB. | libzstd, zstd-native, mzstd |
+| `zstd` | `raw`, `trained` | The same for messages of 256 B to 64 KiB, with a raw or a trained dictionary of 110 KiB. | The same |
+| `zstd` | `training` | Dictionaries of 4 KiB to 110 KiB from 100 to 100,000 samples. | libzstd |
+| `zstd` | `long` | Two versions of 10 MiB in one frame, with long-distance matching at levels 1 to 19. | The same as `frame` |
+| `zstd` | `threads2`, `threads4` | One frame of 1 MiB to 16 MiB at levels −10 to 12. | The same as `frame` |
 | `xml` | `xml-read`, `xml-typed`, `xml-session` | S3 and Azure list pages, and the documents of Silesia `xml`: each token, a typed page, or pieces of 4 KiB. | quick-xml, roxmltree, aws-smithy-xml |
 | `xml` | `xml-ns-read`, `xml-ns-typed` | S3 pages and Atom feeds, with each name as a namespace URI and a local part. | quick-xml, roxmltree |
 | `xml` | `xml-write` | S3 and Azure request bodies, Atom feeds, and WebDAV listings. Only rscodec checks names and namespaces. | quick-xml, aws-smithy-xml |
@@ -170,5 +182,5 @@ python3 -I benches/qualify.py deflate measure decode --near scores.csv --build n
 | `protobuf` | `protobuf-read`, `protobuf-write` | Messages of the Remote Execution API, and the data sets of buffa: each value into or from the fastest type of the codec. | buffa, prost, femtopb |
 | `protobuf` | `protobuf-session` | The `data` of a `ReadResponse` of 2 MiB in pieces of 16 KiB. | None reads a field in parts. |
 
-In the compression groups, `-rotation` takes the chunks of one file in turn, and `-session` moves 4 KiB in each call.
-`zstd-decode` always rotates, and `zstd-decode-repeated` repeats one frame. Google Brotli, liblzma, and libzstd in the decode groups are reference rows from C libraries.
+In the compression groups, `-rotation` takes the chunks of one file in turn, and `session` moves 4 KiB in each call.
+The `zstd` groups always rotate, but `decode-repeated` repeats one frame. Google Brotli and liblzma in the decode groups are reference rows from C libraries.
