@@ -11,7 +11,7 @@ Use Rust 1.101 or later. Enable only the codecs you need.
 
 ```toml
 [dependencies]
-rscodec = { version = "0.4.1", features = ["base64"] }
+rscodec = { version = "0.4.2", features = ["base64"] }
 ```
 
 Decode a public base64url value into a stack buffer.

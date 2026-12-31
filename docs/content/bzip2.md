@@ -2,7 +2,7 @@
 
 ```toml
 [dependencies]
-rscodec = { version = "0.4.1", features = ["bzip2"] }
+rscodec = { version = "0.4.2", features = ["bzip2"] }
 ```
 
 The `bzip2` feature decodes `.bz2` files of every level and verifies each checksum.

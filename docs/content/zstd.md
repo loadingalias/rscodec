@@ -2,7 +2,7 @@
 
 ```toml
 [dependencies]
-rscodec = { version = "0.4.1", features = ["zstd"] }
+rscodec = { version = "0.4.2", features = ["zstd"] }
 ```
 
 The `zstd` feature decodes and encodes Zstandard frames in caller-owned buffers, and allocates nothing.

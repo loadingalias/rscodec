@@ -5,7 +5,7 @@ Each operation uses caller storage and allocates nothing.
 
 ```toml
 [dependencies]
-rscodec = { version = "0.4.1", features = ["xml"] }
+rscodec = { version = "0.4.2", features = ["xml"] }
 ```
 
 [Read](#read-a-document) · [Read a secret](#read-a-secret-text) · [Read in pieces](#read-a-document-in-pieces) · [External entities](#read-external-entities) · [Write](#write-a-document) · [Write namespaces](#write-namespaces) · [Write in pieces](#write-a-document-in-pieces) · [Limits](#set-the-limits) · [Errors](#errors) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
@@ -39,7 +39,7 @@ Use `xml::Error::new(kind, element.offset())` to report an application error.
 ## Read a Secret Text
 
 An S3 Express [`CreateSession` response](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CreateSession.html) holds a secret key and a session token.
-Inside `with_dit`, read such a document with `xml::read_secret`. Then take each secret with `Element::text_secret`. Both calls need rscodec 0.4.2.
+Inside `with_dit`, read such a document with `xml::read_secret`. Then take each secret with `Element::text_secret`.
 A reader of `xml::read` refuses `text_secret` with `PublicReader`.
 
 ```rust
