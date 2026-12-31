@@ -1,6 +1,6 @@
 //! The lazy parse: before a match goes out, the search looks for a better one at the next positions.
 
-use super::parse::{HASH, Known, Search, Store, extend, fit};
+use super::parse::{HASH, Known, Search, Store, WIDE, extend, fit};
 use crate::cache::{LINE_WORDS, prefetch};
 use crate::load;
 #[cfg(target_arch = "x86_64")]
@@ -148,7 +148,7 @@ impl<'s, const SHORT: usize, const LONG: usize> Tables<'s, SHORT, LONG> {
             0
         };
         // Below the tag, an entry has room for the number of each position.
-        assert!(start <= data.len() && data.len() - start <= (u32::MAX >> TAG) as usize - first as usize);
+        assert!(start <= data.len() && data.len() - start <= WIDE - first as usize);
         let last = data.len().checked_sub(8)?.min(search.next[0]);
         Some(Self {
             hash: Hash::new(short.len(), long.len(), search.key, first),

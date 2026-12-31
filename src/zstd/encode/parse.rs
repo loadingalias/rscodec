@@ -219,7 +219,7 @@ pub(super) struct Search {
 }
 
 /// The numbers that an entry of [`fast`] or [`lazy`] tells apart. It has a tag of its key above them.
-const WIDE: usize = 1 << (32 - lazy::TAG);
+pub(super) const WIDE: usize = 1 << (32 - lazy::TAG);
 
 impl Search {
     /// The [`next`](Self::next) of a search without a far match.
@@ -469,7 +469,7 @@ impl Search {
                 }
             } else {
                 let search = Self { gap, stride, ..self };
-                self.parse[0](search, slots, None, &data[..end], end, &mut { OFFSETS }, &mut store);
+                self.parse[1](search, slots, None, &data[..end], end, &mut { OFFSETS }, &mut store);
             }
         }
     }

@@ -490,7 +490,8 @@ impl<W: AsMut<[u32]>, D: Deref<Target = EncoderDictionary<B>>, B: AsRef<[u32]>> 
         if part.start == 0 {
             at = frame_header(&self.settings, 0, Some(input.len() as u64), output);
         } else {
-            self.coder.resume(workspace.slots, &data[..reach], reach.min(near));
+            self.coder
+                .resume(settings, workspace.slots, &data[..reach], reach.min(near));
         }
         let mut from = reach;
         loop {
@@ -662,9 +663,11 @@ impl Coder {
     }
 
     /// Continues a frame after `history`, whose last `near` bytes put more positions in the tables.
-    fn resume(&mut self, slots: &mut [u32], history: &[u8], near: usize) {
+    fn resume(&mut self, settings: &Settings, slots: &mut [u32], history: &[u8], near: usize) {
         self.offsets = [UNKNOWN; 3];
         self.reach = history.len();
+        // The entries of a long history count from a position in it.
+        self.shorten(settings, slots, 0);
         self.search.learn(slots, history, history.len() - near, PART_STRIDE);
     }
 

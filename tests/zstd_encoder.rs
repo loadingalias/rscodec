@@ -283,6 +283,10 @@ fn the_bound_holds_each_frame_of_bytes_with_no_structure() {
             );
         }
     }
+    // The last position has the largest number that an entry of levels 4 to 12 can hold.
+    let input = random((1 << 24) - 1, 11);
+    let frame = once(settings(4, 21, true), &input);
+    assert!(decode(&frame, 21, input.len()) == (input, Status::Done));
 }
 
 #[test]
@@ -616,11 +620,15 @@ fn a_part_finds_the_repeats_of_the_bytes_before_it() {
     }
     // Repeats that start with a block, from the start of a window of 20 bits less that block.
     let far = far(2_000_000, 7 << 17);
+    // The last part starts after more bytes than an entry of the levels 1 to 12 can count.
+    let late = [&vec![0; 1 << 24], &near[..], &near, &near].concat();
     let levels = LEVELS
         .into_iter()
         .flat_map(|(level, largest)| [16, largest].map(|bits| settings(level, bits, false)));
-    for settings in levels.chain([1, 7, 13].map(|level| long(settings(level, 20, false)))) {
-        for input in &[&near, &far][..1 + usize::from(settings.window_bits > 19)] {
+    let far_levels = [(1, 20), (7, 20), (13, 20), (3, 25), (4, 25), (12, 25)];
+    for settings in levels.chain(far_levels.map(|(level, bits)| long(settings(level, bits, false)))) {
+        let count = 1 + usize::from(settings.window_bits > 19) + usize::from(settings.window_bits > 24);
+        for input in &[&near, &far, &late][..count] {
             let (one, parts) = (once(settings, input).len(), parts(settings, input));
             assert!(parts.len() >= 4, "{} parts", parts.len());
             let len = parts.concat().len();
