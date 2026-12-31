@@ -420,10 +420,9 @@ fn fill(mut room: &mut [u8], wire: u32, mut raw: u64) {
         let len = room.len();
         return room.copy_from_slice(&raw.to_le_bytes()[..len]);
     }
-    if room.len() > 8
-        && let Some((word, rest)) = room.split_first_chunk_mut()
-    {
-        *word = (spread(raw) | 0x8080_8080_8080_8080).to_le_bytes();
+    if room.len() > 8 {
+        let (word, rest) = room.split_at_mut(8);
+        word.copy_from_slice(&(spread(raw) | 0x8080_8080_8080_8080).to_le_bytes());
         (room, raw) = (rest, raw >> 56);
     }
     if let [last] = room {

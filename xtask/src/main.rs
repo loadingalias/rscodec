@@ -238,13 +238,16 @@ impl Repo {
                 .args(&scope),
         )?;
         self.clippy_no_std(&scope)?;
-        // Clippy generates no code, so only a build finds assembly that LLVM refuses for Windows.
+        // Clippy generates no code, so only a build finds assembly that LLVM refuses for Windows. This build has the
+        // borrow checker of stable Rust, which refuses code that the default of the pinned nightly accepts.
         step(
             "build for Windows",
             &mut self.cargo(&[
                 "build",
                 "--locked",
                 "--quiet",
+                "--config",
+                "build.rustflags=['-Zpolonius=off']",
                 "--lib",
                 "--all-features",
                 "--package",
