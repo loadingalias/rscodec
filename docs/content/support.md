@@ -32,7 +32,7 @@ Each codec has portable Rust for every target. Protocol Buffers and the XZ filte
 | Zstandard | BMI2, AVX2, and assembly in the encoder | Assembly decoder | None |
 | Brotli decoder | BMI2 | None | None |
 | bzip2 | AVX2, AVX-512 | Neon | None |
-| XZ | Assembly for each CPU | Assembly | None |
+| XZ | Assembly decoder for each CPU, and AVX2 in the encoder | Assembly decoder | None |
 
 With `std`, the crate selects the kernel for the CPU at run time. Without `std`, it uses only the target features of the build.
 

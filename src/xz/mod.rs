@@ -1,16 +1,21 @@
 //! Incremental decoding of [`.xz` files](https://tukaani.org/xz/xz-file-format.txt) with each filter of the format, and
-//! of [`.lzma` files](https://github.com/tukaani-project/xz/blob/master/doc/lzma-file-format.txt).
+//! of [`.lzma` files](https://github.com/tukaani-project/xz/blob/master/doc/lzma-file-format.txt). Encoding of `.xz` files.
 //!
-//! The caller lends the dictionary. The output of a stream remains provisional until its index and footer pass.
+//! The caller lends the dictionary. The output of a [`Decoder`] remains provisional until the index and the footer pass.
+//! An [`Encoder`] writes a file in one call or in pieces.
 
+mod encode;
 mod filter;
 mod frame;
 mod lzma;
 
 use core::fmt;
 
+pub use crate::stream::Flush;
+pub use encode::{EncodeError, Encoder, Preset, Settings};
 use filter::Chain;
-use frame::{Block, BlockCheck, HEADER_MAX, Method, SIZE_MAX};
+pub use frame::Check;
+use frame::{Block, BlockCheck, HEADER_MAX, SIZE_MAX};
 use lzma::{LOOKAHEAD, Lzma, Stop};
 use rscrypto::{
     Sha256,
@@ -294,7 +299,7 @@ pub struct Decoder<W, L = [u16; LITERAL_CONTEXTS_MAX * LITERAL_CONTEXT_WORDS]> {
     failed: Option<(ErrorKind, u64)>,
     header: [u8; HEADER_MAX],
     have: usize,
-    method: Method,
+    method: Check,
     flags: u8,
     check: BlockCheck,
     block: Block,
@@ -370,7 +375,7 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
             failed: None,
             header: [0; HEADER_MAX],
             have: 0,
-            method: Method::None,
+            method: Check::None,
             flags: 0,
             check: BlockCheck::None,
             block: Block::default(),
@@ -869,7 +874,7 @@ impl<W: AsMut<[u8]>, L: AsMut<[u16]>> Decoder<W, L> {
         if self.header[..padding].iter().any(|&b| b != 0) {
             return Err(ErrorKind::Header);
         }
-        if !self.check.matches(&self.header[padding..need]) {
+        if *self.check.write(&mut [0; 32]) != self.header[padding..need] {
             return Err(ErrorKind::BlockCheck);
         }
         let unpadded = self.field_offset - self.block_start + self.method.size() as u64;

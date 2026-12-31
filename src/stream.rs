@@ -38,7 +38,7 @@ pub struct Progress {
 }
 
 /// Gives each byte of `words`. `align_to_mut` does not promise all bytes in its middle slice, so it does not serve.
-#[cfg(any(feature = "brotli", feature = "bzip2", feature = "zstd"))]
+#[cfg(any(feature = "brotli", feature = "bzip2", feature = "xz", feature = "zstd"))]
 #[expect(unsafe_code, reason = "all bytes of a caller-owned word can store data of a codec")]
 pub(crate) fn word_bytes(words: &mut [u32]) -> &mut [u8] {
     // SAFETY: the span is the initialized memory of `words`, and `u8` has alignment one. Each byte value keeps each

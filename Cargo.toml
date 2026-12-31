@@ -96,10 +96,10 @@ burli = "=0.3.8"
 mbrotli = "=0.5.23"
 # The XZ rivals of `benches/xz.rs`. With `asm`, lzma-turbo runs 7-Zip's assembly decode loop.
 # `enc` gives the tests an independent encoder. `native-crypto` replaces AWS-LC with a Rust SHA-256.
-# liblzma is a reference row. Its C code stays in the benches.
+# liblzma is a reference row, and the oracle of the encoder tests. Its C code stays in the benches and tests.
 # `static` builds version 5.8.5 from the crate. Without it, the build links the liblzma of the host.
 liblzma-sys = { version = "=0.4.11", default-features = false, features = ["static"] }
-lzma-rust2 = { version = "=0.26.0", default-features = false, features = ["std", "optimization", "xz"] }
+lzma-rust2 = { version = "=0.26.0", default-features = false, features = ["std", "encoder", "optimization", "xz"] }
 lzma-turbo = { version = "=0.12.2", default-features = false, features = ["std", "asm", "enc", "native-crypto", "xz"] }
 # The Zstd rivals of `benches/zstd.rs`.
 # libzstd 1.6.0 writes the frames of the decoder, and is a rival of the encoder. Its C code stays in the benches and tests.
@@ -358,6 +358,10 @@ opt-level = 3
 
 # The XZ oracle of tests/xz.rs encodes each property set at preset 6.
 [profile.test.package.lzma-turbo]
+opt-level = 3
+
+# The XZ oracle of tests/xz_encoder.rs decodes each file.
+[profile.test.package.liblzma-sys]
 opt-level = 3
 
 # The Zstd oracle of tests/zstd.rs writes frames at level 19.

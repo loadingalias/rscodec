@@ -3,12 +3,14 @@
 
 use core::iter::repeat;
 
-use super::parse::{Known, Search, Store};
-use super::sequences::{LL_EXTRA, MATCH_MAX, ML_EXTRA, literal_code, match_code, offset_code};
+use super::parse::{Known, Search};
+use super::sequences::{LL_EXTRA, ML_EXTRA, literal_code, match_code, offset_code};
 use super::sparse::Sparse;
 use super::split::Counts;
-use crate::finder::{Finder, Match};
+use crate::finder::{Finder, Match, Matches};
 use crate::load;
+use crate::price::{BIT, array, log2};
+use crate::store::{MATCH_MAX, Store, next};
 
 /// The positions that a path can pass.
 const PATH: usize = 1 << 12;
@@ -32,30 +34,11 @@ const RUN_MEANS: [u32; 11] = [8, 9, 3, 3, 3, 2, 2, 1, 1, 1, 1];
 const OFFSET_MEANS: [u32; 11] = [6, 3, 1, 1, 3, 4, 5, 4, 3, 2, 1];
 /// The bytes between two updates of the prices. The first one comes earlier.
 const RENEWAL: usize = 512;
-/// The unit of a price is a fraction of a bit.
-pub(super) const BIT: u32 = 256;
 /// The price of a node before a way reaches it.
 const HIGH: u32 = i32::MAX.cast_unsigned();
 /// What the price of a length has more in a step of [`Path::relax`]: before the end of the match nothing, and past it
 /// [`HIGH`].
 const PAST: [[u32; LANES]; 2] = [[0; LANES], [HIGH; LANES]];
-
-/// The base-two logarithm of 1 to 2^24 in units of 1/[`BIT`]. The bits of a float hold it, up to a curve. Unlike a count
-/// of leading zeros, the conversion is one vector instruction on each target, so a loop over counts is vector code.
-#[inline(always)]
-#[expect(
-    clippy::cast_possible_wrap,
-    clippy::cast_precision_loss,
-    reason = "a float holds each number to 2^24"
-)]
-pub(super) const fn log2(x: u32) -> u32 {
-    // The exponent, and the first eight bits of the fraction.
-    let line = (x as i32 as f32).to_bits() >> 15;
-    let part = line % BIT;
-    // The curve is at most 0.086 above the line between two powers of two.
-    let curve = (part.wrapping_mul(BIT - part) % (1 << 15)).wrapping_mul(88) >> 16;
-    line.wrapping_sub(127 * BIT).wrapping_add(curve)
-}
 
 /// Prices each code by its count and its extra bits.
 fn price(prices: &mut [u32], counts: &[u32], extras: impl IntoIterator<Item = u8>) {
@@ -106,18 +89,6 @@ impl Prices<'_> {
         }
         // Matches of three bytes spread the offsets, which costs the other matches more than their price tells.
         prices[MATCHED + LANES + 3] += BIT / 4;
-    }
-}
-
-/// The last three distances after a match with the offset `value`, which is `bare` without a literal before it.
-#[inline(always)]
-pub(super) const fn next([a, b, c]: [u32; 3], value: u32, bare: bool) -> [u32; 3] {
-    match value + bare as u32 {
-        _ if value > 3 => [value - 3, a, b],
-        1 => [a, b, c],
-        2 => [b, a, c],
-        3 => [c, a, b],
-        _ => [a.wrapping_sub(1), a, b],
     }
 }
 
@@ -264,12 +235,6 @@ pub(super) fn optimal(
     parse(search, slots, known, data, from, offsets, store)
 }
 
-/// `N` words at the start of `words`.
-fn array<'w, const N: usize>(words: &mut &'w mut [u32]) -> &'w mut [u32; N] {
-    let part = words.split_off_mut(..N).and_then(|part| part.first_chunk_mut());
-    part.expect("the workspace holds the words of the parse")
-}
-
 /// The first position from `at` on that has a match, or the last ones of the data. A position without a match starts no path.
 #[inline(never)]
 #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
@@ -327,8 +292,8 @@ fn parse(
             .expect("the last words are the states"),
     };
     let nice = search.trees.nice as usize;
-    let known = known.map(|known| (known.search.trees.positions, &known.slots[WORDS..]));
-    let mut finder = search.trees.finder(trees, known);
+    let known = known.map(|known| (known.search.trees, &known.slots[WORDS..]));
+    let mut finder = search.trees.finder(trees, known, data.len());
     let mut sparse = (search.sparse > 0).then(|| Sparse::new(&mut sparse[..search.sparse], search.base, from));
     let mut last = offsets.map(|distance| distance as u32);
     let (mut anchor, mut at) = (from, from);

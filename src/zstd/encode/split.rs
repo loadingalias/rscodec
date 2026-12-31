@@ -4,8 +4,9 @@
 use core::array::from_fn;
 
 use super::literals::{histogram, random};
-use super::optimal::{BIT, log2};
-use super::sequences::{LITERAL_BITS, LITERALS, Sequence, literal_code, match_code, offset_code};
+use super::sequences::{literal_code, match_code, offset_code};
+use crate::price::{BIT, log2};
+use crate::store::{LITERAL_BITS, LITERALS, Sequence};
 
 /// The counts of the literals, and of the codes of the literal lengths, the match lengths, and the offsets.
 #[derive(Clone)]

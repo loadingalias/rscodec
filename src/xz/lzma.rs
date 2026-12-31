@@ -26,22 +26,22 @@ mod tests;
 pub(super) const LOOKAHEAD: usize = 21;
 
 /// The states of the model: what the last symbols were. The first [`LITERAL_STATES`] follow a literal.
-const STATES: usize = 12;
+pub(super) const STATES: usize = 12;
 
 /// The count of the states that follow a literal. The others follow a match.
-const LITERAL_STATES: usize = 7;
+pub(super) const LITERAL_STATES: usize = 7;
 
 /// The state after a literal, for each state.
-const AFTER_LITERAL: [u8; STATES] = [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 4, 5];
+pub(super) const AFTER_LITERAL: [u8; STATES] = [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 4, 5];
 
 /// A probability of one, in 11 bits. Each probability starts at half.
-const ONE: u16 = 1 << 11;
+pub(super) const ONE: u16 = 1 << 11;
 
 /// The range coder takes the next byte of input when its range falls below this.
-const TOP: u32 = 1 << 24;
+pub(super) const TOP: u32 = 1 << 24;
 
 /// The shortest match.
-const SHORTEST: usize = 2;
+pub(super) const SHORTEST: usize = 2;
 
 /// The distance of the end marker, less one.
 const MARKER: usize = 0xffff_ffff;
@@ -82,32 +82,32 @@ struct Symbols {
 }
 
 /// The probabilities of a length: two choices, then a tree of 3 bits for each position state, or a tree of 8 bits.
-struct Length {
-    choice: [u16; 2],
-    low: [[u16; 8]; 16],
-    middle: [[u16; 8]; 16],
-    high: [u16; 256],
+pub(super) struct Length {
+    pub(super) choice: [u16; 2],
+    pub(super) low: [[u16; 8]; 16],
+    pub(super) middle: [[u16; 8]; 16],
+    pub(super) high: [u16; 256],
 }
 
 /// Match, distance, and length probabilities shared by all literal contexts.
-struct Model {
-    is_match: [[u16; 16]; STATES],
-    is_rep: [u16; STATES],
-    is_rep0: [u16; STATES],
-    is_rep1: [u16; STATES],
-    is_rep2: [u16; STATES],
-    is_rep0_long: [[u16; 16]; STATES],
-    slot: [[u16; 64]; 4],
+pub(super) struct Model {
+    pub(super) is_match: [[u16; 16]; STATES],
+    pub(super) is_rep: [u16; STATES],
+    pub(super) is_rep0: [u16; STATES],
+    pub(super) is_rep1: [u16; STATES],
+    pub(super) is_rep2: [u16; STATES],
+    pub(super) is_rep0_long: [[u16; 16]; STATES],
+    pub(super) slot: [[u16; 64]; 4],
     /// The reverse trees of the distance slots from 4 to 13, indexed from the base of each distance less its slot.
-    special: [u16; 115],
-    align: [u16; 16],
-    length: Length,
-    rep_length: Length,
+    pub(super) special: [u16; 115],
+    pub(super) align: [u16; 16],
+    pub(super) length: Length,
+    pub(super) rep_length: Length,
 }
 
 impl Model {
     /// The model with each probability at half. A constant, because a value of a function goes through the stack.
-    const INITIAL: Self = {
+    pub(super) const INITIAL: Self = {
         const HALF: u16 = ONE / 2;
         const LENGTH: Length = Length {
             choice: [HALF; 2],

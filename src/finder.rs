@@ -16,6 +16,13 @@ pub(crate) struct Match {
     pub(crate) distance: u32,
 }
 
+/// A search for the matches of each position.
+pub(crate) trait Matches {
+    /// The matches of the data at `at`, each longer and farther than the one before it. The first one can have no bytes. A long
+    /// match can be longer than its length tells. The caller asks for positions in order, and can skip some.
+    fn matches(&mut self, data: &[u8], at: usize) -> &[Match];
+}
+
 /// The most matches of a position. The longest one is always among them.
 const MATCHES: usize = 16;
 /// The positions that go in the trees at once. A word has a bit for each.
@@ -51,19 +58,11 @@ pub(crate) struct Trees {
     pub(crate) nice: u32,
     /// One of so many positions goes in the trees.
     pub(crate) stride: usize,
+    /// The words of the last position of each hash of three bytes: a power of two.
+    pub(crate) short: usize,
 }
 
 impl Trees {
-    /// The words of the last position of each hash of three bytes. A far match of three bytes saves nothing. In a long
-    /// window, most of these matches make the codes of the others longer than they save.
-    const fn short(self) -> usize {
-        match self.positions {
-            0..0x4000 => self.positions,
-            0x4000..0x10_0000 => 1 << 14,
-            _ => 1 << 10,
-        }
-    }
-
     /// The words of the top of each tree.
     const fn roots(self) -> usize {
         match self.positions {
@@ -76,13 +75,13 @@ impl Trees {
 
     /// The words that hold the trees of a frame.
     pub(crate) const fn words(self) -> usize {
-        2 + self.short() + self.roots() + 2 * self.positions
+        2 + self.short + self.roots() + 2 * self.positions
     }
 
     /// Empties the trees for a new frame. A walk writes the links of a position before another one reads them.
     pub(crate) fn clear(self, words: &mut [u32]) {
         words[..2].fill(1);
-        words[2..][..self.short() + self.roots()].fill(0);
+        words[2..][..self.short + self.roots()].fill(0);
     }
 
     /// Moves the start of the data `by` bytes on. The positions keep their numbers until the numbers are large.
@@ -99,11 +98,11 @@ impl Trees {
         }
     }
 
-    /// The finder of the next data. When the data starts with a dictionary, `known` has the count of the positions of its
-    /// trees, and their words.
-    pub(crate) fn finder<'s>(self, words: &'s mut [u32], known: Option<(usize, &'s [u32])>) -> Finder<'s> {
+    /// The finder of the next data. When the data starts with a dictionary, `known` has its trees and their words. The
+    /// positions from `stop` on wait for the next finder.
+    pub(crate) fn finder<'s>(self, words: &'s mut [u32], known: Option<(Self, &'s [u32])>, stop: usize) -> Finder<'s> {
         let (place, tables) = words[..self.words()].split_at_mut(2);
-        let (short, tables) = tables.split_at_mut(self.short());
+        let (short, tables) = tables.split_at_mut(self.short);
         let (roots, links) = tables.split_at_mut(self.roots());
         Finder {
             trees: self,
@@ -111,14 +110,12 @@ impl Trees {
             short,
             roots,
             links,
-            known: known.map(|(positions, words)| {
-                let trees = Self { positions, ..self };
-                words[2 + trees.short()..trees.words()].split_at(trees.roots())
-            }),
+            known: known.map(|(trees, words)| words[2 + trees.short..trees.words()].split_at(trees.roots())),
             found: [[Match::default(); MATCHES]; BATCH],
             counts: [0; BATCH],
             start: 0,
             end: 0,
+            stop,
             reach: 0,
         }
     }
@@ -141,16 +138,15 @@ pub(crate) struct Finder<'s> {
     counts: [u32; BATCH],
     start: usize,
     end: usize,
+    /// The first position that no batch takes.
+    stop: usize,
     /// The bytes that its longest matches have together.
     reach: u32,
 }
 
-impl Finder<'_> {
-    /// The matches of the data at `at`, each longer and farther than the one before it. The first one can have no bytes. A
-    /// match of `nice` bytes or more can be longer than its length tells. The caller asks for positions in order, and can skip
-    /// some.
+impl Matches for Finder<'_> {
     #[inline(always)]
-    pub(crate) fn matches(&mut self, data: &[u8], at: usize) -> &[Match] {
+    fn matches(&mut self, data: &[u8], at: usize) -> &[Match] {
         if at >= self.end {
             self.fill(data, at);
         }
@@ -161,7 +157,9 @@ impl Finder<'_> {
         }
         &self.found[slot][..(self.counts[slot] as usize).min(MATCHES)]
     }
+}
 
+impl Finder<'_> {
     /// Puts the positions from `at` on in the trees, at most [`BATCH`], and finds their matches.
     #[inline(never)]
     #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
@@ -186,7 +184,7 @@ impl Finder<'_> {
     #[expect(clippy::cast_possible_truncation, reason = "a window has fewer than 2^32 bytes")]
     fn run<const KNOWN: bool>(&mut self, data: &[u8], base: u32, start: u32, turns: bool) -> (u32, u32) {
         // A walk starts with a load of eight bytes.
-        let end = (base + data.len().saturating_sub(7) as u32).min(start + BATCH as u32);
+        let end = (base + data.len().saturating_sub(7).min(self.stop) as u32).min(start + BATCH as u32);
         let floor = end.saturating_sub(self.trees.positions as u32 - 1).clamp(base, start);
         let mut batch = Batch::<KNOWN> {
             trees: self.trees,

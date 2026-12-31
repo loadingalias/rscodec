@@ -1,6 +1,10 @@
 //! Contracts of the Brotli decoder. Each expected result comes from RFC 7932, or from an independent encoder:
 //! the input that Google's library, mbrotli, or burli encoded.
 
+#[cfg(not(target_family = "wasm"))]
+#[path = "common/inputs.rs"]
+mod inputs;
+
 use rscodec::{
     brotli::{Decoder, Error, ErrorKind, TABLES_MAX, WINDOW_MAX},
     stream::Status,
@@ -284,6 +288,7 @@ mod rivals {
 
     use super::{
         CALLS_MAX, Decoder, Error, ErrorKind, Status, TABLES_MAX, WINDOW_MAX, WORK, decode_once, decode_session,
+        inputs::{far, random},
     };
 
     /// Decodes `stream` into one buffer with `decode_at`, in pieces of `piece` bytes, and slides when it is full.
@@ -317,25 +322,6 @@ mod rivals {
         ]
         .concat()
         .into_bytes()
-    }
-
-    /// Bytes with no structure, from a fixed seed.
-    fn random(len: usize, seed: u64) -> Vec<u8> {
-        let mut state = seed;
-        (0..len)
-            .map(|_| {
-                state ^= state << 13;
-                state ^= state >> 7;
-                state ^= state << 17;
-                state.to_le_bytes()[0]
-            })
-            .collect()
-    }
-
-    /// Text with repeats that reach `period` bytes back.
-    fn far(len: usize, period: usize) -> Vec<u8> {
-        let block = random(period, 7);
-        block.iter().copied().cycle().take(len).collect()
     }
 
     /// Google's stream of `input` at `quality` and window `lgwin`.

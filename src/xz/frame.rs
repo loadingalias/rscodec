@@ -19,15 +19,22 @@ pub(super) const INDEX_MAX: u64 = 1 << 34;
 /// One size byte counts words of four bytes after the first word.
 pub(super) const HEADER_MAX: usize = 1 << 10;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Method {
-    None,
-    Crc32,
-    Crc64,
-    Sha256,
+/// The check of a block, which a decoder verifies.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum Check {
+    /// No check, for a file that you verify in another way. The decoder of rscodec refuses such a file by default.
+    None = 0,
+    /// CRC-32, which small decoders have.
+    Crc32 = 1,
+    /// CRC-64/XZ, the default of `xz`.
+    #[default]
+    Crc64 = 4,
+    /// SHA-256.
+    Sha256 = 10,
 }
 
-impl Method {
+impl Check {
     pub(super) const fn size(self) -> usize {
         match self {
             Self::None => 0,
@@ -46,12 +53,12 @@ pub(super) enum BlockCheck {
 }
 
 impl BlockCheck {
-    pub(super) fn new(method: Method) -> Self {
-        match method {
-            Method::None => Self::None,
-            Method::Crc32 => Self::Crc32(Crc32Ieee::new()),
-            Method::Crc64 => Self::Crc64(Crc64Xz::new()),
-            Method::Sha256 => Self::Sha256(Sha256::new()),
+    pub(super) fn new(check: Check) -> Self {
+        match check {
+            Check::None => Self::None,
+            Check::Crc32 => Self::Crc32(Crc32Ieee::new()),
+            Check::Crc64 => Self::Crc64(Crc64Xz::new()),
+            Check::Sha256 => Self::Sha256(Sha256::new()),
         }
     }
 
@@ -64,17 +71,23 @@ impl BlockCheck {
         }
     }
 
-    pub(super) fn matches(&self, bytes: &[u8]) -> bool {
-        match self {
-            Self::None => bytes.is_empty(),
-            Self::Crc32(sum) => bytes == sum.finalize().to_le_bytes(),
-            Self::Crc64(sum) => bytes == sum.finalize().to_le_bytes(),
-            Self::Sha256(sum) => bytes == sum.finalize(),
-        }
+    /// Writes the check to the start of `out`, and gives its bytes.
+    pub(super) fn write<'o>(&self, out: &'o mut [u8; 32]) -> &'o [u8] {
+        let (bytes, len) = match self {
+            Self::None => (0, 0),
+            Self::Crc32(sum) => (u64::from(sum.finalize()), 4),
+            Self::Crc64(sum) => (sum.finalize(), 8),
+            Self::Sha256(sum) => {
+                *out = sum.finalize();
+                return out;
+            }
+        };
+        out[..8].copy_from_slice(&bytes.to_le_bytes());
+        &out[..len]
     }
 }
 
-pub(super) fn stream_header(bytes: &[u8], checks: BlockChecks) -> Result<Method, ErrorKind> {
+pub(super) fn stream_header(bytes: &[u8], checks: BlockChecks) -> Result<Check, ErrorKind> {
     if bytes[..6] != MAGIC || bytes[8..] != Crc32Ieee::checksum(&bytes[6..8]).to_le_bytes() {
         return Err(ErrorKind::Header);
     }
@@ -82,10 +95,10 @@ pub(super) fn stream_header(bytes: &[u8], checks: BlockChecks) -> Result<Method,
         return Err(ErrorKind::Header);
     }
     match bytes[7] {
-        0 if checks == BlockChecks::AllowNone => Ok(Method::None),
-        1 => Ok(Method::Crc32),
-        4 => Ok(Method::Crc64),
-        10 => Ok(Method::Sha256),
+        0 if checks == BlockChecks::AllowNone => Ok(Check::None),
+        1 => Ok(Check::Crc32),
+        4 => Ok(Check::Crc64),
+        10 => Ok(Check::Sha256),
         _ => Err(ErrorKind::UnsupportedCheck),
     }
 }

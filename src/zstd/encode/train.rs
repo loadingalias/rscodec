@@ -13,11 +13,11 @@ use rscrypto::{FastHash, Xxh64};
 use super::super::{BLOCK_MAX, DICTIONARY_MAGIC};
 use super::fse::{Table, cost, describe, normalize};
 use super::literals::describe_tree;
-use super::optimal::next;
-use super::parse::{Known, REPLACED_MAX, Search, Store};
-use super::sequences::{LITERAL_BITS, LITERALS, LL_EXTRA, ML_EXTRA, Sequence, literal_code, match_code, offset_code};
+use super::parse::{Known, Search};
+use super::sequences::{LL_EXTRA, ML_EXTRA, literal_code, match_code, offset_code};
 use super::{EncodeError, Level, OFFSETS, Settings, Workspace, least, most};
 use crate::huffman::Ranking;
+use crate::store::{LITERAL_BITS, LITERALS, REPLACED_MAX, Sequence, Store, next};
 use crate::stream::word_bytes;
 
 /// The bytes of a dictionary.

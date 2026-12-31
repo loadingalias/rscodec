@@ -3,12 +3,15 @@
 
 #![cfg(feature = "zstd")]
 
+#[path = "common/inputs.rs"]
+mod inputs;
 #[cfg(not(target_family = "wasm"))]
 #[path = "../examples/zstd_parts/pool.rs"]
 mod pool;
 
 use core::ops::Deref;
 
+use inputs::{far, random};
 use rscodec::{
     stream::{Progress, Status},
     zstd::{
@@ -175,24 +178,6 @@ fn text() -> Vec<u8> {
     ]
     .concat()
     .into_bytes()
-}
-
-/// Bytes with no structure, from a fixed seed.
-fn random(len: usize, seed: u64) -> Vec<u8> {
-    let mut state = seed;
-    (0..len)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state.to_le_bytes()[0]
-        })
-        .collect()
-}
-
-/// Random bytes that repeat every `period` bytes.
-fn far(len: usize, period: usize) -> Vec<u8> {
-    random(period, 7).into_iter().cycle().take(len).collect()
 }
 
 /// Copies of five bytes, so a block of 128 KiB needs more sequences than the workspace holds. Of each three, two follow

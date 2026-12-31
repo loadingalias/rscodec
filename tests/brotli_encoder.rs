@@ -1,6 +1,10 @@
 //! Contracts of the Brotli encoder. Each stream must decode to its input with independent decoders: Google's
 //! library, mbrotli, burli, and the decoder of this crate. A session must give the bytes of one call.
 
+#[path = "common/inputs.rs"]
+mod inputs;
+
+use inputs::{far, random};
 use rscodec::{
     brotli::{Decoder, Encoder, Flush, Quality, SetupError, TABLES_MAX, WINDOW_MAX},
     stream::Status,
@@ -88,24 +92,6 @@ fn text() -> Vec<u8> {
     ]
     .concat()
     .into_bytes()
-}
-
-/// Bytes with no structure, from a fixed seed.
-fn random(len: usize, seed: u64) -> Vec<u8> {
-    let mut state = seed;
-    (0..len)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state.to_le_bytes()[0]
-        })
-        .collect()
-}
-
-/// Random bytes that repeat every `period` bytes.
-fn far(len: usize, period: usize) -> Vec<u8> {
-    random(period, 7).into_iter().cycle().take(len).collect()
 }
 
 /// A sampled signal, like a row of an image: 16-bit samples of a slow wave with noise. The encoder writes such

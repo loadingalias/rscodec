@@ -1,9 +1,9 @@
 //! Long-distance matching. A sparse table of the whole window finds the long repeats that the tables of a level have lost.
 
-use super::lazy::push;
-use super::parse::HASH;
 use crate::cache::prefetch;
+use crate::finder::HASH;
 use crate::load;
+use crate::rows::push;
 
 /// The bytes of a key, and the fewest bytes of a match.
 const KEY: usize = 32;

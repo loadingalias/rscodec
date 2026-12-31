@@ -1,12 +1,12 @@
-# Decode XZ Files
+# XZ Files
 
 ```toml
 [dependencies]
 rscodec = { version = "0.4.2", features = ["xz"] }
 ```
 
-The experimental `xz` feature decodes `.xz` files with each [filter](#filters) of the format, and [`.lzma` files](#decode-a-lzma-file).
-The decoder verifies each block check, index, and footer. You lend the dictionary and the buffers, and it allocates nothing.
+The experimental `xz` feature decodes `.xz` files with each [filter](#filters) of the format, and [`.lzma` files](#decode-a-lzma-file). It also [encodes `.xz` files](#encode-a-file).
+The decoder verifies each block check, index, and footer. You lend the buffers, and the codec allocates nothing.
 [XZ format](https://tukaani.org/xz/xz-file-format.txt) · [Platform support](support.md) · [Speed](../../benches/README.md#results)
 
 ## Decode a File
@@ -91,3 +91,63 @@ The decoder still verifies the framing and each check that is present.
 `Decoder::new` holds 16 literal contexts of 1,536 bytes each, which is the most that an `.xz` file can use.
 To use less memory, lend a slice to `Decoder::with_workspace(dictionary, &mut literals, limits, checks)`. Each context takes `xz::LITERAL_CONTEXT_WORDS` values, and stored chunks take none.
 A chunk that needs more returns `ErrorKind::LiteralWorkspace { required_words }` before it writes output. Decode the file again with that many values.
+
+## Encode a File
+
+The encoder comes with the release after 0.4.2. `Encoder::stream` reads the input in place and writes one file.
+
+```rust
+use rscodec::xz::{EncodeError, Encoder, Preset, Settings};
+
+const SETTINGS: Settings = Settings::new(Preset::new(6).unwrap());
+
+fn main() -> Result<(), EncodeError> {
+    let mut encoder = Encoder::new(SETTINGS, vec![0; SETTINGS.stream_words()])?;
+    let input = b"hello from the server";
+    let mut output = vec![0; SETTINGS.bound(input.len())];
+    let len = encoder.stream(input, &mut output)?;
+    output.truncate(len);
+    Ok(())
+}
+```
+
+`Preset::new` takes a preset of `xz`: 0 to 9. It gives `None` for each other number. In a constant, that stops the build.
+
+| Preset | Time | Output | Dictionary | `stream_words` | `session_words` |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 1 | 1 | 256 KiB | 1.8 MiB | 2.2 MiB |
+| 1 | 1.2 | 0.98 | 1 MiB | 4.3 MiB | 5.6 MiB |
+| 2 | 1.3 | 0.97 | 2 MiB | 8.3 MiB | 10.9 MiB |
+| 3 | 1.4 | 0.97 | 4 MiB | 12.3 MiB | 17.4 MiB |
+| 4 | 5.2 | 0.94 | 4 MiB | 12.5 MiB | 17.7 MiB |
+| 5 | 6.5 | 0.92 | 8 MiB | 24.5 MiB | 34.7 MiB |
+| 6 | 8.3 | 0.91 | 8 MiB | 72.5 MiB | 82.7 MiB |
+| 7 | 8.3 | 0.91 | 16 MiB | 144.5 MiB | 164.7 MiB |
+| 8 | 8.3 | 0.91 | 32 MiB | 272.5 MiB | 312.7 MiB |
+| 9 | 8.3 | 0.91 | 64 MiB | 528.5 MiB | 608.7 MiB |
+
+Time and output are relative to preset 0. They are the geometric means of six Silesia files at 1 MiB, on Xeon 6975P-C and Graviton4.
+Presets 6 to 9 differ only by their dictionaries.
+`Preset::extreme` keeps the dictionary of its preset. It takes 1.4 times the time of preset 6, for 0.3% less output, and at presets 0 to 5 more workspace.
+
+`dictionary_bytes` sets how far back a match can reach, and the memory that a decoder needs.
+It is a power of two from 4 KiB to 64 MiB, and at most 8 MiB at presets 0 to 5. For an input of `len` bytes, `len.next_power_of_two()` is enough.
+
+`check` is CRC-64 by default, as in `xz`. The file has one block, and no filter before LZMA2.
+The encoder itself takes 29 KB. It serves file after file with its workspace.
+
+For an input in pieces, lend `session_words`:
+
+1. If you know the size of the content, call `reset(Some(len))`. A short file then declares a smaller dictionary.
+2. Call `encode` with each piece and `Flush::None`, or with `Flush::Sync` when a decoder needs all bytes so far.
+3. End the file with `Flush::Finish`. Call `reset` before the next file.
+
+After each call, advance the input by `read` bytes and send the first `written` output bytes.
+
+| Status | Next action |
+| --- | --- |
+| `Input` | Supply the next piece. A requested `Flush::Sync` has completed. |
+| `Output` | Supply more output space, the unread input, and the same flush. |
+| `Done` | The file is complete. |
+
+Input and output splits do not change the file. The settings, the declared size, the flush positions, and a new encoder version can.

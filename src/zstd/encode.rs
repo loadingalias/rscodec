@@ -28,7 +28,6 @@ macro_rules! bmi2_copy {
 mod bits;
 mod dictionary;
 mod fse;
-mod lazy;
 mod literals;
 mod optimal;
 mod parse;
@@ -47,13 +46,15 @@ use rscrypto::{FastHash as _, Xxh64, Xxh64Hasher};
 
 use super::{BLOCK_MAX, MAGIC};
 use crate::cache::{LINE_WORDS, Lines};
+use crate::rows::least;
+use crate::store::{Sequence, Store, UNKNOWN};
 use crate::stream::{Flush, Progress, Status, word_bytes};
 use bits::store;
 pub use dictionary::EncoderDictionary;
 use dictionary::{Lent, Parts, REACH_MAX};
 use literals::{Literals, numbers, raw, text};
-use parse::{Known, Search, Store};
-use sequences::{Sequence, Sequences};
+use parse::{Known, Search};
+use sequences::Sequences;
 use split::{Counts, first_part};
 pub use train::train;
 
@@ -155,12 +156,6 @@ const PART_MIN: usize = 2 * BLOCK_MAX;
 const PART_STRIDE: usize = 2;
 /// The last distances at the start of a frame (RFC 8878, section 3.1.1.5).
 const OFFSETS: [usize; 3] = [1, 4, 8];
-/// A last distance that is not known. It is longer than each window, so no match has it.
-const UNKNOWN: usize = u32::MAX as usize;
-
-const fn least(a: usize, b: usize) -> usize {
-    if a < b { a } else { b }
-}
 
 const fn most(a: usize, b: usize) -> usize {
     if a > b { a } else { b }
@@ -256,7 +251,7 @@ impl Settings {
         let part = most(part, most(reach / 4, PART_MIN)).next_multiple_of(BLOCK_MAX);
         // More of these bytes save output, but take time. On average, they fill each slot of the short keys at most once.
         // Trees have a place for each position.
-        let [slots, _] = Search::new(self.level, reach as u64, false).slots;
+        let [slots, _] = Search::new(self.level, reach as u64, false).rows.slots;
         let full = if slots > 0 { PART_STRIDE * slots } else { reach };
         (part, least(least(reach / 2, part), full))
     }

@@ -14,7 +14,8 @@ use core::{arch::asm, mem::offset_of};
 
 use super::super::bits::Bits;
 use super::super::fse::State;
-use super::{LITERAL_BITS, LITERALS, LL_CODE, ML_CODE, Sequence, Sequences};
+use super::{LL_CODE, ML_CODE, Sequences};
+use crate::store::{LITERAL_BITS, LITERALS, Sequence};
 
 /// The codes of the literal lengths below 64, and of the match lengths below 128, less 3.
 type Codes = ([u8; 64], [u8; 128]);

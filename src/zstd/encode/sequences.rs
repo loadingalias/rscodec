@@ -6,27 +6,10 @@ use super::super::{ErrorKind, Work};
 use super::Effort;
 use super::bits::{Bits, store};
 use super::fse::{Cell, Table, cost, describe, normalize};
+use crate::store::{LITERAL_BITS, LITERALS, Sequence};
 
 #[cfg(target_arch = "x86_64")]
 mod x86_64;
-
-/// A sequence in two words: the offset value of the format, and the lengths. The literal length is in the low 17
-/// bits, because it is below the block maximum. The match length less 3 is in the high 15 bits.
-pub(super) type Sequence = [u32; 2];
-
-pub(super) const LITERAL_BITS: u32 = 17;
-
-/// The longest match of one sequence.
-pub(super) const MATCH_MAX: usize = (1 << (32 - LITERAL_BITS)) - 1 + 3;
-
-#[inline(always)]
-#[expect(clippy::cast_possible_truncation, reason = "a block bounds both lengths")]
-pub(super) const fn sequence(literals: usize, value: u32, length: usize) -> Sequence {
-    [value, literals as u32 | (length as u32).wrapping_sub(3) << LITERAL_BITS]
-}
-
-/// The bits of the literal length.
-pub(super) const LITERALS: u32 = (1 << LITERAL_BITS) - 1;
 
 pub(super) static LL_EXTRA: [u8; 64] = widen(LL_CODES.extras::<36>());
 pub(super) static ML_EXTRA: [u8; 64] = widen(ML_CODES.extras::<53>());

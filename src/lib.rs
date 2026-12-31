@@ -6,7 +6,7 @@
 //! `gzip` and `zlib` add the gzip and zlib wrappers of DEFLATE, with their checksums from rscrypto.
 //! `brotli` decodes and encodes Brotli streams. `zstd` decodes and encodes Zstandard frames with the rscrypto XXH64 checksum.
 //! `bzip2` decodes bzip2 files and verifies their checksums through rscrypto.
-//! `xz` decodes `.xz` files with each filter of the format, and `.lzma` files. It verifies the block checks through rscrypto.
+//! `xz` decodes `.xz` files with each filter of the format, and `.lzma` files. It encodes `.xz` files. rscrypto supplies the checks.
 //! The default feature, `std`, enables runtime CPU detection. Without it, the crate uses only
 //! `core` and build-time target features.
 //!
@@ -19,7 +19,7 @@
 #[cfg(feature = "std")]
 extern crate std;
 
-#[cfg(any(feature = "brotli", feature = "bzip2", feature = "zstd"))]
+#[cfg(any(feature = "brotli", feature = "bzip2", feature = "xz", feature = "zstd"))]
 mod cache;
 #[cfg(any(feature = "protobuf", feature = "xml"))]
 mod copy;
@@ -68,12 +68,18 @@ mod vector;
 #[cfg_attr(docsrs, doc(cfg(any(feature = "base64", feature = "hex", feature = "xml"))))]
 pub use cpu::{Dit, DitUnknown, with_dit};
 
-#[cfg(feature = "zstd")]
+#[cfg(any(feature = "xz", feature = "zstd"))]
 mod finder;
 #[cfg(any(feature = "deflate", feature = "zstd"))]
 mod huffman;
-#[cfg(feature = "zstd")]
+#[cfg(any(feature = "xz", feature = "zstd"))]
 mod load;
+#[cfg(any(feature = "xz", feature = "zstd"))]
+mod price;
+#[cfg(any(feature = "xz", feature = "zstd"))]
+mod rows;
+#[cfg(any(feature = "xz", feature = "zstd"))]
+mod store;
 #[cfg(any(feature = "gzip", feature = "zlib"))]
 mod wrapper;
 

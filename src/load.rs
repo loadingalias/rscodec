@@ -6,7 +6,7 @@
     reason = "the caller proves the place, and a check for each load costs a fifth of a search"
 )]
 
-use core::hint::{cold_path, select_unpredictable};
+use core::hint::cold_path;
 
 /// The eight bytes at `at`.
 ///
@@ -34,6 +34,7 @@ pub(crate) unsafe fn word_back(data: &[u8], at: usize, distance: usize) -> u64 {
 
 /// `index`, which LLVM no longer knows. On AArch64, a load shifts an index for free, but LLVM would give it the offset, from
 /// a shift and a mask. A search waits for each of these steps.
+#[cfg(feature = "zstd")]
 #[inline(always)]
 pub(crate) fn opaque(index: usize) -> usize {
     #[cfg(target_arch = "aarch64")]
@@ -79,8 +80,10 @@ pub(crate) unsafe fn equal(data: &[u8], old: usize, new: usize, mut length: usiz
 /// # Safety
 ///
 /// `old` is before `new`, which is at most the length of `data`.
+#[cfg(feature = "zstd")]
 #[inline(always)]
 pub(crate) unsafe fn match_end(data: &[u8], old: usize, new: usize) -> usize {
+    use core::hint::select_unpredictable;
     debug_assert!(old < new && new <= data.len());
     let mut known = 0;
     if data.len().wrapping_sub(new) >= 16 {

@@ -168,6 +168,7 @@ python3 -I benches/qualify.py deflate measure decode --near scores.csv --build n
 | `deflate` | `deflate-*`, `gzip-*`, `zlib-*` | Streams of zlib-rs at levels 1, 6, and 9. Encodes at the same levels. | sirocco, zlib-rs, zenflate, miniz_oxide, zune-inflate, and libdeflate for decode |
 | `brotli` | `brotli-*` | Streams of mbrotli at qualities 0, 2, 5, 8, and 11. Encodes at qualities 4, 5, and 6. | mbrotli, burli |
 | `xz` | `xz-decode*` | Streams of lzma-turbo at preset 6. Also `ooffice` with each branch filter, `x-ray` with delta, and three files as `.lzma`. | lzma-turbo, lzma-rust2 |
+| `xz` | `xz-encode-rotation` | Encodes at presets 0 to 6. Row 16 is the extreme form of preset 6. | liblzma, lzma-turbo, lzma-rust2 |
 | `bzip2` | `bzip2-decode*` | Streams of bzip2 1.0.8 at level 9. | mibz2, libbz2-rs-sys, bzip2 1.0.8 |
 | `zstd` | `decode*` | Frames of libzstd at levels 1, 3, 9, and 19, with a checksum. On 2 and 4 threads, frames of 1 MiB and 8 MiB. | zefiro, structured-zstd, rust-zstd, zstd-native, mzstd. Only zefiro has threads. |
 | `zstd` | `frame`, `session` | Encodes the first MiB of a file at levels −10 to 19, in chunks of 512 B to 1 MiB. | libzstd, zstd-native, mzstd |

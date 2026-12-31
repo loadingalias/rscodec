@@ -1,7 +1,8 @@
 //! The XZ rows. A rotating row decodes the streams of one rotation in turn, and a repeated row decodes the stream of
 //! one input again. Before its timing, each row decodes each stream of its cell back to its input. lzma-turbo's encoder
 //! writes each stream at preset 6, with a dictionary of the cut, at least 4 KiB. An `.xz` stream has CRC-64/XZ. A row
-//! names its input with its filter, or with `lzma` for a `.lzma` file, and the preset.
+//! names its input with its filter, or with `lzma` for a `.lzma` file, and the preset. An encode row encodes the chunks of
+//! one rotation at one preset. liblzma decodes each of its files, and the row prints their size.
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -9,10 +10,15 @@ mod common;
 mod corpus;
 
 use core::{error::Error, iter, ptr};
-use std::{ffi::OsString, io::Read, sync::LazyLock, time::Instant};
+use std::{
+    ffi::OsString,
+    io::{Read, Write},
+    sync::LazyLock,
+    time::Instant,
+};
 
 use common::Group;
-use corpus::{Aligned, CHUNKS, CUTS, INPUTS};
+use corpus::{Aligned, CHUNKS, CUTS, Chunks, INPUTS};
 use criterion::{Criterion, Throughput};
 use lzma_turbo::{
     FinishMode, LzmaAloneHeader, LzmaDecoder,
@@ -20,11 +26,13 @@ use lzma_turbo::{
 };
 use rscodec::{
     stream::Status,
-    xz::{Decoder, Limits},
+    xz::{Decoder, Encoder, Limits, Preset, Settings},
 };
 
 /// The xz preset of the streams: the default of XZ Utils.
 const PRESET: u32 = 6;
+/// The presets of the encode rows. Ten more than a preset is its extreme form.
+const ENCODED: [u32; 8] = [0, 1, 2, 3, 4, 5, 6, 16];
 /// The smallest dictionary of an XZ stream.
 const DICTIONARY_MIN: usize = 4096;
 /// The filters that a file also gets, each with its name, ID, and properties: a branch filter reads x86 code, and delta
@@ -368,6 +376,128 @@ fn repeated(criterion: &mut Criterion) {
     rows(criterion, "xz-decode", &REPEATED);
 }
 
+/// An encoder of one preset that a row retains. The rivals have a dictionary of the cut, so that each file costs them no more
+/// memory than it needs. rscodec does this for each file.
+type Encode = Box<dyn FnMut(&[u8], &mut Vec<u8>)>;
+/// Makes an encoder from the number of a preset, whether it has the extreme form, and a dictionary.
+type Make = fn(u32, bool, u32) -> Encode;
+
+fn rscodec_encoder(number: u32, extreme: bool, _: u32) -> Encode {
+    let preset = Preset::new(number).expect("a preset of `xz`");
+    let settings = Settings::new(if extreme { preset.extreme() } else { preset });
+    let words = Aligned::<u32>::zeroed(settings.stream_words());
+    let mut encoder = Encoder::new(settings, words).expect("a workspace of the size that it gives");
+    Box::new(move |chunk, out| {
+        out.resize(settings.bound(chunk.len()), 0);
+        let len = encoder.stream(chunk, out).expect("the bound holds the file");
+        out.truncate(len);
+    })
+}
+
+fn turbo_encoder(number: u32, extreme: bool, dictionary: u32) -> Encode {
+    let props = lzma_turbo::LzmaEncProps::xz_preset(number, extreme)
+        .expect("lzma-turbo has each preset")
+        .with_dict_size(dictionary);
+    Box::new(move |chunk, out| {
+        let file = lzma_turbo::encode_xz(chunk, &props, CheckType::Crc64, lzma_turbo::BLOCK_SIZE_SOLID);
+        *out = file.expect("lzma-turbo encodes each chunk");
+    })
+}
+
+fn rust2_encoder(number: u32, extreme: bool, dictionary: u32) -> Encode {
+    let mut options = lzma_rust2::XzOptions::with_preset(number);
+    let lzma = &mut options.lzma_options;
+    lzma.dict_size = dictionary;
+    if extreme {
+        // lzma-rust2 has no extreme form. This is that of preset 6 in XZ Utils.
+        (lzma.nice_len, lzma.depth_limit) = (273, 512);
+    }
+    Box::new(move |chunk, out| {
+        out.clear();
+        let mut writer = lzma_rust2::XzWriter::new(out, options.clone()).expect("lzma-rust2 accepts the options");
+        writer.write_all(chunk).expect("lzma-rust2 encodes each chunk");
+        writer.finish().expect("lzma-rust2 ends the file");
+    })
+}
+
+fn liblzma_encoder(number: u32, extreme: bool, dictionary: u32) -> Encode {
+    #[expect(unsafe_code, reason = "liblzma has a C interface")]
+    Box::new(move |chunk, out| {
+        // SAFETY: the options and the filters live through the calls, zeros are a valid start, each slice is valid for its
+        // length, and a null allocator selects `malloc`.
+        unsafe {
+            let mut options: liblzma_sys::lzma_options_lzma = core::mem::zeroed();
+            let flags = if extreme { liblzma_sys::LZMA_PRESET_EXTREME } else { 0 };
+            assert_eq!(liblzma_sys::lzma_lzma_preset(&raw mut options, number | flags), 0);
+            options.dict_size = dictionary;
+            let filter = |id, options| liblzma_sys::lzma_filter { id, options };
+            let mut filters = [
+                filter(liblzma_sys::LZMA_FILTER_LZMA2, (&raw mut options).cast()),
+                filter(liblzma_sys::LZMA_VLI_UNKNOWN, ptr::null_mut()),
+            ];
+            out.resize(liblzma_sys::lzma_stream_buffer_bound(chunk.len()), 0);
+            let mut written = 0;
+            let result = liblzma_sys::lzma_stream_buffer_encode(
+                filters.as_mut_ptr(),
+                liblzma_sys::LZMA_CHECK_CRC64,
+                ptr::null(),
+                chunk.as_ptr(),
+                chunk.len(),
+                out.as_mut_ptr(),
+                &raw mut written,
+                out.len(),
+            );
+            assert_eq!(result, liblzma_sys::LZMA_OK, "liblzma encodes each chunk");
+            out.truncate(written);
+        }
+    })
+}
+
+#[expect(
+    clippy::print_stdout,
+    reason = "an encode row reports the size of its files, beside Criterion"
+)]
+fn encoded(criterion: &mut Criterion) {
+    const NAME: &str = "xz-encode-rotation";
+    const ENCODERS: [(&str, Make); 4] = [
+        ("rscodec", rscodec_encoder),
+        ("lzma-turbo", turbo_encoder),
+        ("lzma-rust2", rust2_encoder),
+        ("liblzma", liblzma_encoder),
+    ];
+    let mut group = Group::new(criterion, NAME);
+    for Chunks { label, cut, chunks } in CHUNKS.iter().filter(|input| selected(&input.label)) {
+        group.throughput(Throughput::Bytes(u64::try_from(chunks.len() * cut).unwrap_or(u64::MAX)));
+        let dictionary = u32::try_from(dictionary(*cut)).expect("a cut fits a dictionary size");
+        for (preset, (codec, encoder)) in ENCODED
+            .into_iter()
+            .flat_map(|preset| ENCODERS.map(|codec| (preset, codec)))
+        {
+            let row = format!("{label}-{preset}");
+            let encoder = encoder(preset % 10, preset > 9, dictionary);
+            group.row(
+                codec,
+                &row,
+                (encoder, vec![Vec::new(); chunks.len()]),
+                |(encode, files)| {
+                    for (chunk, file) in chunks.iter().zip(files) {
+                        encode(chunk, file);
+                    }
+                },
+                |(), (_, files)| {
+                    for (chunk, file) in chunks.iter().zip(&*files) {
+                        let mut out = vec![0; chunk.len() + 1];
+                        let len = Liblzma.decode(file, &mut out);
+                        assert!(out[..len] == **chunk, "{codec} keeps each chunk of {row}");
+                    }
+                    let bytes: usize = files.iter().map(Vec::len).sum();
+                    println!("size {NAME}/{codec}/{row} bytes={bytes}");
+                },
+            );
+        }
+    }
+}
+
 /// One timed measurement of one decoder on one rotation, for a development screen or a profile.
 #[expect(clippy::print_stdout, reason = "the benchmark reports one verified measurement")]
 fn once(args: &[OsString]) -> Result<(), Box<dyn Error>> {
@@ -429,14 +559,15 @@ pub(super) fn main() -> Result<(), Box<dyn Error>> {
         let (groups, available): (&[fn(&mut Criterion)], usize) = match fields.next() {
             Some("decode") => (&[rotation], ROTATIONS.len()),
             Some("repeat") => (&[repeated], REPEATED.len()),
-            _ => return Err("an XZ batch must start with decode or repeat".into()),
+            Some("encode") => (&[encoded], CHUNKS.iter().filter(|input| selected(&input.label)).count()),
+            _ => return Err("an XZ batch must start with decode, repeat, or encode".into()),
         };
         if available == 0 || available != fields.count() {
             return Err("each XZ batch needs distinct inputs that support its operation".into());
         }
         groups
     } else {
-        &[rotation, repeated]
+        &[rotation, repeated, encoded]
     };
     common::run(groups);
     Ok(())
