@@ -14,8 +14,6 @@ fn block<'t>(text: &'t [u8], start: usize, tail: &'t mut [u8; 64]) -> &'t [u8; 6
 }
 
 #[inline(never)]
-/// # Safety
-/// The CPU must support AVX2.
 #[target_feature(enable = "avx2")]
 pub(super) fn masks_avx2(text: &[u8], start: usize, masks: &mut Masks) {
     let mut tail = [b' '; 64];
@@ -40,8 +38,6 @@ pub(super) fn masks_avx2(text: &[u8], start: usize, masks: &mut Masks) {
 }
 
 #[inline]
-/// # Safety
-/// The CPU must support AVX2.
 #[target_feature(enable = "avx2")]
 fn bits(halves: [__m256i; 2], test: impl Fn(__m256i) -> __m256i) -> u64 {
     let [low, high] = halves.map(|half| _mm256_movemask_epi8(test(half)).cast_unsigned());
@@ -49,8 +45,6 @@ fn bits(halves: [__m256i; 2], test: impl Fn(__m256i) -> __m256i) -> u64 {
 }
 
 #[inline(never)]
-/// # Safety
-/// The CPU must support AVX2.
 #[target_feature(enable = "avx2")]
 pub(super) fn suspect_avx2(bytes: &[u8]) -> usize {
     let allowed = _mm256_broadcastsi128_si256(load16::<0, 16>(&ALLOWED));
@@ -74,8 +68,6 @@ pub(super) fn suspect_avx2(bytes: &[u8]) -> usize {
 }
 
 #[inline(never)]
-/// # Safety
-/// The CPU must support AVX512BW.
 #[target_feature(enable = "avx512bw")]
 pub(super) fn masks_avx512(text: &[u8], start: usize, masks: &mut Masks) {
     let rest = &text[start..];
@@ -98,8 +90,6 @@ pub(super) fn masks_avx512(text: &[u8], start: usize, masks: &mut Masks) {
 }
 
 #[inline(never)]
-/// # Safety
-/// The CPU must support AVX512BW.
 #[target_feature(enable = "avx512bw")]
 pub(super) fn suspect_avx512(bytes: &[u8]) -> usize {
     let allowed = _mm512_broadcast_i32x4(load16::<0, 16>(&ALLOWED));
@@ -126,8 +116,6 @@ pub(super) fn specials<const VALUE: bool>(block: &[u8; 16]) -> u64 {
 }
 
 #[inline(always)]
-/// # Safety
-/// The CPU must support SSE2.
 #[target_feature(enable = "sse2")]
 fn scan<const VALUE: bool>(block: &[u8; 16]) -> u64 {
     let bytes = load16::<0, 16>(block);
@@ -157,8 +145,6 @@ pub(super) fn name_chars(block: &[u8; 16]) -> bool {
 }
 
 #[inline(always)]
-/// # Safety
-/// The CPU must support SSE2.
 #[target_feature(enable = "sse2")]
 fn name_scan(block: &[u8; 16]) -> bool {
     let bytes = load16::<0, 16>(block);

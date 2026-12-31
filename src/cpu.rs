@@ -159,7 +159,7 @@ pub(crate) fn caps() -> Caps {
 ///
 /// Each entry of `IMPLIED` pairs a feature with the features that rustc turns on with it:
 /// `rustc --print cfg --target <target> -C target-feature=+<feature>` on the pinned toolchain
-/// (1.101.0-nightly, 3e92e1a2d 2026-11-01), less the features of the target without it. The sets
+/// (1.103.0-nightly, f80689d74 2026-12-18), less the features of the target without it. The sets
 /// are transitive, so one comparison with `caps` is enough. On x86_64, BMI1, BMI2, PCLMULQDQ, SSE3,
 /// POPCNT, and LZCNT imply no other feature. On aarch64, Neon and DIT imply no other feature, and AES implies
 /// Neon (the target `aarch64-unknown-none-softfloat` shows it).

@@ -194,6 +194,7 @@ harness = false
 [[bench]]
 name = "deflate"
 harness = false
+required-features = ["std"]
 
 [[bench]]
 name = "brotli"

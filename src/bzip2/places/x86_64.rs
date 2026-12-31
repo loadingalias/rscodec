@@ -27,8 +27,6 @@ use crate::{
 /// The features of [`front64`] and [`lists64`].
 const AVX512: Caps = AVX512BW.union(AVX512VBMI).union(AVX512VBMI2).union(POPCNT);
 
-/// # Safety
-/// The CPU must support SSE2.
 #[inline]
 #[target_feature(enable = "sse2")]
 pub(in crate::bzip2) fn load8(bytes: &[u8; 8]) -> __m128i {
@@ -68,9 +66,6 @@ pub(super) fn take(
 }
 
 /// [`take`] on a CPU that has AVX2 and the features of `caps`.
-///
-/// # Safety
-/// The CPU must support AVX2.
 #[target_feature(enable = "avx2")]
 pub(super) fn take_avx2(
     list: &mut List,
@@ -113,9 +108,6 @@ pub(super) fn take_avx2(
 }
 
 /// [`shared::front`] with the first 64 bytes of the list in a register.
-///
-/// # Safety
-/// The CPU must support AVX512BW and AVX512VBMI.
 #[target_feature(enable = "avx512bw,avx512vbmi")]
 fn front64(values: &mut Values, places: &[u8], bytes: &mut [u8; PIECE_SLOTS]) {
     let array = |front| {
@@ -135,9 +127,6 @@ fn front64(values: &mut Values, places: &[u8], bytes: &mut [u8; PIECE_SLOTS]) {
 }
 
 /// [`shared::front`] with the first 16 bytes of the list in a register.
-///
-/// # Safety
-/// The CPU must support AVX2.
 #[target_feature(enable = "avx2")]
 fn front16(values: &mut Values, places: &[u8], bytes: &mut [u8; PIECE_SLOTS]) {
     let array = |front| {
@@ -157,9 +146,6 @@ fn front16(values: &mut Values, places: &[u8], bytes: &mut [u8; PIECE_SLOTS]) {
 }
 
 /// Pass 1. A register has 16 bytes for each half of the batches.
-///
-/// # Safety
-/// The CPU must support AVX2.
 #[target_feature(enable = "avx2")]
 fn group(places: &[u8; GROUP], work: &mut Work<'_>) {
     let exchange = |rows| {
@@ -229,9 +215,6 @@ static PLACES: [[u8; 64]; 4] = {
 };
 
 /// Passes 2 and 3 with AVX-512 for the batches from `first` on.
-///
-/// # Safety
-/// The CPU must support the features of `AVX512`.
 #[target_feature(enable = "avx512bw,avx512vbmi,avx512vbmi2,popcnt")]
 fn lists64(values: &mut Values, bytes: &mut [u8], work: &mut Work<'_>, first: usize) {
     let bytes = bytes.as_chunks_mut::<BATCH>().0;
@@ -282,9 +265,6 @@ fn lists64(values: &mut Values, bytes: &mut [u8], work: &mut Work<'_>, first: us
 
 /// Passes 2 and 3 with AVX2 for the batches from `first` on. AVX2 has no instruction that picks a byte from more than
 /// 16, so the bytes of the literals take a load each.
-///
-/// # Safety
-/// The CPU must support AVX2.
 #[target_feature(enable = "avx2")]
 fn lists32(list: &mut List, bytes: &mut [u8], work: &mut Work<'_>, first: usize) {
     let bytes = bytes.as_chunks_mut::<BATCH>().0;

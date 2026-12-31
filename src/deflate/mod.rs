@@ -1073,8 +1073,6 @@ mod bmi2 {
         bmi2.then(|| unsafe { symbols::<FIXED_CODES>(decoder, r, out, pos) })
     }
 
-    /// # Safety
-    /// The CPU must support BMI2 and SSSE3.
     #[target_feature(enable = "bmi2")]
     fn symbols<const FIXED_CODES: bool>(
         decoder: &Decoder,
@@ -1088,10 +1086,6 @@ mod bmi2 {
     }
 
     /// The main loop with its kernel, apart from the block loop, so that its registers serve the hot loop.
-    ///
-    /// # Safety
-    ///
-    /// The CPU must support BMI2 and SSSE3.
     #[target_feature(enable = "bmi2")]
     #[inline(never)]
     fn main_loop<const FIXED_CODES: bool>(

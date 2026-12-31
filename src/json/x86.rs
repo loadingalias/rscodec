@@ -7,8 +7,6 @@ use super::{
 use crate::vector::x86::{any_byte, load_masked, load16, load32, load64, store_masked, store16, store32, store64};
 
 #[inline(never)]
-/// # Safety
-/// The CPU must support AVX2, BMI1, BMI2, PCLMULQDQ.
 #[target_feature(enable = "avx2,bmi1,bmi2,pclmulqdq")]
 pub(super) fn avx2<const SECRET: bool>(input: &[u8], start: usize, carry: Carry) -> Block {
     let (rest, before) = (&input[start..], block::before(input, start));
@@ -49,8 +47,6 @@ pub(super) fn avx2<const SECRET: bool>(input: &[u8], start: usize, carry: Carry)
 }
 
 #[inline(never)]
-/// # Safety
-/// The CPU must support AVX512BW, AVX512VL, AVX512VBMI2, PCLMULQDQ, BMI1, BMI2.
 #[target_feature(enable = "avx512bw,avx512vl,avx512vbmi2,pclmulqdq,bmi1,bmi2")]
 pub(super) fn avx512<const SECRET: bool>(input: &[u8], start: usize, carry: Carry) -> Block {
     let (bytes, before) = (&input[start..], block::before(input, start));
@@ -91,8 +87,6 @@ pub(super) fn avx512<const SECRET: bool>(input: &[u8], start: usize, carry: Carr
 }
 
 #[inline]
-/// # Safety
-/// The CPU must support AVX2, BMI1, BMI2, PCLMULQDQ.
 #[target_feature(enable = "avx2,bmi1,bmi2,pclmulqdq")]
 fn bits(halves: [__m256i; 2], test: impl Fn(__m256i) -> __m256i) -> u64 {
     let [low, high] = halves.map(|half| _mm256_movemask_epi8(test(half)).cast_unsigned());
@@ -100,8 +94,6 @@ fn bits(halves: [__m256i; 2], test: impl Fn(__m256i) -> __m256i) -> u64 {
 }
 
 #[inline]
-/// # Safety
-/// The CPU must support AVX2, BMI1, BMI2, PCLMULQDQ.
 #[target_feature(enable = "avx2,bmi1,bmi2,pclmulqdq")]
 fn utf8_error_avx2(halves: [__m256i; 2], before: u32) -> bool {
     let [low, high] = halves;
@@ -116,8 +108,6 @@ fn utf8_error_avx2(halves: [__m256i; 2], before: u32) -> bool {
 }
 
 #[inline]
-/// # Safety
-/// The CPU must support AVX2, BMI1, BMI2, PCLMULQDQ.
 #[target_feature(enable = "avx2,bmi1,bmi2,pclmulqdq")]
 fn check_avx2(input: __m256i, previous: __m256i, [first_high, first_low, second_high]: [__m256i; 3]) -> __m256i {
     let before = _mm256_permute2x128_si256::<0x21>(previous, input);
@@ -143,8 +133,6 @@ fn check_avx2(input: __m256i, previous: __m256i, [first_high, first_low, second_
 }
 
 #[inline]
-/// # Safety
-/// The CPU must support AVX512BW, AVX512VL, AVX512VBMI2, PCLMULQDQ, BMI1, BMI2.
 #[target_feature(enable = "avx512bw,avx512vl,avx512vbmi2,pclmulqdq,bmi1,bmi2")]
 fn utf8_error_avx512<const SECRET: bool>(input: __m512i, before: u32) -> bool {
     if _mm512_movepi8_mask(input) == 0 {
@@ -219,8 +207,6 @@ pub(super) fn copy(text: &[u8], out: &mut [u8]) -> bool {
 }
 
 /// Writes the forms of a text in a JSON string, as [`escape::fill`] does.
-/// # Safety
-/// The CPU must support AVX2, BMI1, BMI2, PCLMULQDQ.
 #[target_feature(enable = "avx2,bmi1,bmi2,pclmulqdq")]
 pub(super) fn escape_avx2(text: &str, out: &mut [u8]) -> (usize, usize) {
     escape::fill(
@@ -237,8 +223,6 @@ pub(super) fn escape_avx2(text: &str, out: &mut [u8]) -> (usize, usize) {
 
 /// Writes the form of the first `count` bytes, as [`escape::fill`] needs it.
 #[inline(always)]
-/// # Safety
-/// The CPU must support AVX2, BMI1, BMI2, PCLMULQDQ.
 #[target_feature(enable = "avx2,bmi1,bmi2,pclmulqdq")]
 fn expand_avx2(halves: [__m256i; 2], count: usize, out: &mut [u8; escape::ROOM]) -> Result<usize, u64> {
     let set = |byte: u8| _mm256_set1_epi8(byte.cast_signed());
@@ -276,8 +260,6 @@ fn expand_avx2(halves: [__m256i; 2], count: usize, out: &mut [u8; escape::ROOM])
 
 /// Writes the forms of a text in a JSON string, as [`escape::fill`] does. A mask serves each short part, also the last
 /// one of an output.
-/// # Safety
-/// The CPU must support AVX512BW, AVX512VL, AVX512VBMI2, PCLMULQDQ, BMI1, BMI2, POPCNT.
 #[target_feature(enable = "avx512bw,avx512vl,avx512vbmi2,pclmulqdq,bmi1,bmi2,popcnt")]
 pub(super) fn escape_avx512(text: &str, out: &mut [u8]) -> (usize, usize) {
     let set = |byte: u8| _mm512_set1_epi8(byte.cast_signed());
@@ -394,8 +376,6 @@ pub(super) mod digits {
     }
 
     #[inline(always)]
-    /// # Safety
-    /// The CPU must support SSE2.
     #[target_feature(enable = "sse2")]
     fn text(digits: u64, extra: u8) -> (__m128i, usize) {
         let values = split(digits);
@@ -405,8 +385,6 @@ pub(super) mod digits {
     }
 
     #[inline(always)]
-    /// # Safety
-    /// The CPU must support SSE2.
     #[target_feature(enable = "sse2")]
     fn words(bytes: __m128i) -> (u64, u64) {
         (
@@ -416,8 +394,6 @@ pub(super) mod digits {
     }
 
     #[inline(always)]
-    /// # Safety
-    /// The CPU must support SSE2.
     #[target_feature(enable = "sse2")]
     fn store(dest: &mut [u8], at: usize, bytes: __m128i) {
         if let Some(dest) = dest.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<16>) {
@@ -431,8 +407,6 @@ pub(super) mod digits {
     /// `(x × 5_243) >> 19` for `x < 10^4`, and `x / 10` is `(x × 6_554) >> 16` for `x < 100`:
     /// the digit values of `value`, under 10^16, the first in byte 0.
     #[inline(always)]
-    /// # Safety
-    /// The CPU must support SSE2.
     #[target_feature(enable = "sse2")]
     fn split(value: u64) -> __m128i {
         let (high, low) = (value / 100_000_000, value % 100_000_000);

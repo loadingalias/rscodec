@@ -288,9 +288,6 @@ impl Literals<'_> {
     /// Splits 32 symbols at a time. A symbol that is not zero counts as the power of two of its place in its number.
     /// The passes take the sums of all symbols so far, modulo 256. The difference between the sums of two literals is
     /// the number of the second one.
-    ///
-    /// # Safety
-    /// The CPU must support AVX2.
     #[target_feature(enable = "avx2")]
     fn split_avx2(&mut self, symbols: &[u8; PIECE_SLOTS], len: usize) {
         use core::arch::x86_64::{
@@ -403,9 +400,6 @@ impl Literals<'_> {
 impl Literals<'_> {
     /// Splits 16 symbols at a time. Each step joins the digits at a symbol to as many digits before them: 1, 2, and
     /// then 4.
-    ///
-    /// # Safety
-    /// The CPU must support Neon.
     #[target_feature(enable = "neon")]
     #[expect(unsafe_code, reason = "each store stays in its array, as its comment states")]
     fn split_neon(&mut self, symbols: &[u8; PIECE_SLOTS], len: usize) {

@@ -773,9 +773,6 @@ mod bmi2 {
         bmi2().then(|| unsafe { table_copy(table, input, codes, work) })
     }
 
-    /// # Safety
-    ///
-    /// The CPU must support BMI2 and LZCNT.
     #[target_feature(enable = "bmi2,lzcnt")]
     fn table_copy<const N: usize>(table: &mut Fse<N>, input: &mut &[u8], codes: &Codes, work: &mut Work) -> Result<()> {
         table.build(input, codes, work)
@@ -788,9 +785,6 @@ mod bmi2 {
         bmi2().then(|| unsafe { tree_copy(huffman, input, work, double) })
     }
 
-    /// # Safety
-    ///
-    /// The CPU must support BMI2 and LZCNT.
     #[target_feature(enable = "bmi2,lzcnt")]
     fn tree_copy(huffman: &mut Huffman, input: &mut &[u8], work: &mut Work, double: bool) -> Result<()> {
         huffman.build(input, work, double)
@@ -803,9 +797,6 @@ mod bmi2 {
         bmi2().then(|| unsafe { stream_copy(huffman, section, start, out) })
     }
 
-    /// # Safety
-    ///
-    /// The CPU must support BMI2 and LZCNT.
     #[target_feature(enable = "bmi2,lzcnt")]
     fn stream_copy(huffman: &Huffman, section: &[u8], start: usize, out: &mut [u8]) -> Result<()> {
         huffman.single(section, start, out)

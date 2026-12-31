@@ -487,9 +487,9 @@ enum RscodecEncoder {
 impl RscodecEncoder {
     fn new(format: Format, level: rscodec::deflate::Level) -> Self {
         match format {
-            Format::Raw => Self::Raw(Box::new(rscodec::deflate::Encoder::new(level))),
-            Format::Zlib => Self::Zlib(Box::new(rscodec::zlib::Encoder::new(level))),
-            Format::Gzip => Self::Gzip(Box::new(rscodec::gzip::Encoder::new(level))),
+            Format::Raw => Self::Raw(rscodec::deflate::Encoder::in_box(Box::new_uninit(), level)),
+            Format::Zlib => Self::Zlib(rscodec::zlib::Encoder::in_box(Box::new_uninit(), level)),
+            Format::Gzip => Self::Gzip(rscodec::gzip::Encoder::in_box(Box::new_uninit(), level)),
         }
     }
 

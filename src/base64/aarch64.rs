@@ -17,8 +17,6 @@ struct Lookups {
 }
 
 #[inline]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn lookups(tables: &Tables) -> Lookups {
     Lookups {
@@ -28,8 +26,6 @@ fn lookups(tables: &Tables) -> Lookups {
 }
 
 #[inline]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn flags(lookups: &Lookups, chars: uint8x16_t) -> uint8x16_t {
     let index = vsubq_u8(chars, vdupq_n_u8(b'+'));
@@ -42,8 +38,6 @@ fn flags(lookups: &Lookups, chars: uint8x16_t) -> uint8x16_t {
 }
 
 #[inline(always)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 pub(super) fn encode(class: impl Class, profile: Profile, bytes: &[u8], out: &mut [u8]) {
     if bytes.len() <= SHORT_MAX {
@@ -54,8 +48,6 @@ pub(super) fn encode(class: impl Class, profile: Profile, bytes: &[u8], out: &mu
 }
 
 #[inline(always)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn encode_long(class: impl Class, profile: Profile, bytes: &[u8], out: &mut [u8]) {
     let alphabet = table64::<0, _>(&Tables::of(profile).alphabet);
@@ -78,8 +70,6 @@ fn encode_long(class: impl Class, profile: Profile, bytes: &[u8], out: &mut [u8]
 /// The 64 characters of 48 bytes. `zip1` and `zip2` interleave the four vectors of characters,
 /// which `st4` would do on the pipes of `tbl`.
 #[inline]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn encode_48(alphabet: uint8x16x4_t, src: &[u8; 48], dst: &mut [u8; 64]) {
     let sextet = vdupq_n_u8(63);
@@ -107,8 +97,6 @@ fn encode_48(alphabet: uint8x16x4_t, src: &[u8; 48], dst: &mut [u8; 64]) {
 }
 
 #[inline(always)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn encode_12(class: impl Class, profile: Profile, bytes: &[u8], out: &mut [u8]) {
     let block = block_12(profile);
@@ -129,8 +117,6 @@ fn encode_12(class: impl Class, profile: Profile, bytes: &[u8], out: &mut [u8]) 
 }
 
 #[inline(always)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn block_12(profile: Profile) -> impl Fn(&[u8; 16], u8, &mut [u8; 16]) {
     let alphabet = table64::<0, _>(&Tables::of(profile).alphabet);
@@ -151,8 +137,6 @@ fn block_12(profile: Profile) -> impl Fn(&[u8; 16], u8, &mut [u8; 16]) {
 }
 
 #[inline(always)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 pub(super) fn decode(class: impl Class, profile: Profile, text: &[u8], out: &mut [u8]) -> bool {
     if out.len() <= SHORT_MAX {
@@ -163,8 +147,6 @@ pub(super) fn decode(class: impl Class, profile: Profile, text: &[u8], out: &mut
 }
 
 #[inline(never)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn decode_long(class: impl Class, profile: Profile, text: &[u8], out: &mut [u8]) -> bool {
     let lookups = lookups(Tables::of(profile));
@@ -181,8 +163,6 @@ fn decode_long(class: impl Class, profile: Profile, text: &[u8], out: &mut [u8])
 }
 
 #[inline]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn decode_64(lookups: &Lookups, src: &[u8; 64], dst: &mut [u8; 48]) -> uint8x16_t {
     let uint8x16x4_t(a, b, c, d) = load_quads(src);
@@ -200,8 +180,6 @@ fn decode_64(lookups: &Lookups, src: &[u8; 64], dst: &mut [u8; 48]) -> uint8x16_
 }
 
 #[inline(always)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn decode_16(class: impl Class, profile: Profile, text: &[u8], out: &mut [u8]) -> bool {
     let lookups = lookups(Tables::of(profile));

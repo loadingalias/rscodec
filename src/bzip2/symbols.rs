@@ -443,9 +443,6 @@ impl Symbols {
     }
 
     /// [`Self::groups_with`] compiled for BMI2 and AVX2. A shift by a bit count from the input is then one instruction.
-    ///
-    /// # Safety
-    /// The CPU must support AVX2 and BMI2.
     #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2,bmi2")]
     fn groups_avx2(

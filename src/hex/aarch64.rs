@@ -20,8 +20,6 @@ const FLAGS: [u8; 64] = {
 };
 
 #[inline(always)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 pub(super) fn encode(class: impl Class, bytes: &[u8], out: &mut [u8]) {
     let digits = load16::<0, _>(&DIGITS);
@@ -35,8 +33,6 @@ pub(super) fn encode(class: impl Class, bytes: &[u8], out: &mut [u8]) {
 }
 
 #[inline(never)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn encode_long(digits: uint8x16_t, bytes: &[u8], out: &mut [u8]) {
     overlapping::<64, 128>(bytes, out, |src, dst| {
@@ -47,8 +43,6 @@ fn encode_long(digits: uint8x16_t, bytes: &[u8], out: &mut [u8]) {
 }
 
 #[inline]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn encode_block(digits: uint8x16_t, src: &[u8; 16], dst: &mut [u8; 32]) {
     let src = load16::<0, _>(src);
@@ -59,8 +53,6 @@ fn encode_block(digits: uint8x16_t, src: &[u8; 16], dst: &mut [u8; 32]) {
 }
 
 #[inline(always)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 pub(super) fn decode(class: impl Class, text: &[u8], out: &mut [u8]) -> bool {
     let flags = table64::<0, _>(&FLAGS);
@@ -98,8 +90,6 @@ pub(super) fn decode(class: impl Class, text: &[u8], out: &mut [u8]) -> bool {
 }
 
 #[inline(never)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn decode_long(flags: uint8x16x4_t, text: &[u8], out: &mut [u8]) -> uint8x16_t {
     let mut valid = vdupq_n_u8(0xff);
@@ -112,16 +102,12 @@ fn decode_long(flags: uint8x16x4_t, text: &[u8], out: &mut [u8]) -> uint8x16_t {
 }
 
 #[inline]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn flag(flags: uint8x16x4_t, chars: uint8x16_t) -> uint8x16_t {
     vqtbl4q_u8(flags, vsubq_u8(chars, vdupq_n_u8(b'0')))
 }
 
 #[inline]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn decode_block(flags: uint8x16x4_t, src: &[u8; 32], dst: &mut [u8; 16]) -> uint8x16_t {
     let (first, second) = (load16::<0, _>(src), load16::<16, _>(src));

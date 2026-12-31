@@ -76,6 +76,10 @@ pub struct Encoder(wrapper::Encoder<Sum>);
 impl Encoder {
     /// An encoder at the start of a member at `level`.
     #[must_use]
+    #[expect(
+        clippy::large_unopt_stack_frames,
+        reason = "the caller places the encoder; `in_box` uses no stack for it"
+    )]
     pub fn new(level: Level) -> Self {
         Self(wrapper::Encoder::new(level))
     }

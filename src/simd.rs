@@ -13,7 +13,6 @@ pub(crate) const SHORT_MAX: usize = 64;
 const IOTA: [u8; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
 #[inline(always)]
-#[cfg_attr(target_arch = "aarch64", doc = "# Safety\nThe CPU must support Neon.")]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
 pub(crate) fn short_blocks<const IN: usize, const OUT: usize>(
     class: impl Class,
@@ -147,8 +146,6 @@ pub(crate) fn write16(dst: &mut [u8], value: &[u8; 16]) {
 
 #[cfg(target_arch = "aarch64")]
 #[inline(always)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn read16(src: &[u8], fill: u8) -> [u8; 16] {
     use core::arch::aarch64::*;
@@ -178,8 +175,6 @@ fn read16(src: &[u8], fill: u8) -> [u8; 16] {
 
 #[cfg(target_arch = "aarch64")]
 #[inline(always)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 pub(crate) fn write16(dst: &mut [u8], value: &[u8; 16]) {
     use core::arch::aarch64::*;
@@ -235,8 +230,6 @@ fn kept(len: usize) -> u8 {
 
 #[cfg(all(feature = "base64", target_arch = "x86_64"))]
 #[inline]
-/// # Safety
-/// The CPU must support SSSE3.
 #[target_feature(enable = "ssse3")]
 pub(crate) fn from_end(last: &[u8; 16], len: usize, fill: u8) -> [u8; 16] {
     use core::arch::x86_64::*;
@@ -259,8 +252,6 @@ pub(crate) fn from_end(last: &[u8; 16], len: usize, fill: u8) -> [u8; 16] {
 
 #[cfg(all(feature = "base64", target_arch = "x86_64"))]
 #[inline]
-/// # Safety
-/// The CPU must support SSSE3.
 #[target_feature(enable = "ssse3")]
 pub(crate) fn to_end(first: &[u8; 16], len: usize) -> [u8; 16] {
     use core::arch::x86_64::*;
@@ -277,8 +268,6 @@ pub(crate) fn to_end(first: &[u8; 16], len: usize) -> [u8; 16] {
 
 #[cfg(all(feature = "base64", target_arch = "aarch64"))]
 #[inline(always)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 pub(crate) fn from_end(last: &[u8; 16], len: usize, fill: u8) -> [u8; 16] {
     use core::arch::aarch64::*;
@@ -298,8 +287,6 @@ pub(crate) fn from_end(last: &[u8; 16], len: usize, fill: u8) -> [u8; 16] {
 
 #[cfg(all(feature = "base64", target_arch = "aarch64"))]
 #[inline(always)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 pub(crate) fn to_end(first: &[u8; 16], len: usize) -> [u8; 16] {
     use core::arch::aarch64::*;
@@ -342,8 +329,6 @@ pub(crate) fn to_end(first: &[u8; 16], len: usize) -> [u8; 16] {
 
 #[cfg(all(feature = "base64", target_arch = "x86_64"))]
 #[inline]
-/// # Safety
-/// The CPU must support SSSE3.
 #[target_feature(enable = "ssse3")]
 pub(crate) fn byte_at(value: &[u8; 16], at: usize) -> u8 {
     use core::arch::x86_64::*;
@@ -353,8 +338,6 @@ pub(crate) fn byte_at(value: &[u8; 16], at: usize) -> u8 {
 
 #[cfg(all(feature = "base64", target_arch = "aarch64"))]
 #[inline(always)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 pub(crate) fn byte_at(value: &[u8; 16], at: usize) -> u8 {
     use core::arch::aarch64::*;

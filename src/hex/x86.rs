@@ -18,8 +18,6 @@ pub(super) mod sse2 {
     use super::*;
 
     #[inline(always)]
-    /// # Safety
-    /// The CPU must support SSE2.
     #[target_feature(enable = "sse2")]
     pub(in super::super) fn nibbles(chars: __m128i) -> __m128i {
         let digit = _mm_sub_epi8(
@@ -37,16 +35,12 @@ pub(super) mod sse2 {
     }
 
     #[inline(always)]
-    /// # Safety
-    /// The CPU must support SSE2.
     #[target_feature(enable = "sse2")]
     pub(in super::super) fn digits_only(nibbles: __m128i) -> bool {
         _mm_movemask_epi8(_mm_adds_epu8(nibbles, _mm_set1_epi8(0x70))) == 0
     }
 
     #[inline(always)]
-    /// # Safety
-    /// The CPU must support SSE2.
     #[target_feature(enable = "sse2")]
     fn join(first: __m128i, second: __m128i) -> __m128i {
         // Each word holds two digits. Move the first digit above the second, then pack once.
@@ -55,8 +49,6 @@ pub(super) mod sse2 {
     }
 
     #[inline(always)]
-    /// # Safety
-    /// The CPU must support SSE2.
     #[target_feature(enable = "sse2")]
     pub(in super::super) fn decode(text: &[u8], out: &mut [u8]) -> bool {
         let mut values = _mm_setzero_si128();
@@ -84,8 +76,6 @@ pub(super) mod ssse3 {
     };
 
     #[inline(always)]
-    /// # Safety
-    /// The CPU must support SSSE3.
     #[target_feature(enable = "ssse3")]
     fn join(first: __m128i, second: __m128i) -> __m128i {
         let pair = _mm_set1_epi16(PAIR);
@@ -93,8 +83,6 @@ pub(super) mod ssse3 {
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support SSSE3.
     #[target_feature(enable = "ssse3")]
     pub(in super::super) fn encode(class: impl Class, bytes: &[u8], out: &mut [u8]) {
         let digits = load16::<0, _>(&DIGITS);
@@ -110,8 +98,6 @@ pub(super) mod ssse3 {
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support SSSE3.
     #[target_feature(enable = "ssse3")]
     pub(in super::super) fn decode(class: impl Class, text: &[u8], out: &mut [u8]) -> bool {
         let mut values = _mm_setzero_si128();
@@ -150,8 +136,6 @@ pub(super) mod avx2 {
     use super::*;
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX2.
     #[target_feature(enable = "avx2")]
     fn nibbles(chars: __m256i) -> __m256i {
         let digit = _mm256_sub_epi8(
@@ -169,8 +153,6 @@ pub(super) mod avx2 {
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX2.
     #[target_feature(enable = "avx2")]
     pub(super) fn decode_32(text: &[u8], out: &mut [u8]) -> bool {
         let pair = _mm256_set1_epi16(PAIR);
@@ -186,16 +168,12 @@ pub(super) mod avx2 {
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX2.
     #[target_feature(enable = "avx2")]
     fn swap_middle(value: __m256i) -> __m256i {
         _mm256_permutevar8x32_epi32(value, _mm256_setr_epi32(0, 1, 4, 5, 2, 3, 6, 7))
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX2.
     #[target_feature(enable = "avx2")]
     pub(in super::super) fn encode(class: impl Class, bytes: &[u8], out: &mut [u8]) {
         if bytes.len() < 32 {
@@ -218,8 +196,6 @@ pub(super) mod avx2 {
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX2.
     #[target_feature(enable = "avx2")]
     pub(in super::super) fn decode(class: impl Class, text: &[u8], out: &mut [u8]) -> bool {
         match text.len() {
@@ -246,8 +222,6 @@ pub(super) mod avx512bw {
     const WIDE_MIN: usize = 64 * 1024;
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     fn nibbles(chars: __m512i) -> (__m512i, u64) {
         let digit = _mm512_cmplt_epu8_mask(
@@ -266,16 +240,12 @@ pub(super) mod avx512bw {
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     fn digits() -> __m512i {
         _mm512_broadcast_i32x4(load16::<0, _>(&DIGITS))
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     fn encode_half(digits: __m512i, bytes: __m256i) -> __m512i {
         let src = _mm512_cvtepu8_epi16(bytes);
@@ -287,8 +257,6 @@ pub(super) mod avx512bw {
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     fn decode_half(chars: __m512i) -> (__m256i, u64) {
         let (nibbles, valid) = nibbles(chars);
@@ -299,8 +267,6 @@ pub(super) mod avx512bw {
     }
 
     #[cfg_attr(target_feature = "avx512bw", inline)]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     pub(in super::super) fn encode(class: impl Class, bytes: &[u8], out: &mut [u8]) {
         let digits = digits();
@@ -328,16 +294,12 @@ pub(super) mod avx512bw {
     }
 
     #[inline(never)]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     fn encode_wide(class: impl Class, bytes: &[u8], out: &mut [u8]) {
         super::avx2::encode(class, bytes, out);
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     pub(in super::super) fn decode32(src: &[u8; 64], dst: &mut [u8; 32]) -> bool {
         let (bytes, valid) = decode_half(load64::<0, _>(src));
@@ -346,16 +308,12 @@ pub(super) mod avx512bw {
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     pub(in super::super) fn decode64(src: &[u8; 128], dst: &mut [u8; 64]) -> bool {
         decode_pair(src, dst) == u64::MAX
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     fn decode_pair(src: &[u8; 128], dst: &mut [u8; 64]) -> u64 {
         let pair = _mm512_set1_epi16(PAIR);
@@ -368,8 +326,6 @@ pub(super) mod avx512bw {
     }
 
     #[cfg_attr(target_feature = "avx512bw", inline)]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     pub(in super::super) fn decode(text: &[u8], out: &mut [u8]) -> bool {
         if (32..64).contains(&text.len()) {

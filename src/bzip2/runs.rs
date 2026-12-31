@@ -139,9 +139,6 @@ impl Runs {
     }
 
     /// [`Self::steps_with`] with AVX-512.
-    ///
-    /// # Safety
-    /// The CPU must support the features of `AVX512`.
     #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2,avx512bw,avx512vbmi2,bmi1,bmi2,lzcnt,popcnt")]
     fn steps_avx512(&mut self, memory: &[u8], len: usize, output: &mut [u8]) -> usize {
@@ -155,9 +152,6 @@ impl Runs {
     }
 
     /// [`Self::steps_with`] compiled for AVX2 and the instructions that count and move bits.
-    ///
-    /// # Safety
-    /// The CPU must support the features of `AVX2_BITS`.
     #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt,popcnt")]
     fn steps_avx2(&mut self, memory: &[u8], len: usize, output: &mut [u8]) -> usize {
@@ -325,9 +319,6 @@ const AVX2_BITS: Caps = AVX2.union(BMI1).union(BMI2).union(LZCNT).union(POPCNT);
 const AVX512: Caps = AVX2_BITS.union(AVX512BW).union(AVX512VBMI2);
 
 /// [`add_places`] with AVX-512, in one step.
-///
-/// # Safety
-/// The CPU must support AVX512BW and AVX512VBMI2.
 #[cfg(target_arch = "x86_64")]
 #[inline]
 #[target_feature(enable = "avx512bw,avx512vbmi2")]
@@ -378,9 +369,6 @@ fn equal_pairs(bytes: &[u8; 65]) -> u64 {
 }
 
 /// [`equal_pairs`] with Neon.
-///
-/// # Safety
-/// The CPU must support Neon.
 #[cfg(target_arch = "aarch64")]
 #[inline]
 #[target_feature(enable = "neon")]
@@ -407,9 +395,6 @@ fn equal_pairs_neon(bytes: &[u8; 65]) -> u64 {
 }
 
 /// [`equal_pairs`] with SSE2.
-///
-/// # Safety
-/// The CPU must support SSE2.
 #[cfg(target_arch = "x86_64")]
 #[inline]
 #[target_feature(enable = "sse2")]
@@ -426,9 +411,6 @@ fn equal_pairs_sse2(bytes: &[u8; 65]) -> u64 {
 }
 
 /// [`equal_pairs`] with AVX-512.
-///
-/// # Safety
-/// The CPU must support AVX512BW.
 #[cfg(target_arch = "x86_64")]
 #[inline]
 #[target_feature(enable = "avx512bw")]
@@ -441,9 +423,6 @@ fn equal_pairs_avx512(bytes: &[u8; 65]) -> u64 {
 }
 
 /// [`equal_pairs`] with AVX2.
-///
-/// # Safety
-/// The CPU must support AVX2.
 #[cfg(target_arch = "x86_64")]
 #[inline]
 #[target_feature(enable = "avx2")]

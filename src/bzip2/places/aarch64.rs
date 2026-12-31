@@ -49,9 +49,6 @@ pub(super) fn take(
 }
 
 /// [`shared::front`] with the first 32 bytes of the list in two registers.
-///
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn front(values: &mut Values, places: &[u8], bytes: &mut [u8; PIECE_SLOTS]) {
     let array = |front: uint8x16x2_t| {
@@ -72,9 +69,6 @@ fn front(values: &mut Values, places: &[u8], bytes: &mut [u8; PIECE_SLOTS]) {
 }
 
 /// Pass 1.
-///
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn group(places: &[u8; GROUP], work: &mut Work<'_>) {
     let exchange = |rows| transpose(rows, |a, b| vzip1q_u8(a, b), |a, b| vzip2q_u8(a, b));
@@ -96,9 +90,6 @@ fn group(places: &[u8; GROUP], work: &mut Work<'_>) {
 }
 
 /// The bytes at 16 places of a list of `64 * TABLES` bytes.
-///
-/// # Safety
-/// The CPU must support Neon.
 #[inline]
 #[target_feature(enable = "neon")]
 fn pick<const TABLES: usize>(list: &[uint8x16x4_t; TABLES], places: uint8x16_t) -> uint8x16_t {
@@ -112,9 +103,6 @@ fn pick<const TABLES: usize>(list: &[uint8x16x4_t; TABLES], places: uint8x16_t) 
 }
 
 /// A bit for each of 64 bytes that are 0 or 255.
-///
-/// # Safety
-/// The CPU must support Neon.
 #[inline]
 #[target_feature(enable = "neon")]
 fn bits(bytes: &[u8; 64]) -> uint8x8_t {
@@ -126,8 +114,6 @@ fn bits(bytes: &[u8; 64]) -> uint8x8_t {
     vget_low_u8(vpaddq_u8(all, all))
 }
 
-/// # Safety
-/// The CPU must support Neon.
 #[inline]
 #[target_feature(enable = "neon")]
 pub(in crate::bzip2) fn load8(bytes: &[u8; 8]) -> uint8x8_t {
@@ -135,9 +121,6 @@ pub(in crate::bzip2) fn load8(bytes: &[u8; 8]) -> uint8x8_t {
 }
 
 /// Passes 2 and 3 for a list of at most `64 * TABLES` values.
-///
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn lists<const TABLES: usize>(values: &mut Values, bytes: &mut [u8], work: &mut Work<'_>) {
     let bytes = bytes.as_chunks_mut::<BATCH>().0;

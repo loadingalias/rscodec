@@ -18,8 +18,6 @@ pub(crate) mod x86 {
     /// From an intrinsic test of an XOR, LLVM can emit VPCMPD, which is not.
     #[cfg(feature = "json")]
     #[inline(always)]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     pub(crate) fn any_byte(value: __m512i) -> bool {
         let any: u8;
@@ -61,8 +59,6 @@ pub(crate) mod x86 {
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX.
     #[target_feature(enable = "avx")]
     pub(crate) fn load32<const AT: usize, const N: usize>(src: &[u8; N]) -> __m256i {
         const { assert!(AT + 32 <= N) };
@@ -72,8 +68,6 @@ pub(crate) mod x86 {
 
     #[cfg(any(feature = "base64", feature = "bzip2", feature = "hex", feature = "json"))]
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX.
     #[target_feature(enable = "avx")]
     pub(crate) fn store32<const AT: usize, const N: usize>(dst: &mut [u8; N], value: __m256i) {
         const { assert!(AT + 32 <= N) };
@@ -82,8 +76,6 @@ pub(crate) mod x86 {
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX512F.
     #[target_feature(enable = "avx512f")]
     pub(crate) fn load64<const AT: usize, const N: usize>(src: &[u8; N]) -> __m512i {
         const { assert!(AT + 64 <= N) };
@@ -93,8 +85,6 @@ pub(crate) mod x86 {
 
     #[cfg(any(feature = "base64", feature = "bzip2", feature = "hex", feature = "json"))]
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX512F.
     #[target_feature(enable = "avx512f")]
     pub(crate) fn store64<const AT: usize, const N: usize>(dst: &mut [u8; N], value: __m512i) {
         const { assert!(AT + 64 <= N) };
@@ -117,8 +107,6 @@ pub(crate) mod x86 {
 
     #[cfg(any(feature = "base64", feature = "hex", feature = "json", feature = "xml"))]
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     pub(crate) fn load_masked(src: &[u8], fill: __m512i) -> __m512i {
         // SAFETY: the mask holds only the lanes of `src`, and a lane outside the mask accesses no
@@ -128,8 +116,6 @@ pub(crate) mod x86 {
 
     #[cfg(any(feature = "base64", feature = "hex", feature = "json"))]
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     pub(crate) fn store_masked(dst: &mut [u8], value: __m512i) {
         // SAFETY: the mask holds only the lanes of `dst`, and a lane outside the mask accesses no
@@ -162,8 +148,6 @@ pub(crate) mod aarch64 {
     /// Tests bit 7 of every byte. The other bits of the minimum can still hold secret data.
     #[cfg(any(feature = "base64", feature = "hex"))]
     #[inline(always)]
-    /// # Safety
-    /// The CPU must support Neon.
     #[target_feature(enable = "neon")]
     pub(crate) fn all_valid(flags: uint8x16_t) -> bool {
         let minimum: u32;
@@ -184,8 +168,6 @@ pub(crate) mod aarch64 {
     /// choose for a lane, is not.
     #[cfg(feature = "json")]
     #[inline(always)]
-    /// # Safety
-    /// The CPU must support Neon.
     #[target_feature(enable = "neon")]
     pub(crate) fn low64(value: uint8x16_t) -> u64 {
         let low: u64;
@@ -204,8 +186,6 @@ pub(crate) mod aarch64 {
     /// The largest byte of `value`, by UMAXV and UMOV, which are on the DIT list.
     #[cfg(feature = "json")]
     #[inline(always)]
-    /// # Safety
-    /// The CPU must support Neon.
     #[target_feature(enable = "neon")]
     pub(crate) fn max_byte(value: uint8x16_t) -> u8 {
         let max: u32;
@@ -226,8 +206,6 @@ pub(crate) mod aarch64 {
     /// on the DIT list.
     #[cfg(feature = "json")]
     #[inline]
-    /// # Safety
-    /// The CPU must support Neon and AES.
     #[target_feature(enable = "neon,aes")]
     pub(crate) fn prefix_xor_pmull(bits: u64) -> u64 {
         let xor: u64;
@@ -249,8 +227,6 @@ pub(crate) mod aarch64 {
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support Neon.
     #[target_feature(enable = "neon")]
     pub(crate) fn load16<const AT: usize, const N: usize>(src: &[u8; N]) -> uint8x16_t {
         const { assert!(AT + 16 <= N) };
@@ -265,8 +241,6 @@ pub(crate) mod aarch64 {
         all(feature = "json", target_feature = "neon")
     ))]
     #[inline]
-    /// # Safety
-    /// The CPU must support Neon.
     #[target_feature(enable = "neon")]
     pub(crate) fn store16<const AT: usize, const N: usize>(dst: &mut [u8; N], value: uint8x16_t) {
         const { assert!(AT + 16 <= N) };
@@ -277,8 +251,6 @@ pub(crate) mod aarch64 {
     /// LLVM can lower a lane intrinsic to general FMOV, which Arm excludes from DIT.
     #[cfg(any(feature = "base64", feature = "hex"))]
     #[inline]
-    /// # Safety
-    /// The CPU must support Neon.
     #[target_feature(enable = "neon")]
     pub(crate) fn store_first<const N: usize>(dst: &mut [u8; N], value: uint8x16_t) {
         use core::arch::asm;
@@ -304,8 +276,6 @@ pub(crate) mod aarch64 {
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support Neon.
     #[target_feature(enable = "neon")]
     pub(crate) fn table64<const AT: usize, const N: usize>(src: &[u8; N]) -> uint8x16x4_t {
         const { assert!(AT + 64 <= N) };
@@ -315,8 +285,6 @@ pub(crate) mod aarch64 {
 
     #[cfg(feature = "base64")]
     #[inline]
-    /// # Safety
-    /// The CPU must support Neon.
     #[target_feature(enable = "neon")]
     pub(crate) fn load_triples(src: &[u8; 48]) -> uint8x16x3_t {
         // SAFETY: `src` has 48 bytes, and the load needs no alignment.
@@ -325,8 +293,6 @@ pub(crate) mod aarch64 {
 
     #[cfg(feature = "base64")]
     #[inline]
-    /// # Safety
-    /// The CPU must support Neon.
     #[target_feature(enable = "neon")]
     pub(crate) fn store_triples(dst: &mut [u8; 48], value: uint8x16x3_t) {
         // SAFETY: `dst` has 48 bytes, and the store needs no alignment.
@@ -335,8 +301,6 @@ pub(crate) mod aarch64 {
 
     #[cfg(feature = "base64")]
     #[inline]
-    /// # Safety
-    /// The CPU must support Neon.
     #[target_feature(enable = "neon")]
     pub(crate) fn load_quads(src: &[u8; 64]) -> uint8x16x4_t {
         // SAFETY: `src` has 64 bytes, and the load needs no alignment.

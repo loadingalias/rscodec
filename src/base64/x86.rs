@@ -32,8 +32,6 @@ pub(super) mod ssse3 {
         WORDS, byte_at, decode_steps, encode_steps, from_end, load16, short_blocks, store16, to_end,
     };
 
-    /// # Safety
-    /// The CPU must support SSSE3.
     #[target_feature(enable = "ssse3")]
     pub(in super::super) fn encode(class: impl Class, profile: Profile, bytes: &[u8], out: &mut [u8]) {
         let tables = &Tables::of(profile).nibbles;
@@ -78,8 +76,6 @@ pub(super) mod ssse3 {
         }
     }
 
-    /// # Safety
-    /// The CPU must support SSSE3.
     #[target_feature(enable = "ssse3")]
     pub(in super::super) fn decode(class: impl Class, profile: Profile, text: &[u8], out: &mut [u8]) -> bool {
         let tables = &Tables::of(profile).nibbles;
@@ -118,15 +114,11 @@ pub(super) mod avx2 {
     };
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX2.
     #[target_feature(enable = "avx2")]
     fn each_lane(table: &[u8; 16]) -> __m256i {
         _mm256_broadcastsi128_si256(load16::<0, _>(table))
     }
 
-    /// # Safety
-    /// The CPU must support AVX2.
     #[target_feature(enable = "avx2")]
     pub(in super::super) fn encode(class: impl Class, profile: Profile, bytes: &[u8], out: &mut [u8]) {
         let shift = each_lane(&Tables::of(profile).nibbles.shift);
@@ -154,8 +146,6 @@ pub(super) mod avx2 {
         ssse3::encode(class, profile, &bytes[24 * blocks..], &mut out[32 * blocks..]);
     }
 
-    /// # Safety
-    /// The CPU must support AVX2.
     #[target_feature(enable = "avx2")]
     pub(in super::super) fn decode(class: impl Class, profile: Profile, text: &[u8], out: &mut [u8]) -> bool {
         let tables = &Tables::of(profile).nibbles;
@@ -202,16 +192,12 @@ pub(super) mod avx512bw {
     };
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     fn each_lane(table: &[u8; 16]) -> __m512i {
         _mm512_broadcast_i32x4(load16::<0, _>(table))
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     fn encoder(profile: Profile) -> impl FnMut(__m512i) -> __m512i {
         let shift = each_lane(&Tables::of(profile).nibbles.shift);
@@ -239,8 +225,6 @@ pub(super) mod avx512bw {
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     fn decoder(profile: Profile, invalid: &mut __m512i) -> impl FnMut(__m512i) -> __m512i {
         let tables = &Tables::of(profile).nibbles;
@@ -270,24 +254,18 @@ pub(super) mod avx512bw {
     }
 
     #[cfg_attr(target_feature = "avx512bw", inline)]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     pub(in super::super) fn encode(profile: Profile, bytes: &[u8], out: &mut [u8]) {
         encode_64(bytes, out, encoder(profile));
     }
 
     #[cfg_attr(target_feature = "avx512bw", inline)]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     pub(in super::super) fn encode_one(profile: Profile, bytes: &[u8], out: &mut [u8]) {
         encode_rest(bytes, out, encoder(profile));
     }
 
     #[cfg_attr(target_feature = "avx512bw", inline)]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     pub(in super::super) fn decode(profile: Profile, text: &[u8], out: &mut [u8]) -> bool {
         let mut invalid = _mm512_setzero_si512();
@@ -296,8 +274,6 @@ pub(super) mod avx512bw {
     }
 
     #[cfg_attr(target_feature = "avx512bw", inline)]
-    /// # Safety
-    /// The CPU must support AVX512BW.
     #[target_feature(enable = "avx512bw")]
     pub(in super::super) fn decode_one(profile: Profile, text: &[u8], out: &mut [u8]) -> bool {
         let mut invalid = _mm512_setzero_si512();
@@ -312,8 +288,6 @@ pub(super) mod avx512vbmi {
     use super::{PAIRS, Profile, Tables, WORDS, decode_64, decode_rest, encode_64, encode_rest, load64};
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX512BW, AVX512VBMI.
     #[target_feature(enable = "avx512bw,avx512vbmi")]
     fn encoder(profile: Profile) -> impl FnMut(__m512i) -> __m512i {
         let alphabet = load64::<0, _>(&Tables::of(profile).alphabet);
@@ -343,8 +317,6 @@ pub(super) mod avx512vbmi {
     }
 
     #[inline]
-    /// # Safety
-    /// The CPU must support AVX512BW, AVX512VBMI.
     #[target_feature(enable = "avx512bw,avx512vbmi")]
     fn decoder(profile: Profile, invalid: &mut __m512i) -> impl FnMut(__m512i) -> __m512i {
         let [low, high] = &Tables::of(profile).sextets;
@@ -379,24 +351,18 @@ pub(super) mod avx512vbmi {
     }
 
     #[cfg_attr(all(target_feature = "avx512bw", target_feature = "avx512vbmi"), inline)]
-    /// # Safety
-    /// The CPU must support AVX512BW, AVX512VBMI.
     #[target_feature(enable = "avx512bw,avx512vbmi")]
     pub(in super::super) fn encode(profile: Profile, bytes: &[u8], out: &mut [u8]) {
         encode_64(bytes, out, encoder(profile));
     }
 
     #[cfg_attr(all(target_feature = "avx512bw", target_feature = "avx512vbmi"), inline)]
-    /// # Safety
-    /// The CPU must support AVX512BW, AVX512VBMI.
     #[target_feature(enable = "avx512bw,avx512vbmi")]
     pub(in super::super) fn encode_one(profile: Profile, bytes: &[u8], out: &mut [u8]) {
         encode_rest(bytes, out, encoder(profile));
     }
 
     #[cfg_attr(all(target_feature = "avx512bw", target_feature = "avx512vbmi"), inline)]
-    /// # Safety
-    /// The CPU must support AVX512BW, AVX512VBMI.
     #[target_feature(enable = "avx512bw,avx512vbmi")]
     pub(in super::super) fn decode(profile: Profile, text: &[u8], out: &mut [u8]) -> bool {
         let mut invalid = _mm512_setzero_si512();
@@ -405,8 +371,6 @@ pub(super) mod avx512vbmi {
     }
 
     #[cfg_attr(all(target_feature = "avx512bw", target_feature = "avx512vbmi"), inline)]
-    /// # Safety
-    /// The CPU must support AVX512BW, AVX512VBMI.
     #[target_feature(enable = "avx512bw,avx512vbmi")]
     pub(in super::super) fn decode_one(profile: Profile, text: &[u8], out: &mut [u8]) -> bool {
         let mut invalid = _mm512_setzero_si512();
@@ -416,8 +380,6 @@ pub(super) mod avx512vbmi {
 }
 
 #[inline]
-/// # Safety
-/// The CPU must support AVX512BW.
 #[target_feature(enable = "avx512bw")]
 fn encode_64(bytes: &[u8], out: &mut [u8], mut block: impl FnMut(__m512i) -> __m512i) {
     let zero = _mm512_setzero_si512();
@@ -450,16 +412,12 @@ fn encode_64(bytes: &[u8], out: &mut [u8], mut block: impl FnMut(__m512i) -> __m
 pub(super) const ONE_MAX: usize = 48;
 
 #[inline]
-/// # Safety
-/// The CPU must support AVX512BW.
 #[target_feature(enable = "avx512bw")]
 fn encode_rest(bytes: &[u8], out: &mut [u8], mut block: impl FnMut(__m512i) -> __m512i) {
     store_masked(out, block(load_masked(bytes, _mm512_setzero_si512())));
 }
 
 #[inline]
-/// # Safety
-/// The CPU must support AVX512BW.
 #[target_feature(enable = "avx512bw")]
 fn decode_rest(text: &[u8], out: &mut [u8], mut block: impl FnMut(__m512i) -> __m512i) -> bool {
     let bytes = block(load_masked(text, _mm512_set1_epi8(b'A'.cast_signed())));
@@ -469,8 +427,6 @@ fn decode_rest(text: &[u8], out: &mut [u8], mut block: impl FnMut(__m512i) -> __
 }
 
 #[inline]
-/// # Safety
-/// The CPU must support AVX512BW.
 #[target_feature(enable = "avx512bw")]
 fn decode_64(text: &[u8], out: &mut [u8], mut block: impl FnMut(__m512i) -> __m512i) -> bool {
     let first = _mm512_setr_epi64(0, 1, 2, 3, 4, 5, 8, 9);

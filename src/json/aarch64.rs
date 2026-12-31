@@ -24,8 +24,6 @@ pub(super) fn clean(blocks: &[[u8; 16]]) -> bool {
 static LETTERS: [u8; 16] = [0, 1, 2, 3, 4, 5, 6, 7, b'b', b't', b'n', 11, b'f', b'r', 14, 15];
 
 /// Writes the forms of a text in a JSON string, as [`escape::fill`] does.
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 pub(super) fn escape_neon(text: &str, out: &mut [u8]) -> (usize, usize) {
     escape::fill(
@@ -50,8 +48,6 @@ pub(super) fn escape_neon(text: &str, out: &mut [u8]) -> (usize, usize) {
 
 /// Writes the form of the first `count` bytes, as [`escape::fill`] needs it.
 #[inline(always)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn expand(blocks: [uint8x16_t; 4], count: usize, out: &mut [u8; escape::ROOM]) -> Result<usize, u64> {
     let (space, backslash) = (vdupq_n_u8(b' '), vdupq_n_u8(b'\\'));
@@ -153,8 +149,6 @@ pub(super) mod digits {
     }
 
     #[inline(always)]
-    /// # Safety
-    /// The CPU must support Neon.
     #[target_feature(enable = "neon")]
     fn text(digits: u64, extra: u8) -> (uint8x16_t, usize) {
         let values = split(digits);
@@ -166,8 +160,6 @@ pub(super) mod digits {
     }
 
     #[inline(always)]
-    /// # Safety
-    /// The CPU must support Neon.
     #[target_feature(enable = "neon")]
     fn store(dest: &mut [u8], at: usize, bytes: uint8x16_t) {
         if let Some(dest) = dest.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<16>) {
@@ -182,8 +174,6 @@ pub(super) mod digits {
     /// `x < 100`. Thus each half has its digits from the last, and a reverse of each half gives them
     /// from the first: the digit values of `value`, under 10^16, the first in lane 0.
     #[inline(always)]
-    /// # Safety
-    /// The CPU must support Neon.
     #[target_feature(enable = "neon")]
     fn split(value: u64) -> uint8x16_t {
         let (high, low) = (value / 100_000_000, value % 100_000_000);
@@ -204,8 +194,6 @@ pub(super) mod digits {
 /// The prefix XOR of `bits` by PMULL. LLVM moves the bits with the general FMOV, which is not on
 /// the DIT list, so the secret class moves them with INS and UMOV.
 #[inline]
-/// # Safety
-/// The CPU must support NEON, AES.
 #[target_feature(enable = "neon,aes")]
 #[expect(
     clippy::cast_possible_truncation,
@@ -236,7 +224,6 @@ macro_rules! kernel {
             use crate::vector::aarch64::{load16, low64, max_byte, table64};
 
             #[inline(never)]
-            #[doc = concat!("# Safety\nThe CPU must support ", $features, ".")]
             #[target_feature(enable = $features)]
             pub(in super::super) fn block<const SECRET: bool>(input: &[u8], start: usize, carry: Carry) -> Block {
                 let (bytes, before) = (&input[start..], block::before(input, start));
@@ -246,7 +233,6 @@ macro_rules! kernel {
             }
 
             #[inline]
-            #[doc = concat!("# Safety\nThe CPU must support ", $features, ".")]
             #[target_feature(enable = $features)]
             fn classify<const SECRET: bool>(rest: &[u8], before: u32) -> Classes {
                 let load = |bytes: &[u8; 64]| {
@@ -289,7 +275,6 @@ macro_rules! kernel {
             }
 
             #[inline]
-            #[doc = concat!("# Safety\nThe CPU must support ", $features, ".")]
             #[target_feature(enable = $features)]
             pub(super) fn bits<const SECRET: bool>(lanes: [uint8x16_t; 4]) -> u64 {
                 const WEIGHTS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
@@ -306,7 +291,6 @@ macro_rules! kernel {
             }
 
             #[inline]
-            #[doc = concat!("# Safety\nThe CPU must support ", $features, ".")]
             #[target_feature(enable = $features)]
             fn utf8_error<const SECRET: bool>(quarters: [uint8x16_t; 4], before: u32) -> bool {
                 let max = |bytes| if SECRET { max_byte(bytes) } else { vmaxvq_u8(bytes) };
@@ -328,7 +312,6 @@ macro_rules! kernel {
             }
 
             #[inline]
-            #[doc = concat!("# Safety\nThe CPU must support ", $features, ".")]
             #[target_feature(enable = $features)]
             fn check<const SECRET: bool>(
                 input: uint8x16_t,

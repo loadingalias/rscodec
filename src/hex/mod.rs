@@ -413,7 +413,6 @@ mod kernel {
     all(target_arch = "wasm32", target_feature = "simd128")
 ))]
 #[inline(always)]
-#[cfg_attr(target_arch = "aarch64", doc = "# Safety\nThe CPU must support Neon.")]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
 fn encode_steps(
     class: impl Class,

@@ -4,8 +4,6 @@ use super::kernel::{ALLOWED, ESCAPE_TEXT, ESCAPE_VALUE, Masks, NAME_HIGH, NAME_L
 use crate::vector::aarch64::{load16, table64};
 
 #[inline(never)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 pub(super) fn masks(text: &[u8], start: usize, masks: &mut Masks) {
     let rest = &text[start..];
@@ -39,8 +37,6 @@ pub(super) fn masks(text: &[u8], start: usize, masks: &mut Masks) {
 
 /// The bit of each byte of `lanes` that is all ones.
 #[inline]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn bits(lanes: [uint8x16_t; 4]) -> u64 {
     const WEIGHTS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
@@ -51,8 +47,6 @@ fn bits(lanes: [uint8x16_t; 4]) -> u64 {
 }
 
 #[inline(never)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 pub(super) fn suspect(bytes: &[u8]) -> usize {
     let allowed = load16::<0, 16>(&ALLOWED);
@@ -85,8 +79,6 @@ pub(super) fn specials<const VALUE: bool>(block: &[u8; 16]) -> u64 {
 
 #[cfg(target_feature = "neon")]
 #[inline(always)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn scan<const VALUE: bool>(block: &[u8; 16]) -> u64 {
     let bytes = load16::<0, 16>(block);
@@ -119,8 +111,6 @@ pub(super) fn name_chars(block: &[u8; 16]) -> bool {
 
 #[cfg(target_feature = "neon")]
 #[inline(always)]
-/// # Safety
-/// The CPU must support Neon.
 #[target_feature(enable = "neon")]
 fn name_scan(block: &[u8; 16]) -> bool {
     let bytes = load16::<0, 16>(block);

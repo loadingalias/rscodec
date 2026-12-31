@@ -1,6 +1,6 @@
 # Platform and Feature Support
 
-rscodec 0.4.2 requires Rust 1.101 and uses no unstable feature. CI checks it with stable Rust 1.101, and tests it with `nightly-2026-11-02`. The API can change before 1.0.
+rscodec 0.4.2 requires Rust 1.101 and uses no unstable feature. CI checks it with stable Rust 1.101, and tests it with `nightly-2026-12-19`. The API can change before 1.0.
 
 `base64`, `brotli`, `bzip2`, `deflate`, `hex`, `json`, `protobuf`, `xml`, `xz`, and `zstd` are independent features. `gzip` and `zlib` each turn on `deflate`.
 The default enables only `std`. Without it, the library uses only `core`.

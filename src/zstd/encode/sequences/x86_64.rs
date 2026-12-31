@@ -21,10 +21,6 @@ type Codes = ([u8; 64], [u8; 128]);
 static CODES: Codes = (LL_CODE, ML_CODE);
 
 /// Writes the sequences from the last one on while each has room for its longest form. Gives the ones that are left.
-///
-/// # Safety
-///
-/// The CPU must support BMI2 and LZCNT.
 #[target_feature(enable = "bmi2,lzcnt")]
 #[expect(
     unsafe_code,

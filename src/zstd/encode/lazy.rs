@@ -363,10 +363,6 @@ fn wide_cpu() -> bool {
 }
 
 /// [`span`] with AVX2 and BMI2, which most x86-64 CPUs have. It takes up to a tenth less time.
-///
-/// # Safety
-///
-/// The CPU passes [`wide_cpu`].
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
 fn wide<const SHORT: usize, const LONG: usize, const MORE: bool, const BOTH: bool>(

@@ -2000,9 +2000,6 @@ mod bmi2 {
         bmi2.then(|| unsafe { run::<N, C, SINGLE>(state, tables, r, out, pos, end) })
     }
 
-    /// # Safety
-    ///
-    /// The CPU must support BMI2.
     #[target_feature(enable = "bmi2")]
     #[inline(never)]
     fn run<const N: usize, const C: usize, const SINGLE: bool>(

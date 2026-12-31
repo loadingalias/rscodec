@@ -348,6 +348,10 @@ impl fmt::Debug for Encoder {
 impl Encoder {
     /// An encoder at the start of a stream at `level`.
     #[must_use]
+    #[expect(
+        clippy::large_unopt_stack_frames,
+        reason = "the caller places the encoder; `in_box` uses no stack for it"
+    )]
     pub const fn new(level: Level) -> Self {
         Self {
             m: Matcher::NEW,
@@ -836,9 +840,6 @@ mod bmi2 {
         }
     }
 
-    /// # Safety
-    ///
-    /// The CPU must support BMI2.
     #[target_feature(enable = "bmi2")]
     #[inline(never)]
     fn body_bmi2(out: &mut Out<'_>, bytes: &[u8], seqs: &[Seq], code: &Code) {
@@ -926,6 +927,10 @@ fn write_body(out: &mut Out<'_>, bytes: &[u8], seqs: &[Seq], code: &Code) {
 }
 
 impl Default for Encoder {
+    #[expect(
+        clippy::large_unopt_stack_frames,
+        reason = "the caller places the encoder; `in_box` uses no stack for it"
+    )]
     fn default() -> Self {
         Self::new(Level::L6)
     }

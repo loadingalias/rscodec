@@ -1185,18 +1185,12 @@ mod bmi2 {
         }
     }
 
-    /// # Safety
-    ///
-    /// The CPU must support BMI2.
     #[target_feature(enable = "bmi2")]
     #[inline(never)]
     fn fast(m: &mut Matcher, data: &[u8], limit: usize, end: Option<usize>) -> bool {
         m.fast(data, limit, end)
     }
 
-    /// # Safety
-    ///
-    /// The CPU must support BMI2.
     #[target_feature(enable = "bmi2")]
     #[inline(never)]
     fn lazy(m: &mut Matcher, data: &[u8], limit: usize, end: Option<usize>, chain: Chain) -> bool {

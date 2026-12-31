@@ -11,9 +11,6 @@ macro_rules! bmi2_copy {
         fn $name($($arg: $type),*) -> $out {
             #[cfg(target_arch = "x86_64")]
             {
-                /// # Safety
-                ///
-                /// The CPU must support BMI2.
                 #[target_feature(enable = "bmi2")]
                 fn copy($($arg: $type),*) -> $out {
                     $body($($arg),*)

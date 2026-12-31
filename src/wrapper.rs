@@ -178,6 +178,10 @@ impl<C> fmt::Debug for Encoder<C> {
 }
 
 impl<C: Check> Encoder<C> {
+    #[expect(
+        clippy::large_unopt_stack_frames,
+        reason = "the caller places the encoder; `in_box` uses no stack for it"
+    )]
     pub(crate) fn new(level: Level) -> Self {
         Self {
             check: C::default(),
