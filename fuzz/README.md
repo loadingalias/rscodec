@@ -108,10 +108,10 @@ These campaigns ran with AddressSanitizer on Linux. No input failed, ran out of 
 | `brotli_encode` | `f6c426e` | 17,722 | 18,514 | The match search, the block types, and the start of the tables |
 | `bzip2_decode` | `83a479f` | 87,178 | 128,326 | None |
 | `zstd_decode` | `f927949` | 2,001,127 | 2,121,975 | None |
-| `zstd_encode` | `170734d` | 28,590 | 46,445 | The build of the FSE tables, and the tables of the match search past 16 MiB |
+| `zstd_encode` | `170734d` | 28,590 | 46,445 | The build of the FSE tables, the tables of the match search past 16 MiB, and the match search that XZ shares |
 | `zstd_frames` | `f927949` | 206,926 | 247,236 | None |
-| `zstd_train` | `170734d` | 27,822 | 44,913 | The build of the FSE tables |
-| `xz_decode` | `5701a7a` | 773,440 | 1,790,602 | None |
+| `zstd_train` | `170734d` | 27,822 | 44,913 | The build of the FSE tables, and the match search that XZ shares |
+| `xz_decode` | `5701a7a` | 773,440 | 1,790,602 | The comparison of the block check |
 | `xml_read` | `f927949` | 2,136,639 | 3,799,497 | None |
 | `xml_write` | `77b0f55` | 470,416 | 897,485 | The copy of short values |
 | `protobuf_read` | `c927357` | 1,863,511 | 3,848,167 | None |
